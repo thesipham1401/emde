@@ -1,0 +1,4 @@
+signal,bit_size,bit_position,type,endianness,ipdu
+ComSignal_VehicleSpeed,16,0,UINT16,BIG_ENDIAN,ComIPdu_ChassisData
+ComSignal_EngineRpm,16,0,UINT16,BIG_ENDIAN,ComIPdu_EngineData
+ComSignal_CoolantTemp,8,16,UINT8,BIG_ENDIAN,ComIPdu_EngineData
