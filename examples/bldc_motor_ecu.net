@@ -1,0 +1,147 @@
+(export (version "BLDC-ECU-REV-A")
+  ;; -------------------------------------------------------------------
+  ;; Example automotive ECU: 3-phase BLDC motor controller
+  ;; Hand-written netlist for testing the ecu-schematic-reader skill.
+  ;; Format: each (net) lists its name and every connected (node refdes pin)
+  ;; -------------------------------------------------------------------
+
+  (components
+    (comp (ref U1)  (value S32K144)   (desc "NXP Arm Cortex-M4F automotive MCU, LQFP-100"))
+    (comp (ref U2)  (value UJA1169)   (desc "NXP System Basis Chip: 5V reg + CAN FD xcvr + watchdog"))
+    (comp (ref U3)  (value DRV8323RS) (desc "TI 3-phase BLDC gate driver, SPI + current sense amps"))
+    (comp (ref U4)  (value W25Q128JV) (desc "Winbond 128Mbit SPI NOR flash"))
+    (comp (ref U5)  (value TLE5012B)  (desc "Infineon GMR angle sensor, SPI/SSC"))
+    (comp (ref U6)  (value TJA1021)   (desc "NXP LIN 2.x transceiver"))
+    (comp (ref Y1)  (value 8MHz)      (desc "Crystal"))
+    (comp (ref J1)  (value CONN_VEHICLE) (desc "Vehicle harness connector"))
+    (comp (ref RT1) (value 120R)      (desc "CAN termination"))
+  )
+
+  (nets
+    ;; ---------- POWER DOMAIN ----------
+    (net (name "VBAT_KL30")
+      (node (ref J1) (pin 1))
+      (node (ref U2) (pin BAT)))
+    (net (name "VDD_5V")
+      (node (ref U2) (pin V1))
+      (node (ref U1) (pin VDD5))
+      (node (ref U3) (pin VDRAIN_SENSE)))
+    (net (name "VDD_3V3")
+      (node (ref U2) (pin V2))
+      (node (ref U1) (pin VDD))
+      (node (ref U4) (pin VCC))
+      (node (ref U5) (pin VDD))
+      (node (ref U3) (pin DVDD)))
+    (net (name "GND")
+      (node (ref J1) (pin 2))
+      (node (ref U1) (pin VSS))
+      (node (ref U2) (pin GND))
+      (node (ref U3) (pin AGND))
+      (node (ref U4) (pin GND))
+      (node (ref U5) (pin GND))
+      (node (ref U6) (pin GND)))
+
+    ;; ---------- SAFETY / RESET ----------
+    (net (name "nRST")
+      (node (ref U2) (pin RSTN))
+      (node (ref U1) (pin RESET)))
+
+    ;; ---------- SBC CONTROL (SPI0) ----------
+    (net (name "SPI0_SCK")
+      (node (ref U1) (pin PTB2_SCK0))
+      (node (ref U2) (pin SCK)))
+    (net (name "SPI0_MOSI")
+      (node (ref U1) (pin PTB1_MOSI0))
+      (node (ref U2) (pin SDI)))
+    (net (name "SPI0_MISO")
+      (node (ref U1) (pin PTB0_MISO0))
+      (node (ref U2) (pin SDO)))
+    (net (name "SBC_CSn")
+      (node (ref U1) (pin PTB3_CS0))
+      (node (ref U2) (pin SCSN)))
+
+    ;; ---------- CAN (logic inside SBC) ----------
+    (net (name "CAN0_TX")
+      (node (ref U1) (pin PTE5_CAN0TX))
+      (node (ref U2) (pin TXD)))
+    (net (name "CAN0_RX")
+      (node (ref U1) (pin PTE4_CAN0RX))
+      (node (ref U2) (pin RXD)))
+    (net (name "CANH")
+      (node (ref U2) (pin CANH))
+      (node (ref J1) (pin 3))
+      (node (ref RT1) (pin 1)))
+    (net (name "CANL")
+      (node (ref U2) (pin CANL))
+      (node (ref J1) (pin 4))
+      (node (ref RT1) (pin 2)))
+
+    ;; ---------- LIN ----------
+    (net (name "LIN0_TXD")
+      (node (ref U1) (pin PTC6_LPUART1TX))
+      (node (ref U6) (pin TXD)))
+    (net (name "LIN0_RXD")
+      (node (ref U1) (pin PTC7_LPUART1RX))
+      (node (ref U6) (pin RXD)))
+    (net (name "LIN0_EN")
+      (node (ref U1) (pin PTD0_GPIO))
+      (node (ref U6) (pin EN)))
+    (net (name "LIN_BUS")
+      (node (ref U6) (pin LIN))
+      (node (ref J1) (pin 5)))
+
+    ;; ---------- MOTOR DRIVER (SPI1 shared with angle sensor) ----------
+    (net (name "SPI1_SCK")
+      (node (ref U1) (pin PTD15_SCK1))
+      (node (ref U3) (pin SCLK))
+      (node (ref U4) (pin CLK))
+      (node (ref U5) (pin SCK)))
+    (net (name "SPI1_MOSI")
+      (node (ref U1) (pin PTE0_MOSI1))
+      (node (ref U3) (pin SDI))
+      (node (ref U4) (pin DI))
+      (node (ref U5) (pin DATA)))
+    (net (name "SPI1_MISO")
+      (node (ref U1) (pin PTE1_MISO1))
+      (node (ref U3) (pin SDO))
+      (node (ref U4) (pin DO))
+      (node (ref U5) (pin DATA)))
+    (net (name "DRV_CSn")
+      (node (ref U1) (pin PTD16_CS1))
+      (node (ref U3) (pin nSCS)))
+    (net (name "FLASH_CSn")
+      (node (ref U1) (pin PTA11_GPIO))
+      (node (ref U4) (pin nCS)))
+    (net (name "ANGLE_CSn")
+      (node (ref U1) (pin PTA12_GPIO))
+      (node (ref U5) (pin CSQ)))
+
+    ;; ---------- PWM TO GATE DRIVER ----------
+    (net (name "PWM_AH") (node (ref U1) (pin PTD0_FTM0CH0)) (node (ref U3) (pin INHA)))
+    (net (name "PWM_AL") (node (ref U1) (pin PTD1_FTM0CH1)) (node (ref U3) (pin INLA)))
+    (net (name "PWM_BH") (node (ref U1) (pin PTD2_FTM0CH2)) (node (ref U3) (pin INHB)))
+    (net (name "PWM_BL") (node (ref U1) (pin PTD3_FTM0CH3)) (node (ref U3) (pin INLB)))
+    (net (name "PWM_CH") (node (ref U1) (pin PTD4_FTM0CH4)) (node (ref U3) (pin INHC)))
+    (net (name "PWM_CL") (node (ref U1) (pin PTD5_FTM0CH5)) (node (ref U3) (pin INLC)))
+
+    ;; ---------- DRIVER STATUS / ENABLE ----------
+    (net (name "DRV_ENABLE") (node (ref U1) (pin PTC0_GPIO)) (node (ref U3) (pin ENABLE)))
+    (net (name "DRV_nFAULT") (node (ref U1) (pin PTC1_GPIO)) (node (ref U3) (pin nFAULT)))
+
+    ;; ---------- CURRENT SENSE -> ADC ----------
+    (net (name "ISENSE_A") (node (ref U3) (pin SOA)) (node (ref U1) (pin PTA0_ADC0_SE0)))
+    (net (name "ISENSE_B") (node (ref U3) (pin SOB)) (node (ref U1) (pin PTA1_ADC0_SE1)))
+    (net (name "ISENSE_C") (node (ref U3) (pin SOC)) (node (ref U1) (pin PTA6_ADC0_SE2)))
+
+    ;; ---------- TEMPERATURE NTC -> ADC ----------
+    (net (name "VTEMP") (node (ref U1) (pin PTA7_ADC0_SE3)) (node (ref J1) (pin 6)))
+
+    ;; ---------- CLOCK ----------
+    (net (name "XTAL_IN")  (node (ref U1) (pin PTB6_XTAL)) (node (ref Y1) (pin 1)))
+    (net (name "XTAL_OUT") (node (ref U1) (pin PTB7_EXTAL)) (node (ref Y1) (pin 2)))
+
+    ;; ---------- DEBUG ----------
+    (net (name "SWD_CLK") (node (ref U1) (pin PTC4_SWCLK)) (node (ref J1) (pin 7)))
+    (net (name "SWD_DIO") (node (ref U1) (pin PTA4_SWDIO)) (node (ref J1) (pin 8)))
+  )
+)

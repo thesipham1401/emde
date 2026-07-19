@@ -1,0 +1,121 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Practice ARXML for Exercise Set E.
+  A tiny system: one Sender-Receiver interface (VehicleSpeed), two SWCs
+  (SpeedSensor provides it, Dashboard requires it), wired in a composition.
+  Simplified for readability - not a complete/validatable AUTOSAR model.
+-->
+<AUTOSAR xmlns="http://autosar.org/schema/r4.0">
+  <AR-PACKAGES>
+    <AR-PACKAGE>
+      <SHORT-NAME>Vehicle</SHORT-NAME>
+      <AR-PACKAGES>
+
+        <!-- ================= Data Types ================= -->
+        <AR-PACKAGE>
+          <SHORT-NAME>DataTypes</SHORT-NAME>
+          <ELEMENTS>
+            <IMPLEMENTATION-DATA-TYPE>
+              <SHORT-NAME>Speed_kmh_T</SHORT-NAME>
+              <CATEGORY>VALUE</CATEGORY>
+            </IMPLEMENTATION-DATA-TYPE>
+          </ELEMENTS>
+        </AR-PACKAGE>
+
+        <!-- ================= Interfaces ================= -->
+        <AR-PACKAGE>
+          <SHORT-NAME>Interfaces</SHORT-NAME>
+          <ELEMENTS>
+            <SENDER-RECEIVER-INTERFACE>
+              <SHORT-NAME>VehicleSpeedIf</SHORT-NAME>
+              <DATA-ELEMENTS>
+                <VARIABLE-DATA-PROTOTYPE>
+                  <SHORT-NAME>Speed</SHORT-NAME>
+                  <TYPE-TREF DEST="IMPLEMENTATION-DATA-TYPE">/Vehicle/DataTypes/Speed_kmh_T</TYPE-TREF>
+                </VARIABLE-DATA-PROTOTYPE>
+              </DATA-ELEMENTS>
+            </SENDER-RECEIVER-INTERFACE>
+          </ELEMENTS>
+        </AR-PACKAGE>
+
+        <!-- ================= Components ================= -->
+        <AR-PACKAGE>
+          <SHORT-NAME>Components</SHORT-NAME>
+          <ELEMENTS>
+
+            <!-- Producer: provides VehicleSpeedIf on a P-Port -->
+            <APPLICATION-SW-COMPONENT-TYPE>
+              <SHORT-NAME>SpeedSensor</SHORT-NAME>
+              <PORTS>
+                <P-PORT-PROTOTYPE>
+                  <SHORT-NAME>SpeedOut</SHORT-NAME>
+                  <PROVIDED-INTERFACE-TREF DEST="SENDER-RECEIVER-INTERFACE">/Vehicle/Interfaces/VehicleSpeedIf</PROVIDED-INTERFACE-TREF>
+                </P-PORT-PROTOTYPE>
+              </PORTS>
+              <INTERNAL-BEHAVIORS>
+                <SWC-INTERNAL-BEHAVIOR>
+                  <SHORT-NAME>SpeedSensor_IB</SHORT-NAME>
+                  <RUNNABLES>
+                    <RUNNABLE-ENTITY>
+                      <SHORT-NAME>SpeedSensor_Run</SHORT-NAME>
+                      <SYMBOL>SpeedSensor_Run</SYMBOL>
+                    </RUNNABLE-ENTITY>
+                  </RUNNABLES>
+                  <!-- Runnable triggered every 10 ms -->
+                  <EVENTS>
+                    <TIMING-EVENT>
+                      <SHORT-NAME>Trig_10ms</SHORT-NAME>
+                      <PERIOD>0.01</PERIOD>
+                      <START-ON-EVENT-REF DEST="RUNNABLE-ENTITY">/Vehicle/Components/SpeedSensor/SpeedSensor_IB/SpeedSensor_Run</START-ON-EVENT-REF>
+                    </TIMING-EVENT>
+                  </EVENTS>
+                </SWC-INTERNAL-BEHAVIOR>
+              </INTERNAL-BEHAVIORS>
+            </APPLICATION-SW-COMPONENT-TYPE>
+
+            <!-- Consumer: requires VehicleSpeedIf on an R-Port -->
+            <APPLICATION-SW-COMPONENT-TYPE>
+              <SHORT-NAME>Dashboard</SHORT-NAME>
+              <PORTS>
+                <R-PORT-PROTOTYPE>
+                  <SHORT-NAME>SpeedIn</SHORT-NAME>
+                  <REQUIRED-INTERFACE-TREF DEST="SENDER-RECEIVER-INTERFACE">/Vehicle/Interfaces/VehicleSpeedIf</REQUIRED-INTERFACE-TREF>
+                </R-PORT-PROTOTYPE>
+              </PORTS>
+            </APPLICATION-SW-COMPONENT-TYPE>
+
+            <!-- Composition wiring SpeedSensor.SpeedOut -> Dashboard.SpeedIn -->
+            <COMPOSITION-SW-COMPONENT-TYPE>
+              <SHORT-NAME>ClusterComposition</SHORT-NAME>
+              <COMPONENTS>
+                <SW-COMPONENT-PROTOTYPE>
+                  <SHORT-NAME>SensorInst</SHORT-NAME>
+                  <TYPE-TREF DEST="APPLICATION-SW-COMPONENT-TYPE">/Vehicle/Components/SpeedSensor</TYPE-TREF>
+                </SW-COMPONENT-PROTOTYPE>
+                <SW-COMPONENT-PROTOTYPE>
+                  <SHORT-NAME>DashInst</SHORT-NAME>
+                  <TYPE-TREF DEST="APPLICATION-SW-COMPONENT-TYPE">/Vehicle/Components/Dashboard</TYPE-TREF>
+                </SW-COMPONENT-PROTOTYPE>
+              </COMPONENTS>
+              <CONNECTORS>
+                <ASSEMBLY-SW-CONNECTOR>
+                  <SHORT-NAME>Speed_Conn</SHORT-NAME>
+                  <PROVIDER-IREF>
+                    <CONTEXT-COMPONENT-REF DEST="SW-COMPONENT-PROTOTYPE">/Vehicle/Components/ClusterComposition/SensorInst</CONTEXT-COMPONENT-REF>
+                    <TARGET-P-PORT-REF DEST="P-PORT-PROTOTYPE">/Vehicle/Components/SpeedSensor/SpeedOut</TARGET-P-PORT-REF>
+                  </PROVIDER-IREF>
+                  <REQUESTER-IREF>
+                    <CONTEXT-COMPONENT-REF DEST="SW-COMPONENT-PROTOTYPE">/Vehicle/Components/ClusterComposition/DashInst</CONTEXT-COMPONENT-REF>
+                    <TARGET-R-PORT-REF DEST="R-PORT-PROTOTYPE">/Vehicle/Components/Dashboard/SpeedIn</TARGET-R-PORT-REF>
+                  </REQUESTER-IREF>
+                </ASSEMBLY-SW-CONNECTOR>
+              </CONNECTORS>
+            </COMPOSITION-SW-COMPONENT-TYPE>
+
+          </ELEMENTS>
+        </AR-PACKAGE>
+
+      </AR-PACKAGES>
+    </AR-PACKAGE>
+  </AR-PACKAGES>
+</AUTOSAR>

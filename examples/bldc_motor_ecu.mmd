@@ -1,0 +1,79 @@
+graph LR
+  J1["<b>J1</b><br/>CONN_VEHICLE"]
+  RT1["<b>RT1</b><br/>120R"]
+  U1(["<b>U1</b><br/>S32K144"])
+  U2["<b>U2</b><br/>UJA1169"]
+  U3["<b>U3</b><br/>DRV8323RS"]
+  U4["<b>U4</b><br/>W25Q128JV"]
+  U5["<b>U5</b><br/>TLE5012B"]
+  U6["<b>U6</b><br/>TJA1021"]
+  Y1["<b>Y1</b><br/>8MHz"]
+  J1 -- "VBAT_KL30" --> U2
+  U1 -- "VDD_5V" --> U2
+  U1 -- "VDD_5V" --> U3
+  U1 -- "VDD_3V3" --> U2
+  U1 -- "VDD_3V3" --> U3
+  U1 -- "VDD_3V3" --> U4
+  U1 -- "VDD_3V3" --> U5
+  U1 -- "GND" --> J1
+  U1 -- "GND" --> U2
+  U1 -- "GND" --> U3
+  U1 -- "GND" --> U4
+  U1 -- "GND" --> U5
+  U1 -- "GND" --> U6
+  U1 -- "nRST" --> U2
+  U1 -- "SPI0_SCK" --> U2
+  U1 -- "SPI0_MOSI" --> U2
+  U1 -- "SPI0_MISO" --> U2
+  U1 -- "SBC_CSn" --> U2
+  U1 -- "CAN0_TX" --> U2
+  U1 -- "CAN0_RX" --> U2
+  J1 -- "CANH" --> RT1
+  J1 -- "CANH" --> U2
+  J1 -- "CANL" --> RT1
+  J1 -- "CANL" --> U2
+  U1 -- "LIN0_TXD" --> U6
+  U1 -- "LIN0_RXD" --> U6
+  U1 -- "LIN0_EN" --> U6
+  J1 -- "LIN_BUS" --> U6
+  U1 -- "SPI1_SCK" --> U3
+  U1 -- "SPI1_SCK" --> U4
+  U1 -- "SPI1_SCK" --> U5
+  U1 -- "SPI1_MOSI" --> U3
+  U1 -- "SPI1_MOSI" --> U4
+  U1 -- "SPI1_MOSI" --> U5
+  U1 -- "SPI1_MISO" --> U3
+  U1 -- "SPI1_MISO" --> U4
+  U1 -- "SPI1_MISO" --> U5
+  U1 -- "DRV_CSn" --> U3
+  U1 -- "FLASH_CSn" --> U4
+  U1 -- "ANGLE_CSn" --> U5
+  U1 -- "PWM_AH" --> U3
+  U1 -- "PWM_AL" --> U3
+  U1 -- "PWM_BH" --> U3
+  U1 -- "PWM_BL" --> U3
+  U1 -- "PWM_CH" --> U3
+  U1 -- "PWM_CL" --> U3
+  U1 -- "DRV_ENABLE" --> U3
+  U1 -- "DRV_nFAULT" --> U3
+  U1 -- "ISENSE_A" --> U3
+  U1 -- "ISENSE_B" --> U3
+  U1 -- "ISENSE_C" --> U3
+  U1 -- "VTEMP" --> J1
+  U1 -- "XTAL_IN" --> Y1
+  U1 -- "XTAL_OUT" --> Y1
+  U1 -- "SWD_CLK" --> J1
+  U1 -- "SWD_DIO" --> J1
+  classDef power fill:#ffd6d6,stroke:#333,stroke-width:1px;
+  classDef reset fill:#ffb3b3,stroke:#333,stroke-width:1px;
+  classDef spi fill:#d6e4ff,stroke:#333,stroke-width:1px;
+  classDef i2c fill:#d6e4ff,stroke:#333,stroke-width:1px;
+  classDef can fill:#d6ffd6,stroke:#333,stroke-width:1px;
+  classDef lin fill:#e6ffd6,stroke:#333,stroke-width:1px;
+  classDef uart fill:#e6ffd6,stroke:#333,stroke-width:1px;
+  classDef pwm fill:#fff2cc,stroke:#333,stroke-width:1px;
+  classDef adc fill:#f0d6ff,stroke:#333,stroke-width:1px;
+  classDef clock fill:#e0e0e0,stroke:#333,stroke-width:1px;
+  classDef debug fill:#e0e0e0,stroke:#333,stroke-width:1px;
+  classDef status fill:#ffe6cc,stroke:#333,stroke-width:1px;
+  classDef other fill:#f5f5f5,stroke:#333,stroke-width:1px;

@@ -1,0 +1,8 @@
+signal_name,bit_size,bit_position,endianness,signal_type,ipdu,direction
+VehicleSpeed,16,0,BIG_ENDIAN,UINT16,ComIPdu_ChassisData,RECEIVE
+BrakePressure,16,16,BIG_ENDIAN,UINT16,ComIPdu_ChassisData,RECEIVE
+SteeringAngle,16,32,BIG_ENDIAN,SINT16,ComIPdu_ChassisData,RECEIVE
+EngineRpm,16,0,BIG_ENDIAN,UINT16,ComIPdu_EngineData,SEND
+CoolantTemp,8,16,BIG_ENDIAN,UINT8,ComIPdu_EngineData,SEND
+OilPressure,8,24,BIG_ENDIAN,UINT8,ComIPdu_EngineData,SEND
+ThrottlePos,8,32,BIG_ENDIAN,UINT8,ComIPdu_EngineData,SEND

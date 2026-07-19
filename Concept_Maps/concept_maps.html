@@ -1,0 +1,735 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Embedded Engineering Concept Maps</title>
+<style>
+  :root {
+    --bg:#0f1419; --panel:#161c24; --panel2:#1b232d; --line:#2a3542;
+    --ink:#e6edf3; --ink-dim:#8b98a8; --ink-faint:#5d6b7c;
+    --accent:#4aa8ff;
+    --c0:#4aa8ff; --c1:#5ad1b0; --c2:#f2b544; --c3:#f2745f; --c4:#b98cf0; --c5:#7fd06a; --c6:#ef6f9e;
+  }
+  * { box-sizing:border-box; }
+  html,body { height:100%; margin:0; }
+  body {
+    background:var(--bg); color:var(--ink);
+    font:14px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+    display:flex; flex-direction:column; overflow:hidden;
+  }
+
+  header { padding:14px 20px 0; border-bottom:1px solid var(--line); background:var(--panel); }
+  h1 { margin:0 0 3px; font-size:17px; font-weight:650; letter-spacing:-.01em; }
+  .sub { color:var(--ink-dim); font-size:12.5px; margin-bottom:12px; }
+
+  .tabs { display:flex; gap:4px; }
+  .tab {
+    padding:9px 16px; border:none; background:none; color:var(--ink-dim);
+    font:inherit; font-size:13px; cursor:pointer; border-bottom:2px solid transparent;
+    border-radius:6px 6px 0 0;
+  }
+  .tab:hover { color:var(--ink); background:var(--panel2); }
+  .tab.active { color:var(--accent); border-bottom-color:var(--accent); font-weight:600; }
+
+  .toolbar {
+    display:flex; align-items:center; gap:10px; padding:9px 20px;
+    border-bottom:1px solid var(--line); background:var(--panel); flex-wrap:wrap;
+  }
+  .toolbar input {
+    background:var(--panel2); border:1px solid var(--line); color:var(--ink);
+    padding:6px 11px; border-radius:6px; font:inherit; font-size:13px; width:230px; outline:none;
+  }
+  .toolbar input:focus { border-color:var(--accent); }
+  .toolbar button {
+    background:var(--panel2); border:1px solid var(--line); color:var(--ink-dim);
+    padding:6px 11px; border-radius:6px; font:inherit; font-size:12.5px; cursor:pointer;
+  }
+  .toolbar button:hover { color:var(--ink); border-color:var(--ink-faint); }
+  .hint { color:var(--ink-faint); font-size:12px; margin-left:auto; }
+
+  main { flex:1; display:flex; min-height:0; }
+  #stage { flex:1; position:relative; overflow:hidden; cursor:grab; }
+  #stage.dragging { cursor:grabbing; }
+  svg { width:100%; height:100%; display:block; }
+
+  .legend {
+    position:absolute; left:14px; bottom:14px; background:rgba(22,28,36,.94);
+    border:1px solid var(--line); border-radius:8px; padding:9px 12px; font-size:11.5px;
+    display:flex; flex-direction:column; gap:5px; pointer-events:none; max-width:210px;
+  }
+  .legend .row { display:flex; align-items:center; gap:7px; color:var(--ink-dim); }
+  .legend .sw { width:11px; height:11px; border-radius:3px; flex:none; }
+
+  /* ---------- graph ---------- */
+  .node rect {
+    fill:var(--panel2); stroke-width:1.5; rx:7;
+    transition:opacity .13s, fill .13s, stroke-width .13s;
+  }
+  .node text { fill:var(--ink); font-size:11.5px; pointer-events:none; }
+  .node { cursor:pointer; }
+  .node:hover rect { fill:#232e3a; }
+  .node.sel rect { stroke-width:2.6; fill:#243140; }
+  .node.dim { opacity:.13; }
+  .node.match rect { stroke:#fff; stroke-width:2.4; }
+
+  .edge {
+    fill:none; stroke:var(--line); stroke-width:1.4;
+    transition:opacity .13s, stroke .13s, stroke-width .13s;
+  }
+  .edge.hot { stroke:var(--accent); stroke-width:2.3; }
+  .edge.dim { opacity:.06; }
+  .elabel {
+    fill:var(--ink-faint); font-size:10px; pointer-events:none;
+    transition:opacity .13s;
+    paint-order:stroke; stroke:var(--bg); stroke-width:3.5px; stroke-linejoin:round;
+  }
+  .elabel.hidden { opacity:0; }
+  .elabel.hot { fill:var(--accent); opacity:1; }
+  .elabel.dim { opacity:0; }
+
+  .coltitle { fill:var(--ink-faint); font-size:11px; font-weight:600; letter-spacing:.09em; }
+
+  /* ---------- side panel ---------- */
+  aside {
+    width:330px; flex:none; border-left:1px solid var(--line); background:var(--panel);
+    padding:18px; overflow-y:auto;
+  }
+  aside h2 { margin:0 0 4px; font-size:16px; font-weight:650; }
+  .tagline { display:inline-block; font-size:10.5px; text-transform:uppercase; letter-spacing:.07em;
+             padding:2px 8px; border-radius:99px; margin-bottom:12px; font-weight:600; }
+  aside p { margin:0 0 14px; font-size:13px; color:var(--ink); line-height:1.6; }
+  aside h3 {
+    margin:16px 0 7px; font-size:10.5px; text-transform:uppercase; letter-spacing:.09em;
+    color:var(--ink-faint); font-weight:650;
+  }
+  .ref { font-family:ui-monospace,SFMono-Regular,Consolas,monospace; font-size:11.5px;
+         color:var(--ink-dim); background:var(--panel2); padding:5px 8px; border-radius:5px;
+         margin-bottom:5px; word-break:break-all; }
+  .link { font-size:12.5px; color:var(--ink-dim); padding:5px 0; border-bottom:1px solid var(--line);
+          cursor:pointer; display:flex; gap:7px; align-items:baseline; }
+  .link:last-child { border-bottom:none; }
+  .link:hover { color:var(--accent); }
+  .link .rel { color:var(--ink-faint); font-size:11px; font-style:italic; flex:none; }
+  .empty { color:var(--ink-faint); font-size:13px; line-height:1.65; }
+  .empty strong { color:var(--ink-dim); font-weight:600; }
+</style>
+</head>
+<body>
+
+<header>
+  <h1>Embedded Engineering Concept Maps</h1>
+  <div class="sub">How the ideas in your AUTOSAR and Embedded C workspaces connect. Click a concept to see what it means, where it's covered, and what it depends on.</div>
+  <div class="tabs">
+    <button class="tab active" data-map="autosar">AUTOSAR</button>
+    <button class="tab" data-map="embc">Embedded C</button>
+    <button class="tab" data-map="bridge">How They Connect</button>
+  </div>
+</header>
+
+<div class="toolbar">
+  <input id="search" type="search" placeholder="Search concepts…" autocomplete="off">
+  <button id="reset">Reset view</button>
+  <button id="clear">Clear selection</button>
+  <span class="hint">Click a node to inspect · hover to trace links · scroll to zoom · drag to pan</span>
+</div>
+
+<main>
+  <div id="stage">
+    <svg id="svg"><g id="viewport"></g></svg>
+    <div class="legend" id="legend"></div>
+  </div>
+  <aside id="panel"></aside>
+</main>
+
+<script>
+/* =====================================================================
+   DATA
+   Each map: columns (left→right = foundational→applied) and edges.
+   node: id, label, def (plain-language definition), refs (workspace files)
+   edge: [from, to, relation]
+   ===================================================================== */
+
+const MAPS = {
+
+/* ------------------------------------------------------------------ */
+autosar: {
+  title: "AUTOSAR",
+  columns: [
+    { title:"FOUNDATIONS", color:"var(--c0)", nodes:[
+      {id:"why", label:"Why AUTOSAR", def:"Standardises automotive software architecture so application code is independent of hardware and supplier. Slogan: cooperate on standards, compete on implementation.", refs:["AUTOSAR/01_classic_platform/01_intro_and_layers.md"]},
+      {id:"platforms", label:"Three Platforms", def:"Classic (deeply embedded, real-time), Adaptive (POSIX/C++, high performance), Foundation (shared specs keeping the two interoperable).", refs:["AUTOSAR/01_classic_platform/01_intro_and_layers.md","AUTOSAR/02_adaptive_platform/01_intro.md"]},
+      {id:"vfb", label:"Virtual Function Bus", def:"The logical bus where SWC ports connect at design time, without knowing whether the partner is on the same ECU or across the network.", refs:["AUTOSAR/01_classic_platform/03_rte_and_swc.md"]},
+      {id:"method", label:"Methodology", def:"The standard workflow: define SWCs → define system → map to ECUs → ECU extract → configure BSW → generate RTE → compile.", refs:["AUTOSAR/03_methodology_tools/01_methodology.md"]},
+      {id:"arxml", label:"ARXML", def:"The single XML exchange format describing everything: components, system, ECU configuration, BSW parameters, and Adaptive manifests.", refs:["AUTOSAR/03_methodology_tools/02_arxml.md"]}
+    ]},
+    { title:"APPLICATION", color:"var(--c1)", nodes:[
+      {id:"swc", label:"Software Components", def:"The unit of application functionality. Hardware-independent, communicates only through ports.", refs:["AUTOSAR/01_classic_platform/03_rte_and_swc.md"]},
+      {id:"ports", label:"Ports & Interfaces", def:"Interaction points. Sender-Receiver = data (like a signal); Client-Server = operations (like an RPC).", refs:["AUTOSAR/01_classic_platform/03_rte_and_swc.md"]},
+      {id:"runnable", label:"Runnables", def:"C functions inside an SWC that the RTE calls, triggered by RTE events (timing, data received, operation invoked, mode switch).", refs:["AUTOSAR/01_classic_platform/03_rte_and_swc.md"]},
+      {id:"rte", label:"RTE", def:"Generated glue code that realises the VFB for one ECU. Routes data, dispatches calls, triggers runnables, and provides the OS task bodies.", refs:["AUTOSAR/01_classic_platform/03_rte_and_swc.md"]}
+    ]},
+    { title:"BSW STRUCTURE", color:"var(--c2)", nodes:[
+      {id:"bsw", label:"Basic Software", def:"Everything below the RTE. Three horizontal layers plus one vertical (CDD).", refs:["AUTOSAR/01_classic_platform/02_bsw_layers.md"]},
+      {id:"services", label:"Services Layer", def:"Top of the BSW: OS, communication, diagnostics, memory, and system services.", refs:["AUTOSAR/01_classic_platform/02_bsw_layers.md"]},
+      {id:"ecuabs", label:"ECU Abstraction", def:"Middle layer. Gives a uniform API regardless of whether a device is on-chip or external.", refs:["AUTOSAR/01_classic_platform/02_bsw_layers.md"]},
+      {id:"mcal", label:"MCAL", def:"Microcontroller Abstraction Layer — the ONLY hardware-dependent layer. Supplied by the silicon vendor.", refs:["AUTOSAR/01_classic_platform/02_bsw_layers.md"]},
+      {id:"cdd", label:"Complex Device Driver", def:"Vertical module allowed to bypass layering for hard timing or non-standard hardware. Breaks portability — use sparingly.", refs:["AUTOSAR/01_classic_platform/01_intro_and_layers.md"]}
+    ]},
+    { title:"STACKS", color:"var(--c3)", nodes:[
+      {id:"comstack", label:"Communication Stack", def:"Moves signals and PDUs on and off the network. The pattern service → interface → driver repeats for every bus.", refs:["AUTOSAR/01_classic_platform/04_com_stack.md"]},
+      {id:"memstack", label:"Memory Stack", def:"Block-oriented non-volatile storage, abstracted so applications never know whether data sits in Flash or EEPROM.", refs:["AUTOSAR/01_classic_platform/02_bsw_layers.md"]},
+      {id:"diagstack", label:"Diagnostics", def:"UDS services and fault memory — how a workshop tester talks to the ECU.", refs:["AUTOSAR/01_classic_platform/02_bsw_layers.md"]},
+      {id:"sysserv", label:"System Services", def:"Bring-up, mode arbitration, network wake/sleep, and supervision.", refs:["AUTOSAR/01_classic_platform/02_bsw_layers.md"]},
+      {id:"os", label:"AUTOSAR OS", def:"OSEK-derived, statically configured RTOS. Fixed-priority tasks, plus timing/memory protection added for safety.", refs:["AUTOSAR/01_classic_platform/05_os_and_timing.md"]}
+    ]},
+    { title:"MODULES", color:"var(--c4)", nodes:[
+      {id:"com", label:"Com", def:"Packs application signals into I-PDUs and unpacks them on receive. Handles timeouts and invalidation.", refs:["AUTOSAR/01_classic_platform/04_com_stack.md"]},
+      {id:"pdur", label:"PduR", def:"PDU Router. Routes PDUs between the interaction layer, transport protocols, and bus interfaces — and gateways between buses.", refs:["AUTOSAR/01_classic_platform/04_com_stack.md"]},
+      {id:"canif", label:"CanIf / SoAd", def:"Bus interface layer. Maps PDUs to hardware mailboxes (CAN) or sockets (Ethernet).", refs:["AUTOSAR/01_classic_platform/04_com_stack.md"]},
+      {id:"candrv", label:"Can / Eth Driver", def:"MCAL drivers that write frames to the controller and raise RX/TX interrupts.", refs:["AUTOSAR/01_classic_platform/04_com_stack.md"]},
+      {id:"cantp", label:"CanTp", def:"Transport protocol. Segments and reassembles messages larger than one frame using First/Consecutive/Flow-Control frames.", refs:["AUTOSAR/01_classic_platform/04_com_stack.md"]},
+      {id:"nvm", label:"NvM", def:"NVRAM Manager. Block API with redundancy, CRC, and defaults, sitting on MemIf → Fee/Ea → Fls/Eep.", refs:["AUTOSAR/01_classic_platform/02_bsw_layers.md"]},
+      {id:"dcmdem", label:"Dcm / Dem", def:"Dcm handles UDS diagnostic requests; Dem stores production faults as DTCs. (Det is development-time errors — don't confuse them.)", refs:["AUTOSAR/01_classic_platform/02_bsw_layers.md"]},
+      {id:"ecum", label:"EcuM / BswM", def:"EcuM brings the ECU up and down. BswM is a rule engine arbitrating modes and driving other BSW modules.", refs:["AUTOSAR/01_classic_platform/02_bsw_layers.md"]},
+      {id:"comm", label:"ComM / Nm", def:"Manage who may communicate and coordinate bus wake/sleep so the vehicle powers down cleanly.", refs:["AUTOSAR/01_classic_platform/04_com_stack.md"]},
+      {id:"wdgm", label:"WdgM", def:"Watchdog Manager. Alive, deadline, and logical (program-flow) supervision; escalates to reset.", refs:["AUTOSAR/01_classic_platform/02_bsw_layers.md"]},
+      {id:"tasks", label:"Tasks, ISRs, Alarms", def:"OS objects. A hardware timer drives a counter; an alarm or schedule table activates a task; the RTE task body calls your runnable.", refs:["AUTOSAR/01_classic_platform/05_os_and_timing.md"]}
+    ]},
+    { title:"ADAPTIVE", color:"var(--c5)", nodes:[
+      {id:"ap", label:"Adaptive Platform", def:"POSIX-based, C++, service-oriented platform for high-performance ECUs — ADAS, domain and zonal controllers.", refs:["AUTOSAR/02_adaptive_platform/01_intro.md"]},
+      {id:"clusters", label:"Functional Clusters", def:"The ara:: services: Execution Mgmt, State Mgmt, Communication, Persistency, Diagnostics, PHM, Crypto, Log.", refs:["AUTOSAR/02_adaptive_platform/02_functional_clusters.md"]},
+      {id:"aracom", label:"ara::com", def:"Binding-independent service-oriented API. Services expose methods, events, and fields via proxies and skeletons.", refs:["AUTOSAR/02_adaptive_platform/03_communication_ara_com.md"]},
+      {id:"someip", label:"SOME/IP", def:"The mainstream binding over Automotive Ethernet, with SOME/IP-SD for runtime service discovery. Used by BOTH platforms — the real bridge between them.", refs:["AUTOSAR/02_adaptive_platform/03_communication_ara_com.md"]},
+      {id:"manifest", label:"Manifests", def:"ARXML deployment artifacts. Change where a service lives or which binding it uses without touching source code.", refs:["AUTOSAR/02_adaptive_platform/03_communication_ara_com.md"]},
+      {id:"ucm", label:"UCM (OTA)", def:"Update & Configuration Management — installs, updates, and removes software packages over the air.", refs:["AUTOSAR/02_adaptive_platform/02_functional_clusters.md"]}
+    ]},
+    { title:"SAFETY & SECURITY", color:"var(--c6)", nodes:[
+      {id:"iso", label:"ISO 26262 / ASIL", def:"Functional safety standard. ASIL A–D derived from Severity × Exposure × Controllability; D is most stringent.", refs:["AUTOSAR/01_classic_platform/06_safety_security.md"]},
+      {id:"e2e", label:"E2E Protection", def:"Protects safety data in transit against corruption, loss, delay, masquerading, and repetition — via CRC, sequence counter, and Data ID.", refs:["AUTOSAR/01_classic_platform/06_safety_security.md"]},
+      {id:"secoc", label:"SecOC", def:"Secure Onboard Communication. Adds a MAC plus a freshness value so receivers can reject forged or replayed messages.", refs:["AUTOSAR/01_classic_platform/06_safety_security.md"]},
+      {id:"crypto", label:"Crypto Stack", def:"Csm → CryIf → Crypto driver (often HSM-backed). Hashing, MAC, signatures, encryption, key management.", refs:["AUTOSAR/01_classic_platform/06_safety_security.md"]},
+      {id:"partition", label:"Memory Partitioning", def:"OS-Applications plus the MPU isolate software of different ASIL — giving freedom from interference.", refs:["AUTOSAR/01_classic_platform/06_safety_security.md"]}
+    ]}
+  ],
+  edges: [
+    ["why","platforms","leads to"], ["why","vfb","motivates"],
+    ["vfb","rte","realised by"], ["platforms","ap","includes"],
+    ["method","arxml","expressed in"], ["method","rte","drives generation of"],
+    ["arxml","bsw","configures"], ["arxml","manifest","also describes"],
+    ["swc","ports","expose"], ["swc","runnable","contain"],
+    ["ports","rte","connected by"], ["runnable","rte","triggered by"],
+    ["rte","bsw","calls services in"], ["rte","tasks","runnables mapped to"],
+    ["bsw","services","layer"], ["bsw","ecuabs","layer"], ["bsw","mcal","layer"], ["bsw","cdd","spans"],
+    ["services","comstack","contains"], ["services","memstack","contains"],
+    ["services","diagstack","contains"], ["services","sysserv","contains"], ["services","os","contains"],
+    ["comstack","com","top module"], ["com","pdur","hands PDU to"],
+    ["pdur","canif","routes to"], ["canif","candrv","calls"],
+    ["pdur","cantp","segments via"], ["mcal","candrv","provides"],
+    ["ecuabs","canif","lives in"],
+    ["memstack","nvm","top module"], ["nvm","mcal","stores via Fee/Ea →"],
+    ["diagstack","dcmdem","modules"],
+    ["sysserv","ecum","module"], ["sysserv","comm","module"], ["sysserv","wdgm","module"],
+    ["os","tasks","schedules"],
+    ["ap","clusters","organised as"], ["clusters","aracom","includes"],
+    ["aracom","someip","bound by"], ["clusters","ucm","includes"],
+    ["ap","manifest","deployed via"],
+    ["someip","canif","reaches Classic via SoAd"],
+    ["iso","partition","requires"], ["iso","e2e","motivates"], ["iso","wdgm","motivates"],
+    ["e2e","com","protects PDUs of"], ["secoc","pdur","inserted near"],
+    ["crypto","secoc","provides MAC to"], ["partition","os","enforced by"]
+  ]
+},
+
+/* ------------------------------------------------------------------ */
+embc: {
+  title: "Embedded C",
+  columns: [
+    { title:"MACHINE MODEL", color:"var(--c0)", nodes:[
+      {id:"types", label:"Fixed-width Types", def:"int has only a minimum width and varies by target. Use uint8_t/int32_t etc. so sizes are exact everywhere.", refs:["Embedded_C/01_core_language/01_types_and_memory_layout.md"]},
+      {id:"promo", label:"Integer Promotion", def:"Operands narrower than int are promoted to int before arithmetic. This is why uint8_t 200+100 compares as 300, and why ~x on a small type sets the upper bits.", refs:["Embedded_C/01_core_language/01_types_and_memory_layout.md"]},
+      {id:"layout", label:"Memory Layout", def:".text and .rodata in Flash; .data costs Flash AND RAM; .bss is RAM only; stack grows down toward your globals.", refs:["Embedded_C/01_core_language/01_types_and_memory_layout.md"]},
+      {id:"align", label:"Alignment", def:"32-bit MCUs need naturally aligned access. Misaligned reads are a hard fault on Cortex-M0 — which is why structs contain padding.", refs:["Embedded_C/01_core_language/01_types_and_memory_layout.md"]},
+      {id:"endian", label:"Endianness", def:"Byte order within a multi-byte value. Matters whenever bytes cross a boundary: a CAN frame, a file, an EEPROM image.", refs:["Embedded_C/01_core_language/01_types_and_memory_layout.md"]}
+    ]},
+    { title:"LANGUAGE TOOLS", color:"var(--c1)", nodes:[
+      {id:"pointers", label:"Pointers", def:"Arithmetic scales by the pointed-to type. The right-left rule decodes declarations; const binds to what is immediately left of it.", refs:["Embedded_C/01_core_language/02_pointers.md"]},
+      {id:"arrays", label:"Arrays & Decay", def:"An array decays to a pointer, so a function can never compute its length. Always pass the size explicitly.", refs:["Embedded_C/01_core_language/02_pointers.md"]},
+      {id:"fnptr", label:"Function Pointers", def:"The basis of dispatch tables, driver interfaces, state machines, and the interrupt vector table. Declare tables const so they live in Flash.", refs:["Embedded_C/01_core_language/02_pointers.md"]},
+      {id:"structs", label:"Structs & Padding", def:"The compiler pads members to their natural alignment. Ordering members largest-to-smallest can shrink a struct by a third.", refs:["Embedded_C/01_core_language/04_structs_unions_bitfields.md"]},
+      {id:"unions", label:"Unions", def:"All members share storage. Legal for type punning in C, and for tagged variant messages — but you must carry a tag saying which member is valid.", refs:["Embedded_C/01_core_language/04_structs_unions_bitfields.md"]},
+      {id:"bitfields", label:"Bitfields", def:"Bit allocation order and straddling are implementation-defined, so two compilers can lay the same declaration out differently. Never map them to hardware.", refs:["Embedded_C/01_core_language/04_structs_unions_bitfields.md"]},
+      {id:"storage", label:"Storage & Qualifiers", def:"static has two unrelated meanings (linkage vs lifetime). const moves data to Flash. volatile stops the compiler optimising accesses away.", refs:["Embedded_C/01_core_language/03_storage_classes_qualifiers.md"]},
+      {id:"bitops", label:"Bit Manipulation", def:"Set, clear, toggle, test, and the safe field read-modify-write. The trailing mask guards against an oversized value corrupting neighbours.", refs:["Embedded_C/01_core_language/05_bit_manipulation.md"]}
+    ]},
+    { title:"CORRECTNESS", color:"var(--c2)", nodes:[
+      {id:"ub", label:"Undefined Behavior", def:"The optimiser assumes UB never happens and deletes code accordingly. This is why 'works at -O0, fails at -O2' is the classic UB signature.", refs:["Embedded_C/01_core_language/06_undefined_behavior.md"]},
+      {id:"alias", label:"Strict Aliasing", def:"Accessing an object through an incompatible pointer type is UB. Use memcpy (or a union) to type-pun safely.", refs:["Embedded_C/01_core_language/02_pointers.md"]},
+      {id:"overflow", label:"Signed vs Unsigned Overflow", def:"Unsigned wraps predictably; signed overflow is UB. Hence: unsigned for anything that counts or wraps.", refs:["Embedded_C/01_core_language/06_undefined_behavior.md"]},
+      {id:"wrap", label:"Wrap-safe Arithmetic", def:"Compare elapsed time as (uint32_t)(now - start) >= timeout. The naive now >= start + timeout breaks at the tick wrap.", refs:["Embedded_C/01_core_language/06_undefined_behavior.md"]},
+      {id:"warn", label:"Warnings & Sanitizers", def:"-Wall -Wextra -Wconversion -Werror, plus -fsanitize=undefined,address on host builds. The cheapest defect-finding you will ever do.", refs:["Embedded_C/01_core_language/06_undefined_behavior.md"]}
+    ]},
+    { title:"BARE METAL", color:"var(--c3)", nodes:[
+      {id:"mmio", label:"Memory-mapped I/O", def:"Peripherals appear as addresses. Use a CMSIS-style volatile struct overlay, and declare reserved gaps so offsets stay correct.", refs:["Embedded_C/02_bare_metal/01_memory_mapped_io.md"]},
+      {id:"volatile", label:"volatile", def:"Tells the compiler an object may change externally: don't cache, reorder, or elide accesses. Required for registers and ISR-shared data.", refs:["Embedded_C/02_bare_metal/02_volatile_and_atomicity.md"]},
+      {id:"atomic", label:"Atomicity & Races", def:"volatile is NOT atomicity. count++ is load-modify-store; an ISR firing in between silently loses its update.", refs:["Embedded_C/02_bare_metal/02_volatile_and_atomicity.md"]},
+      {id:"critical", label:"Critical Sections", def:"Save and restore PRIMASK rather than blindly re-enabling — otherwise a nested section re-enables interrupts too early. Keep it a few instructions long.", refs:["Embedded_C/02_bare_metal/02_volatile_and_atomicity.md"]},
+      {id:"barrier", label:"Memory Barriers", def:"DMB orders accesses, DSB waits for completion, ISB flushes the pipeline. Publish data before the flag or index that exposes it.", refs:["Embedded_C/02_bare_metal/02_volatile_and_atomicity.md"]},
+      {id:"isr", label:"Interrupts & ISRs", def:"Keep them short, clear the flag correctly, no blocking, no printf, no malloc. Do the real work in the main loop.", refs:["Embedded_C/02_bare_metal/03_interrupts.md"]},
+      {id:"ring", label:"SPSC Ring Buffer", def:"The ISR↔main workhorse. One writer per index means no locking is needed; a power-of-two size makes the wrap a cheap mask.", refs:["Embedded_C/02_bare_metal/05_no_malloc_patterns.md"]},
+      {id:"startup", label:"Startup & Linker", def:"Reset handler copies .data from Flash to RAM and zeroes .bss, then calls main(). Globals are not magically initialised — that loop does it.", refs:["Embedded_C/02_bare_metal/04_startup_and_linker.md"]},
+      {id:"stack", label:"Stack Management", def:"Nothing stops the stack running into your globals. Paint it, measure the high-water mark, or put an MPU guard below it.", refs:["Embedded_C/02_bare_metal/04_startup_and_linker.md"]},
+      {id:"nomalloc", label:"Static Allocation", def:"No malloc: fixed-size pools, caller-provides-storage, opaque handles over static arrays. Worst-case RAM becomes a compile-time fact.", refs:["Embedded_C/02_bare_metal/05_no_malloc_patterns.md"]}
+    ]},
+    { title:"SAFETY DISCIPLINE", color:"var(--c4)", nodes:[
+      {id:"misra", label:"MISRA C", def:"Restricts C to a safer subset by banning undefined, unspecified, and error-prone constructs. Current edition MISRA C:2025; C:2023 and C:2012 still widely cited.", refs:["Embedded_C/03_misra_safety/01_misra_overview.md"]},
+      {id:"ett", label:"Essential Type Model", def:"MISRA's overlay on C's implicit conversions. Practical effect: be explicit — compare against zero, cast deliberately, never mix signedness.", refs:["Embedded_C/03_misra_safety/01_misra_overview.md"]},
+      {id:"defensive", label:"Defensive Coding", def:"Validate at the boundary, make errors impossible to ignore, and treat the 'impossible' default case as a corruption detector.", refs:["Embedded_C/03_misra_safety/03_defensive_coding.md"]},
+      {id:"bounded", label:"Bounded Loops", def:"Every loop needs a provable upper bound. An unbounded wait on a hardware flag is a hang, not an error.", refs:["Embedded_C/03_misra_safety/03_defensive_coding.md"]},
+      {id:"safestate", label:"Safe State", def:"Every module needs a documented safe condition. On a fault: make the physical system safe FIRST, then log and decide on recovery.", refs:["Embedded_C/03_misra_safety/03_defensive_coding.md"]},
+      {id:"wdt", label:"Watchdog Discipline", def:"The watchdog must prove the whole system is alive. Every critical task checks in; a supervisor pets only when all have reported.", refs:["Embedded_C/03_misra_safety/03_defensive_coding.md"]}
+    ]},
+    { title:"PRACTICE", color:"var(--c5)", nodes:[
+      {id:"debug", label:"Fault Triage", def:"Recover the stacked PC, decode CFSR, and turn the address into a line with addr2line. NOCP means the FPU wasn't enabled; PRECISERR means BFAR is valid.", refs:["Embedded_C/04_debug_optimize/01_debugging.md"]},
+      {id:"heisen", label:"Heisenbugs", def:"A bug that vanishes when you add a printf is a timing or memory-corruption bug. Don't chase it with more prints — use a watchpoint or a RAM trace buffer.", refs:["Embedded_C/04_debug_optimize/01_debugging.md"]},
+      {id:"hosttest", label:"Host Testing", def:"Separate logic from hardware so it compiles and runs on your PC under sanitizers. Bugs found on a PC cost minutes; on target, hours.", refs:["Embedded_C/04_debug_optimize/01_debugging.md"]},
+      {id:"opt", label:"Optimization", def:"Measure first, optimise the one dominant cost, re-measure. Optimisation doesn't create bugs — it reveals latent ones.", refs:["Embedded_C/04_debug_optimize/02_optimization_and_size.md"]},
+      {id:"size", label:"Size & Power", def:"gc-sections, avoid printf, const your tables. For power: sleep aggressively — it is by far the biggest lever.", refs:["Embedded_C/04_debug_optimize/02_optimization_and_size.md"]}
+    ]}
+  ],
+  edges: [
+    ["types","promo","promotion applies to"], ["promo","ub","surprises cause"],
+    ["types","layout","determine size of"], ["layout","startup","initialised by"],
+    ["layout","size","dominates"], ["align","structs","forces padding in"],
+    ["align","ub","misalignment causes"], ["endian","structs","why not memcpy a struct"],
+    ["pointers","arrays","decay into"], ["pointers","fnptr","special case"],
+    ["pointers","mmio","registers accessed via"], ["pointers","alias","misuse causes"],
+    ["fnptr","isr","vector table is a table of"],
+    ["structs","bitfields","may contain"], ["structs","unions","paired with"],
+    ["bitfields","mmio","avoid for"], ["bitops","mmio","how you drive"],
+    ["storage","volatile","includes"], ["storage","layout","controls placement in"],
+    ["ub","warn","found by"], ["alias","ub","is a form of"],
+    ["overflow","ub","signed case is"], ["overflow","wrap","motivates"],
+    ["wrap","bounded","used in timeouts for"],
+    ["mmio","volatile","requires"], ["volatile","atomic","is NOT"],
+    ["atomic","critical","fixed by"], ["atomic","barrier","needs"],
+    ["atomic","ring","designed away by"], ["isr","atomic","creates"],
+    ["isr","critical","protected by"], ["isr","ring","publishes through"],
+    ["startup","stack","sets up"], ["stack","nomalloc","bounded alongside"],
+    ["nomalloc","ring","implemented as"],
+    ["misra","ett","core idea"], ["misra","ub","exists to eliminate"],
+    ["misra","nomalloc","Rule 21.3 mandates"], ["misra","defensive","paired with"],
+    ["defensive","bounded","requires"], ["defensive","safestate","targets"],
+    ["defensive","wdt","includes"],
+    ["debug","heisen","hardest case"], ["heisen","atomic","usual cause"],
+    ["heisen","stack","or overflow of"], ["heisen","volatile","or a missing"],
+    ["opt","ub","reveals"], ["opt","volatile","breaks code lacking"],
+    ["hosttest","warn","runs under"], ["hosttest","debug","reduces need for"]
+  ]
+},
+
+/* ------------------------------------------------------------------ */
+bridge: {
+  title: "How They Connect",
+  showEdgeLabels: true,
+  colGap: 470,
+  columns: [
+    { title:"EMBEDDED C CONCEPT", color:"var(--c1)", nodes:[
+      {id:"b_vol", label:"volatile + memory-mapped I/O", def:"Declaring registers volatile and driving them with masks and shifts.", refs:["Embedded_C/02_bare_metal/01_memory_mapped_io.md"]},
+      {id:"b_types", label:"Fixed-width types", def:"uint8_t / int32_t so data sizes are exact and portable across targets.", refs:["Embedded_C/01_core_language/01_types_and_memory_layout.md"]},
+      {id:"b_static", label:"Static allocation, no malloc", def:"Fixed pools and caller-provided storage; worst-case RAM known at build time.", refs:["Embedded_C/02_bare_metal/05_no_malloc_patterns.md"]},
+      {id:"b_isr", label:"ISR discipline + ring buffers", def:"Short ISRs, deferred work, lock-free single-producer/single-consumer queues.", refs:["Embedded_C/02_bare_metal/03_interrupts.md"]},
+      {id:"b_pack", label:"Struct packing & endianness", def:"Explicit shift-based serialization instead of memcpy-ing a struct onto a wire.", refs:["Embedded_C/01_core_language/04_structs_unions_bitfields.md"]},
+      {id:"b_redund", label:"Redundancy: CRC & complement", def:"Storing a value with its inverse, or CRC-checking a block, to detect silent corruption.", refs:["Embedded_C/03_misra_safety/03_defensive_coding.md"]},
+      {id:"b_wdt", label:"Watchdog check-in scheme", def:"Every critical task reports in; the supervisor pets only when all have.", refs:["Embedded_C/03_misra_safety/03_defensive_coding.md"]},
+      {id:"b_fnptr", label:"Function pointer tables", def:"const arrays of function pointers for constant-time dispatch.", refs:["Embedded_C/01_core_language/02_pointers.md"]},
+      {id:"b_bounded", label:"Bounded loops & timing", def:"Every loop provably terminates; no unbounded wait on hardware.", refs:["Embedded_C/03_misra_safety/03_defensive_coding.md"]},
+      {id:"b_misra", label:"MISRA C", def:"A restricted, analysable C subset with formal deviation records.", refs:["Embedded_C/03_misra_safety/01_misra_overview.md"]},
+      {id:"b_startup", label:"Startup & linker script", def:"Reset handler copies .data, zeroes .bss, then calls main(); sections placed by the linker.", refs:["Embedded_C/02_bare_metal/04_startup_and_linker.md"]},
+      {id:"b_critical", label:"Critical sections", def:"Briefly masking interrupts, with save/restore so nesting stays correct.", refs:["Embedded_C/02_bare_metal/02_volatile_and_atomicity.md"]},
+      {id:"b_partition", label:"MPU & stack protection", def:"Guard regions and memory protection so a fault is caught, not silently propagated.", refs:["Embedded_C/02_bare_metal/04_startup_and_linker.md"]},
+      {id:"b_cpp", label:"Modern C++ / memory safety", def:"Value-based error handling, RAII, and the industry shift toward memory-safe languages.", refs:["Embedded_C/00_roadmap/ROADMAP.md"]}
+    ]},
+    { title:"AUTOSAR COUNTERPART", color:"var(--c3)", nodes:[
+      {id:"a_mcal", label:"MCAL drivers", def:"The only hardware-dependent BSW layer — literally the register-level C you write, supplied per silicon family.", refs:["AUTOSAR/01_classic_platform/02_bsw_layers.md"]},
+      {id:"a_stdtypes", label:"Platform types & ARXML data types", def:"AUTOSAR standardises its own base types precisely because plain C types vary by target.", refs:["AUTOSAR/03_methodology_tools/02_arxml.md"]},
+      {id:"a_staticcfg", label:"Classic static configuration", def:"Every task, PDU, port and buffer is fixed at build time — the architectural expression of 'no dynamic allocation'.", refs:["AUTOSAR/01_classic_platform/01_intro_and_layers.md"]},
+      {id:"a_comstack", label:"COM stack RX/TX path", def:"CanIf and the drivers are interrupt-driven; PDUs are buffered between ISR context and task context.", refs:["AUTOSAR/01_classic_platform/04_com_stack.md"]},
+      {id:"a_pdu", label:"Signal → I-PDU packing", def:"Com packs application signals into PDU payloads — the same serialization problem, standardised and generated.", refs:["AUTOSAR/01_classic_platform/04_com_stack.md"]},
+      {id:"a_e2e", label:"E2E Protection", def:"CRC + sequence counter + Data ID over safety-relevant data, so a black channel can be trusted.", refs:["AUTOSAR/01_classic_platform/06_safety_security.md"]},
+      {id:"a_wdgm", label:"WdgM alive supervision", def:"Checkpoints and supervised entities; the watchdog is fed only when supervision passes.", refs:["AUTOSAR/01_classic_platform/02_bsw_layers.md"]},
+      {id:"a_rte", label:"RTE dispatch & vector table", def:"Generated RTE routes calls and triggers runnables; the OS vector table dispatches interrupts.", refs:["AUTOSAR/01_classic_platform/03_rte_and_swc.md"]},
+      {id:"a_timing", label:"OS timing protection & WCET", def:"Execution-time and inter-arrival budgets; a task overrunning its budget is caught.", refs:["AUTOSAR/01_classic_platform/05_os_and_timing.md"]},
+      {id:"a_iso", label:"ISO 26262 coding requirements", def:"The safety standard that makes a restricted language subset mandatory rather than optional.", refs:["AUTOSAR/01_classic_platform/06_safety_security.md"]},
+      {id:"a_ecum", label:"EcuM startup sequence", def:"ECU State Manager brings the ECU up: init BSW, run, sleep, shutdown — layered on top of the C startup.", refs:["AUTOSAR/01_classic_platform/02_bsw_layers.md"]},
+      {id:"a_osres", label:"OS resources & PCP", def:"AUTOSAR OS resources use the Priority Ceiling Protocol — the standardised form of a critical section.", refs:["AUTOSAR/01_classic_platform/05_os_and_timing.md"]},
+      {id:"a_partition", label:"Memory partitioning", def:"OS-Applications plus MPU give freedom from interference between different ASIL software.", refs:["AUTOSAR/01_classic_platform/06_safety_security.md"]},
+      {id:"a_ap", label:"Adaptive Platform", def:"C++ and (from R25-11) Rust on POSIX — where modern language safety features actually land in automotive.", refs:["AUTOSAR/02_adaptive_platform/01_intro.md"]}
+    ]}
+  ],
+  edges: [
+    ["b_vol","a_mcal","is what MCAL code IS"],
+    ["b_types","a_stdtypes","standardised as"],
+    ["b_static","a_staticcfg","scaled to architecture"],
+    ["b_isr","a_comstack","implements"],
+    ["b_pack","a_pdu","generated version of"],
+    ["b_redund","a_e2e","formalised as"],
+    ["b_wdt","a_wdgm","standardised as"],
+    ["b_fnptr","a_rte","mechanism behind"],
+    ["b_bounded","a_timing","enforced by"],
+    ["b_misra","a_iso","required by"],
+    ["b_startup","a_ecum","runs before"],
+    ["b_critical","a_osres","standardised as"],
+    ["b_partition","a_partition","building block of"],
+    ["b_cpp","a_ap","language basis of"]
+  ]
+}
+
+};
+
+/* =====================================================================
+   RENDERING
+   ===================================================================== */
+const SVG_NS = "http://www.w3.org/2000/svg";
+const NODE_W = 176, COL_GAP = 262, PAD_X = 90, PAD_Y = 70, V_GAP = 20;
+const LINE_H = 14, BOX_PAD_Y = 11;
+
+let current = "autosar";
+let selected = null;
+let layout = { nodes:{}, edges:[] };
+let view = { x:0, y:0, k:1 };
+
+const svg = document.getElementById("svg");
+const viewport = document.getElementById("viewport");
+const panel = document.getElementById("panel");
+const legend = document.getElementById("legend");
+const stage = document.getElementById("stage");
+
+function el(tag, attrs) {
+  const n = document.createElementNS(SVG_NS, tag);
+  for (const k in attrs) n.setAttribute(k, attrs[k]);
+  return n;
+}
+
+/* naive but effective word wrap for short labels */
+function wrap(text, maxChars) {
+  const words = text.split(" ");
+  const lines = []; let line = "";
+  for (const w of words) {
+    const test = line ? line + " " + w : w;
+    if (test.length > maxChars && line) { lines.push(line); line = w; }
+    else line = test;
+  }
+  if (line) lines.push(line);
+  return lines;
+}
+
+function buildLayout(map) {
+  const nodes = {}, order = [];
+  const colGap = map.colGap || COL_GAP;
+  let maxH = 0;
+
+  // measure
+  map.columns.forEach((col, ci) => {
+    let colH = 0;
+    col.nodes.forEach(n => {
+      const lines = wrap(n.label, 23);
+      const h = lines.length * LINE_H + BOX_PAD_Y * 2;
+      nodes[n.id] = { ...n, ci, color: col.color, lines, w: NODE_W, h };
+      order.push(n.id);
+      colH += h + V_GAP;
+    });
+    maxH = Math.max(maxH, colH - V_GAP);
+  });
+
+  // place
+  map.columns.forEach((col, ci) => {
+    const colH = col.nodes.reduce((s, n) => s + nodes[n.id].h + V_GAP, 0) - V_GAP;
+    let y = PAD_Y + (maxH - colH) / 2;
+    col.nodes.forEach(n => {
+      const nd = nodes[n.id];
+      nd.x = PAD_X + ci * colGap;
+      nd.y = y;
+      y += nd.h + V_GAP;
+    });
+  });
+
+  const edges = map.edges
+    .filter(e => nodes[e[0]] && nodes[e[1]])
+    .map(e => ({ from:e[0], to:e[1], rel:e[2] }));
+
+  return { nodes, order, edges, columns: map.columns, colGap,
+           width: PAD_X * 2 + (map.columns.length - 1) * colGap + NODE_W,
+           height: maxH + PAD_Y * 2, showEdgeLabels: !!map.showEdgeLabels };
+}
+
+/* Returns the path plus its analytic midpoint (cubic Bezier at t=0.5:
+   (P0 + 3*P1 + 3*P2 + P3) / 8). Computing this directly rather than calling
+   getPointAtLength keeps label placement deterministic and testable. */
+function edgeGeom(a, b) {
+  let x1, y1, x2, y2, c1x, c1y, c2x, c2y;
+
+  if (a.ci === b.ci) {                       // same column: loop out to the right
+    const x = a.x + a.w;
+    y1 = a.y + a.h/2; y2 = b.y + b.h/2;
+    const bulge = 46 + Math.abs(y2 - y1) * 0.12;
+    x1 = x; x2 = x;
+    c1x = x + bulge; c1y = y1;
+    c2x = x + bulge; c2y = y2;
+  } else {
+    const forward = b.ci > a.ci;
+    x1 = forward ? a.x + a.w : a.x;
+    x2 = forward ? b.x : b.x + b.w;
+    y1 = a.y + a.h/2; y2 = b.y + b.h/2;
+    const dx = Math.max(40, Math.abs(x2 - x1) * 0.45);
+    c1x = forward ? x1 + dx : x1 - dx; c1y = y1;
+    c2x = forward ? x2 - dx : x2 + dx; c2y = y2;
+  }
+
+  return {
+    d: `M ${x1} ${y1} C ${c1x} ${c1y}, ${c2x} ${c2y}, ${x2} ${y2}`,
+    mid: { x: (x1 + 3*c1x + 3*c2x + x2) / 8, y: (y1 + 3*c1y + 3*c2y + y2) / 8 }
+  };
+}
+
+function render() {
+  const map = MAPS[current];
+  layout = buildLayout(map);
+  viewport.innerHTML = "";
+
+  // column titles
+  layout.columns.forEach((col, ci) => {
+    const t = el("text", { x: PAD_X + ci * layout.colGap, y: 34, class:"coltitle", fill: col.color });
+    t.textContent = col.title;
+    viewport.appendChild(t);
+  });
+
+  // edge paths first (they sit under the node boxes)
+  const gEdges = el("g", {});
+  viewport.appendChild(gEdges);
+  layout.edges.forEach((e, i) => {
+    const g = edgeGeom(layout.nodes[e.from], layout.nodes[e.to]);
+    const p = el("path", { d: g.d, class:"edge", "data-i": i });
+    gEdges.appendChild(p);
+    e.pathEl = p;
+    e.mid = g.mid;
+  });
+
+  // nodes
+  layout.order.forEach(id => {
+    const n = layout.nodes[id];
+    const g = el("g", { class:"node", "data-id": id, transform:`translate(${n.x},${n.y})` });
+    g.appendChild(el("rect", { width:n.w, height:n.h, stroke:n.color }));
+    const t = el("text", { x:n.w/2, y: BOX_PAD_Y + 11, "text-anchor":"middle" });
+    n.lines.forEach((ln, i) => {
+      const ts = el("tspan", { x:n.w/2, dy: i === 0 ? 0 : LINE_H });
+      ts.textContent = ln;
+      t.appendChild(ts);
+    });
+    g.appendChild(t);
+    g.addEventListener("click", ev => { ev.stopPropagation(); select(id); });
+    g.addEventListener("mouseenter", () => { if (!selected) highlight(id); });
+    g.addEventListener("mouseleave", () => { if (!selected) clearHighlight(); });
+    viewport.appendChild(g);
+    n.el = g;
+  });
+
+  // edge labels LAST so they sit above the node boxes, with a halo for legibility
+  const gLabels = el("g", {});
+  viewport.appendChild(gLabels);
+  layout.edges.forEach((e, i) => {
+    const lbl = el("text", {
+      x: e.mid.x, y: e.mid.y - 4, class: "elabel" + (layout.showEdgeLabels ? "" : " hidden"),
+      "text-anchor":"middle", "data-i": i
+    });
+    lbl.textContent = e.rel;
+    gLabels.appendChild(lbl);
+    e.labelEl = lbl;
+  });
+
+  buildLegend(map);
+  fitView();
+  if (selected && layout.nodes[selected]) select(selected, true); else showIntro();
+}
+
+function neighbours(id) {
+  const set = new Set([id]);
+  const eIdx = [];
+  layout.edges.forEach((e, i) => {
+    if (e.from === id) { set.add(e.to); eIdx.push(i); }
+    else if (e.to === id) { set.add(e.from); eIdx.push(i); }
+  });
+  return { set, eIdx };
+}
+
+function highlight(id) {
+  const { set, eIdx } = neighbours(id);
+  layout.order.forEach(nid => {
+    layout.nodes[nid].el.classList.toggle("dim", !set.has(nid));
+  });
+  layout.edges.forEach((e, i) => {
+    const hot = eIdx.includes(i);
+    e.pathEl.classList.toggle("hot", hot);
+    e.pathEl.classList.toggle("dim", !hot);
+    e.labelEl.classList.toggle("hot", hot);
+    e.labelEl.classList.toggle("dim", !hot);
+  });
+}
+
+function clearHighlight() {
+  layout.order.forEach(nid => layout.nodes[nid].el.classList.remove("dim"));
+  layout.edges.forEach(e => {
+    e.pathEl.classList.remove("hot","dim");
+    e.labelEl.classList.remove("hot","dim");
+  });
+}
+
+function select(id, keepView) {
+  selected = id;
+  layout.order.forEach(nid => layout.nodes[nid].el.classList.toggle("sel", nid === id));
+  highlight(id);
+  showDetail(id);
+  if (!keepView) { /* view unchanged deliberately - avoids disorienting jumps */ }
+}
+
+function deselect() {
+  selected = null;
+  layout.order.forEach(nid => layout.nodes[nid].el.classList.remove("sel"));
+  clearHighlight();
+  showIntro();
+}
+
+function showDetail(id) {
+  const n = layout.nodes[id];
+  const outgoing = layout.edges.filter(e => e.from === id);
+  const incoming = layout.edges.filter(e => e.to === id);
+  const colTitle = layout.columns[n.ci].title;
+
+  let html = `<h2>${n.label}</h2>`;
+  html += `<span class="tagline" style="background:${n.color}22;color:${n.color}">${colTitle}</span>`;
+  html += `<p>${n.def}</p>`;
+
+  if (n.refs && n.refs.length) {
+    html += `<h3>Where it's covered</h3>`;
+    n.refs.forEach(r => { html += `<div class="ref">${r}</div>`; });
+  }
+  if (outgoing.length) {
+    html += `<h3>Leads to</h3>`;
+    outgoing.forEach(e => {
+      html += `<div class="link" data-goto="${e.to}"><span class="rel">${e.rel}</span><span>${layout.nodes[e.to].label}</span></div>`;
+    });
+  }
+  if (incoming.length) {
+    html += `<h3>Depends on / comes from</h3>`;
+    incoming.forEach(e => {
+      html += `<div class="link" data-goto="${e.from}"><span>${layout.nodes[e.from].label}</span><span class="rel">${e.rel}</span></div>`;
+    });
+  }
+  panel.innerHTML = html;
+  panel.querySelectorAll("[data-goto]").forEach(a => {
+    a.addEventListener("click", () => select(a.dataset.goto));
+  });
+}
+
+function showIntro() {
+  const map = MAPS[current];
+  const intros = {
+    autosar: "Left to right runs from <strong>why AUTOSAR exists</strong> through the Classic layered stack and its modules, out to the Adaptive Platform and the safety mechanisms that cut across everything.<br><br>The single most useful path to trace: <strong>Software Components → RTE → Com → PduR → CanIf → Can driver</strong>. If you can walk that, you understand most of Classic.",
+    embc: "Left to right runs from the <strong>machine model</strong> (what your data actually costs) through language tools and correctness, into bare-metal hardware work, then the safety discipline and daily practice.<br><br>The cluster worth studying hardest: <strong>volatile → atomicity → critical sections / barriers / ring buffer</strong>. Most hard-to-reproduce embedded bugs live there.",
+    bridge: "Each row pairs a C technique you practise on the left with the AUTOSAR concept it becomes on the right.<br><br>The point: AUTOSAR isn't a separate skill bolted onto C. It's the <strong>standardised, generated, and certifiable form</strong> of patterns you already write by hand — pools become static configuration, your CRC-and-counter becomes E2E, your watchdog check-in becomes WdgM."
+  };
+  panel.innerHTML =
+    `<h2>${map.title}</h2>` +
+    `<p class="empty">${intros[current]}</p>` +
+    `<h3>How to use this</h3>` +
+    `<p class="empty"><strong>Hover</strong> a concept to trace its links.<br>` +
+    `<strong>Click</strong> it to pin it and read the definition, the notes that cover it, and what it depends on.<br>` +
+    `<strong>Search</strong> to locate a term.<br>` +
+    `<strong>Scroll</strong> to zoom, <strong>drag</strong> to pan.</p>` +
+    `<h3>Study tip</h3>` +
+    `<p class="empty">Pick a node and try to explain it out loud, then click it and check yourself against the definition and its links. Explaining a concept and naming its dependencies is a much stronger test of understanding than re-reading the notes.</p>`;
+}
+
+function buildLegend(map) {
+  legend.innerHTML = map.columns.map(c =>
+    `<div class="row"><div class="sw" style="background:${c.color}"></div>${c.title}</div>`
+  ).join("");
+}
+
+/* ---------------- view: zoom / pan ---------------- */
+function applyView() {
+  viewport.setAttribute("transform", `translate(${view.x},${view.y}) scale(${view.k})`);
+}
+function fitView() {
+  const r = stage.getBoundingClientRect();
+  const k = Math.min(r.width / layout.width, r.height / layout.height, 1.05);
+  view.k = k * 0.94;
+  view.x = (r.width - layout.width * view.k) / 2;
+  view.y = (r.height - layout.height * view.k) / 2;
+  applyView();
+}
+
+stage.addEventListener("wheel", ev => {
+  ev.preventDefault();
+  const r = stage.getBoundingClientRect();
+  const mx = ev.clientX - r.left, my = ev.clientY - r.top;
+  const factor = ev.deltaY < 0 ? 1.12 : 1/1.12;
+  const nk = Math.max(0.25, Math.min(2.6, view.k * factor));
+  view.x = mx - (mx - view.x) * (nk / view.k);
+  view.y = my - (my - view.y) * (nk / view.k);
+  view.k = nk;
+  applyView();
+}, { passive:false });
+
+let drag = null;
+stage.addEventListener("mousedown", ev => {
+  drag = { x:ev.clientX, y:ev.clientY, vx:view.x, vy:view.y };
+  stage.classList.add("dragging");
+});
+window.addEventListener("mousemove", ev => {
+  if (!drag) return;
+  view.x = drag.vx + (ev.clientX - drag.x);
+  view.y = drag.vy + (ev.clientY - drag.y);
+  applyView();
+});
+window.addEventListener("mouseup", () => { drag = null; stage.classList.remove("dragging"); });
+svg.addEventListener("click", ev => { if (ev.target === svg || ev.target === viewport) deselect(); });
+
+/* ---------------- controls ---------------- */
+document.querySelectorAll(".tab").forEach(btn => {
+  btn.addEventListener("click", () => {
+    document.querySelectorAll(".tab").forEach(b => b.classList.remove("active"));
+    btn.classList.add("active");
+    current = btn.dataset.map;
+    selected = null;
+    document.getElementById("search").value = "";
+    render();
+  });
+});
+document.getElementById("reset").addEventListener("click", fitView);
+document.getElementById("clear").addEventListener("click", deselect);
+
+document.getElementById("search").addEventListener("input", ev => {
+  const q = ev.target.value.trim().toLowerCase();
+  if (!q) {
+    layout.order.forEach(id => {
+      layout.nodes[id].el.classList.remove("match","dim");
+    });
+    if (selected) highlight(selected); else clearHighlight();
+    return;
+  }
+  layout.order.forEach(id => {
+    const n = layout.nodes[id];
+    const hit = n.label.toLowerCase().includes(q) || n.def.toLowerCase().includes(q);
+    n.el.classList.toggle("match", hit);
+    n.el.classList.toggle("dim", !hit);
+  });
+  layout.edges.forEach(e => { e.pathEl.classList.add("dim"); e.labelEl.classList.add("dim"); });
+});
+
+window.addEventListener("resize", () => { if (!drag) fitView(); });
+
+render();
+</script>
+</body>
+</html>

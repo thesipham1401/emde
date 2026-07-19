@@ -1,0 +1,281 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The V-Model — ASPICE & ISO 26262</title>
+<style>
+  :root{
+    --bg:#0f1419; --panel:#161c24; --panel2:#1b232d; --line:#2a3542;
+    --ink:#e6edf3; --dim:#8b98a8; --faint:#5d6b7c;
+    --left:#4aa8ff; --right:#5ad1b0; --code:#f2b544; --safety:#ef6f9e;
+  }
+  *{box-sizing:border-box;}
+  html,body{height:100%;margin:0;}
+  body{background:var(--bg);color:var(--ink);
+    font:14px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+    display:flex;flex-direction:column;overflow:hidden;}
+  header{padding:14px 20px;border-bottom:1px solid var(--line);background:var(--panel);}
+  h1{margin:0 0 3px;font-size:17px;font-weight:650;}
+  .sub{color:var(--dim);font-size:12.5px;}
+  .controls{margin-top:10px;display:flex;gap:8px;align-items:center;flex-wrap:wrap;}
+  .controls button{background:var(--panel2);border:1px solid var(--line);color:var(--dim);
+    padding:6px 12px;border-radius:6px;font:inherit;font-size:12.5px;cursor:pointer;}
+  .controls button:hover{color:var(--ink);border-color:var(--faint);}
+  .controls button.on{color:var(--ink);border-color:var(--left);background:#1e2a38;}
+  .hint{color:var(--faint);font-size:12px;margin-left:auto;}
+  main{flex:1;display:flex;min-height:0;}
+  #stage{flex:1;position:relative;overflow:hidden;}
+  svg{width:100%;height:100%;display:block;}
+  aside{width:340px;flex:none;border-left:1px solid var(--line);background:var(--panel);
+    padding:18px;overflow-y:auto;}
+  aside h2{margin:0 0 6px;font-size:16px;}
+  .tag{display:inline-block;font-size:10.5px;text-transform:uppercase;letter-spacing:.06em;
+    padding:2px 8px;border-radius:99px;margin:0 6px 12px 0;font-weight:600;}
+  aside h3{margin:15px 0 6px;font-size:10.5px;text-transform:uppercase;letter-spacing:.08em;
+    color:var(--faint);font-weight:650;}
+  aside p{margin:0 0 12px;font-size:13px;line-height:1.6;}
+  .kv{font-size:12.5px;color:var(--dim);margin-bottom:5px;}
+  .kv b{color:var(--ink);font-weight:600;}
+  .wp{font-size:12px;color:var(--dim);padding:4px 0;border-bottom:1px solid var(--line);}
+  .wp:last-child{border-bottom:none;}
+  .ref{font-family:ui-monospace,Consolas,monospace;font-size:11px;color:var(--faint);
+    background:var(--panel2);padding:5px 8px;border-radius:5px;margin-top:4px;}
+  .empty{color:var(--faint);font-size:13px;line-height:1.65;}
+  .empty b{color:var(--dim);}
+  /* svg elements */
+  .vnode rect{stroke-width:1.6;rx:7;transition:opacity .12s,fill .12s;}
+  .vnode:hover rect{filter:brightness(1.15);}
+  .vnode.sel rect{stroke-width:2.8;}
+  .vnode text{pointer-events:none;}
+  .vnode .nm{font-size:11.5px;font-weight:600;fill:var(--ink);}
+  .vnode .pid{font-size:10px;fill:var(--dim);}
+  .arm{fill:none;stroke:var(--faint);stroke-width:2;}
+  .htie{stroke:var(--faint);stroke-width:1.3;stroke-dasharray:5 4;opacity:.5;}
+  .htie.hot{stroke:#fff;opacity:1;stroke-width:1.8;}
+  .vnode.dim{opacity:.2;}
+  .axis{fill:var(--faint);font-size:11px;font-weight:600;letter-spacing:.06em;}
+  .tielabel{fill:var(--faint);font-size:9.5px;paint-order:stroke;stroke:var(--bg);stroke-width:3px;}
+</style>
+</head>
+<body>
+<header>
+  <h1>The V-Model — mapped to Automotive SPICE &amp; ISO 26262</h1>
+  <div class="sub">The left arm defines and decomposes; the right arm integrates and verifies. Each horizontal tie links a definition to the test that verifies it. Click any box.</div>
+  <div class="controls">
+    <button id="b-aspice" class="on">Show ASPICE IDs</button>
+    <button id="b-safety">Overlay ISO 26262</button>
+    <button id="b-ties" class="on">Show define↔verify ties</button>
+    <button id="b-clear">Clear selection</button>
+    <span class="hint">Left = define · Right = verify · dashed = verified-by</span>
+  </div>
+</header>
+<main>
+  <div id="stage"><svg id="svg" viewBox="0 0 940 640" preserveAspectRatio="xMidYMid meet"></svg></div>
+  <aside id="panel"></aside>
+</main>
+<script>
+/* ---- data: 6 levels, each a left (define) and right (verify) node, plus bottom code ---- */
+const LEVELS = [
+  { y:0,
+    left:{id:"need", nm:"Stakeholder Needs", pid:"SYS.1 Elicitation", iso:"Item definition · HARA · Safety Goals",
+      def:"What the customer/vehicle actually needs. Elicited and agreed before anything is designed. In ISO 26262 this is the concept phase: define the item, run the hazard analysis (HARA), and derive safety goals with their ASIL.",
+      wp:["Stakeholder requirements","Item definition (safety)","HARA + safety goals (safety)"]},
+    right:{id:"val", nm:"Validation", pid:"VAL.1 Validation", iso:"Safety validation (vehicle level)",
+      def:"Did we build the RIGHT product? Validate the integrated product against the real need in its operating context. In ISO 26262, confirm the item achieves its safety goals in the vehicle. New as a dedicated process in ASPICE 4.0.",
+      wp:["Validation measures & results","Safety validation report"]},
+    tie:"validated by" },
+  { y:1,
+    left:{id:"sysreq", nm:"System Requirements", pid:"SYS.2 System Req. Analysis", iso:"Functional Safety Concept",
+      def:"Turn stakeholder needs into analysed, verifiable system requirements. Safety-relevant ones carry an ASIL and realise the functional safety concept.",
+      wp:["System requirements specification","Traceability to stakeholder needs","Functional safety concept (safety)"]},
+    right:{id:"sysver", nm:"System Verification", pid:"SYS.5 System Verification", iso:"System safety verification",
+      def:"Verify the integrated system against the system requirements. Every system requirement should trace to a system test.",
+      wp:["System test specification","System test results"]},
+    tie:"verified by" },
+  { y:2,
+    left:{id:"sysarch", nm:"System Architecture", pid:"SYS.3 System Arch. Design", iso:"Technical Safety Concept",
+      def:"Define the system architecture and how elements interact, allocating requirements to hardware and software. Safety architecture, ASIL allocation, and freedom-from-interference live here.",
+      wp:["System architecture","Interface definitions","Technical safety concept (safety)"]},
+    right:{id:"sysint", nm:"System Integration Verif.", pid:"SYS.4 System Integration & Integration Verification", iso:"System integration test",
+      def:"Integrate the system elements (HW + SW) and verify they interact per the architecture.",
+      wp:["System integration test spec","Integration test results"]},
+    tie:"verified by" },
+  { y:3,
+    left:{id:"swreq", nm:"Software Requirements", pid:"SWE.1 SW Req. Analysis", iso:"Software safety requirements",
+      def:"Derive software requirements from the system requirements/architecture allocated to software. The classic left-arm software start; heavily traced upward and to its qualification test.",
+      wp:["Software requirements specification","Traceability to system requirements"]},
+    right:{id:"swver", nm:"Software Verification", pid:"SWE.6 Software Verification", iso:"SW safety verification",
+      def:"Verify the integrated software against the software requirements (software qualification). Each SW requirement traces to a qualification test.",
+      wp:["SW qualification test spec","Test results & coverage"]},
+    tie:"verified by" },
+  { y:4,
+    left:{id:"swarch", nm:"Software Architecture", pid:"SWE.2 SW Arch. Design", iso:"SW safety architecture",
+      def:"Define the software architecture: components, interfaces, resource and timing behaviour. In AUTOSAR terms, the SWCs, ports, and RTE structure. Safety: partitioning for freedom from interference.",
+      wp:["Software architecture","Interface & resource/timing design"]},
+    right:{id:"swint", nm:"SW Integration Verif.", pid:"SWE.5 SW Component & Integration Verification", iso:"SW integration test",
+      def:"Integrate software components and verify their interaction against the software architecture.",
+      wp:["SW integration test spec","Integration test results"]},
+    tie:"verified by" },
+  { y:5,
+    left:{id:"design", nm:"Detailed Design", pid:"SWE.3 Detailed Design & Unit Construction", iso:"Unit design + safety mechanisms",
+      def:"Detailed design of each unit and the coding of it. MISRA-compliant code, safety mechanisms (range checks, watchdogs, E2E). This is where the AUTOSAR/Embedded-C work lives.",
+      wp:["Detailed design","Source code (MISRA)","Traceability to architecture"]},
+    right:{id:"unit", nm:"Unit Verification", pid:"SWE.4 Software Unit Verification", iso:"Unit test + coverage per ASIL",
+      def:"Verify each unit against its detailed design: unit tests, reviews, and structural coverage scaled by ASIL (e.g. MC/DC at ASIL D).",
+      wp:["Unit test spec & results","Coverage report","Code review records"]},
+    tie:"verified by" },
+];
+const CODE = { id:"code", nm:"Implementation / Code", pid:"SWE.3 (construction)", iso:"Coded safety mechanisms",
+  def:"The bottom of the V: the actual source code. Everything above decomposes down to here; everything on the right verifies back up from here. In your other workspaces: AUTOSAR modules, MISRA-C, BSW config-generated code.",
+  wp:["Source code","Build artifacts","Static analysis / MISRA report"]};
+
+const NOTE = {
+  need:"01_lifecycle_models/03_v_model.md · 03_safety_lifecycle/01_iso26262_overview.md",
+  sysreq:"02_aspice/02_process_groups.md", sysarch:"02_aspice/02_process_groups.md",
+  swreq:"02_aspice/02_process_groups.md", swarch:"02_aspice/02_process_groups.md",
+  design:"02_aspice/02_process_groups.md · ../Embedded_C", code:"05_traceability/02_work_products.md",
+  unit:"02_aspice/02_process_groups.md", swint:"02_aspice/02_process_groups.md",
+  swver:"02_aspice/02_process_groups.md", sysint:"02_aspice/02_process_groups.md",
+  sysver:"02_aspice/02_process_groups.md", val:"03_safety_lifecycle/02_safety_v_and_aspice.md" };
+
+const svg = document.getElementById("svg");
+const panel = document.getElementById("panel");
+const NS = "http://www.w3.org/2000/svg";
+let showSafety=false, showTies=true, selected=null;
+
+const NODE_W=168, NODE_H=44;
+const TOP=64, ROW=78, LEFT_X0=28, RIGHT_X1=940-28-NODE_W, STEP=44;
+function leftX(i){ return LEFT_X0 + i*STEP; }
+function rightX(i){ return RIGHT_X1 - i*STEP; }
+function rowY(i){ return TOP + i*ROW; }
+const CODE_X = 940/2 - NODE_W/2, CODE_Y = TOP + 6*ROW;
+
+function el(t,a){const n=document.createElementNS(NS,t);for(const k in a)n.setAttribute(k,a[k]);return n;}
+
+function nodeCenter(kind,i){
+  if(kind==="code") return {x:CODE_X+NODE_W/2,y:CODE_Y+NODE_H/2,x0:CODE_X,y0:CODE_Y};
+  const x = kind==="left"?leftX(i):rightX(i);
+  const y = rowY(i);
+  return {x:x+NODE_W/2,y:y+NODE_H/2,x0:x,y0:y};
+}
+
+function render(){
+  svg.innerHTML="";
+  // axis labels
+  const l1=el("text",{x:LEFT_X0,y:34,class:"axis",fill:"var(--left)"});l1.textContent="DEFINE  &  DECOMPOSE  ▼";svg.appendChild(l1);
+  const l2=el("text",{x:RIGHT_X1+NODE_W,y:34,class:"axis",fill:"var(--right)","text-anchor":"end"});l2.textContent="▲  INTEGRATE  &  VERIFY";svg.appendChild(l2);
+
+  // arms (left down to code, code up to right)
+  const armL = el("path",{class:"arm"});
+  let dL=`M ${leftX(0)+NODE_W/2} ${rowY(0)+NODE_H}`;
+  for(let i=1;i<LEVELS.length;i++) dL+=` L ${leftX(i)+NODE_W/2} ${rowY(i)}`;
+  dL+=` L ${CODE_X+NODE_W/2} ${CODE_Y}`;
+  armL.setAttribute("d",dL); armL.setAttribute("stroke","var(--left)"); armL.setAttribute("opacity",".35"); svg.appendChild(armL);
+
+  const armR = el("path",{class:"arm"});
+  let dR=`M ${CODE_X+NODE_W/2} ${CODE_Y}`;
+  for(let i=LEVELS.length-1;i>=0;i--) dR+=` L ${rightX(i)+NODE_W/2} ${rowY(i)+ (i===LEVELS.length-1?NODE_H:NODE_H/2)}`;
+  armR.setAttribute("d",dR); armR.setAttribute("stroke","var(--right)"); armR.setAttribute("opacity",".35"); svg.appendChild(armR);
+
+  // horizontal ties
+  LEVELS.forEach((lv,i)=>{
+    const a=nodeCenter("left",i), b=nodeCenter("right",i);
+    const y=rowY(i)+NODE_H/2;
+    const tie=el("line",{x1:a.x0+NODE_W,y1:y,x2:b.x0,y2:y,class:"htie","data-tie":i});
+    if(!showTies) tie.setAttribute("visibility","hidden");
+    svg.appendChild(tie); lv._tie=tie;
+    const lbl=el("text",{x:(a.x0+NODE_W+b.x0)/2,y:y-6,class:"tielabel","text-anchor":"middle","data-tie":i});
+    lbl.textContent=lv.tie; if(!showTies) lbl.setAttribute("visibility","hidden");
+    svg.appendChild(lbl); lv._lbl=lbl;
+  });
+
+  // nodes
+  LEVELS.forEach((lv,i)=>{ drawNode(lv.left,"left",i,"var(--left)"); drawNode(lv.right,"right",i,"var(--right)"); });
+  drawNode(CODE,"code",6,"var(--code)");
+
+  if(!selected) showIntro();
+}
+
+function drawNode(data,kind,i,color){
+  const p=nodeCenter(kind,i);
+  const g=el("g",{class:"vnode","data-id":data.id});
+  g.appendChild(el("rect",{x:p.x0,y:p.y0,width:NODE_W,height:NODE_H,stroke:color,fill:"var(--panel2)"}));
+  const nm=el("text",{x:p.x0+10,y:p.y0+18,class:"nm"});nm.textContent=data.nm;g.appendChild(nm);
+  const pidText = showSafety ? data.iso : data.pid;
+  const pid=el("text",{x:p.x0+10,y:p.y0+34,class:"pid"});pid.textContent=pidText;g.appendChild(pid);
+  g.addEventListener("click",()=>select(data.id));
+  g.addEventListener("mouseenter",()=>{ if(!selected) hiTie(i,kind);});
+  g.addEventListener("mouseleave",()=>{ if(!selected) clearTie();});
+  svg.appendChild(g); data._g=g;
+}
+
+function hiTie(i,kind){ if(kind==="code")return; const lv=LEVELS[i]; if(lv._tie){lv._tie.classList.add("hot");lv._lbl.classList.add("hot");} }
+function clearTie(){ LEVELS.forEach(lv=>{lv._tie&&lv._tie.classList.remove("hot");lv._lbl&&lv._lbl.classList.remove("hot");}); }
+
+function allNodes(){ const a=[]; LEVELS.forEach(lv=>{a.push(lv.left,lv.right);}); a.push(CODE); return a; }
+function findNode(id){ return allNodes().find(n=>n.id===id); }
+function levelOf(id){ for(let i=0;i<LEVELS.length;i++){ if(LEVELS[i].left.id===id) return {i,kind:"left"}; if(LEVELS[i].right.id===id) return {i,kind:"right"}; } return null; }
+
+function select(id){
+  selected=id; clearTie();
+  allNodes().forEach(n=>n._g.classList.toggle("sel",n.id===id));
+  const loc=levelOf(id);
+  if(loc){ const lv=LEVELS[loc.i]; lv._tie.classList.add("hot"); lv._lbl.classList.add("hot");
+    // dim everything except this level's pair
+    allNodes().forEach(n=>{ const nl=levelOf(n.id); n._g.classList.toggle("dim", !(nl&&nl.i===loc.i)); });
+  } else { allNodes().forEach(n=>n._g.classList.remove("dim")); }
+  showDetail(id);
+}
+function clearSel(){ selected=null; allNodes().forEach(n=>{n._g.classList.remove("sel","dim");}); clearTie(); showIntro(); }
+
+function showDetail(id){
+  const n=findNode(id); const loc=levelOf(id);
+  const color = loc? (loc.kind==="left"?"var(--left)":"var(--right)") : "var(--code)";
+  const arm = loc? (loc.kind==="left"?"DEFINE (left arm)":"VERIFY (right arm)") : "BOTTOM OF THE V";
+  let h=`<h2>${n.nm}</h2>`;
+  h+=`<span class="tag" style="background:${color}22;color:${color}">${arm}</span>`;
+  h+=`<div class="kv"><b>ASPICE:</b> ${n.pid}</div>`;
+  h+=`<div class="kv"><b>ISO 26262:</b> ${n.iso}</div>`;
+  h+=`<p>${n.def}</p>`;
+  if(loc){ const lv=LEVELS[loc.i]; const partner = loc.kind==="left"?lv.right:lv.left;
+    h+=`<h3>Paired with (${lv.tie})</h3><div class="kv" style="cursor:pointer" data-go="${partner.id}">↔ <b>${partner.nm}</b> — ${partner.pid}</div>`; }
+  h+=`<h3>Key work products</h3>`;
+  n.wp.forEach(w=>h+=`<div class="wp">${w}</div>`);
+  if(NOTE[id]) h+=`<h3>Read more</h3><div class="ref">${NOTE[id]}</div>`;
+  panel.innerHTML=h;
+  const go=panel.querySelector("[data-go]"); if(go) go.addEventListener("click",()=>select(go.dataset.go));
+}
+
+function showIntro(){
+  panel.innerHTML =
+    `<h2>The V-Model</h2>`+
+    `<p class="empty">The backbone of automotive development. Trace it once and most process questions fall into place.</p>`+
+    `<h3>How to read it</h3>`+
+    `<p class="empty"><b>Left arm</b> (blue) — decompose from stakeholder needs down to code. Each step refines the one above.<br><br>`+
+    `<b>Bottom</b> (amber) — the code, where everything converges.<br><br>`+
+    `<b>Right arm</b> (green) — integrate and verify back up. Each step checks the matching left step.<br><br>`+
+    `<b>Dashed ties</b> — "verified by": every definition on the left is answered by a test on the right. That pairing is the whole idea.</p>`+
+    `<h3>Try</h3>`+
+    `<p class="empty">Toggle <b>Overlay ISO 26262</b> to see the safety-lifecycle view of the same V — same shape, safety content.<br><br>`+
+    `Click a box to see its ASPICE process, its ISO 26262 role, its work products, and its verify/define partner.</p>`+
+    `<h3>The one takeaway</h3>`+
+    `<p class="empty">ASPICE assesses whether you <b>do</b> this V and can <b>prove</b> it (capability level). ISO 26262 adds the <b>safety argument</b> on top (ASIL). Traceability — every left item to its right test, both directions — is what ties it together and what assessors scrutinise most.</p>`;
+}
+
+/* controls */
+document.getElementById("b-aspice").addEventListener("click",e=>{
+  showSafety=false; e.target.classList.add("on"); document.getElementById("b-safety").classList.remove("on"); render(); if(selected)select(selected);
+});
+document.getElementById("b-safety").addEventListener("click",e=>{
+  showSafety=true; e.target.classList.add("on"); document.getElementById("b-aspice").classList.remove("on"); render(); if(selected)select(selected);
+});
+document.getElementById("b-ties").addEventListener("click",e=>{
+  showTies=!showTies; e.target.classList.toggle("on",showTies); render(); if(selected)select(selected);
+});
+document.getElementById("b-clear").addEventListener("click",clearSel);
+
+render();
+</script>
+</body>
+</html>
