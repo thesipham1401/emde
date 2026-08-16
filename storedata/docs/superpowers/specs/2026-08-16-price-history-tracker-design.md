@@ -160,12 +160,19 @@ CREATE TABLE fetch_failures (
 
 ### 5.1 Quy tắc ghi giá (dedupe)
 
-Chỉ chèn dòng mới vào `price_points` khi `price` **hoặc** `in_stock` khác điểm gần nhất
-của sản phẩm đó. Mọi lần thu thập đều cập nhật `products.last_checked_at`.
+Chỉ chèn dòng mới vào `price_points` khi `price`, `list_price` **hoặc** `in_stock` khác
+điểm gần nhất của sản phẩm đó. Mọi lần thu thập đều cập nhật `products.last_checked_at`.
 
 Thu thập 6 giờ/lần trong một năm sinh ra 1460 lần đo trên mỗi sản phẩm, trong khi giá có
 thể chỉ đổi vài chục lần. Ghi theo thay đổi giữ DB nhỏ và biểu đồ đúng bản chất (giá là
 hàm bậc thang, không phải chuỗi điểm cách đều).
+
+`list_price` phải nằm trong điều kiện, dù nó không phải giá thực trả. Dạng khuyến mãi giả
+trắng trợn nhất là giữ nguyên giá bán và chỉ dựng thêm một mức giá gạch ngang cao hơn.
+Nếu chỉ so `price` và `in_stock`, lần đo đó bị coi là trùng, `list_price` không bao giờ
+được ghi, và mục 7.2 mất hoàn toàn khả năng phát hiện `SALE_ẢO` trong đúng kịch bản nó
+sinh ra để bắt. Cạnh lên và cạnh xuống của biển giảm giá cũng chính là tín hiệu mà cảnh
+báo `fake_sale` ở mục 8 dựa vào.
 
 ### 5.2 Vì sao tách `price` và `list_price`
 
