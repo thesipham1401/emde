@@ -1678,7 +1678,7 @@ def test_match_rejects_other_sites(adapter):
 
 
 def test_parse_ref_extracts_product_id(adapter):
-    ref = adapter.parse_ref("https://tiki.vn/ban-phim-co-p275667208.html")
+    ref = adapter.parse_ref("https://tiki.vn/dien-thoai-oppo-p279075921.html")
     assert ref.platform == "tiki"
     assert ref.external_id == "275667208"
 
@@ -2305,6 +2305,7 @@ git commit -m "feat(fetch): phiên HTTP giả TLS Chrome và bộ chạy thu th�
 - Consumes: `db` (Task 2, 3), `adapters.resolve` (Task 6), `runner.fetch_product` (Task 8), `analysis.assess` (Task 5), `config.db_path`, `config.delay_range` (Task 1)
 - Produces:
   - `cli.main(argv: list[str] | None = None) -> int` — mã thoát 0 khi thành công, 1 khi lỗi
+  - `cli._use_utf8_console() -> None` — ép stdout/stderr sang UTF-8 trước khi in bất cứ thứ gì
   - `cli.format_vnd(value: float) -> str` — ví dụ `2490000.0` thành `"2.490.000₫"`
   - `cli.describe(assessment: Assessment) -> str` — câu tiếng Việt kèm bằng chứng số
   - Lệnh: `add`, `fetch`, `list`, `show`; tùy chọn chung `--db`
@@ -2352,6 +2353,31 @@ def stub_registry(monkeypatch):
 def test_format_vnd():
     assert cli.format_vnd(2490000.0) == "2.490.000₫"
     assert cli.format_vnd(500.0) == "500₫"
+
+
+def test_use_utf8_console_survives_streams_without_reconfigure(monkeypatch):
+    class PlainStream:
+        """Luồng không có reconfigure, ví dụ khi stdout bị thay bằng StringIO."""
+
+    monkeypatch.setattr(cli.sys, "stdout", PlainStream())
+    monkeypatch.setattr(cli.sys, "stderr", PlainStream())
+    cli._use_utf8_console()  # không được ném
+
+
+def test_use_utf8_console_sets_utf8(monkeypatch):
+    calls = []
+
+    class Recording:
+        def reconfigure(self, **kwargs):
+            calls.append(kwargs)
+
+    monkeypatch.setattr(cli.sys, "stdout", Recording())
+    monkeypatch.setattr(cli.sys, "stderr", Recording())
+    cli._use_utf8_console()
+    assert calls == [
+        {"encoding": "utf-8", "errors": "replace"},
+        {"encoding": "utf-8", "errors": "replace"},
+    ]
 
 
 def test_add_creates_product_and_watch(dbfile, capsys):
@@ -2455,6 +2481,7 @@ from __future__ import annotations
 import argparse
 import random
 import sqlite3
+import sys
 import time
 
 from . import adapters, config, db, runner
@@ -2462,6 +2489,19 @@ from .adapters.base import FetchError
 from .analysis import assess
 from .fetch.http import HttpSession
 from .models import Assessment, Verdict
+
+
+def _use_utf8_console() -> None:
+    """Ép stdout/stderr sang UTF-8.
+
+    Console Windows mặc định dùng cp1252, không mã hoá được tiếng Việt lẫn ký
+    tự ₫, nên mọi lệnh in ra sẽ ném UnicodeEncodeError. pytest không dính vì
+    capsys vốn đã là UTF-8; đây là lỗi chỉ xuất hiện khi chạy thật.
+    """
+    for stream in (sys.stdout, sys.stderr):
+        reconfigure = getattr(stream, "reconfigure", None)
+        if reconfigure is not None:
+            reconfigure(encoding="utf-8", errors="replace")
 
 
 def format_vnd(value: float) -> str:
@@ -2641,6 +2681,7 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: list[str] | None = None) -> int:
+    _use_utf8_console()
     args = build_parser().parse_args(argv)
     conn = db.connect(args.db or config.db_path())
     db.init_schema(conn)
@@ -2666,19 +2707,19 @@ if __name__ == "__main__":
 - [ ] **Step 5: Chạy test để xác nhận nó qua**
 
 Chạy: `python -m pytest tests/test_cli.py -v`
-Kỳ vọng: PASS, 12 passed
+Kỳ vọng: PASS, 14 passed
 
 - [ ] **Step 6: Chạy toàn bộ bộ test**
 
 Chạy: `python -m pytest -q`
-Kỳ vọng: PASS, 108 passed, 1 deselected
+Kỳ vọng: PASS, 110 passed, 1 deselected
 
 - [ ] **Step 7: Kiểm chứng thủ công đầu-cuối với Tiki thật**
 
 Chạy:
 
 ```bash
-python -m pricetrack --db data/smoke.db add "https://tiki.vn/ban-phim-co-p275667208.html"
+python -m pricetrack --db data/smoke.db add "https://tiki.vn/dien-thoai-oppo-p279075921.html"
 python -m pricetrack --db data/smoke.db list
 python -m pricetrack --db data/smoke.db show 1
 ```
