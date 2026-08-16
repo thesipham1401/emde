@@ -1,10 +1,12 @@
 from __future__ import annotations
 
+import json
 import sqlite3
 import time
 from pathlib import Path
 
-from .models import ProductRef
+from . import config
+from .models import PricePoint, ProductRef, Quote
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS products (
@@ -145,3 +147,113 @@ def list_products(
 def deactivate_product(conn: sqlite3.Connection, product_id: int) -> None:
     conn.execute("UPDATE products SET active = 0 WHERE id = ?", (product_id,))
     conn.commit()
+
+
+def record_quote(
+    conn: sqlite3.Connection, product_id: int, quote: Quote, ts: int
+) -> bool:
+    """Ghi một lần đo giá. Chỉ chèn dòng mới khi giá hoặc tình trạng hàng đổi.
+
+    Trả True nếu có chèn dòng mới vào price_points.
+    """
+    price = float(quote.price)
+    in_stock = 1 if quote.in_stock else 0
+
+    conn.execute(
+        "UPDATE products SET last_checked_at = ?, fail_streak = 0 WHERE id = ?",
+        (ts, product_id),
+    )
+
+    last = conn.execute(
+        """SELECT price, in_stock FROM price_points
+           WHERE product_id = ? ORDER BY ts DESC LIMIT 1""",
+        (product_id,),
+    ).fetchone()
+
+    unchanged = (
+        last is not None
+        and abs(last["price"] - price) < 0.005
+        and last["in_stock"] == in_stock
+    )
+    if unchanged:
+        conn.commit()
+        return False
+
+    conn.execute(
+        """INSERT INTO price_points
+               (product_id, ts, price, list_price, in_stock, raw_json)
+           VALUES (?, ?, ?, ?, ?, ?)""",
+        (
+            product_id,
+            ts,
+            price,
+            float(quote.list_price) if quote.list_price is not None else None,
+            in_stock,
+            json.dumps(quote.raw, ensure_ascii=False) if config.debug_raw() else None,
+        ),
+    )
+    conn.commit()
+    return True
+
+
+def get_price_points(conn: sqlite3.Connection, product_id: int) -> list[PricePoint]:
+    rows = conn.execute(
+        """SELECT ts, price, list_price, in_stock FROM price_points
+           WHERE product_id = ? ORDER BY ts""",
+        (product_id,),
+    ).fetchall()
+    return [
+        PricePoint(
+            ts=int(r["ts"]),
+            price=float(r["price"]),
+            list_price=float(r["list_price"]) if r["list_price"] is not None else None,
+            in_stock=bool(r["in_stock"]),
+        )
+        for r in rows
+    ]
+
+
+def record_failure(
+    conn: sqlite3.Connection, product_id: int, ts: int, stage: str, error: str
+) -> int:
+    """Ghi một lần thu thập thất bại. Không bao giờ chạm vào price_points."""
+    conn.execute(
+        """INSERT INTO fetch_failures (product_id, ts, stage, error)
+           VALUES (?, ?, ?, ?)""",
+        (product_id, ts, stage, error[:500]),
+    )
+    conn.execute(
+        """UPDATE products
+           SET fail_streak = fail_streak + 1, last_checked_at = ?
+           WHERE id = ?""",
+        (ts, product_id),
+    )
+    conn.commit()
+    row = conn.execute(
+        "SELECT fail_streak FROM products WHERE id = ?", (product_id,)
+    ).fetchone()
+    return int(row["fail_streak"])
+
+
+def add_watch(
+    conn: sqlite3.Connection,
+    product_id: int,
+    chat_id: int,
+    target_price: float | None = None,
+) -> None:
+    conn.execute(
+        """INSERT INTO watches (product_id, chat_id, target_price, created_at)
+           VALUES (?, ?, ?, ?)
+           ON CONFLICT (product_id, chat_id) DO UPDATE
+               SET target_price = excluded.target_price, target_armed = 1""",
+        (product_id, chat_id, target_price, int(time.time())),
+    )
+    conn.commit()
+
+
+def list_watches(conn: sqlite3.Connection, product_id: int) -> list[sqlite3.Row]:
+    return list(
+        conn.execute(
+            "SELECT * FROM watches WHERE product_id = ? ORDER BY id", (product_id,)
+        ).fetchall()
+    )
