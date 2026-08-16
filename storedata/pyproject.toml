@@ -1,0 +1,19 @@
+[project]
+name = "pricetrack"
+version = "0.1.0"
+description = "Theo dõi lịch sử giá sàn thương mại điện tử"
+requires-python = ">=3.11"
+dependencies = [
+    "curl_cffi>=0.7",
+    "python-dotenv>=1.0",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8.0"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = [
+    "network: test cần Internet thật, không chạy trong bộ mặc định",
+]
+addopts = "-m 'not network'"
