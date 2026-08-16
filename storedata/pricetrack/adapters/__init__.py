@@ -1,6 +1,13 @@
 from __future__ import annotations
 
-from .base import Adapter, BlockedError, FetchError, ParseError, UnsupportedSite
+from .base import (
+    Adapter,
+    BlockedError,
+    FetchError,
+    NotFoundError,
+    ParseError,
+    UnsupportedSite,
+)
 
 _ADAPTERS: list[Adapter] = []
 
@@ -8,6 +15,7 @@ __all__ = [
     "Adapter",
     "BlockedError",
     "FetchError",
+    "NotFoundError",
     "ParseError",
     "UnsupportedSite",
     "register",

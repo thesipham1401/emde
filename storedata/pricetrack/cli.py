@@ -98,14 +98,14 @@ def cmd_add(args: argparse.Namespace, conn: sqlite3.Connection) -> int:
 
     row = db.get_product(conn, product_id)
     print(f"#{product_id} {row['name']} — {format_vnd(float(result.quote.price))}")
-    if args.target:
+    if args.target is not None:
         print(f"Sẽ báo khi giá xuống dưới {format_vnd(args.target)}.")
     return 0
 
 
 def cmd_fetch(args: argparse.Namespace, conn: sqlite3.Connection) -> int:
     products = (
-        [db.get_product(conn, args.id)] if args.id else db.list_products(conn)
+        [db.get_product(conn, args.id)] if args.id is not None else db.list_products(conn)
     )
     products = [p for p in products if p is not None]
     if not products:
@@ -118,16 +118,29 @@ def cmd_fetch(args: argparse.Namespace, conn: sqlite3.Connection) -> int:
         for index, product in enumerate(products):
             if index:
                 _sleep_between_products()
+            was_active = bool(product["active"])
             result = runner.fetch_product(conn, product, session)
             if result.ok:
                 ok_count += 1
                 mark = "ghi mới" if result.inserted else "không đổi"
+                # Đọc lại dòng sau khi fetch: tên trong `product` là ảnh chụp
+                # trước khi thu thập, có thể cũ hoặc còn trống với sản phẩm
+                # vừa thêm nhưng chưa từng lấy tên.
+                refreshed = db.get_product(conn, product["id"])
+                name = refreshed["name"] if refreshed is not None else product["name"]
                 print(
-                    f"#{product['id']} {product['name']}: "
+                    f"#{product['id']} {name}: "
                     f"{format_vnd(float(result.quote.price))} ({mark})"
                 )
             else:
                 print(f"#{product['id']} {product['name']}: LỖI {result.error}")
+                refreshed = db.get_product(conn, product["id"])
+                if was_active and refreshed is not None and not refreshed["active"]:
+                    print(
+                        f"#{product['id']} {product['name']}: CẢNH BÁO — đã tự động "
+                        f"NGƯNG THEO DÕI sau {refreshed['fail_streak']} lần lấy giá "
+                        f"thất bại liên tiếp."
+                    )
     finally:
         session.close()
 

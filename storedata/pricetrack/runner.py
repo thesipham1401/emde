@@ -37,21 +37,21 @@ def fetch_product(
     try:
         adapter = adapters.by_platform(product["platform"])
         quote = adapter.fetch_http(ref, session)
+        inserted = db.record_quote(conn, product_id, quote, now)
+        conn.execute(
+            """UPDATE products
+               SET name = COALESCE(NULLIF(?, ''), name),
+                   image_url = COALESCE(?, image_url),
+                   active = 1
+               WHERE id = ?""",
+            (quote.name, quote.image_url, product_id),
+        )
+        conn.commit()
     except FetchError as exc:
         return _fail(conn, product_id, now, str(exc))
-    except Exception as exc:  # adapter lỗi ngoài dự kiến vẫn không được làm sập vòng lặp
+    except Exception as exc:  # adapter/CSDL lỗi ngoài dự kiến vẫn không được làm sập vòng lặp
         return _fail(conn, product_id, now, f"{type(exc).__name__}: {exc}")
 
-    inserted = db.record_quote(conn, product_id, quote, now)
-    conn.execute(
-        """UPDATE products
-           SET name = COALESCE(NULLIF(?, ''), name),
-               image_url = COALESCE(?, image_url),
-               active = 1
-           WHERE id = ?""",
-        (quote.name, quote.image_url, product_id),
-    )
-    conn.commit()
     return FetchResult(ok=True, inserted=inserted, quote=quote, error=None)
 
 

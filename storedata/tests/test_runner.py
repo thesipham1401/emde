@@ -110,6 +110,20 @@ def test_deactivates_after_five_consecutive_failures(conn, product, monkeypatch)
     assert row["active"] == 0
 
 
+def test_non_quote_return_value_is_captured_not_raised(conn, product, monkeypatch):
+    # Adapter lỗi hợp đồng, trả về thứ không phải Quote (vd. dict thô).
+    # db.record_quote sẽ ném AttributeError khi truy cập .price; lỗi đó phải
+    # bị bắt và ghi vào fetch_failures, không được thoát ra ngoài fetch_product.
+    install(monkeypatch, {"price": 1000})
+    result = runner.fetch_product(conn, product, session=None, now=1000)
+    assert result.ok is False
+    failures = conn.execute(
+        "SELECT COUNT(*) FROM fetch_failures WHERE product_id = ?", (product["id"],)
+    ).fetchone()[0]
+    assert failures == 1
+    assert db.get_price_points(conn, product["id"]) == []
+
+
 def test_success_reactivates_and_resets_streak(conn, product, monkeypatch):
     install(monkeypatch, BlockedError("HTTP 403"))
     runner.fetch_product(conn, product, session=None, now=1000)

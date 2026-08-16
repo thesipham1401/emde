@@ -1,3 +1,7 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
 [project]
 name = "pricetrack"
 version = "0.1.0"
@@ -10,6 +14,12 @@ dependencies = [
 
 [project.optional-dependencies]
 dev = ["pytest>=8.0"]
+
+[tool.setuptools.packages.find]
+# Chỉ đóng gói pricetrack/. Không có bảng này, setuptools tự phát hiện thấy
+# data/ (thư mục runtime chứa file CSDL SQLite) ở cấp cao nhất và coi đó là
+# một "gói" thứ hai, khiến `pip install -e ".[dev]"` báo lỗi flat-layout.
+include = ["pricetrack*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

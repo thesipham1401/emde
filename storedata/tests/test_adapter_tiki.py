@@ -77,6 +77,23 @@ def test_parse_quote_non_numeric_price_raises():
         TikiAdapter.parse_quote({"name": "x", "price": "liên hệ"})
 
 
+def test_parse_quote_zero_price_raises():
+    # Tiki trả price: 0 cho hàng "liên hệ", SKU đã gỡ, hoặc lệch spid/variant.
+    # Một dòng giá 0 sẽ ghim đáy lịch sử ở 0 mãi mãi và chặn ĐÁY_THẬT vĩnh viễn.
+    with pytest.raises(ParseError):
+        TikiAdapter.parse_quote({"name": "x", "price": 0})
+
+
+def test_parse_quote_negative_price_raises():
+    with pytest.raises(ParseError):
+        TikiAdapter.parse_quote({"name": "x", "price": -100})
+
+
+def test_parse_quote_non_positive_list_price_treated_as_absent():
+    quote = TikiAdapter.parse_quote({"name": "x", "price": 1000, "list_price": 0})
+    assert quote.list_price is None
+
+
 def test_parse_quote_keeps_raw_payload():
     data = load("tiki_product.json")
     assert TikiAdapter.parse_quote(data).raw == data

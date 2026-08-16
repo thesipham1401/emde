@@ -96,6 +96,36 @@ def test_add_is_idempotent(dbfile):
     conn.close()
 
 
+def test_add_target_zero_is_stored_and_printed(dbfile, capsys):
+    # `if args.target:` coi 0 là falsy và bỏ qua nó; ngưỡng báo giá 0 là một
+    # giá trị hợp lệ (dù kỳ lạ) do người dùng chủ động đặt, phải giữ nguyên.
+    code = cli.main(["--db", dbfile, "add", "https://stub.test/p/1", "--target", "0"])
+    assert code == 0
+    conn = db.connect(dbfile)
+    products = db.list_products(conn)
+    assert db.list_watches(conn, products[0]["id"])[0]["target_price"] == 0.0
+    conn.close()
+    assert "Sẽ báo khi giá xuống dưới" in capsys.readouterr().out
+
+
+def test_fetch_prints_refreshed_name_not_stale_snapshot(dbfile, capsys):
+    # `product['name']` trong vòng lặp fetch là ảnh chụp TRƯỚC khi lấy giá.
+    # Đọc lại dòng sau khi fetch thành công phải cho tên mới nhất, không phải
+    # tên cũ trong ảnh chụp (hay None với sản phẩm mới thêm nhưng chưa có tên).
+    conn = db.connect(dbfile)
+    db.init_schema(conn)
+    db.upsert_product(
+        conn, ProductRef("stub", "1", "https://stub.test/p/1"), name="Tên cũ"
+    )
+    conn.close()
+
+    code = cli.main(["--db", dbfile, "fetch"])
+    assert code == 0
+    out = capsys.readouterr().out
+    assert "Món hàng" in out
+    assert "Tên cũ" not in out
+
+
 def test_fetch_all_visits_every_active_product(dbfile, capsys):
     cli.main(["--db", dbfile, "add", "https://stub.test/p/1"])
     code = cli.main(["--db", dbfile, "fetch"])
