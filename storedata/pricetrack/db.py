@@ -152,7 +152,13 @@ def deactivate_product(conn: sqlite3.Connection, product_id: int) -> None:
 def record_quote(
     conn: sqlite3.Connection, product_id: int, quote: Quote, ts: int
 ) -> bool:
-    """Ghi một lần đo giá. Chỉ chèn dòng mới khi giá hoặc tình trạng hàng đổi.
+    """Ghi một lần đo giá. Chỉ chèn dòng mới khi giá, giá gạch ngang hoặc
+    tình trạng hàng đổi.
+
+    list_price nằm trong điều kiện vì dạng khuyến mãi giả trắng trợn nhất là
+    giữ nguyên giá bán và chỉ dựng thêm một mức giá gạch ngang cao hơn. Bỏ nó
+    ra thì lần đo đó bị coi là trùng và tool mù trước đúng kịch bản nó sinh ra
+    để bắt.
 
     Trả True nếu có chèn dòng mới vào price_points.
     """
@@ -164,8 +170,10 @@ def record_quote(
         (ts, product_id),
     )
 
+    list_price = float(quote.list_price) if quote.list_price is not None else None
+
     last = conn.execute(
-        """SELECT price, in_stock FROM price_points
+        """SELECT price, list_price, in_stock FROM price_points
            WHERE product_id = ? ORDER BY ts DESC LIMIT 1""",
         (product_id,),
     ).fetchone()
@@ -174,6 +182,7 @@ def record_quote(
         last is not None
         and abs(last["price"] - price) < 0.005
         and last["in_stock"] == in_stock
+        and _same_price(last["list_price"], list_price)
     )
     if unchanged:
         conn.commit()
@@ -187,13 +196,20 @@ def record_quote(
             product_id,
             ts,
             price,
-            float(quote.list_price) if quote.list_price is not None else None,
+            list_price,
             in_stock,
             json.dumps(quote.raw, ensure_ascii=False) if config.debug_raw() else None,
         ),
     )
     conn.commit()
     return True
+
+
+def _same_price(old: float | None, new: float | None) -> bool:
+    """So sánh hai giá có thể vắng mặt. Vắng mặt và có giá là hai trạng thái khác nhau."""
+    if old is None or new is None:
+        return old is None and new is None
+    return abs(old - new) < 0.005
 
 
 def get_price_points(conn: sqlite3.Connection, product_id: int) -> list[PricePoint]:
