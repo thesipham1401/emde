@@ -2486,7 +2486,7 @@ import time
 
 from . import adapters, config, db, runner
 from .adapters.base import FetchError
-from .analysis import assess
+from .analysis import MEDIAN_WINDOW_DAYS, MIN_DAYS, MIN_POINTS, assess
 from .fetch.http import HttpSession
 from .models import Assessment, Verdict
 
@@ -2521,7 +2521,7 @@ def describe(assessment: Assessment) -> str:
         return (
             f"Chưa đủ dữ liệu để kết luận. Mới theo dõi "
             f"{assessment.days_tracked:.0f} ngày với {assessment.points} điểm giá; "
-            f"cần tối thiểu 7 ngày và 10 điểm."
+            f"cần tối thiểu {MIN_DAYS:.0f} ngày và {MIN_POINTS} điểm."
         )
 
     stats = assessment.stats_90d
@@ -2530,25 +2530,25 @@ def describe(assessment: Assessment) -> str:
     if assessment.verdict is Verdict.FAKE_SALE:
         return (
             f"SALE ẢO. Sàn treo giảm giá từ {format_vnd(assessment.list_price or 0)} "
-            f"xuống {price}, nhưng trung vị 90 ngày qua chỉ là "
+            f"xuống {price}, nhưng trung vị {MEDIAN_WINDOW_DAYS} ngày qua chỉ là "
             f"{format_vnd(stats.median)} — giá 'sale' này không rẻ hơn ngày thường."
         )
 
     if assessment.verdict is Verdict.ALL_TIME_LOW:
         return (
             f"ĐÁY THẬT. {price} là mức thấp nhất kể từ khi bắt đầu theo dõi "
-            f"({assessment.days_tracked:.0f} ngày). Trung vị 90 ngày: "
+            f"({assessment.days_tracked:.0f} ngày). Trung vị {MEDIAN_WINDOW_DAYS} ngày: "
             f"{format_vnd(stats.median)}."
         )
 
     if assessment.verdict is Verdict.GOOD_DEAL:
         return (
             f"GIÁ TỐT. {price} nằm trong nhóm {stats.percentile * 100:.0f}% thời gian "
-            f"rẻ nhất của 90 ngày qua. Trung vị: {format_vnd(stats.median)}."
+            f"rẻ nhất của {MEDIAN_WINDOW_DAYS} ngày qua. Trung vị: {format_vnd(stats.median)}."
         )
 
     return (
-        f"BÌNH THƯỜNG. {price} ngang mức thường ngày; trung vị 90 ngày là "
+        f"BÌNH THƯỜNG. {price} ngang mức thường ngày; trung vị {MEDIAN_WINDOW_DAYS} ngày là "
         f"{format_vnd(stats.median)}, đáy từng ghi nhận {format_vnd(stats.min)}."
     )
 
@@ -2707,12 +2707,12 @@ if __name__ == "__main__":
 - [ ] **Step 5: Chạy test để xác nhận nó qua**
 
 Chạy: `python -m pytest tests/test_cli.py -v`
-Kỳ vọng: PASS, 14 passed
+Kỳ vọng: PASS, 15 passed
 
 - [ ] **Step 6: Chạy toàn bộ bộ test**
 
 Chạy: `python -m pytest -q`
-Kỳ vọng: PASS, 110 passed, 1 deselected
+Kỳ vọng: PASS, 111 passed, 1 deselected
 
 - [ ] **Step 7: Kiểm chứng thủ công đầu-cuối với Tiki thật**
 
