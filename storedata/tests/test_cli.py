@@ -1,0 +1,151 @@
+from __future__ import annotations
+
+from decimal import Decimal
+
+import pytest
+
+from pricetrack import adapters, cli, db
+from pricetrack.analysis import DAY, assess
+from pricetrack.models import PricePoint, ProductRef, Quote
+
+
+class StubAdapter:
+    platform = "stub"
+
+    def match(self, url):
+        return "stub.test" in url
+
+    def parse_ref(self, url):
+        return ProductRef("stub", "1", url)
+
+    def fetch_http(self, ref, session):
+        return Quote(Decimal("1000"), Decimal("2000"), "Món hàng", True, None, {})
+
+
+@pytest.fixture()
+def dbfile(tmp_path):
+    return str(tmp_path / "test.db")
+
+
+@pytest.fixture(autouse=True)
+def stub_registry(monkeypatch):
+    monkeypatch.setattr(adapters, "_ADAPTERS", [StubAdapter()])
+    monkeypatch.setattr(cli, "_sleep_between_products", lambda: None)
+
+
+def test_format_vnd():
+    assert cli.format_vnd(2490000.0) == "2.490.000₫"
+    assert cli.format_vnd(500.0) == "500₫"
+
+
+def test_use_utf8_console_survives_streams_without_reconfigure(monkeypatch):
+    class PlainStream:
+        """Luồng không có reconfigure, ví dụ khi stdout bị thay bằng StringIO."""
+
+    monkeypatch.setattr(cli.sys, "stdout", PlainStream())
+    monkeypatch.setattr(cli.sys, "stderr", PlainStream())
+    cli._use_utf8_console()  # không được ném
+
+
+def test_use_utf8_console_sets_utf8(monkeypatch):
+    calls = []
+
+    class Recording:
+        def reconfigure(self, **kwargs):
+            calls.append(kwargs)
+
+    monkeypatch.setattr(cli.sys, "stdout", Recording())
+    monkeypatch.setattr(cli.sys, "stderr", Recording())
+    cli._use_utf8_console()
+    assert calls == [
+        {"encoding": "utf-8", "errors": "replace"},
+        {"encoding": "utf-8", "errors": "replace"},
+    ]
+
+
+def test_add_creates_product_and_watch(dbfile, capsys):
+    code = cli.main(["--db", dbfile, "add", "https://stub.test/p/1", "--target", "900"])
+    assert code == 0
+    conn = db.connect(dbfile)
+    products = db.list_products(conn)
+    assert len(products) == 1
+    assert db.list_watches(conn, products[0]["id"])[0]["target_price"] == 900.0
+    assert "Món hàng" in capsys.readouterr().out
+    conn.close()
+
+
+def test_add_fetches_immediately(dbfile):
+    cli.main(["--db", dbfile, "add", "https://stub.test/p/1"])
+    conn = db.connect(dbfile)
+    pid = db.list_products(conn)[0]["id"]
+    assert [p.price for p in db.get_price_points(conn, pid)] == [1000.0]
+    conn.close()
+
+
+def test_add_rejects_unsupported_url(dbfile, capsys):
+    code = cli.main(["--db", dbfile, "add", "https://khong-ho-tro.example/x"])
+    assert code == 1
+    assert "Chưa hỗ trợ" in capsys.readouterr().out
+
+
+def test_add_is_idempotent(dbfile):
+    cli.main(["--db", dbfile, "add", "https://stub.test/p/1"])
+    cli.main(["--db", dbfile, "add", "https://stub.test/p/1"])
+    conn = db.connect(dbfile)
+    assert len(db.list_products(conn)) == 1
+    conn.close()
+
+
+def test_fetch_all_visits_every_active_product(dbfile, capsys):
+    cli.main(["--db", dbfile, "add", "https://stub.test/p/1"])
+    code = cli.main(["--db", dbfile, "fetch"])
+    assert code == 0
+    assert "1 sản phẩm" in capsys.readouterr().out
+
+
+def test_list_shows_products(dbfile, capsys):
+    cli.main(["--db", dbfile, "add", "https://stub.test/p/1"])
+    capsys.readouterr()
+    cli.main(["--db", dbfile, "list"])
+    out = capsys.readouterr().out
+    assert "Món hàng" in out
+    assert "1.000₫" in out
+
+
+def test_list_empty_is_friendly(dbfile, capsys):
+    cli.main(["--db", dbfile, "list"])
+    assert "Chưa theo dõi sản phẩm nào" in capsys.readouterr().out
+
+
+def test_show_missing_product_returns_error(dbfile, capsys):
+    code = cli.main(["--db", dbfile, "show", "999"])
+    assert code == 1
+    assert "Không có sản phẩm" in capsys.readouterr().out
+
+
+def test_show_prints_verdict(dbfile, capsys):
+    cli.main(["--db", dbfile, "add", "https://stub.test/p/1"])
+    capsys.readouterr()
+    code = cli.main(["--db", dbfile, "show", "1"])
+    assert code == 0
+    assert "CHƯA_ĐỦ_DỮ_LIỆU" in capsys.readouterr().out
+
+
+def test_describe_not_enough_data_mentions_days():
+    points = [PricePoint(ts=100 * DAY, price=1000.0, list_price=None, in_stock=True)]
+    text = cli.describe(assess(points, now=103 * DAY))
+    assert "Chưa đủ dữ liệu" in text
+    assert "3" in text
+
+
+def test_describe_fake_sale_cites_median():
+    points = [
+        PricePoint(ts=int((100 + i * 5) * DAY), price=1000.0 + i, list_price=None, in_stock=True)
+        for i in range(12)
+    ]
+    points.append(
+        PricePoint(ts=190 * DAY, price=1100.0, list_price=2000.0, in_stock=True)
+    )
+    text = cli.describe(assess(points, now=200 * DAY))
+    assert "SALE ẢO" in text
+    assert "trung vị" in text
