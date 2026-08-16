@@ -70,6 +70,36 @@ def test_record_quote_stores_list_price(conn, pid):
     assert db.get_price_points(conn, pid)[0].list_price == 3190000.0
 
 
+def test_record_quote_inserts_when_sale_banner_appears(conn, pid):
+    # Kịch bản sale ảo trắng trợn: giá bán y nguyên, chỉ dựng thêm giá gạch ngang.
+    db.record_quote(conn, pid, quote("2490000"), 1000)
+    assert db.record_quote(conn, pid, quote("2490000", "3190000"), 2000) is True
+    points = db.get_price_points(conn, pid)
+    assert len(points) == 2
+    assert points[1].list_price == 3190000.0
+
+
+def test_record_quote_inserts_when_sale_banner_disappears(conn, pid):
+    db.record_quote(conn, pid, quote("2490000", "3190000"), 1000)
+    assert db.record_quote(conn, pid, quote("2490000"), 2000) is True
+    assert db.get_price_points(conn, pid)[1].list_price is None
+
+
+def test_record_quote_inserts_when_list_price_changes(conn, pid):
+    db.record_quote(conn, pid, quote("2490000", "3190000"), 1000)
+    assert db.record_quote(conn, pid, quote("2490000", "4000000"), 2000) is True
+    assert [p.list_price for p in db.get_price_points(conn, pid)] == [
+        3190000.0,
+        4000000.0,
+    ]
+
+
+def test_record_quote_skips_when_list_price_also_unchanged(conn, pid):
+    db.record_quote(conn, pid, quote("2490000", "3190000"), 1000)
+    assert db.record_quote(conn, pid, quote("2490000", "3190000"), 2000) is False
+    assert len(db.get_price_points(conn, pid)) == 1
+
+
 def test_record_quote_updates_last_checked_even_when_deduped(conn, pid):
     db.record_quote(conn, pid, quote("2490000"), 1000)
     db.record_quote(conn, pid, quote("2490000"), 5000)
