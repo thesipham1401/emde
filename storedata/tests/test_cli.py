@@ -149,3 +149,18 @@ def test_describe_fake_sale_cites_median():
     text = cli.describe(assess(points, now=200 * DAY))
     assert "SALE ẢO" in text
     assert "trung vị" in text
+
+
+def test_describe_cites_median_window_from_analysis_constant(monkeypatch):
+    monkeypatch.setattr(cli, "MEDIAN_WINDOW_DAYS", 42)
+    points = [
+        PricePoint(ts=int((100 + i * 5) * DAY), price=1000.0 + i, list_price=None, in_stock=True)
+        for i in range(12)
+    ]
+    points.append(
+        PricePoint(ts=190 * DAY, price=1100.0, list_price=2000.0, in_stock=True)
+    )
+    text = cli.describe(assess(points, now=200 * DAY))
+    assert "SALE ẢO" in text
+    assert "42 ngày" in text
+    assert "90 ngày" not in text
