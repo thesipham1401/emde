@@ -18,7 +18,7 @@
 - Tiền tệ mặc định `VND`. Giá lưu dưới dạng `float` trong SQLite, `Decimal` trong `Quote`.
 - Mốc thời gian là **unix epoch giây, UTC**, kiểu `int`.
 - **Thu thập thất bại thì tuyệt đối không ghi vào `price_points`.**
-- **Chỉ chèn `price_points` khi `price` hoặc `in_stock` khác điểm gần nhất.**
+- **Chỉ chèn `price_points` khi `price`, `list_price` hoặc `in_stock` khác điểm gần nhất.**
 - **Mọi thống kê đều có trọng số theo thời gian**, không theo số điểm.
 - Hằng số phán quyết, sao nguyên từ spec: `MIN_POINTS = 10`, `MIN_DAYS = 7.0`, `ATL_TOLERANCE = 0.005`, `GOOD_DEAL_PERCENTILE = 0.30`, cửa sổ trung vị `90` ngày.
 - Thứ tự phán quyết, sao nguyên từ spec: `CHƯA_ĐỦ_DỮ_LIỆU` → `SALE_ẢO` → `ĐÁY_THẬT` → `GIÁ_TỐT` → `BÌNH_THƯỜNG`.
@@ -556,7 +556,7 @@ git commit -m "feat(db): lược đồ SQLite và thao tác sản phẩm"
 **Interfaces:**
 - Consumes: `db.connect`, `db.init_schema`, `db.upsert_product` (Task 2); `models.Quote`, `models.PricePoint` (Task 1); `config.debug_raw` (Task 1)
 - Produces:
-  - `db.record_quote(conn, product_id: int, quote: Quote, ts: int) -> bool` — trả `True` nếu có chèn dòng mới, `False` nếu trùng điểm trước
+  - `db.record_quote(conn, product_id: int, quote: Quote, ts: int) -> bool` — trả `True` nếu có chèn dòng mới, `False` nếu trùng điểm trước. Trùng nghĩa là `price`, `list_price` và `in_stock` đều không đổi
   - `db.get_price_points(conn, product_id: int) -> list[PricePoint]` — sắp xếp tăng dần theo `ts`
   - `db.record_failure(conn, product_id: int, ts: int, stage: str, error: str) -> int` — trả `fail_streak` mới
   - `db.add_watch(conn, product_id: int, chat_id: int, target_price: float | None = None) -> None`
@@ -637,6 +637,36 @@ def test_record_quote_inserts_when_stock_changes(conn, pid):
 def test_record_quote_stores_list_price(conn, pid):
     db.record_quote(conn, pid, quote("2490000", "3190000"), 1000)
     assert db.get_price_points(conn, pid)[0].list_price == 3190000.0
+
+
+def test_record_quote_inserts_when_sale_banner_appears(conn, pid):
+    # Kịch bản sale ảo trắng trợn: giá bán y nguyên, chỉ dựng thêm giá gạch ngang.
+    db.record_quote(conn, pid, quote("2490000"), 1000)
+    assert db.record_quote(conn, pid, quote("2490000", "3190000"), 2000) is True
+    points = db.get_price_points(conn, pid)
+    assert len(points) == 2
+    assert points[1].list_price == 3190000.0
+
+
+def test_record_quote_inserts_when_sale_banner_disappears(conn, pid):
+    db.record_quote(conn, pid, quote("2490000", "3190000"), 1000)
+    assert db.record_quote(conn, pid, quote("2490000"), 2000) is True
+    assert db.get_price_points(conn, pid)[1].list_price is None
+
+
+def test_record_quote_inserts_when_list_price_changes(conn, pid):
+    db.record_quote(conn, pid, quote("2490000", "3190000"), 1000)
+    assert db.record_quote(conn, pid, quote("2490000", "4000000"), 2000) is True
+    assert [p.list_price for p in db.get_price_points(conn, pid)] == [
+        3190000.0,
+        4000000.0,
+    ]
+
+
+def test_record_quote_skips_when_list_price_also_unchanged(conn, pid):
+    db.record_quote(conn, pid, quote("2490000", "3190000"), 1000)
+    assert db.record_quote(conn, pid, quote("2490000", "3190000"), 2000) is False
+    assert len(db.get_price_points(conn, pid)) == 1
 
 
 def test_record_quote_updates_last_checked_even_when_deduped(conn, pid):
@@ -727,7 +757,13 @@ Ngưỡng `0.005` khi so sánh giá là để tránh sai số dấu phẩy độ
 def record_quote(
     conn: sqlite3.Connection, product_id: int, quote: Quote, ts: int
 ) -> bool:
-    """Ghi một lần đo giá. Chỉ chèn dòng mới khi giá hoặc tình trạng hàng đổi.
+    """Ghi một lần đo giá. Chỉ chèn dòng mới khi giá, giá gạch ngang hoặc
+    tình trạng hàng đổi.
+
+    list_price nằm trong điều kiện vì dạng khuyến mãi giả trắng trợn nhất là
+    giữ nguyên giá bán và chỉ dựng thêm một mức giá gạch ngang cao hơn. Bỏ nó
+    ra thì lần đo đó bị coi là trùng và tool mù trước đúng kịch bản nó sinh ra
+    để bắt.
 
     Trả True nếu có chèn dòng mới vào price_points.
     """
@@ -739,8 +775,10 @@ def record_quote(
         (ts, product_id),
     )
 
+    list_price = float(quote.list_price) if quote.list_price is not None else None
+
     last = conn.execute(
-        """SELECT price, in_stock FROM price_points
+        """SELECT price, list_price, in_stock FROM price_points
            WHERE product_id = ? ORDER BY ts DESC LIMIT 1""",
         (product_id,),
     ).fetchone()
@@ -749,6 +787,7 @@ def record_quote(
         last is not None
         and abs(last["price"] - price) < 0.005
         and last["in_stock"] == in_stock
+        and _same_price(last["list_price"], list_price)
     )
     if unchanged:
         conn.commit()
@@ -762,13 +801,20 @@ def record_quote(
             product_id,
             ts,
             price,
-            float(quote.list_price) if quote.list_price is not None else None,
+            list_price,
             in_stock,
             json.dumps(quote.raw, ensure_ascii=False) if config.debug_raw() else None,
         ),
     )
     conn.commit()
     return True
+
+
+def _same_price(old: float | None, new: float | None) -> bool:
+    """So sánh hai giá có thể vắng mặt. Vắng mặt và có giá là hai trạng thái khác nhau."""
+    if old is None or new is None:
+        return old is None and new is None
+    return abs(old - new) < 0.005
 
 
 def get_price_points(conn: sqlite3.Connection, product_id: int) -> list[PricePoint]:
@@ -837,12 +883,12 @@ def list_watches(conn: sqlite3.Connection, product_id: int) -> list[sqlite3.Row]
 - [ ] **Step 5: Chạy test để xác nhận nó qua**
 
 Chạy: `python -m pytest tests/test_db_prices.py -v`
-Kỳ vọng: PASS, 14 passed
+Kỳ vọng: PASS, 18 passed
 
 - [ ] **Step 6: Chạy toàn bộ bộ test**
 
 Chạy: `python -m pytest -v`
-Kỳ vọng: PASS, 27 passed
+Kỳ vọng: PASS, 31 passed
 
 - [ ] **Step 7: Commit**
 
@@ -1346,7 +1392,7 @@ Kỳ vọng: PASS, 13 passed
 - [ ] **Step 7: Chạy toàn bộ bộ test**
 
 Chạy: `python -m pytest -q`
-Kỳ vọng: PASS, 57 passed
+Kỳ vọng: PASS, 61 passed
 
 - [ ] **Step 8: Commit**
 
@@ -1856,7 +1902,7 @@ Test này bị loại khỏi bộ mặc định bởi `addopts = "-m 'not networ
 - [ ] **Step 10: Chạy bộ test mặc định**
 
 Chạy: `python -m pytest -q`
-Kỳ vọng: PASS, 76 passed, 1 deselected
+Kỳ vọng: PASS, 80 passed, 1 deselected
 
 - [ ] **Step 11: Commit**
 
@@ -2625,7 +2671,7 @@ Kỳ vọng: PASS, 12 passed
 - [ ] **Step 6: Chạy toàn bộ bộ test**
 
 Chạy: `python -m pytest -q`
-Kỳ vọng: PASS, 104 passed, 1 deselected
+Kỳ vọng: PASS, 108 passed, 1 deselected
 
 - [ ] **Step 7: Kiểm chứng thủ công đầu-cuối với Tiki thật**
 
