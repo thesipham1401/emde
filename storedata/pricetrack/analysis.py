@@ -1,10 +1,17 @@
 from __future__ import annotations
 
+import time
 from collections.abc import Sequence
 
-from .models import PricePoint, WindowStats
+from .models import Assessment, PricePoint, Verdict, WindowStats
 
 DAY = 86400
+
+MIN_POINTS = 10
+MIN_DAYS = 7.0
+ATL_TOLERANCE = 0.005
+GOOD_DEAL_PERCENTILE = 0.30
+MEDIAN_WINDOW_DAYS = 90
 
 
 def weighted_intervals(
@@ -89,4 +96,54 @@ def window_stats(
         percentile=percentile,
         days=total / DAY,
         points=len(intervals),
+    )
+
+
+def assess(points: Sequence[PricePoint], now: int | None = None) -> Assessment:
+    """Phán quyết về mức giá hiện tại của một sản phẩm.
+
+    Thứ tự xét theo spec: CHƯA_ĐỦ_DỮ_LIỆU, SALE_ẢO, ĐÁY_THẬT, GIÁ_TỐT,
+    BÌNH_THƯỜNG. SALE_ẢO đứng trước ĐÁY_THẬT là có chủ đích: khi sàn treo
+    giảm giá mà giá vẫn từ trung vị trở lên, thứ người dùng cần đọc là cảnh
+    báo, không phải một cái nhãn tích cực.
+    """
+    now = int(time.time()) if now is None else now
+    ordered = sorted(points, key=lambda p: p.ts)
+    in_stock = [p for p in ordered if p.in_stock]
+
+    days_tracked = (now - ordered[0].ts) / DAY if ordered else 0.0
+
+    if len(in_stock) < MIN_POINTS or days_tracked < MIN_DAYS:
+        return Assessment(
+            verdict=Verdict.NOT_ENOUGH_DATA,
+            price=in_stock[-1].price if in_stock else 0.0,
+            list_price=in_stock[-1].list_price if in_stock else None,
+            stats_90d=None,
+            stats_all=None,
+            days_tracked=days_tracked,
+            points=len(in_stock),
+        )
+
+    current = in_stock[-1]
+    stats_90d = window_stats(ordered, current.price, now, MEDIAN_WINDOW_DAYS)
+    stats_all = window_stats(ordered, current.price, now, None)
+
+    verdict = Verdict.NORMAL
+    discounted = current.list_price is not None and current.list_price > current.price
+
+    if discounted and stats_90d is not None and current.price >= stats_90d.median:
+        verdict = Verdict.FAKE_SALE
+    elif stats_all is not None and current.price <= stats_all.min * (1 + ATL_TOLERANCE):
+        verdict = Verdict.ALL_TIME_LOW
+    elif stats_90d is not None and stats_90d.percentile <= GOOD_DEAL_PERCENTILE:
+        verdict = Verdict.GOOD_DEAL
+
+    return Assessment(
+        verdict=verdict,
+        price=current.price,
+        list_price=current.list_price,
+        stats_90d=stats_90d,
+        stats_all=stats_all,
+        days_tracked=days_tracked,
+        points=len(in_stock),
     )
