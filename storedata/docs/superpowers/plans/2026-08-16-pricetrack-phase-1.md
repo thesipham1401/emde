@@ -18,7 +18,7 @@
 - Tiền tệ mặc định `VND`. Giá lưu dưới dạng `float` trong SQLite, `Decimal` trong `Quote`.
 - Mốc thời gian là **unix epoch giây, UTC**, kiểu `int`.
 - **Thu thập thất bại thì tuyệt đối không ghi vào `price_points`.**
-- **Chỉ chèn `price_points` khi `price` hoặc `in_stock` khác điểm gần nhất.**
+- **Chỉ chèn `price_points` khi `price`, `list_price` hoặc `in_stock` khác điểm gần nhất.**
 - **Mọi thống kê đều có trọng số theo thời gian**, không theo số điểm.
 - Hằng số phán quyết, sao nguyên từ spec: `MIN_POINTS = 10`, `MIN_DAYS = 7.0`, `ATL_TOLERANCE = 0.005`, `GOOD_DEAL_PERCENTILE = 0.30`, cửa sổ trung vị `90` ngày.
 - Thứ tự phán quyết, sao nguyên từ spec: `CHƯA_ĐỦ_DỮ_LIỆU` → `SALE_ẢO` → `ĐÁY_THẬT` → `GIÁ_TỐT` → `BÌNH_THƯỜNG`.
@@ -556,7 +556,7 @@ git commit -m "feat(db): lược đồ SQLite và thao tác sản phẩm"
 **Interfaces:**
 - Consumes: `db.connect`, `db.init_schema`, `db.upsert_product` (Task 2); `models.Quote`, `models.PricePoint` (Task 1); `config.debug_raw` (Task 1)
 - Produces:
-  - `db.record_quote(conn, product_id: int, quote: Quote, ts: int) -> bool` — trả `True` nếu có chèn dòng mới, `False` nếu trùng điểm trước
+  - `db.record_quote(conn, product_id: int, quote: Quote, ts: int) -> bool` — trả `True` nếu có chèn dòng mới, `False` nếu trùng điểm trước. Trùng nghĩa là `price`, `list_price` và `in_stock` đều không đổi
   - `db.get_price_points(conn, product_id: int) -> list[PricePoint]` — sắp xếp tăng dần theo `ts`
   - `db.record_failure(conn, product_id: int, ts: int, stage: str, error: str) -> int` — trả `fail_streak` mới
   - `db.add_watch(conn, product_id: int, chat_id: int, target_price: float | None = None) -> None`
@@ -637,6 +637,36 @@ def test_record_quote_inserts_when_stock_changes(conn, pid):
 def test_record_quote_stores_list_price(conn, pid):
     db.record_quote(conn, pid, quote("2490000", "3190000"), 1000)
     assert db.get_price_points(conn, pid)[0].list_price == 3190000.0
+
+
+def test_record_quote_inserts_when_sale_banner_appears(conn, pid):
+    # Kịch bản sale ảo trắng trợn: giá bán y nguyên, chỉ dựng thêm giá gạch ngang.
+    db.record_quote(conn, pid, quote("2490000"), 1000)
+    assert db.record_quote(conn, pid, quote("2490000", "3190000"), 2000) is True
+    points = db.get_price_points(conn, pid)
+    assert len(points) == 2
+    assert points[1].list_price == 3190000.0
+
+
+def test_record_quote_inserts_when_sale_banner_disappears(conn, pid):
+    db.record_quote(conn, pid, quote("2490000", "3190000"), 1000)
+    assert db.record_quote(conn, pid, quote("2490000"), 2000) is True
+    assert db.get_price_points(conn, pid)[1].list_price is None
+
+
+def test_record_quote_inserts_when_list_price_changes(conn, pid):
+    db.record_quote(conn, pid, quote("2490000", "3190000"), 1000)
+    assert db.record_quote(conn, pid, quote("2490000", "4000000"), 2000) is True
+    assert [p.list_price for p in db.get_price_points(conn, pid)] == [
+        3190000.0,
+        4000000.0,
+    ]
+
+
+def test_record_quote_skips_when_list_price_also_unchanged(conn, pid):
+    db.record_quote(conn, pid, quote("2490000", "3190000"), 1000)
+    assert db.record_quote(conn, pid, quote("2490000", "3190000"), 2000) is False
+    assert len(db.get_price_points(conn, pid)) == 1
 
 
 def test_record_quote_updates_last_checked_even_when_deduped(conn, pid):
@@ -727,7 +757,13 @@ Ngưỡng `0.005` khi so sánh giá là để tránh sai số dấu phẩy độ
 def record_quote(
     conn: sqlite3.Connection, product_id: int, quote: Quote, ts: int
 ) -> bool:
-    """Ghi một lần đo giá. Chỉ chèn dòng mới khi giá hoặc tình trạng hàng đổi.
+    """Ghi một lần đo giá. Chỉ chèn dòng mới khi giá, giá gạch ngang hoặc
+    tình trạng hàng đổi.
+
+    list_price nằm trong điều kiện vì dạng khuyến mãi giả trắng trợn nhất là
+    giữ nguyên giá bán và chỉ dựng thêm một mức giá gạch ngang cao hơn. Bỏ nó
+    ra thì lần đo đó bị coi là trùng và tool mù trước đúng kịch bản nó sinh ra
+    để bắt.
 
     Trả True nếu có chèn dòng mới vào price_points.
     """
@@ -739,8 +775,10 @@ def record_quote(
         (ts, product_id),
     )
 
+    list_price = float(quote.list_price) if quote.list_price is not None else None
+
     last = conn.execute(
-        """SELECT price, in_stock FROM price_points
+        """SELECT price, list_price, in_stock FROM price_points
            WHERE product_id = ? ORDER BY ts DESC LIMIT 1""",
         (product_id,),
     ).fetchone()
@@ -749,6 +787,7 @@ def record_quote(
         last is not None
         and abs(last["price"] - price) < 0.005
         and last["in_stock"] == in_stock
+        and _same_price(last["list_price"], list_price)
     )
     if unchanged:
         conn.commit()
@@ -762,13 +801,20 @@ def record_quote(
             product_id,
             ts,
             price,
-            float(quote.list_price) if quote.list_price is not None else None,
+            list_price,
             in_stock,
             json.dumps(quote.raw, ensure_ascii=False) if config.debug_raw() else None,
         ),
     )
     conn.commit()
     return True
+
+
+def _same_price(old: float | None, new: float | None) -> bool:
+    """So sánh hai giá có thể vắng mặt. Vắng mặt và có giá là hai trạng thái khác nhau."""
+    if old is None or new is None:
+        return old is None and new is None
+    return abs(old - new) < 0.005
 
 
 def get_price_points(conn: sqlite3.Connection, product_id: int) -> list[PricePoint]:
@@ -837,12 +883,12 @@ def list_watches(conn: sqlite3.Connection, product_id: int) -> list[sqlite3.Row]
 - [ ] **Step 5: Chạy test để xác nhận nó qua**
 
 Chạy: `python -m pytest tests/test_db_prices.py -v`
-Kỳ vọng: PASS, 14 passed
+Kỳ vọng: PASS, 18 passed
 
 - [ ] **Step 6: Chạy toàn bộ bộ test**
 
 Chạy: `python -m pytest -v`
-Kỳ vọng: PASS, 27 passed
+Kỳ vọng: PASS, 31 passed
 
 - [ ] **Step 7: Commit**
 
@@ -1346,7 +1392,7 @@ Kỳ vọng: PASS, 13 passed
 - [ ] **Step 7: Chạy toàn bộ bộ test**
 
 Chạy: `python -m pytest -q`
-Kỳ vọng: PASS, 57 passed
+Kỳ vọng: PASS, 61 passed
 
 - [ ] **Step 8: Commit**
 
@@ -1632,7 +1678,7 @@ def test_match_rejects_other_sites(adapter):
 
 
 def test_parse_ref_extracts_product_id(adapter):
-    ref = adapter.parse_ref("https://tiki.vn/ban-phim-co-p275667208.html")
+    ref = adapter.parse_ref("https://tiki.vn/dien-thoai-oppo-p279075921.html")
     assert ref.platform == "tiki"
     assert ref.external_id == "275667208"
 
@@ -1856,7 +1902,7 @@ Test này bị loại khỏi bộ mặc định bởi `addopts = "-m 'not networ
 - [ ] **Step 10: Chạy bộ test mặc định**
 
 Chạy: `python -m pytest -q`
-Kỳ vọng: PASS, 76 passed, 1 deselected
+Kỳ vọng: PASS, 80 passed, 1 deselected
 
 - [ ] **Step 11: Commit**
 
@@ -2259,6 +2305,7 @@ git commit -m "feat(fetch): phiên HTTP giả TLS Chrome và bộ chạy thu th�
 - Consumes: `db` (Task 2, 3), `adapters.resolve` (Task 6), `runner.fetch_product` (Task 8), `analysis.assess` (Task 5), `config.db_path`, `config.delay_range` (Task 1)
 - Produces:
   - `cli.main(argv: list[str] | None = None) -> int` — mã thoát 0 khi thành công, 1 khi lỗi
+  - `cli._use_utf8_console() -> None` — ép stdout/stderr sang UTF-8 trước khi in bất cứ thứ gì
   - `cli.format_vnd(value: float) -> str` — ví dụ `2490000.0` thành `"2.490.000₫"`
   - `cli.describe(assessment: Assessment) -> str` — câu tiếng Việt kèm bằng chứng số
   - Lệnh: `add`, `fetch`, `list`, `show`; tùy chọn chung `--db`
@@ -2306,6 +2353,31 @@ def stub_registry(monkeypatch):
 def test_format_vnd():
     assert cli.format_vnd(2490000.0) == "2.490.000₫"
     assert cli.format_vnd(500.0) == "500₫"
+
+
+def test_use_utf8_console_survives_streams_without_reconfigure(monkeypatch):
+    class PlainStream:
+        """Luồng không có reconfigure, ví dụ khi stdout bị thay bằng StringIO."""
+
+    monkeypatch.setattr(cli.sys, "stdout", PlainStream())
+    monkeypatch.setattr(cli.sys, "stderr", PlainStream())
+    cli._use_utf8_console()  # không được ném
+
+
+def test_use_utf8_console_sets_utf8(monkeypatch):
+    calls = []
+
+    class Recording:
+        def reconfigure(self, **kwargs):
+            calls.append(kwargs)
+
+    monkeypatch.setattr(cli.sys, "stdout", Recording())
+    monkeypatch.setattr(cli.sys, "stderr", Recording())
+    cli._use_utf8_console()
+    assert calls == [
+        {"encoding": "utf-8", "errors": "replace"},
+        {"encoding": "utf-8", "errors": "replace"},
+    ]
 
 
 def test_add_creates_product_and_watch(dbfile, capsys):
@@ -2409,13 +2481,27 @@ from __future__ import annotations
 import argparse
 import random
 import sqlite3
+import sys
 import time
 
 from . import adapters, config, db, runner
 from .adapters.base import FetchError
-from .analysis import assess
+from .analysis import MEDIAN_WINDOW_DAYS, MIN_DAYS, MIN_POINTS, assess
 from .fetch.http import HttpSession
 from .models import Assessment, Verdict
+
+
+def _use_utf8_console() -> None:
+    """Ép stdout/stderr sang UTF-8.
+
+    Console Windows mặc định dùng cp1252, không mã hoá được tiếng Việt lẫn ký
+    tự ₫, nên mọi lệnh in ra sẽ ném UnicodeEncodeError. pytest không dính vì
+    capsys vốn đã là UTF-8; đây là lỗi chỉ xuất hiện khi chạy thật.
+    """
+    for stream in (sys.stdout, sys.stderr):
+        reconfigure = getattr(stream, "reconfigure", None)
+        if reconfigure is not None:
+            reconfigure(encoding="utf-8", errors="replace")
 
 
 def format_vnd(value: float) -> str:
@@ -2435,7 +2521,7 @@ def describe(assessment: Assessment) -> str:
         return (
             f"Chưa đủ dữ liệu để kết luận. Mới theo dõi "
             f"{assessment.days_tracked:.0f} ngày với {assessment.points} điểm giá; "
-            f"cần tối thiểu 7 ngày và 10 điểm."
+            f"cần tối thiểu {MIN_DAYS:.0f} ngày và {MIN_POINTS} điểm."
         )
 
     stats = assessment.stats_90d
@@ -2444,25 +2530,25 @@ def describe(assessment: Assessment) -> str:
     if assessment.verdict is Verdict.FAKE_SALE:
         return (
             f"SALE ẢO. Sàn treo giảm giá từ {format_vnd(assessment.list_price or 0)} "
-            f"xuống {price}, nhưng trung vị 90 ngày qua chỉ là "
+            f"xuống {price}, nhưng trung vị {MEDIAN_WINDOW_DAYS} ngày qua chỉ là "
             f"{format_vnd(stats.median)} — giá 'sale' này không rẻ hơn ngày thường."
         )
 
     if assessment.verdict is Verdict.ALL_TIME_LOW:
         return (
             f"ĐÁY THẬT. {price} là mức thấp nhất kể từ khi bắt đầu theo dõi "
-            f"({assessment.days_tracked:.0f} ngày). Trung vị 90 ngày: "
+            f"({assessment.days_tracked:.0f} ngày). Trung vị {MEDIAN_WINDOW_DAYS} ngày: "
             f"{format_vnd(stats.median)}."
         )
 
     if assessment.verdict is Verdict.GOOD_DEAL:
         return (
             f"GIÁ TỐT. {price} nằm trong nhóm {stats.percentile * 100:.0f}% thời gian "
-            f"rẻ nhất của 90 ngày qua. Trung vị: {format_vnd(stats.median)}."
+            f"rẻ nhất của {MEDIAN_WINDOW_DAYS} ngày qua. Trung vị: {format_vnd(stats.median)}."
         )
 
     return (
-        f"BÌNH THƯỜNG. {price} ngang mức thường ngày; trung vị 90 ngày là "
+        f"BÌNH THƯỜNG. {price} ngang mức thường ngày; trung vị {MEDIAN_WINDOW_DAYS} ngày là "
         f"{format_vnd(stats.median)}, đáy từng ghi nhận {format_vnd(stats.min)}."
     )
 
@@ -2595,6 +2681,7 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: list[str] | None = None) -> int:
+    _use_utf8_console()
     args = build_parser().parse_args(argv)
     conn = db.connect(args.db or config.db_path())
     db.init_schema(conn)
@@ -2620,19 +2707,19 @@ if __name__ == "__main__":
 - [ ] **Step 5: Chạy test để xác nhận nó qua**
 
 Chạy: `python -m pytest tests/test_cli.py -v`
-Kỳ vọng: PASS, 12 passed
+Kỳ vọng: PASS, 15 passed
 
 - [ ] **Step 6: Chạy toàn bộ bộ test**
 
 Chạy: `python -m pytest -q`
-Kỳ vọng: PASS, 104 passed, 1 deselected
+Kỳ vọng: PASS, 111 passed, 1 deselected
 
 - [ ] **Step 7: Kiểm chứng thủ công đầu-cuối với Tiki thật**
 
 Chạy:
 
 ```bash
-python -m pricetrack --db data/smoke.db add "https://tiki.vn/ban-phim-co-p275667208.html"
+python -m pricetrack --db data/smoke.db add "https://tiki.vn/dien-thoai-oppo-p279075921.html"
 python -m pricetrack --db data/smoke.db list
 python -m pricetrack --db data/smoke.db show 1
 ```
