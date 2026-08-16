@@ -32,3 +32,8 @@ def by_platform(platform: str) -> Adapter:
         if adapter.platform == platform:
             return adapter
     raise UnsupportedSite(f"Không có adapter cho sàn: {platform}")
+
+
+from .tiki import TikiAdapter  # noqa: E402  (đặt cuối file để tránh import vòng)
+
+register(TikiAdapter())
