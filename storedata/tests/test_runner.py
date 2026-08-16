@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import sqlite3
 from decimal import Decimal
 
 import pytest
@@ -132,3 +133,42 @@ def test_success_reactivates_and_resets_streak(conn, product, monkeypatch):
     row = db.get_product(conn, product["id"])
     assert row["fail_streak"] == 0
     assert row["active"] == 1
+
+
+def test_fail_itself_raising_does_not_escape_fetch_product(conn, product, monkeypatch):
+    # Fix A: db.record_failure ném lỗi (vd. CSDL đang khoá) trong lúc _fail
+    # đang xử lý một FetchError khác. fetch_product phải trả FetchResult(ok=False),
+    # không được để ngoại lệ thoát ra ngoài và làm sập vòng lặp quét của cmd_fetch.
+    install(monkeypatch, BlockedError("HTTP 403"))
+
+    def boom(*args, **kwargs):
+        raise sqlite3.OperationalError("database is locked")
+
+    monkeypatch.setattr(db, "record_failure", boom)
+    result = runner.fetch_product(conn, product, session=None, now=1000)
+    assert result.ok is False
+    assert result.error is not None
+
+
+def test_mid_write_failure_does_not_reset_fail_streak(conn, product, monkeypatch):
+    # Fix B: record_quote chạy UPDATE fail_streak = 0 (chưa commit) rồi ném
+    # lỗi trước khi tới INSERT. _fail phải rollback cái UPDATE dở dang đó
+    # trước khi ghi thất bại, nếu không fail_streak=3 sẽ tụt về 1 thay vì 4.
+    conn.execute(
+        "UPDATE products SET fail_streak = 3 WHERE id = ?", (product["id"],)
+    )
+    conn.commit()
+    install(monkeypatch, QUOTE)
+
+    def fake_record_quote(conn, product_id, quote, now):
+        conn.execute(
+            "UPDATE products SET last_checked_at = ?, fail_streak = 0 WHERE id = ?",
+            (now, product_id),
+        )
+        raise sqlite3.OperationalError("database is locked")
+
+    monkeypatch.setattr(db, "record_quote", fake_record_quote)
+    result = runner.fetch_product(conn, product, session=None, now=1000)
+    assert result.ok is False
+    row = db.get_product(conn, product["id"])
+    assert row["fail_streak"] == 4

@@ -40,6 +40,19 @@ def describe(assessment: Assessment) -> str:
     price = format_vnd(assessment.price)
 
     if assessment.verdict is Verdict.NOT_ENOUGH_DATA:
+        if assessment.stats_90d is None and (
+            assessment.points >= MIN_POINTS and assessment.days_tracked >= MIN_DAYS
+        ):
+            # Đã đủ điểm và đủ ngày, nhưng điểm còn hàng gần nhất cũ hơn cửa sổ
+            # đánh giá — không có bằng chứng nào trong MEDIAN_WINDOW_DAYS ngày
+            # gần đây để so sánh, nên nói rõ đó là lý do, không phải thiếu dữ
+            # liệu theo nghĩa "chưa theo dõi đủ lâu".
+            return (
+                f"Chưa đủ dữ liệu để kết luận. Đã theo dõi "
+                f"{assessment.days_tracked:.0f} ngày nhưng lần ghi nhận còn hàng gần "
+                f"nhất đã cũ hơn {MEDIAN_WINDOW_DAYS} ngày, không còn bằng chứng gần "
+                f"đây để so sánh."
+            )
         return (
             f"Chưa đủ dữ liệu để kết luận. Mới theo dõi "
             f"{assessment.days_tracked:.0f} ngày với {assessment.points} điểm giá; "

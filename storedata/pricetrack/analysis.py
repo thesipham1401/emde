@@ -24,6 +24,11 @@ def weighted_intervals(
     Mỗi điểm giữ nguyên giá cho tới điểm kế tiếp; điểm cuối kéo dài tới `now`.
     Các khoảng hết hàng bị loại khỏi kết quả, nhưng vẫn đóng vai trò mốc thời
     gian cho khoảng trước đó, nên phải truyền vào đủ mọi điểm.
+
+    Điểm giá price <= 0 cũng bị loại theo cách y hệt: adapter/db giờ chặn giá
+    không hợp lệ ngay lúc ghi, nhưng dữ liệu rác đã lưu từ trước bản vá đó vẫn
+    còn trong CSDL và không có bước migrate ở Phase 1. Loại nó khỏi thống kê ở
+    đây khiến dữ liệu cũ trở nên vô hại mà không cần sửa CSDL đang chạy.
     """
     if not points:
         return []
@@ -31,7 +36,7 @@ def weighted_intervals(
     ordered = sorted(points, key=lambda p: p.ts)
     out: list[tuple[float, int]] = []
     for i, point in enumerate(ordered):
-        if not point.in_stock:
+        if not point.in_stock or point.price <= 0:
             continue
         start = point.ts
         end = ordered[i + 1].ts if i + 1 < len(ordered) else now
@@ -147,11 +152,13 @@ def assess(points: Sequence[PricePoint], now: int | None = None) -> Assessment:
     verdict = Verdict.NORMAL
     discounted = current.list_price is not None and current.list_price > current.price
 
-    if discounted and stats_90d is not None and current.price >= stats_90d.median:
+    # stats_90d/stats_all không thể là None ở đây: early return phía trên đã
+    # loại hết trường hợp đó, nên không cần kiểm tra lại.
+    if discounted and current.price >= stats_90d.median:
         verdict = Verdict.FAKE_SALE
-    elif stats_all is not None and current.price <= stats_all.min * (1 + ATL_TOLERANCE):
+    elif current.price <= stats_all.min * (1 + ATL_TOLERANCE):
         verdict = Verdict.ALL_TIME_LOW
-    elif stats_90d is not None and stats_90d.percentile <= GOOD_DEAL_PERCENTILE:
+    elif stats_90d.percentile <= GOOD_DEAL_PERCENTILE:
         verdict = Verdict.GOOD_DEAL
 
     return Assessment(

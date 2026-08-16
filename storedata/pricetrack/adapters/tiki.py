@@ -45,7 +45,12 @@ class TikiAdapter:
         except (KeyError, TypeError, InvalidOperation) as exc:
             raise ParseError(f"Không đọc được trường price của Tiki: {exc}") from exc
 
-        if price <= 0:
+        # is_finite() phải kiểm tra TRƯỚC price <= 0: json.loads chấp nhận các
+        # literal phi chuẩn Infinity/-Infinity/NaN. Decimal('NaN') <= 0 tự nó
+        # ném decimal.InvalidOperation (không phải ParseError, phá hợp đồng
+        # của parse_quote), còn Decimal('Infinity') <= 0 là False nên lọt
+        # thẳng qua guard cũ và ghim đỉnh/trung vị ở vô cực vĩnh viễn.
+        if not price.is_finite() or price <= 0:
             # Tiki trả price: 0 cho hàng "liên hệ", SKU đã gỡ, hoặc lệch spid/variant.
             # Một dòng giá 0 sẽ ghim đáy lịch sử ở 0 mãi mãi.
             raise ParseError(f"Giá không hợp lệ (price = {price}) từ Tiki")

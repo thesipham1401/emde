@@ -57,6 +57,14 @@ def test_record_quote_rejects_negative_price(conn, pid):
     assert db.get_price_points(conn, pid) == []
 
 
+def test_record_quote_rejects_non_finite_price(conn, pid):
+    # Fix E: mirror guard is_finite() ở adapters/tiki.py ngay tại record_quote,
+    # phòng khi adapter khác không tự lọc Infinity/NaN trước khi gọi tới đây.
+    with pytest.raises(ValueError):
+        db.record_quote(conn, pid, quote("Infinity"), 1000)
+    assert db.get_price_points(conn, pid) == []
+
+
 def test_record_quote_skips_unchanged_price(conn, pid):
     db.record_quote(conn, pid, quote("2490000"), 1000)
     assert db.record_quote(conn, pid, quote("2490000"), 2000) is False

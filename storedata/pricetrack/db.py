@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import math
 import sqlite3
 import time
 from pathlib import Path
@@ -166,7 +167,11 @@ def record_quote(
     Trả True nếu có chèn dòng mới vào price_points.
     """
     price = float(quote.price)
-    if price <= 0:
+    if not math.isfinite(price) or price <= 0:
+        # Cùng lý do với guard ở adapters/tiki.py: adapter là hàng rào đầu
+        # tiên, nhưng record_quote là hàng rào cuối cùng trước khi giá chạm
+        # CSDL, nên phải chặn cả trường hợp price là Infinity/NaN ở đây nữa —
+        # phòng khi có adapter khác (giai đoạn sau) không tự lọc trước.
         raise ValueError(f"Giá không hợp lệ (price = {price}), từ chối ghi vào CSDL")
     in_stock = 1 if quote.in_stock else 0
 
