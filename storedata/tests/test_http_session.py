@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import pytest
 
-from pricetrack.adapters.base import BlockedError
+from pricetrack.adapters.base import BlockedError, NotFoundError
 from pricetrack.fetch.http import HttpSession
 
 
@@ -48,6 +48,17 @@ def test_blocked_statuses_raise_blocked_error(status):
     with pytest.raises(BlockedError) as info:
         HttpSession(session=curl).get_json("https://x.test/api")
     assert str(status) in str(info.value)
+    assert info.value.status == status
+
+
+@pytest.mark.parametrize("status", [404, 410])
+def test_not_found_statuses_raise_not_found_error(status):
+    # 404/410: sản phẩm không còn tồn tại, không phải bị chặn. Không được bắt
+    # nhầm là BlockedError vì đó là tín hiệu để giai đoạn 3 bật trình duyệt —
+    # bật trình duyệt cho một SKU đã xoá thì chạy mãi không dừng.
+    curl = FakeCurl(FakeResponse(status_code=status))
+    with pytest.raises(NotFoundError):
+        HttpSession(session=curl).get_json("https://x.test/api")
 
 
 def test_non_json_body_raises_blocked_error():
@@ -59,8 +70,9 @@ def test_non_json_body_raises_blocked_error():
 
 def test_other_error_status_raises_blocked_error():
     curl = FakeCurl(FakeResponse(status_code=500))
-    with pytest.raises(BlockedError):
+    with pytest.raises(BlockedError) as info:
         HttpSession(session=curl).get_json("https://x.test/api")
+    assert info.value.status == 500
 
 
 def test_close_delegates():

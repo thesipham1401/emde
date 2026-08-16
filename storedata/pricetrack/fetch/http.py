@@ -1,8 +1,9 @@
 from __future__ import annotations
 
-from ..adapters.base import BlockedError
+from ..adapters.base import BlockedError, NotFoundError
 
 BLOCK_STATUSES = {403, 429, 503}
+NOT_FOUND_STATUSES = {404, 410}
 
 
 class HttpSession:
@@ -33,10 +34,11 @@ class HttpSession:
     ) -> dict:
         response = self._session.get(url, params=params, headers=headers)
         status = response.status_code
-        if status in BLOCK_STATUSES:
-            raise BlockedError(f"{url} trả về HTTP {status}")
+        if status in NOT_FOUND_STATUSES:
+            # Sản phẩm không còn tồn tại: không phải bị chặn, đừng thử lại bằng trình duyệt.
+            raise NotFoundError(f"{url} trả về HTTP {status}")
         if status >= 400:
-            raise BlockedError(f"{url} trả về HTTP {status}")
+            raise BlockedError(f"{url} trả về HTTP {status}", status=status)
         try:
             return response.json()
         except Exception as exc:

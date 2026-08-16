@@ -45,6 +45,18 @@ def test_record_quote_inserts_first_point(conn, pid):
     assert points[0].in_stock is True
 
 
+def test_record_quote_rejects_non_positive_price(conn, pid):
+    with pytest.raises(ValueError):
+        db.record_quote(conn, pid, quote("0"), 1000)
+    assert db.get_price_points(conn, pid) == []
+
+
+def test_record_quote_rejects_negative_price(conn, pid):
+    with pytest.raises(ValueError):
+        db.record_quote(conn, pid, quote("-500"), 1000)
+    assert db.get_price_points(conn, pid) == []
+
+
 def test_record_quote_skips_unchanged_price(conn, pid):
     db.record_quote(conn, pid, quote("2490000"), 1000)
     assert db.record_quote(conn, pid, quote("2490000"), 2000) is False
@@ -143,6 +155,17 @@ def test_get_price_points_sorted_by_ts(conn, pid):
     assert [p.ts for p in db.get_price_points(conn, pid)] == [1000, 3000]
 
 
+def test_record_quote_dedupe_baseline_is_most_recently_inserted_row(conn, pid):
+    # Hai lần ghi giá khác nhau ở CÙNG ts (add rồi fetch trong cùng một giây),
+    # sau đó một lần thứ ba lặp lại giá của dòng vừa chèn. Mốc so sánh phải là
+    # dòng chèn sau cùng (id lớn nhất), không phải một dòng bất kỳ trong số các
+    # dòng cùng ts.
+    db.record_quote(conn, pid, quote("2490000"), 1000)
+    db.record_quote(conn, pid, quote("2190000"), 1000)
+    assert db.record_quote(conn, pid, quote("2190000"), 1000) is False
+    assert [p.price for p in db.get_price_points(conn, pid)] == [2490000.0, 2190000.0]
+
+
 def test_add_watch_is_idempotent_and_updates_target(conn, pid):
     db.add_watch(conn, pid, chat_id=42, target_price=2000000.0)
     db.add_watch(conn, pid, chat_id=42, target_price=1800000.0)
@@ -150,6 +173,33 @@ def test_add_watch_is_idempotent_and_updates_target(conn, pid):
     assert len(watches) == 1
     assert watches[0]["target_price"] == 1800000.0
     assert watches[0]["target_armed"] == 1
+
+
+def test_add_watch_none_target_preserves_existing_target(conn, pid):
+    db.add_watch(conn, pid, chat_id=42, target_price=1800000.0)
+    db.add_watch(conn, pid, chat_id=42, target_price=None)
+    watches = db.list_watches(conn, pid)
+    assert watches[0]["target_price"] == 1800000.0
+
+
+def test_add_watch_new_target_replaces_and_rearms(conn, pid):
+    db.add_watch(conn, pid, chat_id=42, target_price=1800000.0)
+    conn.execute("UPDATE watches SET target_armed = 0 WHERE product_id = ? AND chat_id = 42", (pid,))
+    conn.commit()
+    db.add_watch(conn, pid, chat_id=42, target_price=1500000.0)
+    watches = db.list_watches(conn, pid)
+    assert watches[0]["target_price"] == 1500000.0
+    assert watches[0]["target_armed"] == 1
+
+
+def test_add_watch_same_target_does_not_rearm(conn, pid):
+    db.add_watch(conn, pid, chat_id=42, target_price=1800000.0)
+    conn.execute("UPDATE watches SET target_armed = 0 WHERE product_id = ? AND chat_id = 42", (pid,))
+    conn.commit()
+    db.add_watch(conn, pid, chat_id=42, target_price=1800000.0)
+    watches = db.list_watches(conn, pid)
+    assert watches[0]["target_price"] == 1800000.0
+    assert watches[0]["target_armed"] == 0
 
 
 def test_deleting_product_cascades_to_points(conn, pid):

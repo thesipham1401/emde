@@ -45,10 +45,17 @@ class TikiAdapter:
         except (KeyError, TypeError, InvalidOperation) as exc:
             raise ParseError(f"Không đọc được trường price của Tiki: {exc}") from exc
 
+        if price <= 0:
+            # Tiki trả price: 0 cho hàng "liên hệ", SKU đã gỡ, hoặc lệch spid/variant.
+            # Một dòng giá 0 sẽ ghim đáy lịch sử ở 0 mãi mãi.
+            raise ParseError(f"Giá không hợp lệ (price = {price}) từ Tiki")
+
         list_price: Decimal | None
         try:
             list_price = Decimal(str(data["list_price"]))
         except (KeyError, TypeError, InvalidOperation):
+            list_price = None
+        if list_price is not None and list_price <= 0:
             list_price = None
         if list_price is not None and list_price <= price:
             # Tiki trả list_price bằng price khi không có khuyến mãi.

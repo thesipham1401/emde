@@ -12,6 +12,14 @@ class FetchError(Exception):
 class BlockedError(FetchError):
     """Sàn chặn request. Giai đoạn 3 sẽ chuyển sang trình duyệt khi gặp lỗi này."""
 
+    def __init__(self, message: str, status: int | None = None) -> None:
+        super().__init__(message)
+        self.status = status
+
+
+class NotFoundError(FetchError):
+    """Sản phẩm không còn tồn tại (404/410). Đừng thử lại bằng trình duyệt."""
+
 
 class ParseError(FetchError):
     """Lấy được nội dung nhưng không đọc ra giá."""

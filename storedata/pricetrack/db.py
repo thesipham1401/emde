@@ -70,7 +70,10 @@ CREATE TABLE IF NOT EXISTS fetch_failures (
 def connect(path: str | Path) -> sqlite3.Connection:
     if str(path) != ":memory:":
         Path(path).parent.mkdir(parents=True, exist_ok=True)
-    conn = sqlite3.connect(str(path))
+    # check_same_thread=False: giai đoạn 2 gọi lớp đồng bộ này từ asyncio.to_thread
+    # và từ APScheduler, tức là từ các thread worker khác nhau. Bản thân sqlite3
+    # cho phép việc này miễn là các lệnh ghi được caller tự tuần tự hoá.
+    conn = sqlite3.connect(str(path), check_same_thread=False)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA journal_mode=WAL")
     conn.execute("PRAGMA foreign_keys=ON")
@@ -163,6 +166,8 @@ def record_quote(
     Trả True nếu có chèn dòng mới vào price_points.
     """
     price = float(quote.price)
+    if price <= 0:
+        raise ValueError(f"Giá không hợp lệ (price = {price}), từ chối ghi vào CSDL")
     in_stock = 1 if quote.in_stock else 0
 
     conn.execute(
@@ -174,7 +179,7 @@ def record_quote(
 
     last = conn.execute(
         """SELECT price, list_price, in_stock FROM price_points
-           WHERE product_id = ? ORDER BY ts DESC LIMIT 1""",
+           WHERE product_id = ? ORDER BY ts DESC, id DESC LIMIT 1""",
         (product_id,),
     ).fetchone()
 
@@ -261,7 +266,14 @@ def add_watch(
         """INSERT INTO watches (product_id, chat_id, target_price, created_at)
            VALUES (?, ?, ?, ?)
            ON CONFLICT (product_id, chat_id) DO UPDATE
-               SET target_price = excluded.target_price, target_armed = 1""",
+               SET target_price = COALESCE(excluded.target_price, watches.target_price),
+                   target_armed = CASE
+                       WHEN excluded.target_price IS NOT NULL
+                            AND (watches.target_price IS NULL
+                                 OR excluded.target_price != watches.target_price)
+                       THEN 1
+                       ELSE watches.target_armed
+                   END""",
         (product_id, chat_id, target_price, int(time.time())),
     )
     conn.commit()

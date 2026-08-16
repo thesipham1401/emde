@@ -128,6 +128,22 @@ def assess(points: Sequence[PricePoint], now: int | None = None) -> Assessment:
     stats_90d = window_stats(ordered, current.price, now, MEDIAN_WINDOW_DAYS)
     stats_all = window_stats(ordered, current.price, now, None)
 
+    # stats_90d có thể là None dù đã qua MIN_POINTS/MIN_DAYS: dedupe đảm bảo
+    # điểm còn hàng gần nhất là điểm hiện tại, nhưng nếu nó cũ hơn 90 ngày (vd.
+    # sản phẩm hết hàng lâu, hoặc chuỗi giá đứng yên) thì không khoảng nào giao
+    # với cửa sổ 90 ngày. Không có bằng chứng trong cửa sổ đánh giá thì không
+    # có cơ sở ra phán quyết — cùng lý do MIN_POINTS/MIN_DAYS tồn tại.
+    if stats_90d is None or stats_all is None:
+        return Assessment(
+            verdict=Verdict.NOT_ENOUGH_DATA,
+            price=current.price,
+            list_price=current.list_price,
+            stats_90d=stats_90d,
+            stats_all=stats_all,
+            days_tracked=days_tracked,
+            points=len(in_stock),
+        )
+
     verdict = Verdict.NORMAL
     discounted = current.list_price is not None and current.list_price > current.price
 

@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
+
 import pytest
 
 from pricetrack import db
@@ -74,3 +76,14 @@ def test_list_products_filters_inactive(conn):
 
 def test_get_product_missing_returns_none(conn):
     assert db.get_product(conn, 4242) is None
+
+
+def test_connection_usable_from_worker_thread(conn):
+    # Giai đoạn 2 gọi lớp CSDL đồng bộ này qua asyncio.to_thread và APScheduler,
+    # tức là từ thread khác thread đã tạo connection. check_same_thread=True
+    # (mặc định) sẽ ném sqlite3.ProgrammingError ở đây.
+    db.upsert_product(conn, REF, name="Bàn phím")
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        future = pool.submit(lambda: db.list_products(conn, active_only=False))
+        rows = future.result()
+    assert len(rows) == 1

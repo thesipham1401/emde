@@ -115,6 +115,29 @@ def test_current_price_is_latest_in_stock_point():
     assert result.verdict is Verdict.ALL_TIME_LOW
 
 
+def test_stale_90d_window_is_not_enough_data():
+    # Toàn bộ điểm còn hàng đều cũ hơn 90 ngày, rồi hết hàng: dedupe đảm bảo
+    # không còn điểm còn hàng nào mới hơn để kéo khoảng tới `now`, nên cửa sổ
+    # 90 ngày không giao với bất kỳ khoảng nào — dù đã vượt xa MIN_POINTS và
+    # MIN_DAYS. Trước bản vá, verdict rơi xuống ĐÁY_THẬT và cli.describe sập
+    # vì assert stats_90d is not None.
+    points = [pp(10 + i, 1000.0 + i) for i in range(11)]
+    points.append(pp(21, 1011.0, list_price=1500.0))
+    points.append(pp(22, 1011.0, in_stock=False))
+
+    result = analysis.assess(points, now=NOW)
+    assert result.verdict is Verdict.NOT_ENOUGH_DATA
+    assert result.days_tracked > analysis.MIN_DAYS
+    assert result.points >= analysis.MIN_POINTS
+    assert result.stats_90d is None
+
+    from pricetrack import cli
+
+    text = cli.describe(result)
+    assert isinstance(text, str)
+    assert text
+
+
 def test_assessment_carries_stats_and_counts():
     points = steady_history(1000.0)
     result = analysis.assess(points, now=NOW)
