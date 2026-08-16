@@ -58,7 +58,29 @@ def fetch_product(
 def _fail(
     conn: sqlite3.Connection, product_id: int, now: int, error: str
 ) -> FetchResult:
-    streak = db.record_failure(conn, product_id, now, "http", error)
-    if streak >= MAX_FAIL_STREAK:
-        db.deactivate_product(conn, product_id)
+    """Ghi nhận thất bại. Không bao giờ ném ngoại lệ ra ngoài fetch_product.
+
+    rollback() là hành động đầu tiên, trước khi ghi bất cứ gì: record_quote có
+    thể đã chạy UPDATE fail_streak = 0 nhưng chưa commit trước khi lỗi xảy ra
+    (vd. INSERT price_points thất bại giữa chừng). Nếu không rollback, lần
+    ghi thất bại bên dưới sẽ commit luôn cái UPDATE dở dang đó, xoá sạch
+    fail_streak đang tích luỹ — sản phẩm hỏng ở bước ghi sẽ không bao giờ chạm
+    MAX_FAIL_STREAK và không bao giờ bị ngưng theo dõi.
+
+    Bản thân việc ghi thất bại cũng có thể lỗi (vd. CSDL đang khoá) — khối
+    try/except ở đây đảm bảo fetch_product luôn trả về FetchResult thay vì
+    làm sập vòng lặp quét của cmd_fetch.
+    """
+    try:
+        conn.rollback()
+        streak = db.record_failure(conn, product_id, now, "http", error)
+        if streak >= MAX_FAIL_STREAK:
+            db.deactivate_product(conn, product_id)
+    except Exception as exc:
+        return FetchResult(
+            ok=False,
+            inserted=False,
+            quote=None,
+            error=f"{error} (đồng thời không ghi được thất bại: {exc})",
+        )
     return FetchResult(ok=False, inserted=False, quote=None, error=error)

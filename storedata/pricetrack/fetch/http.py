@@ -2,15 +2,21 @@ from __future__ import annotations
 
 from ..adapters.base import BlockedError, NotFoundError
 
-BLOCK_STATUSES = {403, 429, 503}
 NOT_FOUND_STATUSES = {404, 410}
 
 
 class HttpSession:
     """Phiên HTTP giả TLS fingerprint của Chrome.
 
-    Mọi phản hồi bất thường đều quy về BlockedError: ở giai đoạn 3, đó chính
-    là tín hiệu để chuyển sang lấy giá bằng trình duyệt.
+    Ba đường phản hồi bất thường, ba kết cục khác nhau:
+    - HTTP 404/410 → NotFoundError: sản phẩm không còn tồn tại. Không phải bị
+      chặn, nên giai đoạn 3 KHÔNG được thử lại bằng trình duyệt — bật trình
+      duyệt cho một SKU đã xoá thì chạy mãi không dừng.
+    - HTTP >= 400 khác (403/429/503/500/...) → BlockedError: nhiều khả năng
+      là sàn chặn request. Đây là tín hiệu để giai đoạn 3 chuyển sang lấy giá
+      bằng trình duyệt.
+    - HTTP 200 nhưng body không phải JSON (thường là trang captcha) →
+      BlockedError: cùng tín hiệu chuyển sang trình duyệt như trên.
     """
 
     def __init__(

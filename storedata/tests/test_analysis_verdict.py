@@ -1,8 +1,8 @@
 from __future__ import annotations
 
-from pricetrack import analysis
+from pricetrack import analysis, db
 from pricetrack.analysis import DAY
-from pricetrack.models import PricePoint, Verdict
+from pricetrack.models import PricePoint, ProductRef, Verdict
 
 NOW = 200 * DAY
 
@@ -136,6 +136,43 @@ def test_stale_90d_window_is_not_enough_data():
     text = cli.describe(result)
     assert isinstance(text, str)
     assert text
+
+
+def test_existing_zero_price_row_does_not_pin_all_time_low_at_zero():
+    # Fix D: guard chống giá <= 0 chỉ chặn được dòng MỚI. Một dòng price=0 đã
+    # lưu từ trước (viết thẳng bằng SQL, bỏ qua db.record_quote/guard) vẫn còn
+    # trong CSDL vì Phase 1 không có bước migrate. weighted_intervals phải bỏ
+    # qua nó khi tính thống kê để stats_all.min không bị ghim ở 0 mãi mãi, và
+    # ĐÁY_THẬT vẫn phải phát hiện được đáy thật.
+    conn = db.connect(":memory:")
+    db.init_schema(conn)
+    pid = db.upsert_product(
+        conn, ProductRef("tiki", "1", "https://tiki.vn/x-p1.html"), name="x"
+    )
+    for i in range(11):
+        conn.execute(
+            "INSERT INTO price_points (product_id, ts, price, in_stock) "
+            "VALUES (?, ?, ?, 1)",
+            (pid, int((80 + i) * DAY), 1000.0 + i),
+        )
+    # Dòng rác đã lưu từ trước khi có guard.
+    conn.execute(
+        "INSERT INTO price_points (product_id, ts, price, in_stock) VALUES (?, ?, 0, 1)",
+        (pid, int(95 * DAY),),
+    )
+    conn.execute(
+        "INSERT INTO price_points (product_id, ts, price, in_stock) "
+        "VALUES (?, ?, ?, 1)",
+        (pid, int(199 * DAY), 500.0),
+    )
+    conn.commit()
+
+    points = db.get_price_points(conn, pid)
+    result = analysis.assess(points, now=NOW)
+    conn.close()
+
+    assert result.stats_all.min == 500.0
+    assert result.verdict is Verdict.ALL_TIME_LOW
 
 
 def test_assessment_carries_stats_and_counts():

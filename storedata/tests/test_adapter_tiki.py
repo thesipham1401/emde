@@ -89,6 +89,24 @@ def test_parse_quote_negative_price_raises():
         TikiAdapter.parse_quote({"name": "x", "price": -100})
 
 
+def test_parse_quote_infinite_price_raises():
+    # Fix E: json.loads chấp nhận literal phi chuẩn Infinity. Decimal('Infinity')
+    # <= 0 là False nên lọt qua guard giá không dương và ghim đỉnh/trung vị ở
+    # vô cực vĩnh viễn nếu không chặn riêng.
+    data = json.loads('{"name": "x", "price": Infinity}')
+    with pytest.raises(ParseError):
+        TikiAdapter.parse_quote(data)
+
+
+def test_parse_quote_nan_price_raises():
+    # Fix E: json.loads cũng chấp nhận NaN. Decimal('NaN') <= 0 tự nó ném
+    # decimal.InvalidOperation (phá hợp đồng ParseError của parse_quote) nếu
+    # guard so sánh <= 0 trước khi kiểm tra is_finite().
+    data = json.loads('{"name": "x", "price": NaN}')
+    with pytest.raises(ParseError):
+        TikiAdapter.parse_quote(data)
+
+
 def test_parse_quote_non_positive_list_price_treated_as_absent():
     quote = TikiAdapter.parse_quote({"name": "x", "price": 1000, "list_price": 0})
     assert quote.list_price is None
