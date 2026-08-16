@@ -415,7 +415,44 @@ thuộc: sa lầy nhiều ngày vào chống bot trong khi chưa có gì chạy 
 Lịch sử giá bắt đầu tích lũy ngay khi giai đoạn 2 xong, nên càng sớm đến đó càng sớm có dữ
 liệu để phân tích.
 
-## 16. Rủi ro
+## 16. Nợ kỹ thuật chuyển sang giai đoạn 2
+
+Những mục dưới đây được phát hiện trong quá trình review giai đoạn 1 và cố ý hoãn lại,
+không phải bỏ sót. Phải xử lý trước hoặc trong lúc dựng Telegram bot.
+
+**Kết nối SQLite và luồng.** `db.connect` đã đặt `check_same_thread=False` để phục vụ
+`asyncio.to_thread`, nhưng mọi hàm ghi trong `db.py` đều tự `commit()`. Với một kết nối
+dùng chung, `commit()` của luồng này sẽ đẩy luôn DML đang treo của luồng kia. Trước khi
+gắn scheduler, phải chọn một trong hai: khoá cấp module quanh mọi hàm ghi, hoặc cấp
+connection riêng cho từng luồng. Hệ quả kéo theo: chuỗi "ghi giá → xét cảnh báo → chèn
+`alerts_sent`" hiện không gộp được vào một giao dịch, trong khi cơ chế chống trùng cảnh
+báo ở mục 8 dựa vào đúng tính nguyên tử đó.
+
+**`Assessment` chưa biết hàng còn bán hay không.** `assess` lấy điểm còn hàng gần nhất làm
+giá hiện tại, nhưng không truyền thông tin đó ra ngoài. Vì vậy `describe()` có thể tuyên bố
+"ĐÁY THẬT" cho món đã ngừng bán nhiều tháng, và cảnh báo `all_time_low` ở mục 8 sẽ bắn cho
+hàng không mua được. Cần thêm `in_stock` và `as_of_ts` vào `Assessment`, rồi cho cả
+`describe()` lẫn cổng cảnh báo đọc chúng.
+
+**Cột `active` đang mang hai nghĩa xung đột.** Mục 11 dùng nó với nghĩa "adapter hỏng, ngừng
+thu thập"; mục 9 lệnh `/remove` lại dùng nó với nghĩa "không còn ai theo dõi". Thêm nữa,
+`runner.fetch_product` đặt `active = 1` sau mỗi lần thành công, nên một sản phẩm đã bị gỡ
+sẽ tự hồi sinh. Phải tách thành hai khái niệm trước khi làm `/remove`.
+
+**Thiếu cửa sổ 30 ngày.** Mục 7.1 nêu ba cửa sổ 30/90/toàn bộ, giai đoạn 1 mới có 90 và
+toàn bộ. Biểu đồ và báo cáo tuần sẽ cần cửa sổ 30 ngày cùng mức chênh tuần-trên-tuần, hiện
+chưa có gì sinh ra con số đó.
+
+**Không có đường xoá ngưỡng giá.** `add_watch` dùng `COALESCE` để lệnh `add` không vô tình
+xoá mất ngưỡng người dùng đã đặt, nhưng hệ quả là `None` mang nghĩa "giữ nguyên" và không
+còn cách nào gỡ ngưỡng. Cần một sentinel hoặc một hàm `clear_watch_target` riêng.
+
+**Phân loại lỗi cần chuyển chỗ.** Các lớp ngoại lệ vẫn nằm trong `adapters/base.py` và
+`fetch/http.py` phải import ngược lên nó, đảo chiều phân lớp ở mục 4. Ngoài ra
+`runner._fail` luôn ghi `stage = "http"` kể cả khi lỗi đến từ `UnsupportedSite`. Cả hai
+cần xử lý khi thêm nhánh trình duyệt ở giai đoạn 3, vốn phân biệt http và browser.
+
+## 17. Rủi ro
 
 | Rủi ro | Mức | Giảm thiểu |
 |---|---|---|
