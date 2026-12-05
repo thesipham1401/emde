@@ -2243,6 +2243,31 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
       A.rows[1].cb.checked = true; A.rows[1].cid.value = 'XYZ'; click($('a-start'));
       check('bad custom ID is flagged', A.rows[1].cid.classList.contains('bad-input'));
       A.rows[1].cid.value = '';
+      // fix round 1: result text tells the truth about losers, clash and retry
+      resetBus();
+      click(document.querySelector('[data-preset="two"]')); drain(); finishArbAnimation();
+      check('result states the real rule, not "leading 0s"', !/leading 0s/.test($('a-result').textContent) && /first bit where the IDs differ/.test($('a-result').textContent));
+      check('result says the loser retries automatically', /keeps its frame queued and retry automatically/.test($('a-result').textContent));
+      A.rows.forEach(function (r, i) { r.cb.checked = i < 3; r.cid.value = ['100', '100', '200'][i] || ''; });
+      click($('a-start')); processEvents(S.bus.step()); finishArbAnimation();
+      check('0x100 + 0x100 + 0x200: the 0x200 ECU is reported as lost', /same ID/.test($('a-result').textContent) && /IPC lost at/.test($('a-result').textContent) && !/nobody lost/.test($('a-result').textContent));
+      check('differing same-ID frames announce a bit error', A.clash === true && /bit error follows/.test($('a-result').textContent));
+      A.clash = false; showArbResult();
+      check('identical same-ID frames do not promise an error', /identical/.test($('a-result').textContent) && !/bit error follows/.test($('a-result').textContent));
+      A.rows.forEach(function (r) { r.cid.value = ''; });
+      // fix round 1: a network change mid-animation stops the timer (no TypeError every tick)
+      resetBus();
+      click(document.querySelector('[data-preset="two"]')); processEvents(S.bus.step());
+      check('animation timer is running', A.timer !== null && A.ev !== null);
+      var errsBefore = window.__errors.length;
+      loadDbcText(C.dbc.BODYNET_DBC, 'BodyNet');
+      check('network reload stops the animation timer and clears the result', A.timer === null && A.ev === null && A.waiting === false && $('a-result').textContent === '');
+      check('no window error after the mid-animation reload', window.__errors.length === errsBefore);
+      // fix round 1: a bus reset clears a pending/shown arbitration
+      click(document.querySelector('[data-preset="two"]'));
+      check('arbitration is waiting for the bus', A.waiting === true);
+      resetBus();
+      check('reset clears waiting, timer and result', A.waiting === false && A.timer === null && $('a-result').textContent === '');
 ```
 
 - [ ] **Step 2: Run to verify it fails**
@@ -2270,7 +2295,7 @@ Expected: `FAIL exception: ...` (`Cannot read properties of null (reading 'click
 
 ```js id=T8-code insert=can_simulator.html@UI
   // ================= Tab 3: arbitration =================
-  var A = { rows: [], ev: null, reveal: 0, timer: null, waiting: false };
+  var A = { rows: [], ev: null, reveal: 0, timer: null, waiting: false, clash: false };
   function renderArbNodes() {
     var box = $('a-nodes'); box.innerHTML = ''; A.rows = [];
     S.net.nodes.forEach(function (n, i) {
@@ -2338,15 +2363,22 @@ Expected: `FAIL exception: ...` (`Cannot read properties of null (reading 'click
   }
   function showArbResult() {
     var ev = A.ev, labels = arbLabel(ev.trace);
+    var lostTxt = ev.lost.map(function (l) {
+      return l.node + ' lost at ' + labels[l.bitIndex] + ' (bit ' + l.bitIndex + '): it sent 1 but the bus showed 0.';
+    }).join(' ');
+    var retry = ev.lost.length ? ' The losing ' + (ev.lost.length > 1 ? 'ECUs keep their frames' : 'ECU keeps its frame') +
+      ' queued and retry automatically after the winner\'s frame and the interframe space (see the Trace).' : '';
     if (ev.winners.length > 1) {
-      $('a-result').textContent = ev.winners.join(' and ') + ' sent the same ID, so nobody lost arbitration. Their data differs, ' +
-        'so a bit error follows (see the Trace): each ID must have exactly one sender.';
+      var same = ev.winners.join(' and ') + ' sent the same ID, so neither lost arbitration to the other. ';
+      var tail = A.clash
+        ? ' Their data differs, so a bit error follows (see the Trace): each ID must have exactly one sender.'
+        : ' Their frames were identical, so the bus could not tell them apart and sees no error, but this is still a configuration error: each ID must have exactly one sender.';
+      $('a-result').textContent = same + lostTxt + retry + tail;
       return;
     }
     var w = ev.contenders.find(function (c) { return c.node === ev.winners[0]; });
-    $('a-result').textContent = w.node + ' (' + idStr(w.id) + ') won the bus. ' + ev.lost.map(function (l) {
-      return l.node + ' lost at ' + labels[l.bitIndex] + ' (bit ' + l.bitIndex + '): it sent 1 but the bus showed 0.';
-    }).join(' ') + ' The lowest ID has the most leading 0s, so it always wins.';
+    $('a-result').textContent = w.node + ' (' + idStr(w.id) + ') won the bus. ' + lostTxt + retry +
+      ' At the first bit where the IDs differ, the lower ID sends 0 (dominant), which overwrites the 1, so the lower ID always wins.';
   }
   function finishArbAnimation() {
     if (A.timer) { clearInterval(A.timer); A.timer = null; }
@@ -2357,6 +2389,7 @@ Expected: `FAIL exception: ...` (`Cannot read properties of null (reading 'click
     if (A.timer) clearInterval(A.timer);
     A.reveal = 0; $('a-result').textContent = '';
     A.timer = setInterval(function () {
+      if (!A.ev) { clearInterval(A.timer); A.timer = null; return; }
       A.reveal++; renderArbTable();
       if (A.reveal >= A.ev.trace.length) finishArbAnimation();
     }, Math.max(60, S.tickMs));
@@ -2379,11 +2412,17 @@ Expected: `FAIL exception: ...` (`Cannot read properties of null (reading 'click
   document.querySelectorAll('[data-preset]').forEach(function (b) {
     b.addEventListener('click', function () { preset(b.dataset.preset); });
   });
-  hooks.network.push(function () { renderArbNodes(); A.ev = null; renderArbTable(); $('a-result').textContent = ''; });
+  function arbReset() {
+    if (A.timer) { clearInterval(A.timer); A.timer = null; }
+    A.waiting = false; A.ev = null; A.clash = false; A.reveal = 0;
+    renderArbTable(); $('a-result').textContent = '';
+  }
+  hooks.network.push(function () { arbReset(); renderArbNodes(); });
   hooks.events.push(function (evs) {
+    if (!evs.length) { arbReset(); return; }          // resetBus() calls the hook with []; processEvents never does
     if (!A.waiting) return;
     var ev = evs.find(function (e) { return e.type === 'arbitration'; });
-    if (ev) { A.waiting = false; A.ev = ev; startArbAnimation(); }
+    if (ev) { A.waiting = false; A.ev = ev; A.clash = evs.some(function (e) { return e.type === 'errorDetected' && e.clash; }); startArbAnimation(); }
     else if (evs.some(function (e) { return e.type === 'frameOk' || e.type === 'errorDetected'; })) {
       A.waiting = false;
       $('a-result').textContent = 'Only one ECU could send (the others are bus-off or unplugged), so there was no arbitration.';
@@ -2419,7 +2458,7 @@ Expected: `FAIL exception: ...` (`Cannot read properties of null (reading 'click
 - [ ] **Step 5: Run to verify it passes**
 
 Run: `node tests/ui_smoke.mjs && node tests/run_tests.mjs`
-Expected: all `ok`, including 8 Tab 3 checks and challenges a1–a4. Then `UI self-test: pass` and `34 passed, 0 failed`.
+Expected: all `ok`, including 18 Tab 3 checks and challenges a1–a4. Then `UI self-test: pass` and `34 passed, 0 failed`.
 
 - [ ] **Step 6: Commit**
 
