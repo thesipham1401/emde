@@ -361,7 +361,7 @@ var CanCore = (function () {
     }
 
     // One transmission attempt by the arbitration winner(s). Returns the bit times it used.
-    function transmit(winners, receivers, events, t0) {
+    function transmit(winners, receivers, events, t0, offBus) {
       var tx = winners[0], frame = tx.txQueue[0];
       var stream = buildFrame(frame, { ack: false }).bits;
       var kind = null, position = -1, clash = false;
@@ -373,6 +373,7 @@ var CanCore = (function () {
           if (streams.some(function (s) { return s[k].value !== v0; })) { kind = 'bit'; position = k; clash = true; }
         }
       }
+      if (offBus) kind = 'ack';                       // unplugged: nobody to ACK; faults and pending stay for the real bus
       if (kind === null && winners.some(function (w) { return w.faulty; })) kind = 'bit';
       if (kind === null) {
         var pi = pending.findIndex(function (p) { return !p.target || winners.some(function (w) { return w.name === p.target; }); });
@@ -390,7 +391,10 @@ var CanCore = (function () {
       }
 
       if (position < 0) position = errorPosition(stream, kind);
-      var flag = tx.state === 'passive' ? 'passive' : 'active';
+      var byReceivers = kind === 'stuff' || kind === 'crc' || kind === 'form';
+      var flag = byReceivers
+        ? (receivers.some(function (r) { return r.state !== 'passive'; }) ? 'active' : 'passive')
+        : (tx.state === 'passive' ? 'passive' : 'active');
       var tecUnchanged = kind === 'ack' && tx.state === 'passive';
       winners.forEach(function (w) { if (!(kind === 'ack' && w.state === 'passive')) w.tec += 8; });
       receivers.forEach(function (r) { r.rec += 1; });
@@ -399,7 +403,8 @@ var CanCore = (function () {
         field: stream[position].field, detectedBy: (kind === 'bit' || kind === 'ack') ? 'transmitter' : 'receivers',
         flag: flag, receivers: receivers.map(nm), clash: clash, tecUnchanged: tecUnchanged
       });
-      return position + 1 + ERR_FLAG_BITS + ERR_DELIM_BITS + IFS_BITS + (flag === 'passive' ? SUSPEND_BITS : 0);
+      var flagStart = kind === 'crc' ? position : position + 1;   // CRC error flag starts at the first EOF bit
+      return flagStart + ERR_FLAG_BITS + ERR_DELIM_BITS + IFS_BITS + (tx.state === 'passive' ? SUSPEND_BITS : 0);
     }
 
     bus.send = function (name, f) {
@@ -435,7 +440,7 @@ var CanCore = (function () {
         var receivers = live().filter(function (n) { return n.connected && arb.winners.indexOf(n) < 0; });
         maxBits = transmit(arb.winners, receivers, events, t0);
       }
-      isolated.forEach(function (n) { maxBits = Math.max(maxBits, transmit([n], [], events, t0)); });
+      isolated.forEach(function (n) { maxBits = Math.max(maxBits, transmit([n], [], events, t0, true)); });
       bus.time = t0 + maxBits * US_PER_BIT;
       stateEvents(before, events, bus.time);
       return events;
