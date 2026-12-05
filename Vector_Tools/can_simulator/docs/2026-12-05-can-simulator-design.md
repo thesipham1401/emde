@@ -92,7 +92,7 @@ Tabs:
 3. **Arbitration**: pick 2–3 nodes and a message each, then **Start together**. Rows show each node's TX bit and the bus bit per arbitration bit. The losing bit is highlighted, the loser greys out and retries. Presets: "BCM vs DDM", "three-way", "same ID clash".
 4. **Errors and bus-off**: fault buttons, a "Faulty ECU" toggle per node, a TEC/REC chart over time, and a **Recover** button for bus-off nodes.
 
-Global: **Cyclic mode** toggle sends DBC-periodic messages at their cycle times, slowed down (default ×20 slower, adjustable). BCM_Status, DDM_DoorStatus, BCM_VehicleInfo and DDM_Info are periodic. DDM_Switches and IPC_UserSettings are event messages, sent by button.
+Global: **Cyclic mode** toggle sends DBC-periodic messages at their cycle times, slowed down ×20 (the header's Speed selector changes how fast the simulation runs). BCM_Status, DDM_DoorStatus, BCM_VehicleInfo and DDM_Info are periodic. DDM_Switches and IPC_UserSettings are event messages, sent by button.
 
 **Challenges**: 3–5 per tab, each with an input and a **Check** button. Answers are computed by `CanCore`, never hard-coded, so they stay correct for a loaded DBC where applicable. BodyNet-specific challenges are hidden when another DBC is loaded. Completion is saved in `localStorage`.
 
