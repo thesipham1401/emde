@@ -302,7 +302,6 @@ test('bus: receivers flag actively for a passive sender; sender still suspends',
   eq(b.time, (e.position + 6 + 8 + 3 + 8) * 2);
 });
 
-/*@@TESTS@@*/
 
 let pass = 0, fail = 0;
 for (const [name, fn] of tests) {

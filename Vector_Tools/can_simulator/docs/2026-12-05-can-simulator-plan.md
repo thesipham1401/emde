@@ -2847,7 +2847,7 @@ When you finish the Week 1 lab, press **Load .dbc** and pick `week01_can_and_dbc
 | CRC | 15-bit checksum over the frame start to the data end; receivers recompute it. |
 | ACK | Receivers overwrite the sender's recessive ACK slot with dominant to say "received". |
 | Error frame | 6-bit error flag + 8-bit delimiter that destroys the current frame for everyone. |
-| TEC / REC | Transmit / receive error counters: +8 per error as sender, +1 as receiver, −1 per good frame. |
+| TEC / REC | Transmit / receive error counters: +8 per error as sender, +1 as receiver, −1 per good frame (a receiver above 127 drops straight to 119). |
 | Error-passive | TEC or REC ≥ 128: the ECU may only send recessive error flags and waits 8 extra bits before retrying. |
 | Bus-off | TEC > 255: the ECU disconnects itself until it is recovered (128 × 11 recessive bits). |
 
