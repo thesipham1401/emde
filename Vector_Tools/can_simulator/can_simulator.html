@@ -5,10 +5,128 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>CAN Simulator · BodyNet</title>
 <style>
+:root { --bg:#f6f7f9; --panel:#fff; --ink:#1d2330; --muted:#5d6676; --line:#d7dbe2; --accent:#2f6fde;
+  --ok:#1f9d55; --warn:#d98e04; --bad:#d64545;
+  --f-sof:#8e44ad; --f-id:#2f6fde; --f-ctl:#16a085; --f-dlc:#c0392b; --f-data:#e67e22; --f-crc:#6c7a89; --f-ack:#27ae60; --f-eof:#95a5a6; }
+@media (prefers-color-scheme: dark) { :root { --bg:#14171c; --panel:#1c2027; --ink:#e6e9ef; --muted:#9aa3b2; --line:#323844; } }
+* { box-sizing: border-box; }
+body { margin: 0; font: 14px/1.45 system-ui, "Segoe UI", sans-serif; background: var(--bg); color: var(--ink); }
+header { display: flex; gap: 10px; align-items: center; padding: 10px 16px; background: var(--panel); border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+header h1 { font-size: 17px; margin: 0 6px 0 0; }
+.sub, .muted { color: var(--muted); }
+.spacer { flex: 1; }
+button, select, input { font: inherit; color: inherit; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 4px 9px; }
+button { cursor: pointer; }
+button:hover { border-color: var(--accent); }
+button:disabled { opacity: .45; cursor: default; }
+button.primary { background: var(--accent); color: #fff; border-color: var(--accent); }
+button.on { background: var(--warn); color: #fff; border-color: var(--warn); }
+nav.tabs { display: flex; gap: 4px; padding: 10px 16px 0; flex-wrap: wrap; }
+nav.tabs button { border-radius: 6px 6px 0 0; }
+nav.tabs button.active { background: var(--accent); color: #fff; border-color: var(--accent); }
+main { padding: 0 16px 16px; display: grid; gap: 12px; }
+section.panel { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 12px; }
+h2 { font-size: 15px; margin: 0 0 8px; }
+h3 { font-size: 14px; margin: 14px 0 6px; }
+.row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 6px 0; }
+.mono { font-family: Consolas, ui-monospace, monospace; }
+#busview { display: flex; gap: 28px; padding: 4px 8px 0; flex-wrap: wrap; }
+.ecu { border: 2px solid var(--ok); border-radius: 8px; padding: 6px 10px; min-width: 150px; }
+.ecu.passive { border-color: var(--warn); }
+.ecu.busoff { border-color: var(--bad); opacity: .75; }
+.ecu.unplugged { border-style: dashed; opacity: .6; }
+.ecu .name { font-weight: 600; }
+.ecu .ctr { font-size: 12px; }
+.led { display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: var(--line); margin-left: 8px; }
+.led.tx { background: var(--accent); }
+.led.err { background: var(--bad); }
+.busline { height: 10px; margin: 8px 8px 2px; border-radius: 5px; background: var(--line); transition: background .1s; }
+.busline.dominant { background: var(--ink); }
+.strip { display: flex; flex-wrap: wrap; gap: 2px; margin: 8px 0; }
+.bit { width: 20px; height: 26px; display: flex; align-items: center; justify-content: center; font: 12px Consolas, monospace; color: #fff; border-radius: 3px; }
+.bit.stuff { background-image: repeating-linear-gradient(45deg, rgba(255,255,255,.5) 0 3px, transparent 3px 6px); outline: 2px solid var(--ink); }
+.bit.cursor { transform: translateY(-4px); box-shadow: 0 4px 0 var(--ink); }
+.f-SOF { background: var(--f-sof); } .f-ID { background: var(--f-id); }
+.f-RTR, .f-IDE, .f-r0 { background: var(--f-ctl); } .f-DLC { background: var(--f-dlc); } .f-DATA { background: var(--f-data); }
+.f-CRC, .f-CRC_DEL { background: var(--f-crc); } .f-ACK, .f-ACK_DEL { background: var(--f-ack); } .f-EOF, .f-IFS { background: var(--f-eof); }
+.legend span { display: inline-block; padding: 2px 7px; border-radius: 4px; color: #fff; margin: 2px; cursor: help; font-size: 12px; }
+table { border-collapse: collapse; }
+td, th { border: 1px solid var(--line); padding: 3px 6px; text-align: center; }
+.grid td { width: 34px; height: 28px; font: 12px Consolas, monospace; }
+.grid th { font-weight: 500; font-size: 12px; }
+input.hex { width: 42px; text-align: center; font-family: Consolas, monospace; }
+.sigrow { display: grid; grid-template-columns: 14px minmax(180px, 260px) 190px 1fr; gap: 8px; align-items: center; margin: 4px 0; }
+.swatch { width: 12px; height: 12px; border-radius: 3px; }
+.arb td, .arb th { font: 12px Consolas, monospace; min-width: 26px; }
+.arb th:first-child { text-align: left; white-space: nowrap; }
+.arb td.lost { background: var(--bad); color: #fff; }
+.arb td.off { color: var(--muted); opacity: .45; }
+.arb .stuffcol { outline: 1px dashed var(--muted); }
+#trace { max-height: 280px; overflow: auto; }
+#trace table { width: 100%; font: 12px Consolas, monospace; }
+#trace td, #trace th { text-align: left; }
+#trace tr.err td { color: var(--bad); }
+#trace tr.state td { color: var(--warn); }
+#trace tr.sig td { color: var(--muted); border-top: none; }
+#explain { border-left: 4px solid var(--accent); font-size: 15px; }
+#explain.msg-err { border-left-color: var(--bad); }
+.msg-err { color: var(--bad); }
+.bad-input { border-color: var(--bad) !important; outline: 1px solid var(--bad); }
+.chal { border-top: 1px solid var(--line); padding-top: 6px; margin-top: 6px; }
+.chal.done .q::before { content: "✔ "; color: var(--ok); }
+canvas { width: 100%; height: 180px; background: var(--bg); border-radius: 6px; }
+.hidden { display: none !important; }
 /*@@CSS@@*/
 </style>
 </head>
 <body>
+<header>
+  <h1>CAN Simulator</h1>
+  <span class="sub" id="netinfo">BodyNet · 500 kbit/s</span>
+  <span class="spacer"></span>
+  <label class="row">Speed
+    <select id="tickSel"><option value="400">slow</option><option value="150" selected>normal</option><option value="40">fast</option></select>
+  </label>
+  <button id="cyclicBtn" title="Send the DBC's periodic messages at their cycle times (20x slowed down)">Cyclic: off</button>
+  <button id="pauseBtn">Pause bus</button>
+  <input type="file" id="dbcFile" accept=".dbc" class="hidden">
+  <button id="loadBtn" title="Load your own .dbc file (e.g. week01 my_work/BodyNet.dbc)">Load .dbc</button>
+  <button id="resetBtn" title="Clear counters, queues and the trace">Reset</button>
+</header>
+<nav class="tabs" id="tabs">
+  <button data-tab="frame" class="active">1 · Frame anatomy</button>
+  <button data-tab="signals">2 · Signals</button>
+  <button data-tab="arb">3 · Arbitration</button>
+  <button data-tab="errors">4 · Errors &amp; bus-off</button>
+</nav>
+<main>
+  <section class="panel">
+    <div id="busview"></div>
+    <div class="busline" id="busline" title="Bus level: light = recessive (1), dark = dominant (0)"></div>
+  </section>
+  <section class="panel" id="tab-frame">
+<!--@@TAB-FRAME@@-->
+  </section>
+  <section class="panel hidden" id="tab-signals">
+<!--@@TAB-SIGNALS@@-->
+  </section>
+  <section class="panel hidden" id="tab-arb">
+<!--@@TAB-ARB@@-->
+  </section>
+  <section class="panel hidden" id="tab-errors">
+<!--@@TAB-ERRORS@@-->
+  </section>
+  <section class="panel" id="explain">Pick a tab and press a button. This box explains what just happened on the bus.</section>
+  <section class="panel">
+    <div class="row"><h2 style="margin:0">Trace</h2>
+      <span class="muted">like CANalyzer's Trace window · click a frame to see its decoded signals</span>
+      <span class="spacer"></span><button id="traceClear">Clear</button></div>
+    <div id="trace"><table>
+      <thead><tr><th>Time (ms)</th><th>ID</th><th>Name</th><th>Tx</th><th>DLC</th><th>Data</th><th>Event</th></tr></thead>
+      <tbody id="traceBody"></tbody>
+    </table></div>
+  </section>
+</main>
 <!--@@BODY@@-->
 <script id="can-core">
 "use strict";
@@ -471,7 +589,364 @@ var CanCore = (function () {
 <script id="can-ui">
 "use strict";
 (function () {
+  // ================= UI shell =================
+  window.__errors = [];
+  window.addEventListener('error', function (e) { window.__errors.push(String(e.message)); });
+  var C = CanCore;
+  function $(id) { return document.getElementById(id); }
+  function h(tag, props, kids) {
+    var e = document.createElement(tag);
+    Object.keys(props || {}).forEach(function (k) {
+      var v = props[k];
+      if (k === 'class') e.className = v;
+      else if (k === 'text') e.textContent = v;
+      else if (k.slice(0, 2) === 'on') e.addEventListener(k.slice(2), v);
+      else e.setAttribute(k, v);
+    });
+    (kids || []).forEach(function (c) { if (c != null) e.appendChild(typeof c === 'string' ? document.createTextNode(c) : c); });
+    return e;
+  }
+  function hex(n, w) { return n.toString(16).toUpperCase().padStart(w || 2, '0'); }
+  function idStr(id) { return '0x' + hex(id, 3); }
+  function bytesStr(b) { return Array.from(b).map(function (x) { return hex(x); }).join(' '); }
+  function fmt(v) { return String(+Number(v).toFixed(6)); }
+
+  var S = { net: null, netLabel: 'BodyNet', bus: null, values: {}, muxSel: {}, paused: false, cyclic: false,
+    tickMs: 150, slowdown: 20, simMs: 0, nextDue: {}, history: [] };
+  var hooks = { network: [], events: [], tick: [] };
+  var COLORS = ['#2f6fde', '#e67e22', '#16a085', '#8e44ad', '#c0392b', '#27ae60', '#d35400', '#34495e', '#f39c12', '#7f8c8d'];
+  var STATE_TEXT = { active: 'error-active', passive: 'error-passive', busoff: 'bus-off' };
+  var STATE_MEANING = {
+    active: 'normal operation. On an error it sends an active error flag (6 dominant bits).',
+    passive: 'it still communicates, but it may only send passive error flags (6 recessive bits) and must wait 8 extra bit times before retrying.',
+    busoff: 'it has switched itself off the bus to protect the others. It stays silent until it is recovered (128 × 11 recessive bits): press Recover in tab 4.'
+  };
+  var ERR_NAME = { bit: 'Bit error', stuff: 'Stuff error', crc: 'CRC error', form: 'Form error', ack: 'ACK error' };
+  var STEPS_PER_TICK = 3;
+
+  function msgById(id) { return S.net.messages.find(function (m) { return m.id === id; }) || null; }
+  function msgByName(n) { return S.net.messages.find(function (m) { return m.name === n; }) || null; }
+  function isBodyNet() { return S.netLabel === 'BodyNet'; }
+  function nodeFor(name) { return S.net.nodes.indexOf(name) >= 0 ? name : S.net.nodes[0]; }
+
+  function initValues() {
+    S.values = {}; S.muxSel = {};
+    S.net.messages.forEach(function (m) {
+      var v = {};
+      m.signals.forEach(function (s) { v[s.name] = C.codec.rawToPhys(s, 0); });
+      S.values[m.name] = v;
+      var pages = C.codec.muxPages(m);
+      if (C.codec.muxSignal(m)) S.muxSel[m.name] = pages.length ? pages[0] : 0;
+    });
+  }
+  function frameFor(m, muxPage) {
+    var page = muxPage === undefined ? S.muxSel[m.name] : muxPage;
+    return { id: m.id, dlc: m.dlc, data: Array.from(C.codec.encode(m, S.values[m.name], page)), name: m.name };
+  }
+  function sendFrame(node, frame) { S.bus.send(nodeFor(node), frame); }
+  function sendMsg(m, node) { sendFrame(node || m.sender, frameFor(m)); }
+
+  function loadNetwork(text, label) {
+    var net = C.dbc.parse(text);               // throws DbcError: the caller keeps the old network
+    if (!net.nodes.length) throw new Error('the DBC defines no ECUs (BU_).');
+    S.net = net; S.netLabel = label;
+    initValues(); resetBus();
+    $('netinfo').textContent = label + ' · ' + net.nodes.length + ' ECUs · ' + net.messages.length + ' messages · 500 kbit/s · classic CAN, 11-bit IDs';
+    hooks.network.forEach(function (f) { f(); });
+    renderChallenges();
+    return net;
+  }
+  function loadDbcText(text, label) {
+    try {
+      var net = loadNetwork(text, label);
+      setExplain('Loaded ' + label + ': ' + net.nodes.length + ' ECUs, ' + net.messages.length + ' messages.' +
+        (net.warnings.length ? ' Warnings: ' + net.warnings.join('; ') : ''));
+      return true;
+    } catch (e) {
+      setExplain('Could not load ' + label + ': ' + e.message + '. The previous network is still loaded.', true);
+      return false;
+    }
+  }
+  function resetBus() {
+    S.bus = C.bus.create(S.net.nodes); S.simMs = 0; S.nextDue = {}; S.history = [];
+    $('traceBody').innerHTML = '';
+    renderBusView();
+    hooks.events.forEach(function (f) { f([]); });
+  }
+
+  function renderBusView() {
+    var box = $('busview'); box.innerHTML = '';
+    S.net.nodes.forEach(function (name) {
+      var n = S.bus.nodes[name];
+      box.appendChild(h('div', { class: 'ecu ' + n.state + (n.connected ? '' : ' unplugged'), id: 'ecu-' + name }, [
+        h('div', { class: 'name' }, [name, h('span', { class: 'led', id: 'led-' + name, title: 'blue = sending, red = error' })]),
+        h('div', { class: 'ctr mono', text: 'TEC ' + n.tec + ' · REC ' + n.rec }),
+        h('div', { class: 'ctr', text: STATE_TEXT[n.state] + (n.connected ? '' : ' · unplugged') + (n.faulty ? ' · faulty' : '') })
+      ]));
+    });
+  }
+  function flash(name, cls) {
+    var led = $('led-' + name); if (!led) return;
+    led.classList.add(cls);
+    setTimeout(function () { led.classList.remove(cls); }, 350);
+  }
+  function busPulse() {
+    var b = $('busline'); b.classList.add('dominant');
+    setTimeout(function () { b.classList.remove('dominant'); }, 120);
+  }
+
+  function ms(t) { return (t / 1000).toFixed(3); }
+  function traceRow(cells, cls, onclick) {
+    var tr = h('tr', { class: cls || '' }, cells.map(function (c) { return h('td', { text: c }); }));
+    if (onclick) { tr.style.cursor = 'pointer'; tr.addEventListener('click', onclick); }
+    var body = $('traceBody'); body.appendChild(tr);
+    while (body.children.length > 400) body.removeChild(body.firstChild);
+    var wrap = $('trace'); wrap.scrollTop = wrap.scrollHeight;
+    return tr;
+  }
+  function toggleDecoded(tr, f, m) {
+    var next = tr.nextSibling;
+    if (next && next.classList.contains('sig')) {
+      while (next && next.classList.contains('sig')) { var after = next.nextSibling; next.remove(); next = after; }
+      return;
+    }
+    var dec = C.codec.decode(m, f.data), at = tr;
+    Object.keys(dec).forEach(function (k) {
+      var s = m.signals.find(function (x) { return x.name === k; }), d = dec[k];
+      var row = h('tr', { class: 'sig' }, [h('td'), h('td'), h('td', { text: '  ' + k, colspan: '3' }),
+        h('td', { text: fmt(d.phys) + (s.unit ? ' ' + s.unit : '') + (d.label ? ' "' + d.label + '"' : '') }), h('td', { text: 'raw ' + d.raw })]);
+      at.parentNode.insertBefore(row, at.nextSibling); at = row;
+    });
+  }
+  function traceEvent(ev) {
+    if (ev.type === 'frameOk') {
+      var f = ev.frame, m = msgById(f.id);
+      var tr = traceRow([ms(ev.t), idStr(f.id), m ? m.name : (f.name || '-'), ev.node, String(f.dlc), bytesStr(f.data),
+        'Rx: ' + ev.receivers.join(', ')], '', m ? function () { toggleDecoded(tr, f, m); } : null);
+    } else if (ev.type === 'errorDetected') {
+      traceRow([ms(ev.t), idStr(ev.frame.id), 'ERROR FRAME', ev.nodes.join('+'), '', '',
+        ERR_NAME[ev.kind] + ' at bit ' + ev.position + ' (' + ev.field + '), ' + ev.flag + ' error flag'], 'err');
+    } else if (ev.type === 'arbLost') {
+      traceRow([ms(ev.t), idStr(ev.id), '', ev.node, '', '', 'lost arbitration at bit ' + ev.bitIndex + ' to ' + ev.winner], 'state');
+    } else if (ev.type === 'stateChange') {
+      traceRow([ms(ev.t), '', '', ev.node, '', '', STATE_TEXT[ev.from] + ' → ' + STATE_TEXT[ev.to]], 'state');
+    }
+  }
+
+  function frameName(f) { var m = msgById(f.id); return m ? m.name : (f.name || 'frame'); }
+  function explainError(ev) {
+    var who = ev.nodes.join(' and ');
+    switch (ev.kind) {
+      case 'bit': return ev.clash
+        ? who + ' both sent ID ' + idStr(ev.frame.id) + ' with different data. Both won arbitration, then at bit ' + ev.position +
+          ' one sent 1 but read 0: a bit error. Each ID must have exactly one sender!'
+        : 'Bit error at bit ' + ev.position + ' (' + ev.field + '): ' + who + ' sent one level but read the other back from the bus.';
+      case 'stuff': return 'Stuff error at bit ' + ev.position + ': receivers saw 6 equal bits in a row, which bit stuffing makes impossible in a good frame.';
+      case 'crc': return 'CRC error: receivers recomputed the 15-bit CRC of ' + frameName(ev.frame) + ' and it did not match, so they sent an error frame after the ACK delimiter.';
+      case 'form': return 'Form error at the ' + ev.field + ': a bit that must always be 1 (recessive) was 0.';
+      case 'ack': return 'ACK error: nobody pulled the ACK slot to 0, so ' + who + ' knows no one received the frame (no other ECU is connected or listening).';
+    }
+    return '';
+  }
+  function explainEvent(ev) {
+    switch (ev.type) {
+      case 'frameOk': return ev.node + ' sent ' + frameName(ev.frame) + ' (' + idStr(ev.frame.id) + ') successfully: ' +
+        ev.receivers.join(' and ') + ' checked it and pulled the ACK slot to 0. A good frame lowers ' + ev.node + "'s TEC by 1 (now " + S.bus.nodes[ev.node].tec + ').';
+      case 'arbLost': return ev.node + ' lost arbitration to ' + ev.winner + ' at bit ' + ev.bitIndex +
+        ': it sent 1 (recessive) but read 0 (dominant), so it stopped sending and will retry when the bus is free.';
+      case 'errorDetected': return explainError(ev) + ' The frame is destroyed for everyone and ' + ev.nodes.join(' and ') + ' will retry. ' +
+        (ev.tecUnchanged ? 'Special rule: an error-passive sender with an ACK error keeps its TEC, so a lonely ECU never goes bus-off.'
+          : 'Sender TEC +8' + (ev.receivers.length ? ', receivers REC +1.' : '.'));
+      case 'stateChange': return ev.recovered
+        ? ev.node + ' recovered from bus-off after 128 × 11 recessive bits: TEC and REC are back to 0.'
+        : ev.node + ' is now ' + STATE_TEXT[ev.to].toUpperCase() + ': ' + STATE_MEANING[ev.to];
+    }
+    return null;
+  }
+  function setExplain(text, isError) {
+    var e = $('explain'); e.textContent = text; e.classList.toggle('msg-err', !!isError);
+  }
+  function processEvents(evs) {
+    if (!evs.length) return;
+    evs.forEach(traceEvent);
+    renderBusView();
+    evs.forEach(function (ev) {
+      if (ev.type === 'frameOk') flash(ev.node, 'tx');
+      if (ev.type === 'errorDetected') ev.nodes.forEach(function (n) { flash(n, 'err'); });
+    });
+    var parts = evs.map(explainEvent).filter(Boolean);
+    if (parts.length) setExplain(parts.slice(-3).join(' '));
+    var snap = {};
+    S.net.nodes.forEach(function (n) { snap[n] = { tec: S.bus.nodes[n].tec, rec: S.bus.nodes[n].rec }; });
+    S.history.push(snap);
+    if (S.history.length > 150) S.history.shift();
+    busPulse();
+    hooks.events.forEach(function (f) { f(evs); });
+  }
+
+  // ----- runner: one tick = tickMs of real time = tickMs/slowdown ms of bus time -----
+  function tickBody() {
+    S.simMs += S.tickMs / S.slowdown;
+    hooks.tick.forEach(function (f) { f(); });
+    S.bus.advanceTo(S.simMs * 1000);
+    var evs = [];
+    for (var i = 0; i < STEPS_PER_TICK; i++) {
+      var e = S.bus.step();
+      if (!e.length) break;
+      evs = evs.concat(e);
+    }
+    if (S.bus.time / 1000 > S.simMs) S.simMs = S.bus.time / 1000;
+    processEvents(evs);
+  }
+  function loop() {
+    if (!S.paused) tickBody();
+    setTimeout(loop, S.tickMs);
+  }
+  function setCyclic(on) {
+    S.cyclic = on;
+    var b = $('cyclicBtn'); b.textContent = 'Cyclic: ' + (on ? 'on' : 'off'); b.classList.toggle('on', on);
+    if (on) S.nextDue = {};
+  }
+  function showTab(name) {
+    document.querySelectorAll('#tabs button').forEach(function (b) { b.classList.toggle('active', b.dataset.tab === name); });
+    ['frame', 'signals', 'arb', 'errors'].forEach(function (t) { $('tab-' + t).classList.toggle('hidden', t !== name); });
+  }
+  function fillMsgSelect(sel, withCustom) {
+    var keep = sel.value; sel.innerHTML = '';
+    S.net.messages.forEach(function (m) {
+      sel.appendChild(h('option', { value: m.name, text: idStr(m.id) + '  ' + m.name + ' (' + m.sender + ')' }));
+    });
+    if (withCustom) sel.appendChild(h('option', { value: '__custom', text: 'Custom frame…' }));
+    if (Array.prototype.some.call(sel.options, function (o) { return o.value === keep; })) sel.value = keep;
+  }
+  function fillNodeSelect(sel) {
+    var keep = sel.value; sel.innerHTML = '';
+    S.net.nodes.forEach(function (n) { sel.appendChild(h('option', { value: n, text: n })); });
+    if (S.net.nodes.indexOf(keep) >= 0) sel.value = keep;
+  }
+
+  // ----- header controls -----
+  $('tickSel').addEventListener('change', function () { S.tickMs = Number(this.value); });
+  $('cyclicBtn').addEventListener('click', function () {
+    setCyclic(!S.cyclic);
+    setExplain(S.cyclic ? 'Cyclic mode on: every ECU now sends its periodic messages at their DBC cycle times (20x slowed down). Watch the Trace fill up like a real car network.'
+      : 'Cyclic mode off: only the frames you send appear on the bus.');
+  });
+  $('pauseBtn').addEventListener('click', function () {
+    S.paused = !S.paused; this.textContent = S.paused ? 'Resume bus' : 'Pause bus';
+  });
+  $('loadBtn').addEventListener('click', function () { $('dbcFile').click(); });
+  $('dbcFile').addEventListener('change', function () {
+    var f = this.files[0]; this.value = '';
+    if (f) f.text().then(function (txt) { loadDbcText(txt, f.name); });
+  });
+  $('resetBtn').addEventListener('click', function () {
+    resetBus(); hooks.network.forEach(function (f) { f(); });
+    setExplain('Bus reset: all counters are 0, queues are empty and the trace is cleared.');
+  });
+  $('traceClear').addEventListener('click', function () { $('traceBody').innerHTML = ''; });
+  document.querySelectorAll('#tabs button').forEach(function (b) {
+    b.addEventListener('click', function () { showTab(b.dataset.tab); });
+  });
+
+  // ----- challenges engine -----
+  var CHALLENGES = { frame: [], signals: [], arb: [], errors: [] };
+  var STORE_KEY = 'canSim.done.v1', done = {}, storeOk = true;
+  try { done = JSON.parse(localStorage.getItem(STORE_KEY) || '{}'); } catch (e) { storeOk = false; }
+  function saveDone() {
+    if (!storeOk) return;
+    try { localStorage.setItem(STORE_KEY, JSON.stringify(done)); } catch (e) { storeOk = false; }
+  }
+  function addChallenges(tab, list) { CHALLENGES[tab] = CHALLENGES[tab].concat(list); }
+  function hexNorm(s) {
+    return String(s).toUpperCase().replace(/0X/g, ' ').split(/[^0-9A-F]+/).filter(Boolean)
+      .map(function (t) { return t.length % 2 ? '0' + t : t; }).join('');
+  }
+  function idNorm(s) {
+    return String(s).split(/[\s,;>]+/).filter(Boolean).map(function (t) { return parseInt(t.replace(/^0x/i, ''), 16); }).join(',');
+  }
+  function isCorrect(ch, input) {
+    var ans = ch.answer(), s = String(input).trim();
+    if (!s) return false;
+    switch (ch.kind) {
+      case 'number': var v = parseFloat(s.replace(',', '.')); return isFinite(v) && Math.abs(v - ans) <= 0.01;
+      case 'hex': return hexNorm(s) === hexNorm(ans);
+      case 'id': return parseInt(s.replace(/^0x/i, ''), 16) === ans;
+      case 'idlist': return idNorm(s) === ans.join(',');
+      default: return [].concat(ans).some(function (a) { return String(a).toLowerCase() === s.toLowerCase(); });
+    }
+  }
+  function formatAnswer(ch) {
+    var ans = ch.answer();
+    switch (ch.kind) {
+      case 'number': return fmt(ans);
+      case 'id': return idStr(ans);
+      case 'idlist': return ans.map(idStr).join(' ');
+      case 'text': return String([].concat(ans)[0]);
+      default: return String(ans);
+    }
+  }
+  function renderChallenges() {
+    document.querySelectorAll('.chals').forEach(function (box) {
+      var list = CHALLENGES[box.dataset.tab].filter(function (c) { return !c.bodynetOnly || isBodyNet(); });
+      box.innerHTML = '';
+      if (!list.length) return;
+      box.appendChild(h('h3', { text: 'Challenges' + (storeOk ? '' : ' (this browser cannot save your progress)') }));
+      list.forEach(function (c) {
+        var fb = h('span'), inp = h('input', { size: '22', placeholder: 'your answer' });
+        var item = h('div', { class: 'chal' + (done[c.id] ? ' done' : '') }, [h('div', { class: 'q', text: c.q })]);
+        item.appendChild(h('div', { class: 'row' }, [inp,
+          h('button', { text: 'Check', onclick: function () {
+            if (isCorrect(c, inp.value)) { fb.textContent = 'Correct!'; fb.className = ''; done[c.id] = true; saveDone(); item.classList.add('done'); }
+            else { fb.textContent = 'Not yet: try it in the simulator above.'; fb.className = 'msg-err'; }
+          } }),
+          h('button', { text: 'Show answer', onclick: function () { fb.textContent = 'Answer: ' + formatAnswer(c); fb.className = 'muted'; } }),
+          fb]));
+        box.appendChild(item);
+      });
+    });
+  }
+
+  // ----- built-in self-test, run with can_simulator.html?selftest (see tests/ui_smoke.mjs) -----
+  function runSelfTest() {
+    var log = [], fails = 0;
+    function check(name, cond) { log.push((cond ? 'ok   ' : 'FAIL ') + name); if (!cond) fails++; }
+    function drain() { processEvents(S.bus.runUntilIdle(300)); }
+    function click(el) { el.click(); }
+    function change(el, v) {
+      el.value = v;
+      el.dispatchEvent(new Event('input', { bubbles: true }));
+      el.dispatchEvent(new Event('change', { bubbles: true }));
+    }
+    S.paused = true;
+    try {
+      check('BodyNet loaded (3 ECUs, 6 messages)', S.net.nodes.length === 3 && S.net.messages.length === 6);
+      check('bus view shows 3 ECUs', $('busview').children.length === 3);
+      ['signals', 'arb', 'errors', 'frame'].forEach(function (t) {
+        showTab(t); check('tab ' + t + ' shows', !$('tab-' + t).classList.contains('hidden'));
+      });
+      /*@@SELFTEST@@*/
+      resetBus();
+      Object.keys(CHALLENGES).forEach(function (tab) {
+        CHALLENGES[tab].forEach(function (c) { check('challenge ' + c.id + ' accepts its own answer (' + formatAnswer(c) + ')', isCorrect(c, formatAnswer(c))); });
+      });
+      check('broken DBC is rejected and BodyNet kept', loadDbcText('BO_ 1 X: 99 A', 'broken.dbc') === false && S.netLabel === 'BodyNet');
+      check('explanation shows the DBC error', /Could not load/.test($('explain').textContent));
+      check('BodyNet reloads', loadDbcText(C.dbc.BODYNET_DBC, 'BodyNet') === true);
+    } catch (e) {
+      fails++; log.push('FAIL exception: ' + (e && e.stack || e));
+    }
+    window.__errors.forEach(function (m) { fails++; log.push('FAIL window error: ' + m); });
+    document.body.appendChild(h('pre', { id: 'selftest-log', text: log.join('\n') }));
+    document.body.dataset.selftest = fails ? 'fail' : 'pass';
+    S.paused = false;
+  }
   /*@@UI@@*/
+  // ================= start =================
+  loadNetwork(C.dbc.BODYNET_DBC, 'BodyNet');
+  showTab('frame');
+  if (/[?&]selftest\b/.test(location.search)) runSelfTest();
+  loop();
   /*@@UI-INIT@@*/
 })();
 </script>
