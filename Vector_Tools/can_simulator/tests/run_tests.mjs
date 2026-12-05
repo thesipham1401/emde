@@ -127,6 +127,70 @@ test('codec: labels, mux helpers', () => {
   eq(CanCore.codec.decode(info, [1, 0xF4, 1, 0xE7, 0, 0, 0, 0]).DDM_BoardTemp.phys, -25);
 });
 
+// ---------- Frame engine ----------
+function crcByDivision(bits) {           // independent check: polynomial long division by 0xC599
+  const poly = [1, 1, 0, 0, 0, 1, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1];
+  const a = bits.concat(new Array(15).fill(0));
+  for (let i = 0; i < bits.length; i++) if (a[i]) for (let j = 0; j < 16; j++) a[i + j] ^= poly[j];
+  return parseInt(a.slice(-15).join(''), 2);
+}
+function lcg(seed) { let s = seed >>> 0; return () => { s = (Math.imul(s, 1664525) + 1013904223) >>> 0; return s / 4294967296; }; }
+function sampleFrames() {
+  const r = lcg(42);
+  const out = [{ id: 0, dlc: 0, data: [] }, { id: 0x7FF, dlc: 8, data: [255, 255, 255, 255, 255, 255, 255, 255] },
+    { id: 0, dlc: 8, data: [0, 0, 0, 0, 0, 0, 0, 0] }, { id: 0x101, dlc: 8, data: [1, 0, 0, 0, 0, 0, 0, 0] }];
+  for (let i = 0; i < 200; i++) {
+    const dlc = Math.floor(r() * 9);
+    out.push({ id: Math.floor(r() * 0x800), dlc, data: Array.from({ length: dlc }, () => Math.floor(r() * 256)) });
+  }
+  return out;
+}
+test('frame: field order and lengths, ID sent MSB first', () => {
+  const b = CanCore.frame.build({ id: 0x123, dlc: 2, data: [1, 2] });
+  eq(b.fields.map(f => [f.name, f.length]), [['SOF', 1], ['ID', 11], ['RTR', 1], ['IDE', 1], ['r0', 1], ['DLC', 4], ['DATA', 16],
+    ['CRC', 15], ['CRC_DEL', 1], ['ACK', 1], ['ACK_DEL', 1], ['EOF', 7], ['IFS', 3]]);
+  eq(b.unstuffed.length, 47 + 16);
+  eq(b.unstuffed.slice(1, 12), [0, 0, 1, 0, 0, 1, 0, 0, 0, 1, 1]);
+});
+test('frame: CRC-15 equals polynomial long division', () => {
+  for (const f of sampleFrames()) {
+    const b = CanCore.frame.build(f);
+    const covered = b.unstuffed.slice(0, b.fields.find(x => x.name === 'CRC').start);
+    eq(b.crc, crcByDivision(covered), `crc of ${JSON.stringify(f)}`);
+    eq(CanCore.frame.crc15(covered), b.crc);
+  }
+});
+test('frame: all-zero frame has 6 stuff bits, 53 bits, 106 us', () => {
+  const b = CanCore.frame.build({ id: 0, dlc: 0, data: [] });
+  eq([b.crc, b.stats.stuffBits, b.stats.totalBits, b.stats.durationUs], [0, 6, 53, 106]);
+});
+test('frame: never 6 equal bits in the stuffed region; destuff round-trips', () => {
+  const region = new Set(CanCore.frame.STUFFED_FIELDS);
+  for (const f of sampleFrames()) {
+    const b = CanCore.frame.build(f);
+    const wire = b.bits.filter(x => region.has(x.field)).map(x => x.value);
+    let run = 1;
+    for (let i = 1; i < wire.length; i++) { run = wire[i] === wire[i - 1] ? run + 1 : 1; ok(run <= 5, `6 equal bits in ${JSON.stringify(f)}`); }
+    const d = CanCore.frame.destuff(wire);
+    eq(d.error, null);
+    eq(d.bits, b.unstuffed.slice(0, wire.length - b.stats.stuffBits));
+    eq(b.stats.totalBits, b.unstuffed.length + b.stats.stuffBits);
+  }
+});
+test('frame: destuff reports a stuff error at the 6th equal bit', () => {
+  eq(CanCore.frame.destuff([1, 0, 0, 0, 0, 0, 0]).error, { position: 6 });
+});
+test('frame: ACK slot is 0 when acknowledged, 1 as transmitted', () => {
+  const f = { id: 0x101, dlc: 1, data: [5] };
+  const ackOf = b => b.bits.find(x => x.field === 'ACK').value;
+  eq([ackOf(CanCore.frame.build(f)), ackOf(CanCore.frame.build(f, { ack: false }))], [0, 1]);
+});
+test('frame: invalid frames throw RangeError', () => {
+  for (const bad of [{ id: 0x800, dlc: 0, data: [] }, { id: 1, dlc: 9, data: [] }, { id: 1, dlc: 2, data: [1] }, { id: 1, dlc: 1, data: [256] }]) {
+    throws(() => CanCore.frame.build(bad), e => e.name === 'RangeError', JSON.stringify(bad));
+  }
+});
+
 /*@@TESTS@@*/
 
 let pass = 0, fail = 0;
