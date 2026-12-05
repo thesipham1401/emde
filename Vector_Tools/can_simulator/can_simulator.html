@@ -105,6 +105,24 @@ canvas { width: 100%; height: 180px; background: var(--bg); border-radius: 6px; 
     <div class="busline" id="busline" title="Bus level: light = recessive (1), dark = dominant (0)"></div>
   </section>
   <section class="panel" id="tab-frame">
+    <h2>1 · Frame anatomy</h2>
+    <p class="muted">A CAN data frame is a sequence of bits: each block below is one bit (0 = dominant, 1 = recessive).
+      Hover a field name to see what it is for. <b>Hatched</b> bits are stuff bits: after 5 equal bits the sender adds one
+      opposite bit so the receivers' clocks stay in sync. Receivers remove them again.</p>
+    <div class="row">
+      <label>Message <select id="f-msg"></select></label>
+      <span id="f-custom" class="row hidden">ID 0x<input id="f-id" size="4" value="123">
+        DLC <input id="f-dlc" size="2" value="2"> Data (hex) <input id="f-data" size="24" value="01 02"></span>
+      <label>Sent by <select id="f-node"></select></label>
+      <button id="f-send" class="primary">Send</button>
+    </div>
+    <div class="legend" id="f-legend"></div>
+    <div class="row"><button id="f-start">⏮ Start</button><button id="f-play">▶ Play</button><button id="f-step">Step ›</button>
+      <span class="muted" id="f-pos"></span></div>
+    <div class="strip" id="f-strip"></div>
+    <p id="f-stats" class="mono"></p>
+    <p id="f-field"></p>
+    <div class="chals" data-tab="frame"></div>
 <!--@@TAB-FRAME@@-->
   </section>
   <section class="panel hidden" id="tab-signals">
@@ -954,6 +972,21 @@ var CanCore = (function () {
       ['signals', 'arb', 'errors', 'frame'].forEach(function (t) {
         showTab(t); check('tab ' + t + ' shows', !$('tab-' + t).classList.contains('hidden'));
       });
+      // --- Tab 1: frame anatomy ---
+      resetBus(); showTab('frame');
+      change($('f-msg'), 'BCM_Status'); click($('f-send'));
+      check('frame strip shows every bit of BCM_Status', $('f-strip').children.length === C.frame.build(frameFor(msgByName('BCM_Status'))).bits.length);
+      check('stats line shows stuff bits and microseconds', /stuff bits/.test($('f-stats').textContent) && /µs/.test($('f-stats').textContent));
+      click($('f-step')); click($('f-step'));
+      check('Step moves the cursor to bit 1 (an ID bit)', F.cursor === 1 && /^ID/.test($('f-field').textContent));
+      drain();
+      check('trace shows BCM_Status', /BCM_Status/.test($('traceBody').textContent));
+      change($('f-msg'), '__custom'); change($('f-id'), '800'); click($('f-send'));
+      check('custom ID 0x800 is rejected', $('f-id').classList.contains('bad-input'));
+      change($('f-id'), '123'); change($('f-dlc'), '2'); change($('f-data'), '01 02'); click($('f-send'));
+      check('valid custom frame is accepted', !$('f-id').classList.contains('bad-input') && F.built.id === 0x123);
+      drain();
+      check('legend lists all 13 fields', $('f-legend').children.length === 13);
       /*@@SELFTEST@@*/
       resetBus();
       Object.keys(CHALLENGES).forEach(function (tab) {
@@ -990,6 +1023,124 @@ var CanCore = (function () {
     document.body.dataset.selftest = fails ? 'fail' : 'pass';
     S.paused = false;
   }
+  // ================= Tab 1: frame anatomy =================
+  var FIELD_INFO = {
+    SOF: 'Start of frame: one dominant (0) bit. Every node synchronises on it.',
+    ID: 'Identifier, 11 bits, most significant bit first. It names the message AND sets its priority: lower ID = higher priority.',
+    RTR: 'Remote transmission request: 0 means a normal data frame.',
+    IDE: 'Identifier extension: 0 means a standard 11-bit ID.',
+    r0: 'Reserved bit, always sent as 0.',
+    DLC: 'Data length code: how many data bytes follow (0..8).',
+    DATA: 'The payload, 0..8 bytes, each byte most significant bit first. The DBC signals live here.',
+    CRC: '15-bit checksum over SOF..DATA. Every receiver recomputes it to detect corrupted bits.',
+    CRC_DEL: 'CRC delimiter: always recessive (1).',
+    ACK: 'ACK slot: the sender transmits 1; every receiver that got the frame correctly overwrites it with 0.',
+    ACK_DEL: 'ACK delimiter: always 1.',
+    EOF: 'End of frame: 7 recessive bits. No stuffing here.',
+    IFS: 'Interframe space: 3 recessive bits before the next frame may start.'
+  };
+  var F = { built: null, cursor: -1, timer: null };
+
+  function frameFromInputs() {
+    var sel = $('f-msg').value;
+    if (sel !== '__custom') return frameFor(msgByName(sel));
+    var ok = true;
+    function bad(id, cond) { $(id).classList.toggle('bad-input', cond); if (cond) ok = false; }
+    var idTxt = $('f-id').value.trim(), dataTxt = $('f-data').value.trim();
+    var id = parseInt(idTxt.replace(/^0x/i, ''), 16), dlc = Number($('f-dlc').value);
+    var data = dataTxt === '' ? [] : dataTxt.split(/[\s,]+/).map(function (x) { return /^[0-9a-f]{1,2}$/i.test(x) ? parseInt(x, 16) : NaN; });
+    bad('f-id', !/^(0x)?[0-9a-f]{1,3}$/i.test(idTxt) || !(id <= 0x7FF));
+    bad('f-dlc', !(Number.isInteger(dlc) && dlc >= 0 && dlc <= 8));
+    bad('f-data', data.some(isNaN) || data.length !== dlc);
+    if (!ok) { setExplain('Fix the red fields: ID is hex 000–7FF, DLC is 0–8, and Data needs exactly DLC bytes in hex (e.g. 01 02).', true); return null; }
+    return { id: id, dlc: dlc, data: data, name: 'custom ' + idStr(id) };
+  }
+  function renderLegend() {
+    var l = $('f-legend'); l.innerHTML = '';
+    C.frame.FIELD_ORDER.forEach(function (f) { l.appendChild(h('span', { class: 'f-' + f, title: FIELD_INFO[f], text: f })); });
+  }
+  function renderStrip() {
+    var strip = $('f-strip'); strip.innerHTML = '';
+    if (!F.built) return;
+    F.built.bits.forEach(function (b, i) {
+      strip.appendChild(h('div', {
+        class: 'bit f-' + b.field + (b.isStuff ? ' stuff' : '') + (i === F.cursor ? ' cursor' : ''),
+        title: 'bit ' + i + ': ' + b.field + (b.isStuff ? ' (stuff bit)' : '') + ' = ' + b.value, text: String(b.value)
+      }));
+    });
+    var s = F.built.stats, m = msgById(F.built.id);
+    var load = m && m.cycleMs ? ' · sent every ' + m.cycleMs + ' ms it uses ' + (s.durationUs / (m.cycleMs * 10)).toFixed(2) + ' % of the bus' : '';
+    $('f-stats').textContent = 'ID ' + idStr(F.built.id) + ' · DLC ' + F.built.dlc + ' · CRC 0x' + hex(F.built.crc, 4) + ' · ' +
+      s.totalBits + ' bits on the wire, of which ' + s.stuffBits + ' stuff bits · ' + s.durationUs + ' µs at 500 kbit/s' + load;
+    showCursorInfo();
+  }
+  function showCursorInfo() {
+    var b = F.built && F.built.bits[F.cursor];
+    $('f-pos').textContent = F.built ? (F.cursor < 0 ? 'cursor before SOF' : 'bit ' + F.cursor + ' of ' + (F.built.bits.length - 1)) : '';
+    $('f-field').textContent = !b ? 'Press Play or Step to walk along the frame bit by bit.'
+      : b.isStuff ? 'Stuff bit (' + b.value + '): inserted after 5 equal bits so the receivers stay in sync. Receivers drop it again.'
+      : b.field + ' = ' + b.value + ' (' + (b.value ? 'recessive' : 'dominant') + '). ' + FIELD_INFO[b.field];
+    $('busline').classList.toggle('dominant', !!b && b.value === 0);
+  }
+  function moveCursor(i) {
+    var strip = $('f-strip'), old = strip.children[F.cursor];
+    if (old) old.classList.remove('cursor');
+    F.cursor = i;
+    var cur = strip.children[i];
+    if (cur) cur.classList.add('cursor');
+    showCursorInfo();
+  }
+  function stopPlay() { if (F.timer) { clearInterval(F.timer); F.timer = null; } $('f-play').textContent = '▶ Play'; }
+  function previewFrame() {
+    var fr = frameFromInputs();
+    if (!fr) return null;
+    stopPlay(); F.built = C.frame.build(fr); F.cursor = -1; renderStrip();
+    return fr;
+  }
+  function onFrameMsgChange() {
+    var custom = $('f-msg').value === '__custom';
+    $('f-custom').classList.toggle('hidden', !custom);
+    if (!custom) { var m = msgByName($('f-msg').value); if (m) $('f-node').value = nodeFor(m.sender); }
+    previewFrame();
+  }
+  $('f-msg').addEventListener('change', onFrameMsgChange);
+  $('f-send').addEventListener('click', function () {
+    var fr = previewFrame();
+    if (!fr) return;
+    sendFrame($('f-node').value, fr);
+    setExplain($('f-node').value + ' queued ' + fr.name + ' (' + idStr(fr.id) + '). The strip shows every bit it puts on the wire; press Play to walk through it.');
+  });
+  $('f-start').addEventListener('click', function () { stopPlay(); moveCursor(-1); });
+  $('f-step').addEventListener('click', function () { if (F.built) moveCursor(Math.min(F.built.bits.length - 1, F.cursor + 1)); });
+  $('f-play').addEventListener('click', function () {
+    if (F.timer) { stopPlay(); return; }
+    if (!F.built) return;
+    if (F.cursor >= F.built.bits.length - 1) moveCursor(-1);
+    this.textContent = '⏸ Pause';
+    F.timer = setInterval(function () {
+      if (F.cursor >= F.built.bits.length - 1) { stopPlay(); return; }
+      moveCursor(F.cursor + 1);
+    }, Math.max(40, S.tickMs / 2));
+  });
+  renderLegend();
+  hooks.network.push(function () { fillMsgSelect($('f-msg'), true); fillNodeSelect($('f-node')); onFrameMsgChange(); });
+
+  function zeros(n) { return new Array(n).fill(0); }
+  addChallenges('frame', [
+    { id: 'f1', bodynetOnly: true, kind: 'number',
+      q: 'Send BCM_Status with all signals 0 (data 00 00 00 00 00 00 00 00). How many stuff bits does the frame contain?',
+      answer: function () { return C.frame.build({ id: 0x101, dlc: 8, data: zeros(8) }).stats.stuffBits; } },
+    { id: 'f2', kind: 'number',
+      q: 'Custom frame with ID 000 and DLC 0: how many bits does it take on the wire, including stuff bits and the 3 IFS bits?',
+      answer: function () { return C.frame.build({ id: 0, dlc: 0, data: [] }).stats.totalBits; } },
+    { id: 'f3', kind: 'number',
+      q: 'How many microseconds does a frame with ID 7FF, DLC 8 and data FF FF FF FF FF FF FF FF take at 500 kbit/s?',
+      answer: function () { return C.frame.build({ id: 0x7FF, dlc: 8, data: [255, 255, 255, 255, 255, 255, 255, 255] }).stats.durationUs; } },
+    { id: 'f4', kind: 'text', q: 'Which field tells the receivers how many data bytes follow? (field name)',
+      answer: function () { return ['DLC']; } },
+    { id: 'f5', kind: 'text', q: 'The sender transmits 1 in the ACK slot. What level does the bus show there if at least one receiver got the frame correctly? (0 or 1)',
+      answer: function () { return ['0']; } }
+  ]);
   /*@@UI@@*/
   // ================= start =================
   loadNetwork(C.dbc.BODYNET_DBC, 'BodyNet');
