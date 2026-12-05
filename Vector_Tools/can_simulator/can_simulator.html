@@ -144,6 +144,17 @@ canvas { width: 100%; height: 180px; background: var(--bg); border-radius: 6px; 
 <!--@@TAB-SIGNALS@@-->
   </section>
   <section class="panel hidden" id="tab-arb">
+    <h2>3 · Arbitration: who gets the bus?</h2>
+    <p class="muted">When several ECUs start at the same moment, they all send their ID bit by bit and listen to the bus.
+      0 (dominant) beats 1 (recessive): the bus is a wired-AND. An ECU that sends 1 but reads 0 knows it lost: it stops and
+      retries after the winning frame. No bits are destroyed, so the lowest ID always wins without any delay.</p>
+    <div id="a-nodes"></div>
+    <div class="row"><button id="a-start" class="primary">Start together</button>
+      <span class="muted">Presets:</span><button data-preset="two">BCM vs DDM</button>
+      <button data-preset="three">Three-way</button><button data-preset="clash">Same ID clash</button></div>
+    <p id="a-result"></p>
+    <div style="overflow-x:auto"><table class="arb" id="a-table"></table></div>
+    <div class="chals" data-tab="arb"></div>
 <!--@@TAB-ARB@@-->
   </section>
   <section class="panel hidden" id="tab-errors">
@@ -1021,6 +1032,23 @@ var CanCore = (function () {
       check('Motorola VehicleSpeed 123.45 -> 30 39', vh[0].value === '30' && vh[1].value === '39');
       click($('s-send')); drain();
       check('Send this frame reaches the trace', /BCM_VehicleInfo/.test($('traceBody').textContent));
+      // --- Tab 3: arbitration ---
+      resetBus(); showTab('arb');
+      click(document.querySelector('[data-preset="two"]')); drain(); finishArbAnimation();
+      check('arbitration table: header + 2 ECUs + bus row', $('a-table').rows.length === 4);
+      check('BCM 0x101 wins against DDM 0x120', /BCM \(0x101\) won/.test($('a-result').textContent));
+      check('DDM loses at ID5, one red cell', /DDM lost at ID5/.test($('a-result').textContent) && $('a-table').querySelectorAll('td.lost').length === 1);
+      click(document.querySelector('[data-preset="three"]')); drain(); finishArbAnimation();
+      check('three-way: DDM_Switches 0x180 wins', /DDM \(0x180\) won/.test($('a-result').textContent));
+      click(document.querySelector('[data-preset="clash"]')); processEvents(S.bus.step()); finishArbAnimation();
+      check('same-ID clash is explained', /same ID/.test($('a-result').textContent));
+      check('same-ID clash gives an error frame', /ERROR FRAME/.test($('traceBody').textContent));
+      A.rows.forEach(function (r) { r.cb.checked = false; });
+      A.rows[0].cb.checked = true; click($('a-start'));
+      check('one ECU alone is refused', $('explain').classList.contains('msg-err'));
+      A.rows[1].cb.checked = true; A.rows[1].cid.value = 'XYZ'; click($('a-start'));
+      check('bad custom ID is flagged', A.rows[1].cid.classList.contains('bad-input'));
+      A.rows[1].cid.value = '';
       /*@@SELFTEST@@*/
       resetBus();
       Object.keys(CHALLENGES).forEach(function (tab) {
@@ -1301,6 +1329,151 @@ var CanCore = (function () {
     { id: 's5', bodynetOnly: true, kind: 'number',
       q: 'DDM_Info carries 01 F4 01 E7 00 00 00 00. What is DDM_BoardTemp in degC? (hint: it is a signed signal)',
       answer: function () { return decodeOnly('DDM_Info', [1, 0xF4, 1, 0xE7, 0, 0, 0, 0]).DDM_BoardTemp.phys; } }
+  ]);
+  // ================= Tab 3: arbitration =================
+  var A = { rows: [], ev: null, reveal: 0, timer: null, waiting: false };
+  function renderArbNodes() {
+    var box = $('a-nodes'); box.innerHTML = ''; A.rows = [];
+    S.net.nodes.forEach(function (n, i) {
+      var cb = h('input', { type: 'checkbox' }); cb.checked = i < 2;
+      var sel = h('select'); fillMsgSelect(sel, false);
+      var first = S.net.messages.find(function (m) { return m.sender === n; });
+      if (first) sel.value = first.name;
+      var cid = h('input', { size: '5', placeholder: 'e.g. 1A0', title: 'Optional: a hex ID that replaces the message ID' });
+      A.rows.push({ node: n, cb: cb, sel: sel, cid: cid });
+      box.appendChild(h('div', { class: 'row' }, [h('label', {}, [cb, ' ' + n]), h('span', { class: 'muted', text: 'sends' }), sel,
+        h('span', { class: 'muted', text: 'or custom ID 0x' }), cid]));
+    });
+  }
+  function arbStart() {
+    var chosen = A.rows.filter(function (r) { return r.cb.checked; });
+    if (chosen.length < 2) { setExplain('Tick at least two ECUs so they can compete for the bus.', true); return; }
+    var frames = [], bad = false;
+    chosen.forEach(function (r) {
+      var f = frameFor(msgByName(r.sel.value)), txt = r.cid.value.trim();
+      if (txt) {
+        var id = parseInt(txt.replace(/^0x/i, ''), 16), invalid = !/^(0x)?[0-9a-f]{1,3}$/i.test(txt) || id > 0x7FF;
+        r.cid.classList.toggle('bad-input', invalid);
+        if (invalid) { bad = true; return; }
+        f.id = id; f.name = 'custom ' + idStr(id);
+      } else r.cid.classList.remove('bad-input');
+      // another ECU puts its own data into a same-ID frame
+      if (f.dlc > 0 && frames.some(function (x) { return x.frame.id === f.id; })) { f.data = f.data.slice(); f.data[0] ^= 0xFF; }
+      frames.push({ node: r.node, frame: f });
+    });
+    if (bad) { setExplain('Custom IDs must be hex 000–7FF.', true); return; }
+    setCyclic(false);
+    frames.forEach(function (x) { sendFrame(x.node, x.frame); });
+    A.waiting = true;
+    setExplain('All ticked ECUs start sending at the same moment. Each column of the table is one bit time.');
+  }
+  function arbLabel(trace) {
+    var idCount = 0;
+    return trace.map(function (t) {
+      if (t.isStuff) return 's';
+      if (t.field === 'ID') { idCount++; return 'ID' + (11 - idCount); }
+      return t.field === 'SOF' ? 'S' : 'R';
+    });
+  }
+  function renderArbTable() {
+    var ev = A.ev, t = $('a-table'); t.innerHTML = '';
+    if (!ev) return;
+    var labels = arbLabel(ev.trace), n = Math.min(A.reveal, ev.trace.length), k;
+    var head = h('tr', {}, [h('th', { text: 'bit →' })]);
+    for (k = 0; k < n; k++) head.appendChild(h('th', { text: labels[k], class: ev.trace[k].isStuff ? 'stuffcol' : '',
+      title: ev.trace[k].isStuff ? 'stuff bit' : ev.trace[k].field }));
+    t.appendChild(head);
+    ev.contenders.forEach(function (c) {
+      var lost = ev.lost.find(function (l) { return l.node === c.node; });
+      var tr = h('tr', {}, [h('th', { text: c.node + ' ' + idStr(c.id) })]);
+      for (k = 0; k < n; k++) {
+        var v = ev.trace[k].tx[c.node];
+        tr.appendChild(h('td', { class: lost && k === lost.bitIndex ? 'lost' : (v === undefined ? 'off' : ''),
+          text: v === undefined ? '·' : String(v) }));
+      }
+      t.appendChild(tr);
+    });
+    var busRow = h('tr', {}, [h('th', { text: 'Bus (wired-AND)' })]);
+    for (k = 0; k < n; k++) busRow.appendChild(h('td', { text: String(ev.trace[k].bus) }));
+    t.appendChild(busRow);
+  }
+  function showArbResult() {
+    var ev = A.ev, labels = arbLabel(ev.trace);
+    if (ev.winners.length > 1) {
+      $('a-result').textContent = ev.winners.join(' and ') + ' sent the same ID, so nobody lost arbitration. Their data differs, ' +
+        'so a bit error follows (see the Trace): each ID must have exactly one sender.';
+      return;
+    }
+    var w = ev.contenders.find(function (c) { return c.node === ev.winners[0]; });
+    $('a-result').textContent = w.node + ' (' + idStr(w.id) + ') won the bus. ' + ev.lost.map(function (l) {
+      return l.node + ' lost at ' + labels[l.bitIndex] + ' (bit ' + l.bitIndex + '): it sent 1 but the bus showed 0.';
+    }).join(' ') + ' The lowest ID has the most leading 0s, so it always wins.';
+  }
+  function finishArbAnimation() {
+    if (A.timer) { clearInterval(A.timer); A.timer = null; }
+    if (!A.ev) return;
+    A.reveal = A.ev.trace.length; renderArbTable(); showArbResult();
+  }
+  function startArbAnimation() {
+    if (A.timer) clearInterval(A.timer);
+    A.reveal = 0; $('a-result').textContent = '';
+    A.timer = setInterval(function () {
+      A.reveal++; renderArbTable();
+      if (A.reveal >= A.ev.trace.length) finishArbAnimation();
+    }, Math.max(60, S.tickMs));
+  }
+  function preset(kind) {
+    var rows = A.rows;
+    if (rows.length < 2 || (kind === 'three' && rows.length < 3)) { setExplain('This network has too few ECUs for that preset.', true); return; }
+    rows.forEach(function (r) { r.cb.checked = false; r.cid.value = ''; r.cid.classList.remove('bad-input'); });
+    var use = rows.slice(0, kind === 'three' ? 3 : 2);
+    use.forEach(function (r) {
+      r.cb.checked = true;
+      r.sel.value = (S.net.messages.find(function (m) { return m.sender === r.node; }) || S.net.messages[0]).name;
+    });
+    if (isBodyNet() && kind === 'two') { rows[0].sel.value = 'BCM_Status'; rows[1].sel.value = 'DDM_DoorStatus'; }
+    if (isBodyNet() && kind === 'three') { rows[0].sel.value = 'BCM_VehicleInfo'; rows[1].sel.value = 'DDM_Switches'; rows[2].sel.value = 'IPC_UserSettings'; }
+    if (kind === 'clash') use[1].sel.value = use[0].sel.value;
+    arbStart();
+  }
+  $('a-start').addEventListener('click', arbStart);
+  document.querySelectorAll('[data-preset]').forEach(function (b) {
+    b.addEventListener('click', function () { preset(b.dataset.preset); });
+  });
+  hooks.network.push(function () { renderArbNodes(); A.ev = null; renderArbTable(); $('a-result').textContent = ''; });
+  hooks.events.push(function (evs) {
+    if (!A.waiting) return;
+    var ev = evs.find(function (e) { return e.type === 'arbitration'; });
+    if (ev) { A.waiting = false; A.ev = ev; startArbAnimation(); }
+    else if (evs.some(function (e) { return e.type === 'frameOk' || e.type === 'errorDetected'; })) {
+      A.waiting = false;
+      $('a-result').textContent = 'Only one ECU could send (the others are bus-off or unplugged), so there was no arbitration.';
+    }
+  });
+
+  function raceIds(ids) {
+    var names = ids.map(function (_, i) { return 'N' + i; }), b = C.bus.create(names);
+    ids.forEach(function (id, i) { b.send(names[i], { id: id, dlc: 1, data: [i] }); });
+    return b.runUntilIdle(50).filter(function (e) { return e.type === 'frameOk'; }).map(function (e) { return e.frame.id; });
+  }
+  addChallenges('arb', [
+    { id: 'a1', kind: 'id', q: 'One ECU sends ID 0x101 and another sends 0x120 at the same moment. Which ID wins? (hex, e.g. 0x0AB)',
+      answer: function () { return raceIds([0x101, 0x120])[0]; } },
+    { id: 'a2', kind: 'text', q: 'In that race, at which ID bit does the 0x120 sender lose? ID10 is the first bit sent (MSB). Type e.g. ID3.',
+      answer: function () {
+        var b = C.bus.create(['A', 'B']);
+        b.send('A', { id: 0x101, dlc: 0, data: [] }); b.send('B', { id: 0x120, dlc: 0, data: [] });
+        var arb = b.step().find(function (e) { return e.type === 'arbitration'; });
+        return [arbLabel(arb.trace)[arb.lost[0].bitIndex]];
+      } },
+    { id: 'a3', kind: 'idlist', q: 'Three ECUs send 0x300, 0x200 and 0x2FF together and keep retrying. In which order do the frames reach the bus? (e.g. 0x100 0x200 0x300)',
+      answer: function () { return raceIds([0x300, 0x200, 0x2FF]); } },
+    { id: 'a4', kind: 'number', q: 'Two ECUs both send ID 0x101 with different data. After the first attempt, what is each sender\'s TEC?',
+      answer: function () {
+        var b = C.bus.create(['A', 'B', 'C']);
+        b.send('A', { id: 0x101, dlc: 1, data: [1] }); b.send('B', { id: 0x101, dlc: 1, data: [2] }); b.step();
+        return b.nodes.A.tec;
+      } }
   ]);
   /*@@UI@@*/
   // ================= start =================
