@@ -1138,8 +1138,8 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
 
 ```js id=T5-smoke create=tests/ui_smoke.mjs
 // Opens can_simulator.html?selftest in headless Edge/Chrome and prints the page's own self-test log.
-// Usage (from Vector_Tools/can_simulator):  node tests/ui_smoke.mjs     (set BROWSER=... to pick a browser)
-import { spawn } from 'node:child_process';
+// Usage (from Vector_Tools/can_simulator):  node tests/ui_smoke.mjs     (set BROWSER=... to pick a browser; needs Node 22+)
+import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -1147,6 +1147,11 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const page = pathToFileURL(path.resolve(here, '..', 'can_simulator.html')).href + '?selftest';
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const WIN = process.platform === 'win32';
+const DEADLINE_MS = 90000, CALL_TIMEOUT_MS = 15000;
+
+if (typeof globalThis.WebSocket !== 'function') { console.error('This script needs Node 22+ (global WebSocket).'); process.exit(2); }
 const browser = [process.env.BROWSER,
   'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe',
   'C:/Program Files/Microsoft/Edge/Application/msedge.exe',
@@ -1156,42 +1161,91 @@ const browser = [process.env.BROWSER,
 if (!browser) { console.error('No Edge/Chrome found. Set BROWSER=/path/to/browser.'); process.exit(2); }
 
 const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'cansim-'));
-let dom = '';
-// Windows Edge is a GUI-subsystem exe: --dump-dom prints nothing to a pipe. Drive it over the DevTools protocol instead.
-const port = 9300 + Math.floor(Math.random() * 500);
-const proc = spawn(browser, ['--headless=new', '--disable-gpu', '--no-first-run', '--no-default-browser-check',
-  `--user-data-dir=${profile}`, `--remote-debugging-port=${port}`, 'about:blank'], { stdio: 'ignore' });
-const sleep = ms => new Promise(r => setTimeout(r, ms));
+let proc = null, ws = null, browserWs = null, exited = false;
+
+function waitExit(ms) { return new Promise(res => { if (exited) return res(true); const t = setTimeout(() => res(false), ms); proc.once('exit', () => { clearTimeout(t); res(true); }); }); }
+// On Windows the launched msedge.exe may hand off to another process and exit, so its pid is not enough:
+// find every browser process that was started with our private profile dir.
+function profilePids() {
+  if (!WIN) return [];
+  const ps = `Get-CimInstance Win32_Process | Where-Object { $_.ProcessId -ne $PID -and $_.CommandLine -and $_.CommandLine.Contains('${path.basename(profile)}') } | ForEach-Object { $_.ProcessId }`;
+  const r = spawnSync('powershell', ['-NoProfile', '-Command', ps], { encoding: 'utf8' });
+  return String(r.stdout || '').split(/\s+/).filter(x => /^\d+$/.test(x));
+}
+async function cleanup() {
+  try { if (ws) ws.close(); } catch { /* ignore */ }
+  if (browserWs) {                      // polite shutdown over the browser-level DevTools endpoint
+    try { const b = new WebSocket(browserWs); await new Promise((res, rej) => { b.onopen = res; b.onerror = rej; setTimeout(rej, 2000); }); b.send(JSON.stringify({ id: 1, method: 'Browser.close' })); } catch { /* ignore */ }
+    for (let i = 0; i < 15 && (WIN ? profilePids().length : !exited); i++) await sleep(200);
+  }
+  if (WIN) {
+    for (const pid of new Set([...(proc && !exited ? [String(proc.pid)] : []), ...profilePids()])) spawnSync('taskkill', ['/PID', pid, '/T', '/F'], { stdio: 'ignore' });
+    for (let i = 0; i < 15 && profilePids().length; i++) await sleep(200);
+  } else if (proc && !exited) {
+    try { process.kill(-proc.pid, 'SIGKILL'); } catch { try { proc.kill('SIGKILL'); } catch { /* ignore */ } }
+    await waitExit(3000);
+  }
+  for (let i = 0; i < 10; i++) {
+    try { fs.rmSync(profile, { recursive: true, force: true }); return; } catch { await sleep(300); }
+  }
+  console.error('warning: could not remove ' + profile);
+}
+async function die(msg, code = 1) { console.error(msg); await cleanup(); process.exit(code); }
+const deadline = setTimeout(() => { die('UI smoke test exceeded ' + DEADLINE_MS / 1000 + ' s; aborted.'); }, DEADLINE_MS);
+
+let log, result;
 try {
-  let target = null;
-  for (let i = 0; i < 100 && !target; i++) {
+  // port 0: the browser picks a free port and writes it to <profile>/DevToolsActivePort
+  proc = spawn(browser, ['--headless=new', '--disable-gpu', '--no-first-run', '--no-default-browser-check',
+    `--user-data-dir=${profile}`, '--remote-debugging-port=0', 'about:blank'], { stdio: 'ignore', detached: !WIN });
+  proc.on('error', e => die('could not start the browser: ' + e.message));
+  proc.on('exit', () => { exited = true; });
+
+  let port = 0;
+  for (let i = 0; i < 100 && !port; i++) {
     await sleep(200);
+    try { port = Number(fs.readFileSync(path.join(profile, 'DevToolsActivePort'), 'utf8').split('\n')[0]); } catch { /* not up yet */ }
+  }
+  if (!port) throw new Error('browser did not report a DevTools port');
+  let target = null;
+  for (let i = 0; i < 50 && !target; i++) {
     try { target = (await (await fetch(`http://127.0.0.1:${port}/json`)).json()).find(t => t.type === 'page'); } catch { /* not up yet */ }
+    if (!target) await sleep(200);
   }
   if (!target) throw new Error('browser did not expose a DevTools page');
-  const ws = new WebSocket(target.webSocketDebuggerUrl);
-  await new Promise((res, rej) => { ws.onopen = res; ws.onerror = rej; });
+  try { browserWs = (await (await fetch(`http://127.0.0.1:${port}/json/version`)).json()).webSocketDebuggerUrl; } catch { /* fall back to a hard kill */ }
+
+  ws = new WebSocket(target.webSocketDebuggerUrl);
   let nextId = 0; const waiting = new Map();
-  ws.onmessage = ev => { const m = JSON.parse(ev.data); if (m.id && waiting.has(m.id)) { waiting.get(m.id)(m); waiting.delete(m.id); } };
-  const call = (method, params = {}) => new Promise(res => { const id = ++nextId; waiting.set(id, res); ws.send(JSON.stringify({ id, method, params })); });
+  const failAll = why => { for (const w of waiting.values()) w.rej(new Error(why)); waiting.clear(); };
+  ws.onmessage = ev => { const m = JSON.parse(ev.data); const w = m.id && waiting.get(m.id); if (w) { waiting.delete(m.id); w.res(m); } };
+  ws.onclose = () => failAll('DevTools websocket closed');
+  await new Promise((res, rej) => { ws.onopen = res; ws.onerror = () => rej(new Error('DevTools websocket error')); });
+  ws.onerror = () => failAll('DevTools websocket error');
+  const call = (method, params = {}) => new Promise((res, rej) => {
+    const id = ++nextId;
+    const t = setTimeout(() => { waiting.delete(id); rej(new Error('CDP call timed out: ' + method)); }, CALL_TIMEOUT_MS);
+    waiting.set(id, { res: m => { clearTimeout(t); res(m); }, rej: e => { clearTimeout(t); rej(e); } });
+    try { ws.send(JSON.stringify({ id, method, params })); } catch (e) { clearTimeout(t); waiting.delete(id); rej(e); }
+  });
+  const evalStr = async expression => {
+    const r = await call('Runtime.evaluate', { expression, returnByValue: true });
+    return (r.result && r.result.result && r.result.result.value) || '';
+  };
+
   await call('Page.navigate', { url: page });
-  for (let i = 0; i < 60; i++) {
+  for (let i = 0; i < 60 && !result; i++) {
     await sleep(250);
-    const r = await call('Runtime.evaluate', { expression: 'document.body && document.body.dataset.selftest || ""' });
-    if (r.result && r.result.result && r.result.result.value) break;
+    result = await evalStr('document.body && document.body.dataset.selftest || ""');
   }
-  const r = await call('Runtime.evaluate', { expression: 'document.documentElement.outerHTML' });
-  dom = (r.result && r.result.result && r.result.result.value) || '';
-  ws.close();
+  log = await evalStr(`document.getElementById('selftest-log')?.textContent`);
+} catch (e) {
+  console.error('UI smoke test error: ' + e.message);
 } finally {
-  proc.kill();
-  await sleep(500);
-  try { fs.rmSync(profile, { recursive: true, force: true }); } catch { /* browser may still hold files */ }
+  clearTimeout(deadline);
+  await cleanup();
 }
-const unescape = s => s.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&amp;/g, '&');
-const log = (dom.match(/<pre id="selftest-log">([\s\S]*?)<\/pre>/) || [])[1];
-const result = (dom.match(/data-selftest="(\w+)"/) || [])[1];
-console.log(log ? unescape(log) : '(no self-test log: the page did not finish loading or its script crashed)');
+console.log(log || '(no self-test log: the page did not finish loading or its script crashed)');
 console.log('\nUI self-test: ' + (result || 'no result'));
 process.exit(result === 'pass' ? 0 : 1);
 ```
@@ -1316,6 +1370,7 @@ canvas { width: 100%; height: 180px; background: var(--bg); border-radius: 6px; 
   <section class="panel hidden" id="tab-errors">
 <!--@@TAB-ERRORS@@-->
   </section>
+  <section class="panel msg-err hidden" id="dbcNotice"></section>
   <section class="panel" id="explain">Pick a tab and press a button. This box explains what just happened on the bus.</section>
   <section class="panel">
     <div class="row"><h2 style="margin:0">Trace</h2>
@@ -1362,7 +1417,7 @@ canvas { width: 100%; height: 180px; background: var(--bg); border-radius: 6px; 
   var STATE_MEANING = {
     active: 'normal operation. On an error it sends an active error flag (6 dominant bits).',
     passive: 'it still communicates, but it may only send passive error flags (6 recessive bits) and must wait 8 extra bit times before retrying.',
-    busoff: 'it has switched itself off the bus to protect the others. It stays silent until it is recovered (128 × 11 recessive bits): press Recover in tab 4.'
+    busoff: 'it has switched itself off the bus to protect the others. It stays silent until it is recovered (128 × 11 = ' + C.bus.RECOVERY_BITS + ' recessive bits): press Recover in tab 4.'
   };
   var ERR_NAME = { bit: 'Bit error', stuff: 'Stuff error', crc: 'CRC error', form: 'Form error', ack: 'ACK error' };
   var STEPS_PER_TICK = 3;
@@ -1389,24 +1444,45 @@ canvas { width: 100%; height: 180px; background: var(--bg); border-radius: 6px; 
   function sendFrame(node, frame) { S.bus.send(nodeFor(node), frame); }
   function sendMsg(m, node) { sendFrame(node || m.sender, frameFor(m)); }
 
-  function loadNetwork(text, label) {
-    var net = C.dbc.parse(text);               // throws DbcError: the caller keeps the old network
-    if (!net.nodes.length) throw new Error('the DBC defines no ECUs (BU_).');
+  function applyNetwork(net, label) {
     S.net = net; S.netLabel = label;
     initValues(); resetBus();
     $('netinfo').textContent = label + ' · ' + net.nodes.length + ' ECUs · ' + net.messages.length + ' messages · 500 kbit/s · classic CAN, 11-bit IDs';
     hooks.network.forEach(function (f) { f(); });
     renderChallenges();
+  }
+  // All-or-nothing: parse first (a DbcError changes nothing); if anything fails after that, restore the snapshot.
+  function loadNetwork(text, label) {
+    var net = C.dbc.parse(text);
+    if (!net.nodes.length) throw new Error('the DBC defines no ECUs (BU_).');
+    var snap = { net: S.net, netLabel: S.netLabel, bus: S.bus, values: S.values, muxSel: S.muxSel,
+      simMs: S.simMs, nextDue: S.nextDue, history: S.history };
+    try {
+      applyNetwork(net, label);
+    } catch (e) {
+      Object.keys(snap).forEach(function (k) { S[k] = snap[k]; });
+      // restore the views of the old network; every step is guarded so one failing hook cannot block the rest
+      [function () { $('netinfo').textContent = S.netLabel + ' · ' + S.net.nodes.length + ' ECUs · ' + S.net.messages.length + ' messages · 500 kbit/s · classic CAN, 11-bit IDs'; },
+        renderBusView,
+        function () { hooks.network.forEach(function (f) { try { f(); } catch (e3) { console.error(e3); } }); },
+        renderChallenges
+      ].forEach(function (step) { try { step(); } catch (e2) { console.error('restoring the previous network failed', e2); } });
+      throw e;
+    }
     return net;
   }
   function loadDbcText(text, label) {
+    var notice = $('dbcNotice');
     try {
       var net = loadNetwork(text, label);
+      notice.textContent = ''; notice.classList.add('hidden');
       setExplain('Loaded ' + label + ': ' + net.nodes.length + ' ECUs, ' + net.messages.length + ' messages.' +
         (net.warnings.length ? ' Warnings: ' + net.warnings.join('; ') : ''));
       return true;
     } catch (e) {
-      setExplain('Could not load ' + label + ': ' + e.message + '. The previous network is still loaded.', true);
+      var msg = 'Could not load ' + label + ': ' + e.message + '. The previous network is still loaded.';
+      notice.textContent = msg; notice.classList.remove('hidden');
+      setExplain(msg, true);
       return false;
     }
   }
@@ -1494,14 +1570,14 @@ canvas { width: 100%; height: 180px; background: var(--bg); border-radius: 6px; 
   function explainEvent(ev) {
     switch (ev.type) {
       case 'frameOk': return ev.node + ' sent ' + frameName(ev.frame) + ' (' + idStr(ev.frame.id) + ') successfully: ' +
-        ev.receivers.join(' and ') + ' checked it and pulled the ACK slot to 0. A good frame lowers ' + ev.node + "'s TEC by 1 (now " + S.bus.nodes[ev.node].tec + ').';
+        ev.receivers.join(' and ') + ' checked it and pulled the ACK slot to 0. Each good frame lowers the TEC of the sender by 1 (never below 0).';
       case 'arbLost': return ev.node + ' lost arbitration to ' + ev.winner + ' at bit ' + ev.bitIndex +
         ': it sent 1 (recessive) but read 0 (dominant), so it stopped sending and will retry when the bus is free.';
       case 'errorDetected': return explainError(ev) + ' The frame is destroyed for everyone and ' + ev.nodes.join(' and ') + ' will retry. ' +
         (ev.tecUnchanged ? 'Special rule: an error-passive sender with an ACK error keeps its TEC, so a lonely ECU never goes bus-off.'
           : 'Sender TEC +8' + (ev.receivers.length ? ', receivers REC +1.' : '.'));
       case 'stateChange': return ev.recovered
-        ? ev.node + ' recovered from bus-off after 128 × 11 recessive bits: TEC and REC are back to 0.'
+        ? ev.node + ' recovered from bus-off after 128 × 11 = ' + C.bus.RECOVERY_BITS + ' recessive bits: TEC and REC are back to 0.'
         : ev.node + ' is now ' + STATE_TEXT[ev.to].toUpperCase() + ': ' + STATE_MEANING[ev.to];
     }
     return null;
@@ -1541,9 +1617,16 @@ canvas { width: 100%; height: 180px; background: var(--bg); border-radius: 6px; 
     if (S.bus.time / 1000 > S.simMs) S.simMs = S.bus.time / 1000;
     processEvents(evs);
   }
+  function safeTick() {
+    try { tickBody(); }
+    catch (e) {
+      console.error(e);
+      setExplain('Simulator error: ' + (e && e.message || e) + ' (the bus keeps running).', true);
+    }
+  }
   function loop() {
-    if (!S.paused) tickBody();
     setTimeout(loop, S.tickMs);
+    if (!S.paused) safeTick();
   }
   function setCyclic(on) {
     S.cyclic = on;
@@ -1572,7 +1655,7 @@ canvas { width: 100%; height: 180px; background: var(--bg); border-radius: 6px; 
   $('tickSel').addEventListener('change', function () { S.tickMs = Number(this.value); });
   $('cyclicBtn').addEventListener('click', function () {
     setCyclic(!S.cyclic);
-    setExplain(S.cyclic ? 'Cyclic mode on: every ECU now sends its periodic messages at their DBC cycle times (20x slowed down). Watch the Trace fill up like a real car network.'
+    setExplain(S.cyclic ? 'Cyclic mode on: every ECU now sends its periodic messages at their DBC cycle times (' + S.slowdown + 'x slowed down). Watch the Trace fill up like a real car network.'
       : 'Cyclic mode off: only the frames you send appear on the bus.');
   });
   $('pauseBtn').addEventListener('click', function () {
@@ -1676,6 +1759,26 @@ canvas { width: 100%; height: 180px; background: var(--bg); border-radius: 6px; 
       check('broken DBC is rejected and BodyNet kept', loadDbcText('BO_ 1 X: 99 A', 'broken.dbc') === false && S.netLabel === 'BodyNet');
       check('explanation shows the DBC error', /Could not load/.test($('explain').textContent));
       check('BodyNet reloads', loadDbcText(C.dbc.BODYNET_DBC, 'BodyNet') === true);
+      // fix round 1: broken DBC keeps a persistent notice, with the line number
+      check('broken DBC returns false', loadDbcText('BO_ 1 X: 99 A', 'broken.dbc') === false);
+      check('DBC notice is visible and names the line', !$('dbcNotice').classList.contains('hidden') && /line 1/.test($('dbcNotice').textContent));
+      check('old network untouched after a parse error', S.netLabel === 'BodyNet' && S.net.messages.length === 6);
+      // fix round 1: a failure after parsing is rolled back
+      var oldNet = S.net, boom = function () { throw new Error('boom'); };
+      hooks.network.push(boom);
+      var okLoad = loadDbcText('BU_: A\nBO_ 100 Ok: 1 A\n SG_ S : 0|8@1+ (1,0) [0|255] "" A\n', 'other.dbc');
+      hooks.network.splice(hooks.network.indexOf(boom), 1);
+      check('failed load after parse returns false', okLoad === false);
+      check('failed load is rolled back', S.net === oldNet && S.netLabel === 'BodyNet' && $('busview').children.length === 3);
+      check('successful reload hides the notice', loadDbcText(C.dbc.BODYNET_DBC, 'BodyNet') === true && $('dbcNotice').classList.contains('hidden'));
+      // fix round 1: the runner survives an exception
+      var thrower = function () { throw new Error('tick boom'); }, escaped = false;
+      hooks.tick.push(thrower);
+      var origErr = console.error; console.error = function () {};
+      try { safeTick(); } catch (e) { escaped = true; }
+      console.error = origErr;
+      hooks.tick.splice(hooks.tick.indexOf(thrower), 1);
+      check('runner survives a throwing tick hook', !escaped && /Simulator error/.test($('explain').textContent));
     } catch (e) {
       fails++; log.push('FAIL exception: ' + (e && e.stack || e));
     }
@@ -1699,7 +1802,7 @@ canvas { width: 100%; height: 180px; background: var(--bg); border-radius: 6px; 
 - [ ] **Step 7: Run the UI smoke test and the core tests**
 
 Run: `node tests/ui_smoke.mjs && node tests/run_tests.mjs`
-Expected: the smoke log has 9 `ok` lines (BodyNet loaded, bus view, 4 tabs, broken DBC, explanation, reload) and `UI self-test: pass`. Then `34 passed, 0 failed`.
+Expected: the smoke log has 16 `ok` lines (BodyNet loaded, bus view, 4 tabs, broken DBC, explanation, reload, DBC notice, rollback after a failed load, runner survives a throwing tick) and `UI self-test: pass`. Then `34 passed, 0 failed`.
 
 - [ ] **Step 8: Commit**
 
