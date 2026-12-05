@@ -226,7 +226,7 @@ var CanCore = (function () {
 
   // Comments (CM_) are optional decoration: anything odd about them is ignored, never an error.
   // Reads a quoted string that starts at the first '"' of `text`; \" and \\ are escapes.
-  // Returns { head, text, rest } (rest = what follows the closing quote), or null if the quote is not closed.
+  // Returns { head, text }, or null if the quote is not closed.
   function readCommentText(text) {
     var q = text.indexOf('"');
     if (q < 0) return null;
@@ -234,18 +234,20 @@ var CanCore = (function () {
     for (k = q + 1; k < text.length; k++) {
       var c = text.charAt(k);
       if (c === '\\' && k + 1 < text.length) { k++; out += text.charAt(k); continue; }
-      if (c === '"') return { head: text.slice(0, q), text: out, rest: text.slice(k + 1) };
+      // a quote closes the comment only when ';' follows it on the same line; otherwise it is part of the text
+      if (c === '"' && /^\s*;/.test(text.slice(k + 1))) return { head: text.slice(0, q), text: out };
       out += c;
     }
     return null;
   }
-  // One CM_ statement may span several lines. Returns the same plus `last` (index of the last line used), or null when the quote never closes.
+  var RE_KEYWORD = /^\s*(BO_|SG_|BU_|VAL_|BA_DEF_DEF_|BA_DEF_|BA_|CM_|VAL_TABLE_|SIG_VALTYPE_|BO_TX_BU_|NS_|BS_|VERSION|EV_|ENVVAR_DATA_|SGTYPE_|SIG_GROUP_)\b/;
+  // One CM_ statement may span several lines, but never into a line that starts a new DBC statement. Returns the same plus `last` (index of the last line used), or null when the quote never closes.
   function readComment(lines, i) {
     var text = lines[i], j = i;
     for (;;) {
       var r = readCommentText(text);
       if (r) { r.last = j; return r; }
-      if (text.indexOf('"') < 0 || ++j >= lines.length) return null;
+      if (text.indexOf('"') < 0 || ++j >= lines.length || RE_KEYWORD.test(lines[j])) return null;
       text += '\n' + lines[j];
     }
   }
@@ -280,13 +282,17 @@ var CanCore = (function () {
       cur = null; skipping = false;
       if (/^CM_(\s|$)/.test(line)) {
         var cm = readComment(lines, i);
-        if (cm && /^\s*;/.test(cm.rest)) {
-          var hm = /^CM_\s+(?:(BU_)\s+(\w+)|(BO_)\s+(\d+)|(SG_)\s+(\d+)\s+(\w+))\s*$/.exec(cm.head.trim());
+        if (!cm) {
+          net.warnings.push('Line ' + n + ': CM_ comment has no closing quote and was ignored');
+        } else {
+          var head = cm.head.trim();
+          var hm = /^CM_\s+(?:(BU_)\s+(\w+)|(BO_)\s+(\d+)|(SG_)\s+(\d+)\s+(\w+))$/.exec(head);
+          if (!hm && head !== 'CM_' && !/^CM_\s+EV_(\s|$)/.test(head)) net.warnings.push('Line ' + n + ': malformed CM_ line was ignored');
           if (hm) comments.push(hm[1] ? { kind: 'BU', node: hm[2], text: cm.text }
             : hm[3] ? { kind: 'BO', id: Number(hm[4]), text: cm.text }
             : { kind: 'SG', id: Number(hm[6]), sig: hm[7], text: cm.text });
         }
-        if (cm) i = cm.last;
+        if (cm) i = cm.last;   // an unclosed comment consumes only its own line
       } else if (/^BU_\s*:/.test(line)) {
         net.nodes = line.replace(/^BU_\s*:/, '').trim().split(/\s+/).filter(Boolean);
       } else if (/^BO_\s/.test(line)) {
@@ -1359,11 +1365,11 @@ var CanCore = (function () {
     DLC: FIELD_INFO.DLC, DATA: FIELD_INFO.DATA, CRC: 'Cyclic Redundancy Check. ' + FIELD_INFO.CRC,
     ACK: 'Acknowledge. ' + FIELD_INFO.ACK, EOF: FIELD_INFO.EOF, IFS: FIELD_INFO.IFS,
     TEC: 'Transmit Error Counter. Each ECU counts its own errors as a sender: +8 per error, −1 per good frame sent. At 128 or more the ECU is error-passive; above 255 it is bus-off.',
-    REC: 'Receive Error Counter. Each ECU counts the errors it sees as a receiver: +1 per error, −1 per good frame received. At 128 or more the ECU is error-passive.',
+    REC: 'Receive Error Counter. Each ECU counts the errors it sees as a receiver: +1 per error, −1 per good frame received (a receiver above 127 drops straight back to 119). At 128 or more the ECU is error-passive.',
     dominant: 'Dominant = logical 0. If any ECU sends a dominant bit, the whole bus shows 0 (wired-AND).',
     recessive: 'Recessive = logical 1, the idle level. Any dominant bit overrides it.',
     'error-active': 'Normal state (TEC and REC both below 128). On an error the ECU sends an active error flag: 6 dominant bits that destroy the frame for everyone.',
-    'error-passive': 'TEC or REC is 128 or more. The ECU may only send passive (recessive) error flags and waits 8 extra bits before retrying.',
+    'error-passive': 'TEC or REC is 128 or more. The ECU may only send passive (recessive) error flags and, as a sender, waits 8 extra bits (suspend transmission) before sending again.',
     'bus-off': 'TEC is above 255. The ECU takes itself off the bus and stays silent until it is recovered (Recover button).',
     'kbit/s': 'Kilobits per second. At 500 kbit/s one bit lasts 2 µs.',
     'µs': 'Microsecond: one millionth of a second.'
