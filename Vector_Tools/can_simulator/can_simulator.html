@@ -14,6 +14,9 @@ body { margin: 0; font: 14px/1.45 system-ui, "Segoe UI", sans-serif; background:
 header { display: flex; gap: 10px; align-items: center; padding: 10px 16px; background: var(--panel); border-bottom: 1px solid var(--line); flex-wrap: wrap; }
 header h1 { font-size: 17px; margin: 0 6px 0 0; }
 .sub, .muted { color: var(--muted); }
+abbr[title] { text-decoration: underline dotted; text-decoration-thickness: 1px; cursor: help; }
+.ecu .full { font-size: 12px; color: var(--muted); max-width: 220px; }
+.cmt { font-size: 12px; color: var(--muted); }
 .spacer { flex: 1; }
 button, select, input { font: inherit; color: inherit; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 4px 9px; }
 button { cursor: pointer; }
@@ -133,6 +136,7 @@ canvas { width: 100%; height: 180px; background: var(--bg); border-radius: 6px; 
       <span id="s-muxwrap" class="row hidden"><label>Multiplexer page <select id="s-mux"></select></label></span>
       <button id="s-send" class="primary">Send this frame</button>
     </div>
+    <p id="s-msgcomment" class="muted hidden"></p>
     <div id="s-sigs"></div>
     <h3>Data bytes <span class="muted">(edit the hex; bits no signal uses become 0)</span></h3>
     <div class="row" id="s-hex"></div>
@@ -157,11 +161,11 @@ canvas { width: 100%; height: 180px; background: var(--bg); border-radius: 6px; 
     <h2>4 · Errors, error frames and bus-off</h2>
     <p class="muted">Every ECU checks every frame. If one finds an error it sends an <b>error frame</b>: an active error flag
       (6 dominant bits) destroys the frame for everyone; a passive flag (6 recessive bits) does not, although a sender that
-      flags always abandons its own frame. The sender retries automatically. Two counters track who causes trouble: <b>TEC</b> (transmit error
-      counter) and <b>REC</b> (receive error counter). Error as transmitter: TEC +8 (except an error-passive sender with an
+      flags always abandons its own frame. The sender retries automatically. Two counters track who causes trouble: <b><abbr data-term="TEC">TEC</abbr></b> (transmit error
+      counter) and <b><abbr data-term="REC">REC</abbr></b> (receive error counter). Error as transmitter: TEC +8 (except an error-passive sender with an
       ACK error). Error as receiver: REC +1.
       Good transmission: TEC −1. Good reception: REC −1, but a receiver above 127 drops straight to 119 (neither goes below 0).
-      TEC or REC ≥ 128 → <b>error-passive</b>; TEC &gt; 255 → <b>bus-off</b>: the ECU leaves the bus.</p>
+      TEC or REC ≥ 128 → <b><abbr data-term="error-passive">error-passive</abbr></b>; TEC &gt; 255 → <b><abbr data-term="bus-off">bus-off</abbr></b>: the ECU leaves the bus.</p>
     <div class="row"><label>Sender <select id="e-node"></select></label><label>Message <select id="e-msg"></select></label>
       <button id="e-send">Send once</button></div>
     <div class="row"><span class="muted">Corrupt the next frame of this sender:</span>
@@ -169,7 +173,7 @@ canvas { width: 100%; height: 180px; background: var(--bg); border-radius: 6px; 
       <button data-fault="form">Form error</button><button data-fault="noAck">No ACK</button></div>
     <h3>ECUs</h3>
     <div id="e-nodes"></div>
-    <h3>TEC (solid) and REC (dashed) over the last bus events</h3>
+    <h3><abbr data-term="TEC">TEC</abbr> (solid) and <abbr data-term="REC">REC</abbr> (dashed) over the last bus events</h3>
     <canvas id="e-chart" width="900" height="180"></canvas>
     <div class="chals" data-tab="errors"></div>
   </section>
@@ -180,7 +184,7 @@ canvas { width: 100%; height: 180px; background: var(--bg); border-radius: 6px; 
       <span class="muted">like CANalyzer's Trace window · click a frame to see its decoded signals</span>
       <span class="spacer"></span><button id="traceClear">Clear</button></div>
     <div id="trace"><table>
-      <thead><tr><th>Time (ms)</th><th>ID</th><th>Name</th><th>Tx</th><th>DLC</th><th>Data</th><th>Event</th></tr></thead>
+      <thead><tr><th>Time (ms)</th><th><abbr data-term="ID">ID</abbr></th><th>Name</th><th title="Transmitter: the ECU that sent the frame">Tx</th><th><abbr data-term="DLC">DLC</abbr></th><th>Data</th><th>Event</th></tr></thead>
       <tbody id="traceBody"></tbody>
     </table></div>
   </section>
@@ -220,10 +224,36 @@ var CanCore = (function () {
   var RE_CYCLE = /^BA_\s+"GenMsgCycleTime"\s+BO_\s+(\d+)\s+(\d+)\s*;/;
   var RE_VAL = /^VAL_\s+(\d+)\s+(\w+)\s+(.*);\s*$/;
 
+  // Comments (CM_) are optional decoration: anything odd about them is ignored, never an error.
+  // Reads a quoted string that starts at the first '"' of `text`; \" and \\ are escapes.
+  // Returns { head, text, rest } (rest = what follows the closing quote), or null if the quote is not closed.
+  function readCommentText(text) {
+    var q = text.indexOf('"');
+    if (q < 0) return null;
+    var out = '', k;
+    for (k = q + 1; k < text.length; k++) {
+      var c = text.charAt(k);
+      if (c === '\\' && k + 1 < text.length) { k++; out += text.charAt(k); continue; }
+      if (c === '"') return { head: text.slice(0, q), text: out, rest: text.slice(k + 1) };
+      out += c;
+    }
+    return null;
+  }
+  // One CM_ statement may span several lines. Returns the same plus `last` (index of the last line used), or null when the quote never closes.
+  function readComment(lines, i) {
+    var text = lines[i], j = i;
+    for (;;) {
+      var r = readCommentText(text);
+      if (r) { r.last = j; return r; }
+      if (text.indexOf('"') < 0 || ++j >= lines.length) return null;
+      text += '\n' + lines[j];
+    }
+  }
+
   function parseDbc(text) {
     var lines = String(text).split(/\r?\n/);
     var net = { nodes: [], messages: [], warnings: [] };
-    var byId = {}, cur = null, skipping = false, m, i;
+    var byId = {}, cur = null, skipping = false, m, i, comments = [];
     for (i = 0; i < lines.length; i++) {
       var raw = lines[i], line = raw.trim(), n = i + 1;
       if (line === '') continue;
@@ -237,7 +267,7 @@ var CanCore = (function () {
           byteOrder: m[5] === '1' ? 'intel' : 'motorola', signed: m[6] === '-',
           factor: Number(m[7]), offset: Number(m[8]), min: Number(m[9]), max: Number(m[10]), unit: m[11],
           receivers: m[12].split(',').map(function (s) { return s.trim(); }).filter(Boolean),
-          mux: !m[2] ? null : (m[2] === 'M' ? 'M' : Number(m[2].slice(1))), values: {}
+          mux: !m[2] ? null : (m[2] === 'M' ? 'M' : Number(m[2].slice(1))), values: {}, comment: null
         };
         if (sig.length < 1 || sig.length > 64) throw new DbcError(n, raw, 'signal length must be 1..64');
         if (sig.factor === 0) throw new DbcError(n, raw, 'factor must not be 0');
@@ -248,7 +278,16 @@ var CanCore = (function () {
         continue;
       }
       cur = null; skipping = false;
-      if (/^BU_\s*:/.test(line)) {
+      if (/^CM_(\s|$)/.test(line)) {
+        var cm = readComment(lines, i);
+        if (cm && /^\s*;/.test(cm.rest)) {
+          var hm = /^CM_\s+(?:(BU_)\s+(\w+)|(BO_)\s+(\d+)|(SG_)\s+(\d+)\s+(\w+))\s*$/.exec(cm.head.trim());
+          if (hm) comments.push(hm[1] ? { kind: 'BU', node: hm[2], text: cm.text }
+            : hm[3] ? { kind: 'BO', id: Number(hm[4]), text: cm.text }
+            : { kind: 'SG', id: Number(hm[6]), sig: hm[7], text: cm.text });
+        }
+        if (cm) i = cm.last;
+      } else if (/^BU_\s*:/.test(line)) {
         net.nodes = line.replace(/^BU_\s*:/, '').trim().split(/\s+/).filter(Boolean);
       } else if (/^BO_\s/.test(line)) {
         m = RE_BO.exec(line);
@@ -257,7 +296,7 @@ var CanCore = (function () {
         if (id > 0x7FF) { net.warnings.push('Skipped ' + m[2] + ': extended (29-bit) IDs are not supported'); skipping = true; continue; }
         if (dlc > 8) throw new DbcError(n, raw, 'DLC ' + dlc + ' > 8 (CAN FD is not supported)');
         if (byId[id]) throw new DbcError(n, raw, 'duplicate message ID ' + id);
-        cur = { id: id, name: m[2], dlc: dlc, sender: m[4], cycleMs: null, signals: [] };
+        cur = { id: id, name: m[2], dlc: dlc, sender: m[4], cycleMs: null, signals: [], comment: null };
         byId[id] = cur;
         net.messages.push(cur);
       } else if (/^BA_\s/.test(line)) {
@@ -278,6 +317,15 @@ var CanCore = (function () {
       if (msg.sender !== 'Vector__XXX' && net.nodes.indexOf(msg.sender) < 0) net.nodes.push(msg.sender);
     });
     net.nodes = net.nodes.filter(function (x) { return x !== 'Vector__XXX'; });
+    net.nodeComments = {};
+    comments.forEach(function (c) {
+      if (c.kind === 'BU') { if (net.nodes.indexOf(c.node) >= 0) net.nodeComments[c.node] = c.text; return; }
+      var msg = byId[c.id];
+      if (!msg) return;
+      if (c.kind === 'BO') { msg.comment = c.text; return; }
+      var sg = msg.signals.find(function (x) { return x.name === c.sig; });
+      if (sg) sg.comment = c.text;
+    });
     return net;
   }
 
@@ -324,7 +372,17 @@ var CanCore = (function () {
     'VAL_ 384 DDM_LockSwitch 3 "Invalid" 2 "Unlock" 1 "Lock" 0 "Idle" ;',
     'VAL_ 384 DDM_WindowSwitch 3 "AutoDown" 2 "Down" 1 "Up" 0 "Idle" ;',
     'VAL_ 384 DDM_MirrorFold 1 "Fold" 0 "Unfold" ;',
-    'VAL_ 768 IPC_AutoLockSpeed 0 "Disabled" ;'
+    'VAL_ 768 IPC_AutoLockSpeed 0 "Disabled" ;',
+    'CM_ BU_ BCM "Body Control Module - central body ECU, owns ignition state and lock commands";',
+    'CM_ BU_ DDM "Driver Door Module - lock actuator, window motor, door switches";',
+    'CM_ BU_ IPC "Instrument Panel Cluster - displays vehicle state, holds user settings";',
+    'CM_ BO_ 257 "BCM state broadcast. Protected by alive counter + checksum.";',
+    'CM_ BO_ 384 "Event message: sent when a switch changes state.";',
+    'CM_ BO_ 768 "Event message: sent when the driver changes a setting in the cluster menu.";',
+    'CM_ BO_ 1024 "Multiplexed info message. InfoMux 0 = software version, 1 = motor diagnostics.";',
+    'CM_ SG_ 257 BCM_Checksum "XOR of bytes 0..6";',
+    'CM_ SG_ 288 DDM_Checksum "XOR of bytes 0..6";',
+    'CM_ SG_ 768 IPC_AutoLockSpeed "Doors lock automatically above this speed. 0 = feature disabled.";'
   ].join('\n');
 
   api.dbc = { parse: parseDbc, BODYNET_DBC: BODYNET_DBC, DbcError: DbcError };
@@ -683,6 +741,25 @@ var CanCore = (function () {
     (kids || []).forEach(function (c) { if (c != null) e.appendChild(typeof c === 'string' ? document.createTextNode(c) : c); });
     return e;
   }
+  // CAN terms: hover help. The texts live in TERMS (defined next to FIELD_INFO in Tab 1).
+  function term(key, label) {
+    return TERMS[key] ? h('abbr', { title: TERMS[key], text: label || key }) : (label || key);
+  }
+  // Fills el with str, turning every standalone occurrence of one of keys into a term abbr. textContent stays str.
+  function setRich(el, str, keys) {
+    var re = new RegExp('(?<![\\w-])(' + keys.map(function (k) { return k.replace(/[.*+?^${}()|[\]\\\/]/g, '\\$&'); }).join('|') + ')(?![\\w-])', 'g');
+    el.textContent = '';
+    var last = 0, m;
+    while ((m = re.exec(str))) {
+      if (m.index > last) el.appendChild(document.createTextNode(str.slice(last, m.index)));
+      el.appendChild(term(m[1]));
+      last = m.index + m[0].length;
+    }
+    if (last < str.length) el.appendChild(document.createTextNode(str.slice(last)));
+  }
+  // Descriptions come from the DBC's CM_ comments (all optional).
+  function nodeComment(name) { return (S.net && S.net.nodeComments && S.net.nodeComments[name]) || ''; }
+  function shortName(comment) { return comment.split(' - ')[0]; }
   function hex(n, w) { return n.toString(16).toUpperCase().padStart(w || 2, '0'); }
   function idStr(id) { return '0x' + hex(id, 3); }
   function bytesStr(b) { return Array.from(b).map(function (x) { return hex(x); }).join(' '); }
@@ -723,10 +800,13 @@ var CanCore = (function () {
   function sendFrame(node, frame) { S.bus.send(nodeFor(node), frame); }
   function sendMsg(m, node) { sendFrame(node || m.sender, frameFor(m)); }
 
+  function setNetInfo(label, net) {
+    setRich($('netinfo'), label + ' · ' + net.nodes.length + ' ECUs · ' + net.messages.length + ' messages · 500 kbit/s · classic CAN, 11-bit IDs', ['kbit/s']);
+  }
   function applyNetwork(net, label) {
     S.net = net; S.netLabel = label;
     initValues(); resetBus();
-    $('netinfo').textContent = label + ' · ' + net.nodes.length + ' ECUs · ' + net.messages.length + ' messages · 500 kbit/s · classic CAN, 11-bit IDs';
+    setNetInfo(label, net);
     hooks.network.forEach(function (f) { f(); });
     renderChallenges();
   }
@@ -741,7 +821,7 @@ var CanCore = (function () {
     } catch (e) {
       Object.keys(snap).forEach(function (k) { S[k] = snap[k]; });
       // restore the views of the old network; every step is guarded so one failing hook cannot block the rest
-      [function () { $('netinfo').textContent = S.netLabel + ' · ' + S.net.nodes.length + ' ECUs · ' + S.net.messages.length + ' messages · 500 kbit/s · classic CAN, 11-bit IDs'; },
+      [function () { setNetInfo(S.netLabel, S.net); },
         renderBusView,
         function () { hooks.network.forEach(function (f) { try { f(); } catch (e3) { console.error(e3); } }); },
         renderChallenges
@@ -776,10 +856,16 @@ var CanCore = (function () {
     var box = $('busview'); box.innerHTML = '';
     S.net.nodes.forEach(function (name) {
       var n = S.bus.nodes[name];
-      box.appendChild(h('div', { class: 'ecu ' + n.state + (n.connected ? '' : ' unplugged'), id: 'ecu-' + name }, [
+      var cm = nodeComment(name);
+      var ctr = h('div', { class: 'ctr mono' }), st = h('div', { class: 'ctr' });
+      setRich(ctr, 'TEC ' + n.tec + ' · REC ' + n.rec, ['TEC', 'REC']);
+      setRich(st, STATE_TEXT[n.state] + (n.connected ? '' : ' · unplugged') + (n.faulty ? ' · faulty' : ''), ['error-active', 'error-passive', 'bus-off']);
+      var props = { class: 'ecu ' + n.state + (n.connected ? '' : ' unplugged'), id: 'ecu-' + name };
+      if (cm) props.title = cm;
+      box.appendChild(h('div', props, [
         h('div', { class: 'name' }, [name, h('span', { class: 'led', id: 'led-' + name, title: 'blue = sending, red = error' })]),
-        h('div', { class: 'ctr mono', text: 'TEC ' + n.tec + ' · REC ' + n.rec }),
-        h('div', { class: 'ctr', text: STATE_TEXT[n.state] + (n.connected ? '' : ' · unplugged') + (n.faulty ? ' · faulty' : '') })
+        cm ? h('div', { class: 'full', text: shortName(cm) }) : null,
+        ctr, st
       ]));
     });
   }
@@ -794,8 +880,11 @@ var CanCore = (function () {
   }
 
   function ms(t) { return (t / 1000).toFixed(3); }
-  function traceRow(cells, cls, onclick) {
-    var tr = h('tr', { class: cls || '' }, cells.map(function (c) { return h('td', { text: c }); }));
+  function traceRow(cells, cls, onclick, titles) {
+    var tr = h('tr', { class: cls || '' }, cells.map(function (c, i) {
+      var tp = { text: c }; if (titles && titles[i]) tp.title = titles[i];
+      return h('td', tp);
+    }));
     if (onclick) { tr.style.cursor = 'pointer'; tr.addEventListener('click', onclick); }
     var body = $('traceBody'); body.appendChild(tr);
     while (body.children.length > 400) body.removeChild(body.firstChild);
@@ -811,7 +900,7 @@ var CanCore = (function () {
     var dec = C.codec.decode(m, f.data), at = tr;
     Object.keys(dec).forEach(function (k) {
       var s = m.signals.find(function (x) { return x.name === k; }), d = dec[k];
-      var row = h('tr', { class: 'sig' }, [h('td'), h('td'), h('td', { text: '  ' + k, colspan: '3' }),
+      var row = h('tr', { class: 'sig' }, [h('td'), h('td'), h('td', s && s.comment ? { text: '  ' + k, colspan: '3', title: s.comment } : { text: '  ' + k, colspan: '3' }),
         h('td', { text: fmt(d.phys) + (s.unit ? ' ' + s.unit : '') + (d.label ? ' "' + d.label + '"' : '') }), h('td', { text: 'raw ' + d.raw })]);
       at.parentNode.insertBefore(row, at.nextSibling); at = row;
     });
@@ -820,7 +909,7 @@ var CanCore = (function () {
     if (ev.type === 'frameOk') {
       var f = ev.frame, m = msgById(f.id);
       var tr = traceRow([ms(ev.t), idStr(f.id), m ? m.name : (f.name || '-'), ev.node, String(f.dlc), bytesStr(f.data),
-        'Rx: ' + ev.receivers.join(', ')], '', m ? function () { toggleDecoded(tr, f, m); } : null);
+        'Rx: ' + ev.receivers.join(', ')], '', m ? function () { toggleDecoded(tr, f, m); } : null, [null, null, m && m.comment]);
     } else if (ev.type === 'errorDetected') {
       traceRow([ms(ev.t), idStr(ev.frame.id), 'ERROR FRAME', ev.nodes.join('+'), '', '',
         ERR_NAME[ev.kind] + ' at bit ' + ev.position + ' (' + ev.field + '), ' + ev.flag + ' error flag' +
@@ -945,7 +1034,9 @@ var CanCore = (function () {
   function fillMsgSelect(sel, withCustom) {
     var keep = sel.value; sel.innerHTML = '';
     S.net.messages.forEach(function (m) {
-      sel.appendChild(h('option', { value: m.name, text: idStr(m.id) + '  ' + m.name + ' (' + m.sender + ')' }));
+      var op = { value: m.name, text: idStr(m.id) + '  ' + m.name + ' (' + m.sender + ')' };
+      if (m.comment) op.title = m.comment;
+      sel.appendChild(h('option', op));
     });
     if (withCustom) sel.appendChild(h('option', { value: '__custom', text: 'Custom frame…' }));
     if (Array.prototype.some.call(sel.options, function (o) { return o.value === keep; })) sel.value = keep;
@@ -1215,6 +1306,21 @@ var CanCore = (function () {
       check('failed load after parse returns false', okLoad === false);
       check('failed load is rolled back', S.net === oldNet && S.netLabel === 'BodyNet' && $('busview').children.length === 3);
       check('successful reload hides the notice', loadDbcText(C.dbc.BODYNET_DBC, 'BodyNet') === true && $('dbcNotice').classList.contains('hidden'));
+      // --- descriptions from the DBC's CM_ comments, and CAN term tooltips ---
+      check('BCM bus-view box shows "Body Control Module"', /Body Control Module/.test($('ecu-BCM').textContent) && !!$('ecu-BCM').querySelector('.full'));
+      check('BCM box title holds the full comment', /central body ECU/.test($('ecu-BCM').title));
+      showTab('signals'); change($('s-msg'), 'IPC_UserSettings');
+      check('Tab 2 shows the IPC_AutoLockSpeed comment', /lock automatically above this speed/.test($('s-sigs').textContent));
+      change($('s-msg'), 'DDM_Info');
+      check('Tab 2 shows the DDM_Info message comment', !$('s-msgcomment').classList.contains('hidden') && /Multiplexed info message/.test($('s-msgcomment').textContent));
+      check('message options carry the comment as title', Array.prototype.some.call($('s-msg').options, function (o) { return o.value === 'DDM_Info' && /Multiplexed/.test(o.title); }));
+      var tecAbbr = Array.prototype.filter.call(document.querySelectorAll('abbr'), function (a) { return a.textContent === 'TEC' && /Transmit Error Counter/.test(a.title); });
+      check('abbr for TEC explains Transmit Error Counter', tecAbbr.length > 0);
+      check('bus-view TEC label is an abbr', !!document.querySelector('#busview abbr[title*="Transmit Error Counter"]'));
+      loadDbcText('BU_: A\nBO_ 100 Plain: 1 A\n SG_ S : 0|8@1+ (1,0) [0|255] "" A\n', 'plain.dbc');
+      check('DBC without CM_ lines loads and its ECU box has no description line', S.netLabel === 'plain.dbc' && !!$('ecu-A') && !$('ecu-A').querySelector('.full') && !$('ecu-A').title);
+      check('DBC without CM_ lines hides the message comment line', $('s-msgcomment').classList.contains('hidden'));
+      check('BodyNet restored after the no-comment DBC', loadDbcText(C.dbc.BODYNET_DBC, 'BodyNet') === true && /Body Control Module/.test($('ecu-BCM').textContent));
       // the runner survives an exception
       var thrower = function () { throw new Error('tick boom'); }, escaped = false;
       hooks.tick.push(thrower);
@@ -1247,6 +1353,22 @@ var CanCore = (function () {
     EOF: 'End of frame: 7 recessive bits. No stuffing here.',
     IFS: 'Interframe space: 3 recessive bits before the next frame may start.'
   };
+  // Short beginner meanings of CAN terms (hover help). Field texts are reused from FIELD_INFO.
+  var TERMS = {
+    SOF: FIELD_INFO.SOF, ID: FIELD_INFO.ID, 'identifier': FIELD_INFO.ID, RTR: FIELD_INFO.RTR, IDE: FIELD_INFO.IDE, r0: FIELD_INFO.r0,
+    DLC: FIELD_INFO.DLC, DATA: FIELD_INFO.DATA, CRC: 'Cyclic Redundancy Check. ' + FIELD_INFO.CRC,
+    ACK: 'Acknowledge. ' + FIELD_INFO.ACK, EOF: FIELD_INFO.EOF, IFS: FIELD_INFO.IFS,
+    TEC: 'Transmit Error Counter. Each ECU counts its own errors as a sender: +8 per error, −1 per good frame sent. At 128 or more the ECU is error-passive; above 255 it is bus-off.',
+    REC: 'Receive Error Counter. Each ECU counts the errors it sees as a receiver: +1 per error, −1 per good frame received. At 128 or more the ECU is error-passive.',
+    dominant: 'Dominant = logical 0. If any ECU sends a dominant bit, the whole bus shows 0 (wired-AND).',
+    recessive: 'Recessive = logical 1, the idle level. Any dominant bit overrides it.',
+    'error-active': 'Normal state (TEC and REC both below 128). On an error the ECU sends an active error flag: 6 dominant bits that destroy the frame for everyone.',
+    'error-passive': 'TEC or REC is 128 or more. The ECU may only send passive (recessive) error flags and waits 8 extra bits before retrying.',
+    'bus-off': 'TEC is above 255. The ECU takes itself off the bus and stays silent until it is recovered (Recover button).',
+    'kbit/s': 'Kilobits per second. At 500 kbit/s one bit lasts 2 µs.',
+    'µs': 'Microsecond: one millionth of a second.'
+  };
+  document.querySelectorAll('abbr[data-term]').forEach(function (a) { a.title = TERMS[a.dataset.term] || ''; });
   var F = { built: null, cursor: -1, timer: null };
 
   function frameFromInputs() {
@@ -1278,8 +1400,8 @@ var CanCore = (function () {
     });
     var s = F.built.stats, m = msgById(F.built.id);
     var load = m && m.cycleMs ? ' · sent every ' + m.cycleMs + ' ms it uses ' + (s.durationUs / (m.cycleMs * 10)).toFixed(2) + ' % of the bus' : '';
-    $('f-stats').textContent = 'ID ' + idStr(F.built.id) + ' · DLC ' + F.built.dlc + ' · CRC 0x' + hex(F.built.crc, 4) + ' · ' +
-      s.totalBits + ' bits on the wire, of which ' + s.stuffBits + ' stuff bits · ' + s.durationUs + ' µs at 500 kbit/s' + load;
+    setRich($('f-stats'), 'ID ' + idStr(F.built.id) + ' · DLC ' + F.built.dlc + ' · CRC 0x' + hex(F.built.crc, 4) + ' · ' +
+      s.totalBits + ' bits on the wire, of which ' + s.stuffBits + ' stuff bits · ' + s.durationUs + ' µs at 500 kbit/s' + load, ['ID', 'DLC', 'CRC', 'µs', 'kbit/s']);
     showCursorInfo();
   }
   function showCursorInfo() {
@@ -1361,6 +1483,8 @@ var CanCore = (function () {
       C.codec.muxPages(m).forEach(function (p) { sel.appendChild(h('option', { value: String(p), text: ms.name + ' = ' + p })); });
       sel.value = String(S.muxSel[m.name]);
     }
+    var mc = $('s-msgcomment');
+    mc.textContent = m.comment || ''; mc.classList.toggle('hidden', !m.comment);
     var box = $('s-sigs'); box.innerHTML = '';
     C.codec.activeSignals(m, S.muxSel[m.name]).forEach(function (s) {
       if (s.mux === 'M') return;                                     // set by the page selector
@@ -1379,8 +1503,9 @@ var CanCore = (function () {
       }
       box.appendChild(h('div', { class: 'sigrow' }, [
         h('span', { class: 'swatch', style: 'background:' + sigColor(m, s) }),
-        h('span', {}, [h('b', { text: s.name }), h('span', { class: 'muted', text: '  ' + (s.unit ? '[' + s.unit + '] ' : '') +
-          s.byteOrder + (s.signed ? ', signed' : '') + ', start bit ' + s.startBit + ', ' + s.length + ' bit' + (s.length > 1 ? 's' : '') })]),
+        h('span', {}, [h('b', s.comment ? { text: s.name, title: s.comment } : { text: s.name }), h('span', { class: 'muted', text: '  ' + (s.unit ? '[' + s.unit + '] ' : '') +
+          s.byteOrder + (s.signed ? ', signed' : '') + ', start bit ' + s.startBit + ', ' + s.length + ' bit' + (s.length > 1 ? 's' : '') }),
+          s.comment ? h('div', { class: 'cmt', text: s.comment }) : null]),
         ctrl,
         h('span', { class: 'mono muted', 'data-fx': s.name })
       ]));
@@ -1487,7 +1612,7 @@ var CanCore = (function () {
       if (first) sel.value = first.name;
       var cid = h('input', { size: '5', placeholder: 'e.g. 1A0', title: 'Optional: a hex ID that replaces the message ID' });
       A.rows.push({ node: n, cb: cb, sel: sel, cid: cid });
-      box.appendChild(h('div', { class: 'row' }, [h('label', {}, [cb, ' ' + n]), h('span', { class: 'muted', text: 'sends' }), sel,
+      box.appendChild(h('div', { class: 'row' }, [h('label', {}, [cb, h('span', nodeComment(n) ? { text: ' ' + n, title: nodeComment(n) } : { text: ' ' + n })]), h('span', { class: 'muted', text: 'sends' }), sel,
         h('span', { class: 'muted', text: 'or custom ID 0x' }), cid]));
     });
   }
@@ -1673,7 +1798,7 @@ var CanCore = (function () {
         rec: h('button', { text: 'Recover', 'data-recover': name, title: 'Bring a bus-off ECU back (takes 128 × 11 recessive bits)',
           onclick: function () { processEvents(S.bus.recover(name)); } })
       };
-      box.appendChild(h('div', { class: 'row' }, [h('b', { text: name, style: 'min-width:48px' }), r.info, r.faulty, r.unplug, r.rec]));
+      box.appendChild(h('div', { class: 'row' }, [h('b', nodeComment(name) ? { text: name, style: 'min-width:48px', title: nodeComment(name) } : { text: name, style: 'min-width:48px' }), r.info, r.faulty, r.unplug, r.rec]));
     });
   }
   // Updates the existing controls in place (no rebuild), so presses and keyboard focus survive every bus event.
@@ -1682,7 +1807,7 @@ var CanCore = (function () {
     E.names.forEach(function (name) {
       var n = S.bus.nodes[name], r = E.rows[name];
       var info = 'TEC ' + String(n.tec).padStart(3) + '   REC ' + String(n.rec).padStart(3) + '   ' + STATE_TEXT[n.state];
-      if (r.info.textContent !== info) r.info.textContent = info;
+      if (r.info.textContent !== info) setRich(r.info, info, ['TEC', 'REC', 'error-active', 'error-passive', 'bus-off']);
       var ft = 'Faulty ECU: ' + (n.faulty ? 'on' : 'off');
       if (r.faulty.textContent !== ft) r.faulty.textContent = ft;
       r.faulty.classList.toggle('on', !!n.faulty);

@@ -15,6 +15,7 @@ Double-click **`can_simulator.html`** (Edge, Chrome or Firefox). It works offlin
 | **Bus view** (top) | The ECUs with their **TEC/REC** error counters and state: green = error-active, amber = error-passive, red = bus-off. The bar below is the bus: dark = dominant (0), light = recessive (1). |
 | **Tabs 1–4** | The four practice areas (below). Each ends with **challenges** and a Check button. |
 | **What just happened?** | A plain-language explanation of the latest bus event. |
+| **Hover help** | Hover over dotted-underlined terms (TEC, REC, DLC, CRC, error-passive, ...), over ECU names, messages and signals to see what they mean. The descriptions of ECUs, messages and signals come from the `CM_` comments in the DBC. |
 | **Trace** | Every frame, error frame, lost arbitration and state change, like CANalyzer's Trace window. Click a frame to see its decoded signals. |
 | **Header** | Speed, **Cyclic** (periodic DBC traffic), Pause bus, **Load .dbc**, Reset. |
 
@@ -50,7 +51,7 @@ Do one session at a time and keep [Week 1 · 01 CAN fundamentals](../week01_can_
 
 ## Use your own DBC
 
-When you finish the Week 1 lab, press **Load .dbc** and pick `week01_can_and_dbc/my_work/BodyNet.dbc`. If your file has a mistake, the simulator names the line, and BodyNet stays loaded. BodyNet-specific challenges hide while another DBC is loaded. Supported: classic CAN messages with 11-bit IDs, Intel/Motorola, signed, factor/offset, value tables, simple multiplexing and `GenMsgCycleTime`.
+When you finish the Week 1 lab, press **Load .dbc** and pick `week01_can_and_dbc/my_work/BodyNet.dbc`. If your file has a mistake, the simulator names the line, and BodyNet stays loaded. BodyNet-specific challenges hide while another DBC is loaded. Supported: classic CAN messages with 11-bit IDs, Intel/Motorola, signed, factor/offset, value tables, simple multiplexing, `GenMsgCycleTime` and `CM_` comments (`CM_ BU_`, `CM_ BO_`, `CM_ SG_`). To see descriptions for your own ECUs, add lines such as `CM_ BU_ BCM "Body Control Module - central body ECU";` to your file: the text before the first " - " is shown under the ECU name, and the full text appears on hover.
 
 ## Glossary
 
