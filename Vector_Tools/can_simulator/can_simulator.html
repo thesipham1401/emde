@@ -1125,6 +1125,15 @@ var CanCore = (function () {
       toggleFaulty(first); resetBus();
       check('controls persist across a bus reset with updated state', document.contains(fBtn) && !fBtn.classList.contains('on') && rBtn.disabled === true);
       check('Tab 4 intro states the 119 rule', /119/.test(document.querySelector('#tab-errors p.muted').textContent));
+      // --- cyclic traffic ---
+      resetBus(); setCyclic(true);
+      for (var j = 0; j < 40; j++) tickBody();
+      setCyclic(false);
+      var traced = $('traceBody').textContent;
+      check('cyclic mode sends the periodic messages', /BCM_VehicleInfo/.test(traced) && /DDM_DoorStatus/.test(traced) && /BCM_Status/.test(traced) && /DDM_Info/.test(traced));
+      check('event messages are not sent cyclically', !/DDM_Switches/.test(traced) && !/IPC_UserSettings/.test(traced));
+      check('BCM_AliveCounter counts up', S.values.BCM_Status.BCM_AliveCounter >= 2);
+      drain();
       /*@@SELFTEST@@*/
       resetBus();
       Object.keys(CHALLENGES).forEach(function (tab) {
@@ -1701,6 +1710,30 @@ var CanCore = (function () {
     { id: 'e5', kind: 'text', q: 'Which error do receivers detect when the 15-bit checksum near the end of the frame, just before the ACK slot, does not match? (one word)',
       answer: function () { return ['CRC']; } }
   ]);
+  // ================= Cyclic traffic =================
+  var cycPage = {};
+  function bumpAlive(m) {
+    m.signals.forEach(function (s) {
+      if (!/AliveCounter$/i.test(s.name)) return;
+      var max = C.codec.rawRange(s)[1], raw = C.codec.physToRaw(s, S.values[m.name][s.name]);
+      S.values[m.name][s.name] = C.codec.rawToPhys(s, (raw + 1) % (max + 1));
+    });
+  }
+  hooks.tick.push(function () {
+    if (!S.cyclic) return;
+    S.net.messages.forEach(function (m) {
+      if (!m.cycleMs) return;
+      var due = S.nextDue[m.name] === undefined ? S.simMs : S.nextDue[m.name];
+      if (S.simMs < due) { S.nextDue[m.name] = due; return; }
+      S.nextDue[m.name] = due + m.cycleMs > S.simMs ? due + m.cycleMs : S.simMs + m.cycleMs;
+      var sender = S.bus.nodes[nodeFor(m.sender)];
+      if (sender.txQueue.some(function (f) { return f.id === m.id; })) return;   // previous copy still waiting
+      bumpAlive(m);
+      var pages = C.codec.muxPages(m), page;
+      if (pages.length) { page = pages[(pages.indexOf(cycPage[m.name]) + 1) % pages.length]; cycPage[m.name] = page; }
+      sendFrame(m.sender, frameFor(m, page));
+    });
+  });
   /*@@UI@@*/
   // ================= start =================
   loadNetwork(C.dbc.BODYNET_DBC, 'BodyNet');
