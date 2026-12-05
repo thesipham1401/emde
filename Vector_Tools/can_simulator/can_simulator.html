@@ -211,6 +211,88 @@ var CanCore = (function () {
     encode: encode, decode: decode, bitPositions: bitPositions, activeSignals: activeSignals,
     muxSignal: muxSignal, muxPages: muxPages, physToRaw: physToRaw, rawToPhys: rawToPhys, rawRange: rawRange
   };
+  // ================= Frame engine =================
+  var BITRATE = 500000;
+  var STUFFED_FIELDS = ['SOF', 'ID', 'RTR', 'IDE', 'r0', 'DLC', 'DATA', 'CRC'];
+  var FIELD_ORDER = ['SOF', 'ID', 'RTR', 'IDE', 'r0', 'DLC', 'DATA', 'CRC', 'CRC_DEL', 'ACK', 'ACK_DEL', 'EOF', 'IFS'];
+
+  function crc15(bits) {
+    var crc = 0;
+    for (var i = 0; i < bits.length; i++) {
+      var nxt = bits[i] ^ ((crc >> 14) & 1);
+      crc = (crc << 1) & 0x7FFF;
+      if (nxt) crc ^= 0x4599;
+    }
+    return crc;
+  }
+  function toBits(value, width) {
+    var a = [];
+    for (var i = width - 1; i >= 0; i--) a.push((value >> i) & 1);
+    return a;
+  }
+  function checkFrame(f) {
+    if (!f || !Number.isInteger(f.id) || f.id < 0 || f.id > 0x7FF) throw new RangeError('ID must be 0x000..0x7FF');
+    if (!Number.isInteger(f.dlc) || f.dlc < 0 || f.dlc > 8) throw new RangeError('DLC must be 0..8');
+    var data = Array.from(f.data || []);
+    if (data.length < f.dlc) throw new RangeError('DLC ' + f.dlc + ' needs ' + f.dlc + ' data bytes');
+    data = data.slice(0, f.dlc);
+    data.forEach(function (b) { if (!Number.isInteger(b) || b < 0 || b > 255) throw new RangeError('data bytes must be 0..255'); });
+    return data;
+  }
+  function stuff(raw) {
+    var out = [], last = -1, run = 0;
+    raw.forEach(function (b) {
+      out.push({ value: b.value, field: b.field, isStuff: false });
+      if (STUFFED_FIELDS.indexOf(b.field) < 0) return;
+      if (b.value === last) run++; else { last = b.value; run = 1; }
+      if (run === 5) {
+        var s = 1 - last;
+        out.push({ value: s, field: b.field, isStuff: true });
+        last = s; run = 1;                       // the stuff bit starts the next run
+      }
+    });
+    return out;
+  }
+  function destuff(values) {
+    var out = [], last = -1, run = 0;
+    for (var i = 0; i < values.length; i++) {
+      var v = values[i];
+      if (run === 5) {
+        if (v === last) return { bits: out, error: { position: i } };
+        last = v; run = 1;                       // drop the stuff bit
+        continue;
+      }
+      out.push(v);
+      if (v === last) run++; else { last = v; run = 1; }
+    }
+    return { bits: out, error: null };
+  }
+  function buildFrame(f, opts) {
+    var ack = !(opts && opts.ack === false);
+    var data = checkFrame(f), fields = [], raw = [];
+    function add(name, bits) {
+      fields.push({ name: name, start: raw.length, length: bits.length });
+      bits.forEach(function (b) { raw.push({ value: b, field: name }); });
+    }
+    add('SOF', [0]); add('ID', toBits(f.id, 11)); add('RTR', [0]); add('IDE', [0]); add('r0', [0]);
+    add('DLC', toBits(f.dlc, 4));
+    var d = []; data.forEach(function (b) { d.push.apply(d, toBits(b, 8)); });
+    add('DATA', d);
+    var crc = crc15(raw.map(function (b) { return b.value; }));
+    add('CRC', toBits(crc, 15)); add('CRC_DEL', [1]); add('ACK', [ack ? 0 : 1]); add('ACK_DEL', [1]);
+    add('EOF', [1, 1, 1, 1, 1, 1, 1]); add('IFS', [1, 1, 1]);
+    var bits = stuff(raw);
+    var stuffBits = bits.filter(function (b) { return b.isStuff; }).length;
+    return {
+      id: f.id, dlc: f.dlc, data: data, crc: crc, fields: fields,
+      unstuffed: raw.map(function (b) { return b.value; }), bits: bits,
+      stats: { totalBits: bits.length, stuffBits: stuffBits, durationUs: bits.length * 1e6 / BITRATE }
+    };
+  }
+  api.frame = {
+    build: buildFrame, crc15: crc15, destuff: destuff, BITRATE: BITRATE,
+    STUFFED_FIELDS: STUFFED_FIELDS, FIELD_ORDER: FIELD_ORDER
+  };
   /*@@CORE@@*/
   return api;
 })();
