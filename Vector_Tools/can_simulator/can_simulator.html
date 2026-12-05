@@ -155,9 +155,11 @@ canvas { width: 100%; height: 180px; background: var(--bg); border-radius: 6px; 
   </section>
   <section class="panel hidden" id="tab-errors">
     <h2>4 · Errors, error frames and bus-off</h2>
-    <p class="muted">Every ECU checks every frame. If one finds an error it sends an <b>error frame</b> that destroys the frame
-      for everyone, and the sender retries automatically. Two counters track who causes trouble: <b>TEC</b> (transmit error
-      counter) and <b>REC</b> (receive error counter). Error as transmitter: TEC +8. Error as receiver: REC +1.
+    <p class="muted">Every ECU checks every frame. If one finds an error it sends an <b>error frame</b>: an active error flag
+      (6 dominant bits) destroys the frame for everyone; a passive flag (6 recessive bits) does not, although a sender that
+      flags always abandons its own frame. The sender retries automatically. Two counters track who causes trouble: <b>TEC</b> (transmit error
+      counter) and <b>REC</b> (receive error counter). Error as transmitter: TEC +8 (except an error-passive sender with an
+      ACK error). Error as receiver: REC +1.
       Good transmission: TEC −1. Good reception: REC −1, but a receiver above 127 drops straight to 119 (neither goes below 0).
       TEC or REC ≥ 128 → <b>error-passive</b>; TEC &gt; 255 → <b>bus-off</b>: the ECU leaves the bus.</p>
     <div class="row"><label>Sender <select id="e-node"></select></label><label>Message <select id="e-msg"></select></label>
@@ -533,19 +535,39 @@ var CanCore = (function () {
       return { winners: active, lost: lost, trace: trace };
     }
 
+    // Same ID from several ECUs. At the first bit where their frames differ, the sender(s) of a 1 read 0: a bit error.
+    // If one of them is error-active, its active flag (6 dominant bits) destroys the frame for all: returns that position.
+    // If all of them are error-passive, their passive flag (6 recessive bits) does not disturb the bus: only they get
+    // TEC +8 and drop out with their frame still queued, and the others carry on. Repeat until one sender is left or the
+    // remaining frames are identical. Returns the senders still transmitting.
+    function sameIdClash(winners, events, t0) {
+      var still = winners.slice();
+      while (still.length > 1) {
+        var streams = still.map(function (w) { return buildFrame(w.txQueue[0], { ack: false }).bits; });
+        var len = Math.min.apply(null, streams.map(function (s) { return s.length; })), k = 0;
+        while (k < len && streams.every(function (s) { return s[k].value === streams[0][k].value; })) k++;
+        if (k === len) break;                         // identical frames: the bus cannot tell them apart
+        var rec = still.filter(function (w, i) { return streams[i][k].value === 1; });
+        if (rec.some(function (w) { return w.state !== 'passive'; })) return { remaining: still, position: k };
+        var rest = still.filter(function (w) { return rec.indexOf(w) < 0; });
+        rec.forEach(function (w) { w.tec += 8; });
+        events.push({
+          type: 'errorDetected', t: t0, kind: 'bit', nodes: rec.map(nm), frame: rec[0].txQueue[0], position: k,
+          field: streams[0][k].field, detectedBy: 'transmitter', flag: 'passive', receivers: [], clash: true,
+          tecUnchanged: false, survivors: rest.map(nm)
+        });
+        still = rest;
+      }
+      return { remaining: still, position: -1 };
+    }
+
     // One transmission attempt by the arbitration winner(s). Returns the bit times it used.
     function transmit(winners, receivers, events, t0, offBus) {
+      var same = winners.length > 1 ? sameIdClash(winners, events, t0) : { remaining: winners, position: -1 };
+      winners = same.remaining;
       var tx = winners[0], frame = tx.txQueue[0];
       var stream = buildFrame(frame, { ack: false }).bits;
-      var kind = null, position = -1, clash = false;
-      if (winners.length > 1) {                       // same ID from several ECUs
-        var streams = winners.map(function (w) { return buildFrame(w.txQueue[0], { ack: false }).bits; });
-        var len = Math.min.apply(null, streams.map(function (s) { return s.length; }));
-        for (var k = 0; k < len && kind === null; k++) {
-          var v0 = streams[0][k].value;
-          if (streams.some(function (s) { return s[k].value !== v0; })) { kind = 'bit'; position = k; clash = true; }
-        }
-      }
+      var position = same.position, clash = position >= 0, kind = clash ? 'bit' : null;
       if (offBus) kind = 'ack';                       // unplugged: nobody to ACK; faults and pending stay for the real bus
       if (kind === null && winners.some(function (w) { return w.faulty; })) kind = 'bit';
       if (kind === null) {
@@ -567,7 +589,7 @@ var CanCore = (function () {
       var byReceivers = kind === 'stuff' || kind === 'crc' || kind === 'form';
       var flag = byReceivers
         ? (receivers.some(function (r) { return r.state !== 'passive'; }) ? 'active' : 'passive')
-        : (tx.state === 'passive' ? 'passive' : 'active');
+        : (clash || tx.state !== 'passive' ? 'active' : 'passive');   // a clash only ends here if an active sender flagged
       var tecUnchanged = kind === 'ack' && tx.state === 'passive';
       winners.forEach(function (w) { if (!(kind === 'ack' && w.state === 'passive')) w.tec += 8; });
       receivers.forEach(function (r) { r.rec += 1; });
@@ -800,7 +822,8 @@ var CanCore = (function () {
         'Rx: ' + ev.receivers.join(', ')], '', m ? function () { toggleDecoded(tr, f, m); } : null);
     } else if (ev.type === 'errorDetected') {
       traceRow([ms(ev.t), idStr(ev.frame.id), 'ERROR FRAME', ev.nodes.join('+'), '', '',
-        ERR_NAME[ev.kind] + ' at bit ' + ev.position + ' (' + ev.field + '), ' + ev.flag + ' error flag'], 'err');
+        ERR_NAME[ev.kind] + ' at bit ' + ev.position + ' (' + ev.field + '), ' + ev.flag + ' error flag' +
+        (ev.survivors ? ': does not disturb the bus, the frame of ' + ev.survivors.join('+') + ' continues' : '')], 'err');
     } else if (ev.type === 'arbLost') {
       traceRow([ms(ev.t), idStr(ev.id), '', ev.node, '', '', 'lost arbitration at bit ' + ev.bitIndex + ' to ' + ev.winner], 'state');
     } else if (ev.type === 'stateChange') {
@@ -812,14 +835,22 @@ var CanCore = (function () {
   function explainError(ev) {
     var who = ev.nodes.join(' and ');
     switch (ev.kind) {
-      case 'bit': return ev.clash
-        ? who + ' both sent ID ' + idStr(ev.frame.id) + ' with different data. Both won arbitration, then at bit ' + ev.position +
+      case 'bit':
+        if (ev.survivors) return who + ' and ' + ev.survivors.join(' and ') + ' sent ID ' + idStr(ev.frame.id) +
+          ' with different data, and ' + (ev.nodes.length + ev.survivors.length > 2 ? 'none of them' : 'neither') + ' lost arbitration. At bit ' + ev.position + ' ' + who +
+          ' sent 1 but read 0: a bit error. Each ID must have exactly one sender!';
+        return ev.clash
+        ? who + (ev.nodes.length > 2 ? ' all' : ' both') + ' sent ID ' + idStr(ev.frame.id) + ' with different data. ' +
+          (ev.nodes.length > 2 ? 'All' : 'Both') + ' won arbitration, then at bit ' + ev.position +
           ' one sent 1 but read 0: a bit error. Each ID must have exactly one sender!'
         : 'Bit error at bit ' + ev.position + ' (' + ev.field + '): ' + who + ' sent one level but read the other back from the bus.';
       case 'stuff': return 'Stuff error at bit ' + ev.position + ': receivers saw 6 equal bits in a row, which bit stuffing makes impossible in a good frame.';
       case 'crc': return 'CRC error: receivers recomputed the 15-bit CRC of ' + frameName(ev.frame) + ' and it did not match, so they sent an error frame after the ACK delimiter.';
       case 'form': return 'Form error at the ' + ev.field + ': a bit that must always be 1 (recessive) was 0.';
-      case 'ack': return 'ACK error: nobody pulled the ACK slot to 0, so ' + who + ' knows no one received the frame (no other ECU is connected or listening).';
+      case 'ack': return ev.receivers.length
+        ? 'ACK error (simulated fault): ' + ev.receivers.join(' and ') + ' did not acknowledge, so nobody pulled the ACK slot to 0 and ' +
+          who + ' sees an ACK error. Its error flag also counts as an error for the receivers.'
+        : 'ACK error: nobody pulled the ACK slot to 0, so ' + who + ' knows no one received the frame (no other ECU is connected or listening).';
     }
     return '';
   }
@@ -829,9 +860,21 @@ var CanCore = (function () {
         ev.receivers.join(' and ') + ' checked it and pulled the ACK slot to 0. A good frame lowers the sender\'s TEC by 1 and each receiver\'s REC by 1 (never below 0; a receiver above 127 drops straight to 119).';
       case 'arbLost': return ev.node + ' lost arbitration to ' + ev.winner + ' at bit ' + ev.bitIndex +
         ': it sent 1 (recessive) but read 0 (dominant), so it stopped sending and will retry when the bus is free.';
-      case 'errorDetected': return explainError(ev) + ' The frame is destroyed for everyone and ' + ev.nodes.join(' and ') + ' will retry. ' +
-        (ev.tecUnchanged ? 'Special rule: an error-passive sender with an ACK error keeps its TEC, so a lonely ECU never goes bus-off.'
-          : 'Sender TEC +8' + (ev.receivers.length ? ', receivers REC +1.' : '.'));
+      case 'errorDetected':
+        var who = ev.nodes.join(' and '), many = ev.nodes.length > 1;
+        if (ev.survivors) {
+          var won = ev.survivors.join(' and ');
+          return explainError(ev) + ' ' + who + (many ? ' are' : ' is') + ' error-passive, so ' + (many ? 'their' : 'its') +
+            ' error flag is 6 recessive bits that do not disturb the bus: the frame of ' + won + ' continues. ' +
+            'Only ' + who + ' TEC +8 (the receivers saw no error); ' + who + (many ? ' keep their frames' : ' keeps its frame') +
+            ' queued and ' + (many ? 'retry' : 'retries') + ' after the frame of ' + won + '.';
+        }
+        return explainError(ev) + (ev.clash
+          ? ' The active error flag (6 dominant bits) destroys the frame for everyone, and ' + who + ' will retry after the error frame. '
+          : ' The frame is destroyed for everyone and ' + who + ' will retry. ') +
+          (ev.tecUnchanged ? 'Special rule: an error-passive sender with an ACK error keeps its TEC' +
+            (ev.receivers.length ? ' (the receivers still count REC +1).' : ', so a lonely ECU never goes bus-off.')
+            : 'Sender TEC +8' + (ev.receivers.length ? ', receivers REC +1.' : '.'));
       case 'stateChange': return ev.recovered
         ? ev.node + ' recovered from bus-off after 128 × 11 = ' + C.bus.RECOVERY_BITS + ' recessive bits: TEC and REC are back to 0.'
         : ev.node + ' is now ' + STATE_TEXT[ev.to].toUpperCase() + ': ' + STATE_MEANING[ev.to];
@@ -935,6 +978,7 @@ var CanCore = (function () {
   var CHALLENGES = { frame: [], signals: [], arb: [], errors: [] };
   var STORE_KEY = 'canSim.done.v1', done = {}, storeOk = true;
   try { done = JSON.parse(localStorage.getItem(STORE_KEY) || '{}'); } catch (e) { storeOk = false; }
+  if (!done || typeof done !== 'object') done = {};                  // a saved null or number must not break start-up
   function saveDone() {
     if (!storeOk) return;
     try { localStorage.setItem(STORE_KEY, JSON.stringify(done)); } catch (e) { storeOk = false; }
@@ -1058,19 +1102,30 @@ var CanCore = (function () {
       A.rows[1].cb.checked = true; A.rows[1].cid.value = 'XYZ'; click($('a-start'));
       check('bad custom ID is flagged', A.rows[1].cid.classList.contains('bad-input'));
       A.rows[1].cid.value = '';
-      // fix round 1: result text tells the truth about losers, clash and retry
+      // result text tells the truth about losers, clash and retry
       resetBus();
       click(document.querySelector('[data-preset="two"]')); drain(); finishArbAnimation();
       check('result states the real rule, not "leading 0s"', !/leading 0s/.test($('a-result').textContent) && /first bit where the IDs differ/.test($('a-result').textContent));
-      check('result says the loser retries automatically', /keeps its frame queued and retry automatically/.test($('a-result').textContent));
+      check('result says the loser retries automatically', /keeps its frame queued and retries automatically after the winner's frame/.test($('a-result').textContent));
       A.rows.forEach(function (r, i) { r.cb.checked = i < 3; r.cid.value = ['100', '100', '200'][i] || ''; });
       click($('a-start')); processEvents(S.bus.step()); finishArbAnimation();
       check('0x100 + 0x100 + 0x200: the 0x200 ECU is reported as lost', /same ID/.test($('a-result').textContent) && /IPC lost at/.test($('a-result').textContent) && !/nobody lost/.test($('a-result').textContent));
-      check('differing same-ID frames announce a bit error', A.clash === true && /bit error follows/.test($('a-result').textContent));
+      check('differing same-ID frames announce a bit error', A.clash === 'active' && /bit error follows/.test($('a-result').textContent) && /active error flag/.test($('a-result').textContent));
+      check('in an active clash the loser retries after the error frame', /retries automatically after the error frame/.test($('a-result').textContent));
       A.clash = false; showArbResult();
       check('identical same-ID frames do not promise an error', /identical/.test($('a-result').textContent) && !/bit error follows/.test($('a-result').textContent));
       A.rows.forEach(function (r) { r.cid.value = ''; });
-      // fix round 1: a network change mid-animation stops the timer (no TypeError every tick)
+      // once both same-ID senders are error-passive, the loser's passive flag does not stop the other frame
+      resetBus(); S.bus.setCounters('BCM', 130, 0); S.bus.setCounters('DDM', 130, 0);
+      click(document.querySelector('[data-preset="clash"]')); processEvents(S.bus.step()); finishArbAnimation();
+      var passRes = $('a-result').textContent;
+      check('passive same-ID clash: one frame gets through', A.clash === 'passive' && /gets through/.test(passRes) && !/destroys/.test(passRes));
+      check('passive same-ID clash: the loser retries after the frame that got through', /DDM keeps its frame queued and retries after the frame of BCM/.test(passRes));
+      check('passive same-ID clash: trace shows the passive flag and the delivered frame', /passive error flag: does not disturb the bus/.test($('traceBody').textContent) && /Rx: IPC/.test($('traceBody').textContent));
+      check('passive same-ID clash is explained', /do not disturb the bus: the frame of BCM continues/.test($('explain').textContent) && /Only DDM TEC \+8/.test($('explain').textContent) && /BCM sent BCM_Status \(0x101\) successfully/.test($('explain').textContent));
+      drain();
+      check('passive same-ID clash ends without bus-off', S.bus.nodes.BCM.tec === 129 && S.bus.nodes.DDM.tec === 137 && S.bus.nodes.DDM.txQueue.length === 0);
+      // a network change mid-animation stops the timer (no TypeError every tick)
       resetBus();
       click(document.querySelector('[data-preset="two"]')); processEvents(S.bus.step());
       check('animation timer is running', A.timer !== null && A.ev !== null);
@@ -1078,7 +1133,7 @@ var CanCore = (function () {
       loadDbcText(C.dbc.BODYNET_DBC, 'BodyNet');
       check('network reload stops the animation timer and clears the result', A.timer === null && A.ev === null && A.waiting === false && $('a-result').textContent === '');
       check('no window error after the mid-animation reload', window.__errors.length === errsBefore);
-      // fix round 1: a bus reset clears a pending/shown arbitration
+      // a bus reset clears a pending/shown arbitration
       click(document.querySelector('[data-preset="two"]'));
       check('arbitration is waiting for the bus', A.waiting === true);
       resetBus();
@@ -1097,13 +1152,18 @@ var CanCore = (function () {
       var errBefore = $('traceBody').querySelectorAll('tr.err').length;
       ['bit', 'stuff', 'crc', 'form', 'noAck'].forEach(function (k) { click(document.querySelector('[data-fault="' + k + '"]')); drain(); });
       check('5 injected faults give 5 error frames', $('traceBody').querySelectorAll('tr.err').length === errBefore + 5);
+      click(document.querySelector('[data-fault="noAck"]')); processEvents(S.bus.step());
+      var ackTxt = $('explain').textContent;
+      check('injected No-ACK with receivers present is explained without contradiction', /simulated fault/.test(ackTxt) && !/no other ECU is connected/.test(ackTxt) && /receivers REC \+1/.test(ackTxt));
+      drain();
       toggleUnplug(second);
       for (var i = 0; i < 40; i++) processEvents(S.bus.step());
       check('unplugged ' + second + ' stops at TEC 128, error-passive', S.bus.nodes[second].tec === 128 && S.bus.nodes[second].state === 'passive');
+      check('ACK error with nobody listening is explained as such', /no other ECU is connected or listening/.test($('explain').textContent) && !/simulated fault/.test($('explain').textContent));
       toggleUnplug(second); drain();
       check(second + ' delivers its frame after being plugged back in', S.bus.nodes[second].tec === 127);
       check('TEC/REC history is recorded for the chart', S.history.length > 10);
-      // fix round 1: node controls survive bus events (same elements, state updated in place)
+      // node controls survive bus events (same elements, state updated in place)
       resetBus(); showTab('errors');
       var fBtn = $('e-nodes').querySelector('.row:nth-child(1) button'), rBtn = $('e-nodes').querySelector('[data-recover="' + first + '"]');
       check('Recover is disabled for an active ECU', rBtn.disabled === true);
@@ -1118,6 +1178,9 @@ var CanCore = (function () {
       toggleFaulty(first); resetBus();
       check('controls persist across a bus reset with updated state', document.contains(fBtn) && !fBtn.classList.contains('on') && rBtn.disabled === true);
       check('Tab 4 intro states the 119 rule', /119/.test(document.querySelector('#tab-errors p.muted').textContent));
+      var intro = document.querySelector('#tab-errors p.muted').textContent.replace(/\s+/g, ' ');
+      check('Tab 4 intro: only an active flag destroys the frame; ACK exception for passive senders',
+        /a passive flag \(6 recessive bits\) does not/.test(intro) && /except an error-passive sender with an ACK error/.test(intro));
       // --- cyclic traffic ---
       resetBus(); setCyclic(true);
       for (var j = 0; j < 40; j++) tickBody();
@@ -1134,11 +1197,11 @@ var CanCore = (function () {
       check('broken DBC is rejected and BodyNet kept', loadDbcText('BO_ 1 X: 99 A', 'broken.dbc') === false && S.netLabel === 'BodyNet');
       check('explanation shows the DBC error', /Could not load/.test($('explain').textContent));
       check('BodyNet reloads', loadDbcText(C.dbc.BODYNET_DBC, 'BodyNet') === true);
-      // fix round 1: broken DBC keeps a persistent notice, with the line number
+      // broken DBC keeps a persistent notice, with the line number
       check('broken DBC returns false', loadDbcText('BO_ 1 X: 99 A', 'broken.dbc') === false);
       check('DBC notice is visible and names the line', !$('dbcNotice').classList.contains('hidden') && /line 1/.test($('dbcNotice').textContent));
       check('old network untouched after a parse error', S.netLabel === 'BodyNet' && S.net.messages.length === 6);
-      // fix round 1: a failure after parsing is rolled back
+      // a failure after parsing is rolled back
       var oldNet = S.net, boom = function () { throw new Error('boom'); };
       hooks.network.push(boom);
       var okLoad = loadDbcText('BU_: A\nBO_ 100 Ok: 1 A\n SG_ S : 0|8@1+ (1,0) [0|255] "" A\n', 'other.dbc');
@@ -1146,7 +1209,7 @@ var CanCore = (function () {
       check('failed load after parse returns false', okLoad === false);
       check('failed load is rolled back', S.net === oldNet && S.netLabel === 'BodyNet' && $('busview').children.length === 3);
       check('successful reload hides the notice', loadDbcText(C.dbc.BODYNET_DBC, 'BodyNet') === true && $('dbcNotice').classList.contains('hidden'));
-      // fix round 1: the runner survives an exception
+      // the runner survives an exception
       var thrower = function () { throw new Error('tick boom'); }, escaped = false;
       hooks.tick.push(thrower);
       var origErr = console.error; console.error = function () {};
@@ -1273,7 +1336,7 @@ var CanCore = (function () {
       q: 'Custom frame with ID 000 and DLC 0: how many bits does it take on the wire, including stuff bits and the 3 IFS bits?',
       answer: function () { return C.frame.build({ id: 0, dlc: 0, data: [] }).stats.totalBits; } },
     { id: 'f3', kind: 'number',
-      q: 'How many microseconds does a frame with ID 7FF, DLC 8 and data FF FF FF FF FF FF FF FF take at 500 kbit/s?',
+      q: 'How many microseconds does a frame with ID 7FF, DLC 8 and data FF FF FF FF FF FF FF FF take at 500 kbit/s, including stuff bits and the 3 IFS bits?',
       answer: function () { return C.frame.build({ id: 0x7FF, dlc: 8, data: [255, 255, 255, 255, 255, 255, 255, 255] }).stats.durationUs; } },
     { id: 'f4', kind: 'text', q: 'Which field tells the receivers how many data bytes follow? (field name)',
       answer: function () { return ['DLC']; } },
@@ -1408,7 +1471,7 @@ var CanCore = (function () {
       answer: function () { return decodeOnly('DDM_Info', [1, 0xF4, 1, 0xE7, 0, 0, 0, 0]).DDM_BoardTemp.phys; } }
   ]);
   // ================= Tab 3: arbitration =================
-  var A = { rows: [], ev: null, reveal: 0, timer: null, waiting: false, clash: false };
+  var A = { rows: [], ev: null, reveal: 0, timer: null, waiting: false, clash: false, clashEvs: [], clashOk: false };
   function renderArbNodes() {
     var box = $('a-nodes'); box.innerHTML = ''; A.rows = [];
     S.net.nodes.forEach(function (n, i) {
@@ -1479,14 +1542,31 @@ var CanCore = (function () {
     var lostTxt = ev.lost.map(function (l) {
       return l.node + ' lost at ' + labels[l.bitIndex] + ' (bit ' + l.bitIndex + '): it sent 1 but the bus showed 0.';
     }).join(' ');
-    var retry = ev.lost.length ? ' The losing ' + (ev.lost.length > 1 ? 'ECUs keep their frames' : 'ECU keeps its frame') +
-      ' queued and retry automatically after the winner\'s frame and the interframe space (see the Trace).' : '';
+    // in a clash the next attempt starts after the error frame (active flag) or after the frame that got through (passive flag)
+    var after = A.clash === 'active' ? 'the error frame' : A.clash === 'passive' ? 'the frame that got through' : 'the winner\'s frame';
+    var retry = ev.lost.length ? ' The losing ' + (ev.lost.length > 1 ? 'ECUs keep their frames queued and retry' : 'ECU keeps its frame queued and retries') +
+      ' automatically after ' + after + ' and the interframe space (see the Trace).' : '';
     if (ev.winners.length > 1) {
-      var same = ev.winners.join(' and ') + ' sent the same ID, so neither lost arbitration to the other. ';
-      var tail = A.clash
-        ? ' Their data differs, so a bit error follows (see the Trace): each ID must have exactly one sender.'
-        : ' Their frames were identical, so the bus could not tell them apart and sees no error, but this is still a configuration error: each ID must have exactly one sender.';
-      $('a-result').textContent = same + lostTxt + retry + tail;
+      var same = ev.winners.join(' and ') + ' sent the same ID, so neither lost arbitration to the other. ', tail;
+      if (A.clash === 'active') {
+        tail = ' Their data differs, so a bit error follows (see the Trace): the sender of a 1 reads 0, and its active error flag' +
+          ' (6 dominant bits) destroys the frame for everyone. ' + (ev.winners.length > 2 ? 'All of them retry' : 'Both retry') +
+          ' after the error frame. Each ID must have exactly one sender.';
+      } else if (A.clash === 'passive') {
+        var losers = [], won = A.clashEvs[A.clashEvs.length - 1].survivors.join(' and ');
+        tail = ' Their data differs (see the Trace).' + A.clashEvs.map(function (e) {
+          losers = losers.concat(e.nodes);
+          return ' At bit ' + e.position + ' ' + e.nodes.join(' and ') + ' sent 1 but read 0: a bit error.';
+        }).join('');
+        var many = losers.length > 1, who = losers.join(' and ');
+        tail += ' ' + who + (many ? ' are' : ' is') + ' error-passive, so ' + (many ? 'their' : 'its') + ' passive error flag' +
+          ' (6 recessive bits) does not stop the other frame: the frame of ' + won + (A.clashOk ? ' gets through' : ' continues (see the Trace for how it ends)') + ', and ' + who +
+          (many ? ' keep their frames queued and retry' : ' keeps its frame queued and retries') + ' after the frame of ' + won +
+          '. Each ID must have exactly one sender.';
+      } else {
+        tail = ' Their frames were identical, so the bus could not tell them apart and sees no error, but this is still a configuration error: each ID must have exactly one sender.';
+      }
+      $('a-result').textContent = (same + lostTxt + retry + tail).replace(/ {2,}/g, ' ');
       return;
     }
     var w = ev.contenders.find(function (c) { return c.node === ev.winners[0]; });
@@ -1527,7 +1607,7 @@ var CanCore = (function () {
   });
   function arbReset() {
     if (A.timer) { clearInterval(A.timer); A.timer = null; }
-    A.waiting = false; A.ev = null; A.clash = false; A.reveal = 0;
+    A.waiting = false; A.ev = null; A.clash = false; A.clashEvs = []; A.clashOk = false; A.reveal = 0;
     renderArbTable(); $('a-result').textContent = '';
   }
   hooks.network.push(function () { arbReset(); renderArbNodes(); });
@@ -1535,7 +1615,14 @@ var CanCore = (function () {
     if (!evs.length) { arbReset(); return; }          // resetBus() calls the hook with []; processEvents never does
     if (!A.waiting) return;
     var ev = evs.find(function (e) { return e.type === 'arbitration'; });
-    if (ev) { A.waiting = false; A.ev = ev; A.clash = evs.some(function (e) { return e.type === 'errorDetected' && e.clash; }); startArbAnimation(); }
+    if (ev) {
+      // 'active': an active error flag destroyed the frame; 'passive': passive senders dropped out, another frame got through
+      var clashes = evs.filter(function (e) { return e.type === 'errorDetected' && e.clash; });
+      A.waiting = false; A.ev = ev; A.clashEvs = clashes;
+      A.clashOk = evs.some(function (e) { return e.type === 'frameOk' && clashes.some(function (c) { return (c.survivors || []).indexOf(e.node) >= 0; }); });
+      A.clash = !clashes.length ? false : clashes.some(function (e) { return !e.survivors; }) ? 'active' : 'passive';
+      startArbAnimation();
+    }
     else if (evs.some(function (e) { return e.type === 'frameOk' || e.type === 'errorDetected'; })) {
       A.waiting = false;
       $('a-result').textContent = 'Only one ECU could send (the others are bus-off or unplugged), so there was no arbitration.';

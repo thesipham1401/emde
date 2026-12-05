@@ -64,7 +64,7 @@ Also: add links from `Vector_Tools/README.md` (folder map) and `week01_can_and_d
 Discrete-time, one step = one bit time.
 - Nodes: `{ name, tec, rec, state: 'active'|'passive'|'busoff', txQueue[] }`.
 - Bus level each bit = AND of all transmitting nodes' bits (0 dominant, 1 recessive). Idle = 1.
-- **Arbitration** (ID + RTR bits): a node that sends 1 and reads 0 stops, becomes a receiver, and keeps its frame queued for retry after the IFS. Two nodes with the same ID pass arbitration together. Their data differs, so a bit error follows, which shows why same-ID transmitters are a configuration error.
+- **Arbitration** (ID + RTR bits): a node that sends 1 and reads 0 stops, becomes a receiver, and keeps its frame queued for retry after the IFS. Two nodes with the same ID pass arbitration together. Their data differs, so a bit error follows, which shows why same-ID transmitters are a configuration error. Once every sender of a 1 at the first differing bit is error-passive, its passive (recessive) error flag does not disturb the bus: only it counts TEC += 8 and retries later, while the other frame completes, is acknowledged and lowers its sender's TEC, so the clash no longer drives both nodes to bus-off.
 - **ACK**: the transmitter sends recessive in the ACK slot. Any connected, error-free receiver drives dominant. No receiver means an ACK error.
 - **Errors detected**: bit error (outside arbitration and ACK slot), stuff error, CRC error, form error (fixed-form bit is dominant), ACK error.
 - **Error frame**: 6 dominant bits (active flag) or 6 recessive bits (passive flag), then an 8-bit recessive delimiter. The transmitter retries automatically.
