@@ -1139,7 +1139,7 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
 ```js id=T5-smoke create=tests/ui_smoke.mjs
 // Opens can_simulator.html?selftest in headless Edge/Chrome and prints the page's own self-test log.
 // Usage (from Vector_Tools/can_simulator):  node tests/ui_smoke.mjs     (set BROWSER=... to pick a browser)
-import { execFileSync } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -1157,11 +1157,35 @@ if (!browser) { console.error('No Edge/Chrome found. Set BROWSER=/path/to/browse
 
 const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'cansim-'));
 let dom = '';
+// Windows Edge is a GUI-subsystem exe: --dump-dom prints nothing to a pipe. Drive it over the DevTools protocol instead.
+const port = 9300 + Math.floor(Math.random() * 500);
+const proc = spawn(browser, ['--headless=new', '--disable-gpu', '--no-first-run', '--no-default-browser-check',
+  `--user-data-dir=${profile}`, `--remote-debugging-port=${port}`, 'about:blank'], { stdio: 'ignore' });
+const sleep = ms => new Promise(r => setTimeout(r, ms));
 try {
-  dom = execFileSync(browser, ['--headless=new', '--disable-gpu', '--no-first-run', '--no-default-browser-check',
-    `--user-data-dir=${profile}`, '--virtual-time-budget=4000', '--dump-dom', page],
-  { encoding: 'utf8', timeout: 120000, maxBuffer: 64 * 1024 * 1024 });
+  let target = null;
+  for (let i = 0; i < 100 && !target; i++) {
+    await sleep(200);
+    try { target = (await (await fetch(`http://127.0.0.1:${port}/json`)).json()).find(t => t.type === 'page'); } catch { /* not up yet */ }
+  }
+  if (!target) throw new Error('browser did not expose a DevTools page');
+  const ws = new WebSocket(target.webSocketDebuggerUrl);
+  await new Promise((res, rej) => { ws.onopen = res; ws.onerror = rej; });
+  let nextId = 0; const waiting = new Map();
+  ws.onmessage = ev => { const m = JSON.parse(ev.data); if (m.id && waiting.has(m.id)) { waiting.get(m.id)(m); waiting.delete(m.id); } };
+  const call = (method, params = {}) => new Promise(res => { const id = ++nextId; waiting.set(id, res); ws.send(JSON.stringify({ id, method, params })); });
+  await call('Page.navigate', { url: page });
+  for (let i = 0; i < 60; i++) {
+    await sleep(250);
+    const r = await call('Runtime.evaluate', { expression: 'document.body && document.body.dataset.selftest || ""' });
+    if (r.result && r.result.result && r.result.result.value) break;
+  }
+  const r = await call('Runtime.evaluate', { expression: 'document.documentElement.outerHTML' });
+  dom = (r.result && r.result.result && r.result.result.value) || '';
+  ws.close();
 } finally {
+  proc.kill();
+  await sleep(500);
   try { fs.rmSync(profile, { recursive: true, force: true }); } catch { /* browser may still hold files */ }
 }
 const unescape = s => s.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&amp;/g, '&');
