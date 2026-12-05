@@ -77,6 +77,56 @@ test('dbc: extended IDs are skipped with a warning', () => {
   eq(net.warnings.length, 1);
 });
 
+// ---------- Codec ----------
+const VEC = JSON.parse(fs.readFileSync(path.join(here, 'vectors.json'), 'utf8'));
+test('codec: Intel and Motorola bit positions', () => {
+  const net = bodyNet();
+  eq(CanCore.codec.bitPositions(sigOf(msgOf(net, 'BCM_Status'), 'BCM_LockCmd')), [{ byte: 0, bit: 2 }, { byte: 0, bit: 3 }]);
+  const speed = CanCore.codec.bitPositions(sigOf(msgOf(net, 'BCM_VehicleInfo'), 'BCM_VehicleSpeed'));
+  eq(speed[0], { byte: 1, bit: 0 }); eq(speed[7], { byte: 1, bit: 7 });
+  eq(speed[8], { byte: 0, bit: 0 }); eq(speed[15], { byte: 0, bit: 7 });
+});
+test('codec: VehicleSpeed 123.45 km/h -> 30 39 (Motorola)', () => {
+  const vi = msgOf(bodyNet(), 'BCM_VehicleInfo');
+  eq(Array.from(CanCore.codec.encode(vi, { BCM_VehicleSpeed: 123.45 })).slice(0, 2), [0x30, 0x39]);
+});
+test('codec: out-of-range values are clamped to the raw range', () => {
+  const vi = msgOf(bodyNet(), 'BCM_VehicleInfo');
+  eq(Array.from(CanCore.codec.encode(vi, { BCM_VehicleSpeed: 1000 })).slice(0, 2), [0xFF, 0xFF]);
+  eq(CanCore.codec.physToRaw(sigOf(vi, 'BCM_OutsideTemp'), -100), 0);
+});
+test('codec: encode matches cantools for every vector', () => {
+  const net = bodyNet();
+  for (const v of VEC.encode) {
+    const got = Array.from(CanCore.codec.encode(msgOf(net, v.message), v.phys, v.mux === null ? undefined : v.mux));
+    eq(got, v.bytes, `${v.message} mux=${v.mux} ${JSON.stringify(v.phys)}`);
+  }
+});
+test('codec: decode matches cantools (raw exact, phys within 1e-9)', () => {
+  const net = bodyNet();
+  for (const v of VEC.encode.concat(VEC.decode)) {
+    const got = CanCore.codec.decode(msgOf(net, v.message), v.bytes);
+    eq(Object.keys(got).sort(), Object.keys(v.decoded).sort(), `${v.message} ${v.bytes} signal set`);
+    for (const k of Object.keys(v.decoded)) {
+      eq(got[k].raw, v.decoded[k].raw, `${v.message}.${k} raw`);
+      near(got[k].phys, v.decoded[k].phys, `${v.message}.${k} phys`);
+    }
+  }
+});
+test('codec: vectors cover all 23 signals and both DDM_Info pages', () => {
+  const seen = new Set(); VEC.encode.forEach(v => Object.keys(v.decoded).forEach(k => seen.add(k)));
+  eq(seen.size, 23);
+  eq([...new Set(VEC.encode.filter(v => v.message === 'DDM_Info').map(v => v.mux))], [0, 1]);
+});
+test('codec: labels, mux helpers', () => {
+  const net = bodyNet(), st = msgOf(net, 'BCM_Status'), info = msgOf(net, 'DDM_Info');
+  eq(CanCore.codec.decode(st, [4, 0, 0, 0, 0, 0, 0, 0]).BCM_LockCmd.label, 'Lock');
+  eq(CanCore.codec.muxPages(info), [0, 1]);
+  eq(CanCore.codec.muxSignal(info).name, 'DDM_InfoMux');
+  eq(CanCore.codec.activeSignals(info, 1).map(s => s.name), ['DDM_InfoMux', 'DDM_MotorCurrent', 'DDM_BoardTemp']);
+  eq(CanCore.codec.decode(info, [1, 0xF4, 1, 0xE7, 0, 0, 0, 0]).DDM_BoardTemp.phys, -25);
+});
+
 /*@@TESTS@@*/
 
 let pass = 0, fail = 0;
