@@ -158,6 +158,21 @@ canvas { width: 100%; height: 180px; background: var(--bg); border-radius: 6px; 
 <!--@@TAB-ARB@@-->
   </section>
   <section class="panel hidden" id="tab-errors">
+    <h2>4 · Errors, error frames and bus-off</h2>
+    <p class="muted">Every ECU checks every frame. If one finds an error it sends an <b>error frame</b> that destroys the frame
+      for everyone, and the sender retries automatically. Two counters track who causes trouble: <b>TEC</b> (transmit error
+      counter, +8 per error as sender) and <b>REC</b> (receive error counter, +1 as receiver). Every good frame lowers them by 1.
+      TEC or REC ≥ 128 → <b>error-passive</b>; TEC &gt; 255 → <b>bus-off</b>: the ECU leaves the bus.</p>
+    <div class="row"><label>Sender <select id="e-node"></select></label><label>Message <select id="e-msg"></select></label>
+      <button id="e-send">Send once</button></div>
+    <div class="row"><span class="muted">Corrupt the next frame of this sender:</span>
+      <button data-fault="bit">Bit error</button><button data-fault="stuff">Stuff error</button><button data-fault="crc">CRC error</button>
+      <button data-fault="form">Form error</button><button data-fault="noAck">No ACK</button></div>
+    <h3>ECUs</h3>
+    <div id="e-nodes"></div>
+    <h3>TEC (solid) and REC (dashed) over the last bus events</h3>
+    <canvas id="e-chart" width="900" height="180"></canvas>
+    <div class="chals" data-tab="errors"></div>
 <!--@@TAB-ERRORS@@-->
   </section>
   <section class="panel msg-err hidden" id="dbcNotice"></section>
@@ -1074,6 +1089,26 @@ var CanCore = (function () {
       check('arbitration is waiting for the bus', A.waiting === true);
       resetBus();
       check('reset clears waiting, timer and result', A.waiting === false && A.timer === null && $('a-result').textContent === '');
+      // --- Tab 4: errors and bus-off ---
+      resetBus(); showTab('errors');
+      var first = S.net.nodes[0], second = S.net.nodes[1];
+      toggleFaulty(first); drain();
+      check(first + ' goes bus-off when faulty (TEC 256)', S.bus.nodes[first].state === 'busoff' && S.bus.nodes[first].tec === 256);
+      check('bus view shows bus-off', $('ecu-' + first).classList.contains('busoff'));
+      var recBtn = $('e-nodes').querySelector('[data-recover="' + first + '"]');
+      check('Recover is enabled for the bus-off ECU', recBtn && !recBtn.disabled);
+      toggleFaulty(first); click(recBtn);
+      check(first + ' recovers to error-active with TEC 0', S.bus.nodes[first].state === 'active' && S.bus.nodes[first].tec === 0);
+      drain();
+      var errBefore = $('traceBody').querySelectorAll('tr.err').length;
+      ['bit', 'stuff', 'crc', 'form', 'noAck'].forEach(function (k) { click(document.querySelector('[data-fault="' + k + '"]')); drain(); });
+      check('5 injected faults give 5 error frames', $('traceBody').querySelectorAll('tr.err').length === errBefore + 5);
+      toggleUnplug(second);
+      for (var i = 0; i < 40; i++) processEvents(S.bus.step());
+      check('unplugged ' + second + ' stops at TEC 128, error-passive', S.bus.nodes[second].tec === 128 && S.bus.nodes[second].state === 'passive');
+      toggleUnplug(second); drain();
+      check(second + ' delivers its frame after being plugged back in', S.bus.nodes[second].tec === 127);
+      check('TEC/REC history is recorded for the chart', S.history.length > 10);
       /*@@SELFTEST@@*/
       resetBus();
       Object.keys(CHALLENGES).forEach(function (tab) {
@@ -1513,6 +1548,120 @@ var CanCore = (function () {
         b.send('A', { id: 0x101, dlc: 1, data: [1] }); b.send('B', { id: 0x101, dlc: 1, data: [2] }); b.step();
         return b.nodes.A.tec;
       } }
+  ]);
+  // ================= Tab 4: errors and bus-off =================
+  function firstMsgOf(node) { return S.net.messages.find(function (m) { return m.sender === node; }) || S.net.messages[0]; }
+  function renderErrNodes() {
+    var box = $('e-nodes'); box.innerHTML = '';
+    S.net.nodes.forEach(function (name) {
+      var n = S.bus.nodes[name];
+      var rec = { text: 'Recover', 'data-recover': name, title: 'Bring a bus-off ECU back (takes 128 × 11 recessive bits)',
+        onclick: function () { processEvents(S.bus.recover(name)); } };
+      if (n.state !== 'busoff') rec.disabled = 'disabled';
+      box.appendChild(h('div', { class: 'row' }, [
+        h('b', { text: name, style: 'min-width:48px' }),
+        h('span', { class: 'mono', style: 'min-width:300px', text: 'TEC ' + String(n.tec).padStart(3) + '   REC ' + String(n.rec).padStart(3) + '   ' + STATE_TEXT[n.state] }),
+        h('button', { class: n.faulty ? 'on' : '', text: 'Faulty ECU: ' + (n.faulty ? 'on' : 'off'),
+          title: 'Corrupt every frame this ECU sends (like a broken transceiver)', onclick: function () { toggleFaulty(name); } }),
+        h('button', { class: n.connected ? '' : 'on', text: n.connected ? 'Unplug' : 'Plug back in', onclick: function () { toggleUnplug(name); } }),
+        h('button', rec)
+      ]));
+    });
+  }
+  function toggleFaulty(name) {
+    var n = S.bus.nodes[name], on = !n.faulty;
+    S.bus.faultyNode(name, on);
+    if (on && !n.txQueue.length) sendMsg(firstMsgOf(name), name);
+    setExplain(on ? name + ' is now faulty: every frame it sends is corrupted and it keeps retrying. Watch its TEC climb by 8 per attempt: 128 → error-passive, above 255 → bus-off.'
+      : name + ' is repaired: its frames get through again and every good frame lowers its TEC by 1.');
+    renderBusView(); renderErrNodes();
+  }
+  function toggleUnplug(name) {
+    var n = S.bus.nodes[name];
+    if (n.connected) {
+      S.bus.inject('unplug', name);
+      if (!n.txQueue.length) sendMsg(firstMsgOf(name), name);
+      setExplain(name + ' is unplugged: it keeps sending, but nobody can acknowledge its frames, so it only sees ACK errors. Watch where its TEC stops.');
+    } else {
+      S.bus.replug(name);
+      setExplain(name + ' is plugged back in: its waiting frame is acknowledged now.');
+    }
+    renderBusView(); renderErrNodes();
+  }
+  function drawChart() {
+    var cv = $('e-chart'), g = cv.getContext && cv.getContext('2d');
+    if (!g) return;
+    var W = cv.width, H = cv.height, padL = 8, top = 10, bottom = 10, hist = S.history, n = Math.max(hist.length, 2);
+    function y(v) { return top + (1 - Math.min(v, 300) / 300) * (H - top - bottom); }
+    g.clearRect(0, 0, W, H);
+    g.font = '12px sans-serif'; g.lineWidth = 1;
+    [[128, 'error-passive (128)'], [256, 'bus-off (>255)']].forEach(function (l) {
+      g.strokeStyle = '#999'; g.setLineDash([3, 4]); g.beginPath(); g.moveTo(padL, y(l[0])); g.lineTo(W, y(l[0])); g.stroke();
+      g.setLineDash([]); g.fillStyle = '#999'; g.fillText(l[1], padL + 4, y(l[0]) - 4);
+    });
+    S.net.nodes.forEach(function (name, i) {
+      var color = COLORS[i % COLORS.length];
+      ['tec', 'rec'].forEach(function (k) {
+        g.strokeStyle = color; g.lineWidth = 2; g.setLineDash(k === 'rec' ? [6, 4] : []);
+        g.beginPath();
+        hist.forEach(function (snap, j) {
+          var x = padL + j * (W - padL - 90) / (n - 1), v = snap[name] ? snap[name][k] : 0;
+          if (j) g.lineTo(x, y(v)); else g.moveTo(x, y(v));
+        });
+        g.stroke();
+      });
+      g.setLineDash([]); g.fillStyle = color; g.fillText(name, W - 80, 16 + i * 15);
+    });
+  }
+  $('e-node').addEventListener('change', function () { $('e-msg').value = firstMsgOf(this.value).name; });
+  $('e-send').addEventListener('click', function () {
+    var node = $('e-node').value; sendMsg(msgByName($('e-msg').value), node);
+    setExplain(node + ' queued ' + $('e-msg').value + '.');
+  });
+  document.querySelectorAll('[data-fault]').forEach(function (b) {
+    b.addEventListener('click', function () {
+      var node = $('e-node').value;
+      if (S.bus.nodes[node].state === 'busoff') { setExplain(node + ' is bus-off and cannot send: press Recover first.', true); return; }
+      S.bus.inject(b.dataset.fault, node);
+      sendMsg(msgByName($('e-msg').value), node);
+      setExplain('The next frame from ' + node + ' will suffer a ' + b.textContent.toLowerCase() + '. Watch the Trace: an error frame first, then the automatic retry.');
+    });
+  });
+  hooks.network.push(function () {
+    fillNodeSelect($('e-node')); fillMsgSelect($('e-msg'), false);
+    $('e-msg').value = firstMsgOf($('e-node').value).name;
+    renderErrNodes(); drawChart();
+  });
+  hooks.events.push(function () { renderErrNodes(); drawChart(); });
+
+  function faultyRun() {
+    var b = C.bus.create(['A', 'B', 'C']), attempts = 0, passiveAt = null;
+    b.faultyNode('A', true); b.send('A', { id: 0x100, dlc: 1, data: [0] });
+    while (b.nodes.A.state !== 'busoff' && attempts < 100) {
+      b.step(); attempts++;
+      if (passiveAt === null && b.nodes.A.state === 'passive') passiveAt = attempts;
+    }
+    return { passiveAt: passiveAt, busoffAt: attempts };
+  }
+  addChallenges('errors', [
+    { id: 'e1', kind: 'number', q: 'A sender starts with TEC = 0 and every frame it sends fails. After how many attempts is it error-passive? (try "Faulty ECU")',
+      answer: function () { return faultyRun().passiveAt; } },
+    { id: 'e2', kind: 'number', q: '…and after how many failed attempts is it bus-off?',
+      answer: function () { return faultyRun().busoffAt; } },
+    { id: 'e3', kind: 'number', q: 'A receiver has REC = 130 and then receives one good frame. What is its REC now?',
+      answer: function () {
+        var b = C.bus.create(['A', 'B']); b.setCounters('B', 0, 130);
+        b.send('A', { id: 0x100, dlc: 0, data: [] }); b.step();
+        return b.nodes.B.rec;
+      } },
+    { id: 'e4', kind: 'number', q: 'An unplugged ECU keeps retrying and only sees ACK errors. At which TEC does it stop climbing? (try "Unplug")',
+      answer: function () {
+        var b = C.bus.create(['A', 'B']); b.inject('unplug', 'A'); b.send('A', { id: 0x100, dlc: 0, data: [] });
+        for (var i = 0; i < 60; i++) b.step();
+        return b.nodes.A.tec;
+      } },
+    { id: 'e5', kind: 'text', q: 'Which error do receivers detect when the 15-bit checksum at the end of the frame does not match? (one word)',
+      answer: function () { return ['CRC']; } }
   ]);
   /*@@UI@@*/
   // ================= start =================
