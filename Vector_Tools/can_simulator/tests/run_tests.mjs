@@ -279,6 +279,28 @@ test('bus: inputs are validated', () => {
   throws(() => b.send('BCM', { id: 0x800, dlc: 0, data: [] }), e => e.name === 'RangeError', 'bad id');
   throws(() => b.inject('laser', 'BCM'), null, 'unknown fault');
 });
+test('bus: unplugged ECU ignores injected faults; they stay for the real bus', () => {
+  const b = bodyBus(); b.inject('unplug', 'DDM'); b.setCounters('DDM', 128, 0); b.inject('crc');
+  b.send('DDM', frameOf(0x120));
+  const errs = ofType(b.step(), 'errorDetected');
+  eq(errs.map(e => e.kind), ['ack']);
+  eq(b.nodes.DDM.tec, 128);
+  b.send('BCM', frameOf(0x101));
+  const e2 = ofType(b.step(), 'errorDetected').filter(e => e.kind !== 'ack');   // DDM still retries off-bus (ack)
+  eq(e2.map(e => [e.kind, e.nodes]), [['crc', ['BCM']]]);
+});
+test('bus: CRC error frame timing starts at the first EOF bit', () => {
+  const b = bodyBus(); b.inject('crc'); b.send('BCM', frameOf(0x101));
+  const e = ofType(b.step(), 'errorDetected')[0];
+  eq(b.time, (e.position + 6 + 8 + 3) * 2);
+  eq(e.field, 'EOF');
+});
+test('bus: receivers flag actively for a passive sender; sender still suspends', () => {
+  const b = bodyBus(); b.setCounters('BCM', 130, 0); b.inject('crc'); b.send('BCM', frameOf(0x101));
+  const e = ofType(b.step(), 'errorDetected')[0];
+  eq(e.flag, 'active');
+  eq(b.time, (e.position + 6 + 8 + 3 + 8) * 2);
+});
 
 /*@@TESTS@@*/
 

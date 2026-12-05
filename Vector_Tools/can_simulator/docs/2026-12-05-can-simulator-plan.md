@@ -894,13 +894,35 @@ test('bus: inputs are validated', () => {
   throws(() => b.send('BCM', { id: 0x800, dlc: 0, data: [] }), e => e.name === 'RangeError', 'bad id');
   throws(() => b.inject('laser', 'BCM'), null, 'unknown fault');
 });
+test('bus: unplugged ECU ignores injected faults; they stay for the real bus', () => {
+  const b = bodyBus(); b.inject('unplug', 'DDM'); b.setCounters('DDM', 128, 0); b.inject('crc');
+  b.send('DDM', frameOf(0x120));
+  const errs = ofType(b.step(), 'errorDetected');
+  eq(errs.map(e => e.kind), ['ack']);
+  eq(b.nodes.DDM.tec, 128);
+  b.send('BCM', frameOf(0x101));
+  const e2 = ofType(b.step(), 'errorDetected').filter(e => e.kind !== 'ack');   // DDM still retries off-bus (ack)
+  eq(e2.map(e => [e.kind, e.nodes]), [['crc', ['BCM']]]);
+});
+test('bus: CRC error frame timing starts at the first EOF bit', () => {
+  const b = bodyBus(); b.inject('crc'); b.send('BCM', frameOf(0x101));
+  const e = ofType(b.step(), 'errorDetected')[0];
+  eq(b.time, (e.position + 6 + 8 + 3) * 2);
+  eq(e.field, 'EOF');
+});
+test('bus: receivers flag actively for a passive sender; sender still suspends', () => {
+  const b = bodyBus(); b.setCounters('BCM', 130, 0); b.inject('crc'); b.send('BCM', frameOf(0x101));
+  const e = ofType(b.step(), 'errorDetected')[0];
+  eq(e.flag, 'active');
+  eq(b.time, (e.position + 6 + 8 + 3 + 8) * 2);
+});
 
 ```
 
 - [ ] **Step 2: Run to verify the new tests fail**
 
 Run: `node tests/run_tests.mjs`
-Expected: `20 passed, 11 failed`. The bus tests fail with `Cannot read properties of undefined (reading 'create')`.
+Expected: `20 passed, 14 failed`. The bus tests fail with `Cannot read properties of undefined (reading 'create')`.
 
 - [ ] **Step 3: Implement the bus model**
 
@@ -973,7 +995,7 @@ Expected: `20 passed, 11 failed`. The bus tests fail with `Cannot read propertie
     }
 
     // One transmission attempt by the arbitration winner(s). Returns the bit times it used.
-    function transmit(winners, receivers, events, t0) {
+    function transmit(winners, receivers, events, t0, offBus) {
       var tx = winners[0], frame = tx.txQueue[0];
       var stream = buildFrame(frame, { ack: false }).bits;
       var kind = null, position = -1, clash = false;
@@ -985,6 +1007,7 @@ Expected: `20 passed, 11 failed`. The bus tests fail with `Cannot read propertie
           if (streams.some(function (s) { return s[k].value !== v0; })) { kind = 'bit'; position = k; clash = true; }
         }
       }
+      if (offBus) kind = 'ack';                       // unplugged: nobody to ACK; faults and pending stay for the real bus
       if (kind === null && winners.some(function (w) { return w.faulty; })) kind = 'bit';
       if (kind === null) {
         var pi = pending.findIndex(function (p) { return !p.target || winners.some(function (w) { return w.name === p.target; }); });
@@ -1002,7 +1025,10 @@ Expected: `20 passed, 11 failed`. The bus tests fail with `Cannot read propertie
       }
 
       if (position < 0) position = errorPosition(stream, kind);
-      var flag = tx.state === 'passive' ? 'passive' : 'active';
+      var byReceivers = kind === 'stuff' || kind === 'crc' || kind === 'form';
+      var flag = byReceivers
+        ? (receivers.some(function (r) { return r.state !== 'passive'; }) ? 'active' : 'passive')
+        : (tx.state === 'passive' ? 'passive' : 'active');
       var tecUnchanged = kind === 'ack' && tx.state === 'passive';
       winners.forEach(function (w) { if (!(kind === 'ack' && w.state === 'passive')) w.tec += 8; });
       receivers.forEach(function (r) { r.rec += 1; });
@@ -1011,7 +1037,8 @@ Expected: `20 passed, 11 failed`. The bus tests fail with `Cannot read propertie
         field: stream[position].field, detectedBy: (kind === 'bit' || kind === 'ack') ? 'transmitter' : 'receivers',
         flag: flag, receivers: receivers.map(nm), clash: clash, tecUnchanged: tecUnchanged
       });
-      return position + 1 + ERR_FLAG_BITS + ERR_DELIM_BITS + IFS_BITS + (flag === 'passive' ? SUSPEND_BITS : 0);
+      var flagStart = kind === 'crc' ? position : position + 1;   // CRC error flag starts at the first EOF bit
+      return flagStart + ERR_FLAG_BITS + ERR_DELIM_BITS + IFS_BITS + (tx.state === 'passive' ? SUSPEND_BITS : 0);
     }
 
     bus.send = function (name, f) {
@@ -1047,7 +1074,7 @@ Expected: `20 passed, 11 failed`. The bus tests fail with `Cannot read propertie
         var receivers = live().filter(function (n) { return n.connected && arb.winners.indexOf(n) < 0; });
         maxBits = transmit(arb.winners, receivers, events, t0);
       }
-      isolated.forEach(function (n) { maxBits = Math.max(maxBits, transmit([n], [], events, t0)); });
+      isolated.forEach(function (n) { maxBits = Math.max(maxBits, transmit([n], [], events, t0, true)); });
       bus.time = t0 + maxBits * US_PER_BIT;
       stateEvents(before, events, bus.time);
       return events;
@@ -1076,7 +1103,7 @@ Expected: `20 passed, 11 failed`. The bus tests fail with `Cannot read propertie
 - [ ] **Step 4: Run the tests to verify they pass**
 
 Run: `node tests/run_tests.mjs`
-Expected: `31 passed, 0 failed`.
+Expected: `34 passed, 0 failed`.
 
 - [ ] **Step 5: Commit**
 
@@ -1648,7 +1675,7 @@ canvas { width: 100%; height: 180px; background: var(--bg); border-radius: 6px; 
 - [ ] **Step 7: Run the UI smoke test and the core tests**
 
 Run: `node tests/ui_smoke.mjs && node tests/run_tests.mjs`
-Expected: the smoke log has 9 `ok` lines (BodyNet loaded, bus view, 4 tabs, broken DBC, explanation, reload) and `UI self-test: pass`. Then `31 passed, 0 failed`.
+Expected: the smoke log has 9 `ok` lines (BodyNet loaded, bus view, 4 tabs, broken DBC, explanation, reload) and `UI self-test: pass`. Then `34 passed, 0 failed`.
 
 - [ ] **Step 8: Commit**
 
@@ -1843,7 +1870,7 @@ Expected: `FAIL exception: ...`, because `f-msg` does not exist yet (`Cannot set
 - [ ] **Step 5: Run to verify it passes**
 
 Run: `node tests/ui_smoke.mjs && node tests/run_tests.mjs`
-Expected: all `ok`, including 8 Tab 1 checks and `challenge f1..f5 accepts its own answer`. Then `UI self-test: pass` and `31 passed, 0 failed`.
+Expected: all `ok`, including 8 Tab 1 checks and `challenge f1..f5 accepts its own answer`. Then `UI self-test: pass` and `34 passed, 0 failed`.
 
 - [ ] **Step 6: Commit**
 
@@ -2048,7 +2075,7 @@ Expected: `FAIL exception: ...` because `s-msg` is null. `UI self-test: fail`.
 - [ ] **Step 5: Run to verify it passes**
 
 Run: `node tests/ui_smoke.mjs && node tests/run_tests.mjs`
-Expected: all `ok`, including 9 Tab 2 checks and challenges s1–s5. Then `UI self-test: pass` and `31 passed, 0 failed`.
+Expected: all `ok`, including 9 Tab 2 checks and challenges s1–s5. Then `UI self-test: pass` and `34 passed, 0 failed`.
 
 - [ ] **Step 6: Commit**
 
@@ -2265,7 +2292,7 @@ Expected: `FAIL exception: ...` (`Cannot read properties of null (reading 'click
 - [ ] **Step 5: Run to verify it passes**
 
 Run: `node tests/ui_smoke.mjs && node tests/run_tests.mjs`
-Expected: all `ok`, including 8 Tab 3 checks and challenges a1–a4. Then `UI self-test: pass` and `31 passed, 0 failed`.
+Expected: all `ok`, including 8 Tab 3 checks and challenges a1–a4. Then `UI self-test: pass` and `34 passed, 0 failed`.
 
 - [ ] **Step 6: Commit**
 
@@ -2458,7 +2485,7 @@ Expected: `FAIL exception: ReferenceError: toggleFaulty is not defined`, then `U
 - [ ] **Step 5: Run to verify it passes**
 
 Run: `node tests/ui_smoke.mjs && node tests/run_tests.mjs`
-Expected: all `ok`, including 9 Tab 4 checks and challenges e1–e5. Then `UI self-test: pass` and `31 passed, 0 failed`.
+Expected: all `ok`, including 9 Tab 4 checks and challenges e1–e5. Then `UI self-test: pass` and `34 passed, 0 failed`.
 
 - [ ] **Step 6: Commit**
 
@@ -2530,7 +2557,7 @@ Expected: `FAIL cyclic mode sends the periodic messages`, `FAIL BCM_AliveCounter
 - [ ] **Step 4: Run to verify it passes**
 
 Run: `node tests/ui_smoke.mjs && node tests/run_tests.mjs`
-Expected: all `ok` and `UI self-test: pass`. Then `31 passed, 0 failed`.
+Expected: all `ok` and `UI self-test: pass`. Then `34 passed, 0 failed`.
 
 - [ ] **Step 5: Commit**
 
@@ -2673,7 +2700,7 @@ Open [../can_simulator/can_simulator.html](../can_simulator/can_simulator.html) 
 - [ ] **Step 4: Full verification**
 
 Run: `node tests/run_tests.mjs && node tests/ui_smoke.mjs`
-Expected: `31 passed, 0 failed`, then all self-test lines `ok` and `UI self-test: pass`.
+Expected: `34 passed, 0 failed`, then all self-test lines `ok` and `UI self-test: pass`.
 
 Then open `can_simulator.html` in a normal browser window and do one manual pass: send a frame and Play it, change a signal, run each arbitration preset, make an ECU faulty until bus-off and recover it, and turn Cyclic on for a few seconds. Check that the console has no errors.
 
