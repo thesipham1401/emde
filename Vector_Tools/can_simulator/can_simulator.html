@@ -592,7 +592,8 @@ var CanCore = (function () {
         : (clash || tx.state !== 'passive' ? 'active' : 'passive');   // a clash only ends here if an active sender flagged
       var tecUnchanged = kind === 'ack' && tx.state === 'passive';
       winners.forEach(function (w) { if (!(kind === 'ack' && w.state === 'passive')) w.tec += 8; });
-      receivers.forEach(function (r) { r.rec += 1; });
+      // a passive error flag is recessive: after an ACK error the receivers see only recessive bits and notice nothing
+      if (!(kind === 'ack' && flag === 'passive')) receivers.forEach(function (r) { r.rec += 1; });
       events.push({
         type: 'errorDetected', t: t0, kind: kind, nodes: winners.map(nm), frame: frame, position: position,
         field: stream[position].field, detectedBy: (kind === 'bit' || kind === 'ack') ? 'transmitter' : 'receivers',
@@ -823,7 +824,7 @@ var CanCore = (function () {
     } else if (ev.type === 'errorDetected') {
       traceRow([ms(ev.t), idStr(ev.frame.id), 'ERROR FRAME', ev.nodes.join('+'), '', '',
         ERR_NAME[ev.kind] + ' at bit ' + ev.position + ' (' + ev.field + '), ' + ev.flag + ' error flag' +
-        (ev.survivors ? ': does not disturb the bus, the frame of ' + ev.survivors.join('+') + ' continues' : '')], 'err');
+        (ev.survivors ? ': does not disturb the bus, ' + framesOf(ev.survivors, '+') + (ev.survivors.length > 1 ? ' continue' : ' continues') : '')], 'err');
     } else if (ev.type === 'arbLost') {
       traceRow([ms(ev.t), idStr(ev.id), '', ev.node, '', '', 'lost arbitration at bit ' + ev.bitIndex + ' to ' + ev.winner], 'state');
     } else if (ev.type === 'stateChange') {
@@ -831,6 +832,7 @@ var CanCore = (function () {
     }
   }
 
+  function framesOf(names, sep) { return (names.length > 1 ? 'the frames of ' : 'the frame of ') + names.join(sep || ' and '); }
   function frameName(f) { var m = msgById(f.id); return m ? m.name : (f.name || 'frame'); }
   function explainError(ev) {
     var who = ev.nodes.join(' and ');
@@ -849,12 +851,14 @@ var CanCore = (function () {
       case 'form': return 'Form error at the ' + ev.field + ': a bit that must always be 1 (recessive) was 0.';
       case 'ack': return ev.receivers.length
         ? 'ACK error (simulated fault): ' + ev.receivers.join(' and ') + ' did not acknowledge, so nobody pulled the ACK slot to 0 and ' +
-          who + ' sees an ACK error. Its error flag also counts as an error for the receivers.'
+          who + ' sees an ACK error. ' + (ev.flag === 'passive'
+            ? 'Its error flag is passive (recessive), so the receivers see only recessive bits and notice no error.'
+            : 'Its error flag also counts as an error for the receivers.')
         : 'ACK error: nobody pulled the ACK slot to 0, so ' + who + ' knows no one received the frame (no other ECU is connected or listening).';
     }
     return '';
   }
-  function explainEvent(ev) {
+  function explainEvent(ev, all) {
     switch (ev.type) {
       case 'frameOk': return ev.node + ' sent ' + frameName(ev.frame) + ' (' + idStr(ev.frame.id) + ') successfully: ' +
         ev.receivers.join(' and ') + ' checked it and pulled the ACK slot to 0. A good frame lowers the sender\'s TEC by 1 and each receiver\'s REC by 1 (never below 0; a receiver above 127 drops straight to 119).';
@@ -863,18 +867,20 @@ var CanCore = (function () {
       case 'errorDetected':
         var who = ev.nodes.join(' and '), many = ev.nodes.length > 1;
         if (ev.survivors) {
-          var won = ev.survivors.join(' and ');
+          var won = framesOf(ev.survivors), plural = ev.survivors.length > 1;
+          var later = (all || []).some(function (e) { return e.type === 'errorDetected' && e.clash && !e.survivors; });   // a later active flag
           return explainError(ev) + ' ' + who + (many ? ' are' : ' is') + ' error-passive, so ' + (many ? 'their' : 'its') +
-            ' error flag is 6 recessive bits that do not disturb the bus: the frame of ' + won + ' continues. ' +
+            ' error flag is 6 recessive bits that do not disturb the bus: ' + won +
+            (later ? (plural ? ' are' : ' is') + ' not stopped by this flag, but see the next error. ' : (plural ? ' continue. ' : ' continues. ')) +
             'Only ' + who + ' TEC +8 (the receivers saw no error); ' + who + (many ? ' keep their frames' : ' keeps its frame') +
-            ' queued and ' + (many ? 'retry' : 'retries') + ' after the frame of ' + won + '.';
+            ' queued and ' + (many ? 'retry' : 'retries') + (later ? ' once the bus is free again.' : ' after ' + won + '.');
         }
         return explainError(ev) + (ev.clash
           ? ' The active error flag (6 dominant bits) destroys the frame for everyone, and ' + who + ' will retry after the error frame. '
           : ' The frame is destroyed for everyone and ' + who + ' will retry. ') +
           (ev.tecUnchanged ? 'Special rule: an error-passive sender with an ACK error keeps its TEC' +
-            (ev.receivers.length ? ' (the receivers still count REC +1).' : ', so a lonely ECU never goes bus-off.')
-            : 'Sender TEC +8' + (ev.receivers.length ? ', receivers REC +1.' : '.'));
+            (ev.receivers.length ? ' (its passive flag is recessive, so the receivers see only recessive bits and notice no error).' : ', so a lonely ECU never goes bus-off.')
+            : (ev.nodes.length > 1 ? 'Each sender TEC +8' : 'Sender TEC +8') + (ev.receivers.length ? ', receivers REC +1.' : '.'));
       case 'stateChange': return ev.recovered
         ? ev.node + ' recovered from bus-off after 128 × 11 = ' + C.bus.RECOVERY_BITS + ' recessive bits: TEC and REC are back to 0.'
         : ev.node + ' is now ' + STATE_TEXT[ev.to].toUpperCase() + ': ' + STATE_MEANING[ev.to];
@@ -892,7 +898,7 @@ var CanCore = (function () {
       if (ev.type === 'frameOk') flash(ev.node, 'tx');
       if (ev.type === 'errorDetected') ev.nodes.forEach(function (n) { flash(n, 'err'); });
     });
-    var parts = evs.map(explainEvent).filter(Boolean);
+    var parts = evs.map(function (ev) { return explainEvent(ev, evs); }).filter(Boolean);
     if (parts.length) setExplain(parts.slice(-3).join(' '));
     var snap = {};
     S.net.nodes.forEach(function (n) { snap[n] = { tec: S.bus.nodes[n].tec, rec: S.bus.nodes[n].rec }; });
@@ -1543,7 +1549,7 @@ var CanCore = (function () {
       return l.node + ' lost at ' + labels[l.bitIndex] + ' (bit ' + l.bitIndex + '): it sent 1 but the bus showed 0.';
     }).join(' ');
     // in a clash the next attempt starts after the error frame (active flag) or after the frame that got through (passive flag)
-    var after = A.clash === 'active' ? 'the error frame' : A.clash === 'passive' ? 'the frame that got through' : 'the winner\'s frame';
+    var after = A.clash === 'active' ? 'the error frame' : A.clash === 'passive' ? (A.clashOk ? 'the frame that got through' : 'the bus is free again') : 'the winner\'s frame';
     var retry = ev.lost.length ? ' The losing ' + (ev.lost.length > 1 ? 'ECUs keep their frames queued and retry' : 'ECU keeps its frame queued and retries') +
       ' automatically after ' + after + ' and the interframe space (see the Trace).' : '';
     if (ev.winners.length > 1) {
@@ -1553,15 +1559,15 @@ var CanCore = (function () {
           ' (6 dominant bits) destroys the frame for everyone. ' + (ev.winners.length > 2 ? 'All of them retry' : 'Both retry') +
           ' after the error frame. Each ID must have exactly one sender.';
       } else if (A.clash === 'passive') {
-        var losers = [], won = A.clashEvs[A.clashEvs.length - 1].survivors.join(' and ');
+        var losers = [], last = A.clashEvs[A.clashEvs.length - 1].survivors, plural = last.length > 1, won = framesOf(last);
         tail = ' Their data differs (see the Trace).' + A.clashEvs.map(function (e) {
           losers = losers.concat(e.nodes);
           return ' At bit ' + e.position + ' ' + e.nodes.join(' and ') + ' sent 1 but read 0: a bit error.';
         }).join('');
         var many = losers.length > 1, who = losers.join(' and ');
         tail += ' ' + who + (many ? ' are' : ' is') + ' error-passive, so ' + (many ? 'their' : 'its') + ' passive error flag' +
-          ' (6 recessive bits) does not stop the other frame: the frame of ' + won + (A.clashOk ? ' gets through' : ' continues (see the Trace for how it ends)') + ', and ' + who +
-          (many ? ' keep their frames queued and retry' : ' keeps its frame queued and retries') + ' after the frame of ' + won +
+          ' (6 recessive bits) does not stop the other frame: ' + won + (A.clashOk ? (plural ? ' get through' : ' gets through') : (plural ? ' continue' : ' continues') + ' (see the Trace for how it ends)') + ', and ' + who +
+          (many ? ' keep their frames queued and retry' : ' keeps its frame queued and retries') + (A.clashOk ? ' after ' + won : ' once the bus is free again') +
           '. Each ID must have exactly one sender.';
       } else {
         tail = ' Their frames were identical, so the bus could not tell them apart and sees no error, but this is still a configuration error: each ID must have exactly one sender.';

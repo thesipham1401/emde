@@ -244,6 +244,52 @@ test('bus: same-ID clash between error-passive senders -> the dominant frame get
   eq([b.nodes.BCM.tec, b.nodes.DDM.tec], [129, 137]);
   ok(Object.values(b.nodes).every(n => n.state !== 'busoff'), 'nobody may go bus-off');
 });
+test('bus: mixed same-ID clash, active sender dominant -> the passive sender drops out and keeps its frame queued', () => {
+  const b = bodyBus(); b.setCounters('DDM', 130, 0);
+  b.send('BCM', frameOf(0x101, [0x00])); b.send('DDM', frameOf(0x101, [0x80]));
+  const ev = b.step();
+  eq(ofType(ev, 'errorDetected').map(e => [e.kind, e.position, e.clash, e.nodes, e.flag, e.survivors, e.receivers]),
+    [['bit', 21, true, ['DDM'], 'passive', ['BCM'], []]]);
+  eq(ofType(ev, 'frameOk').map(e => [e.node, e.frame.data, e.receivers]), [['BCM', [0], ['IPC']]]);
+  eq([b.nodes.BCM.tec, b.nodes.DDM.tec, b.nodes.DDM.txQueue.length], [0, 138, 1]);
+  eq(ofType(b.step(), 'frameOk').map(e => [e.node, e.frame.data]), [['DDM', [0x80]]]);
+});
+test('bus: mixed same-ID clash, passive sender dominant -> the active flag destroys the frame, both TEC +8', () => {
+  const b = bodyBus(); b.setCounters('DDM', 130, 0);
+  b.send('BCM', frameOf(0x101, [0x80])); b.send('DDM', frameOf(0x101, [0x00]));
+  const ev = b.step(), err = ofType(ev, 'errorDetected');
+  eq(err.map(e => [e.kind, e.position, e.clash, e.nodes, e.flag, e.receivers]), [['bit', 21, true, ['BCM', 'DDM'], 'active', ['IPC']]]);
+  ok(!err[0].survivors, 'an active flag leaves no survivors');
+  eq(ofType(ev, 'frameOk'), []);
+  eq([b.nodes.BCM.tec, b.nodes.DDM.tec, b.nodes.IPC.rec], [8, 138, 1]);
+});
+test('bus: same-ID clash of three error-passive senders -> they drop out one by one, the last frame gets through', () => {
+  const b = CanCore.bus.create(['BCM', 'DDM', 'IPC', 'GW']);
+  ['BCM', 'DDM', 'IPC'].forEach(n => b.setCounters(n, 130, 0));
+  b.send('BCM', frameOf(0x101, [0x80])); b.send('DDM', frameOf(0x101, [0x40])); b.send('IPC', frameOf(0x101, [0x00]));
+  const ev = b.step();
+  eq(ofType(ev, 'errorDetected').map(e => [e.kind, e.position, e.nodes, e.flag, e.survivors, e.receivers]),
+    [['bit', 21, ['BCM'], 'passive', ['DDM', 'IPC'], []], ['bit', 22, ['DDM'], 'passive', ['IPC'], []]]);
+  eq(ofType(ev, 'frameOk').map(e => [e.node, e.frame.data, e.receivers]), [['IPC', [0], ['GW']]]);
+  eq([b.nodes.BCM.tec, b.nodes.DDM.tec, b.nodes.IPC.tec, b.nodes.GW.rec], [138, 138, 129, 0]);
+});
+test('bus: same-ID clash, one passive sender drops out and two identical frames remain -> both are delivered', () => {
+  const b = CanCore.bus.create(['BCM', 'DDM', 'IPC', 'GW']);
+  ['BCM', 'DDM', 'IPC'].forEach(n => b.setCounters(n, 130, 0));
+  b.send('BCM', frameOf(0x101, [0x80])); b.send('DDM', frameOf(0x101, [0x00])); b.send('IPC', frameOf(0x101, [0x00]));
+  const ev = b.step();
+  eq(ofType(ev, 'errorDetected').map(e => [e.nodes, e.flag, e.survivors]), [[['BCM'], 'passive', ['DDM', 'IPC']]]);
+  eq(ofType(ev, 'frameOk').map(e => [e.node, e.frame.data, e.receivers]), [['DDM', [0], ['GW']], ['IPC', [0], ['GW']]]);
+  eq([b.nodes.BCM.tec, b.nodes.DDM.tec, b.nodes.IPC.tec], [138, 129, 129]);
+});
+test('bus: ACK error of an error-passive sender -> its recessive flag is invisible, receivers keep REC, TEC unchanged', () => {
+  const b = bodyBus(); b.setCounters('BCM', 130, 0); b.inject('noAck', 'BCM'); b.send('BCM', frameOf(0x101, [1]));
+  const err = ofType(b.step(), 'errorDetected');
+  eq(err.map(e => [e.kind, e.nodes, e.flag, e.tecUnchanged, e.receivers]), [['ack', ['BCM'], 'passive', true, ['DDM', 'IPC']]]);
+  eq([b.nodes.BCM.tec, b.nodes.DDM.rec, b.nodes.IPC.rec], [130, 0, 0]);
+  const c = bodyBus(); c.inject('noAck', 'BCM'); c.send('BCM', frameOf(0x101, [1])); c.step();
+  eq([c.nodes.BCM.tec, c.nodes.DDM.rec, c.nodes.IPC.rec], [8, 1, 1]);   // an error-active sender's flag still counts for receivers
+});
 test('bus: BCM/DDM same-ID 0x101 clash (Tab 3 preset) runs to idle without bus-off', () => {
   const st = CanCore.dbc.parse(CanCore.dbc.BODYNET_DBC).messages.find(m => m.name === 'BCM_Status');
   const data = Array.from(CanCore.codec.encode(st, {})), other = data.slice(); other[0] ^= 0xFF;
