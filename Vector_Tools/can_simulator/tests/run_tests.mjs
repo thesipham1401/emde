@@ -75,6 +75,38 @@ test('dbc: malformed input throws DbcError with the line number', () => {
   throws(() => CanCore.dbc.parse('BO_ 100 Msg: 1 A\n SG_ Big : 0|16@1+ (1,0) [0|1] "" B\n'), isDbc(2), 'signal outside DLC');
   throws(() => CanCore.dbc.parse('VERSION ""\n'), isDbc(), 'no messages');
 });
+test('dbc: BodyNet CM_ comments are parsed (BU_, BO_, SG_)', () => {
+  const net = bodyNet();
+  eq(net.nodeComments.BCM, 'Body Control Module - central body ECU, owns ignition state and lock commands');
+  eq(Object.keys(net.nodeComments), ['BCM', 'DDM', 'IPC']);
+  eq(msgOf(net, 'DDM_Info').comment, 'Multiplexed info message. InfoMux 0 = software version, 1 = motor diagnostics.');
+  eq(sigOf(msgOf(net, 'IPC_UserSettings'), 'IPC_AutoLockSpeed').comment, 'Doors lock automatically above this speed. 0 = feature disabled.');
+  eq(sigOf(msgOf(net, 'DDM_DoorStatus'), 'DDM_Checksum').comment, 'XOR of bytes 0..6');
+});
+test('dbc: a multi-line CM_ with an escaped quote is parsed', () => {
+  const net = CanCore.dbc.parse('BU_: A\nBO_ 100 Msg: 8 A\n SG_ S : 0|8@1+ (1,0) [0|255] "" A\n' +
+    'CM_ SG_ 100 S "line one says \\"hi\\"\nline two; still going";\nCM_ BU_ A "after";\n');
+  eq(net.messages[0].signals[0].comment, 'line one says "hi"\nline two; still going');
+  eq(net.nodeComments, { A: 'after' });
+});
+test('dbc: unknown-object, network, EV_ and malformed CM_ lines are ignored without throwing', () => {
+  const net = CanCore.dbc.parse('BU_: A\nBO_ 100 Msg: 8 A\n SG_ S : 0|8@1+ (1,0) [0|255] "" A\n' +
+    'CM_ BU_ Nope "x";\nCM_ BO_ 999 "x";\nCM_ SG_ 100 Nope "x";\nCM_ SG_ 999 S "x";\nCM_ "network comment";\nCM_ EV_ Ev "x";\n' +
+    'CM_ BO_ abc "x";\nCM_ BO_ 100 x;\nCM_ BO_ 100 "x" junk;\n');
+  eq(net.nodeComments, {});
+  eq(net.messages[0].comment, null);
+  eq(net.messages[0].signals[0].comment, null);
+  CanCore.dbc.parse('BU_: A\nBO_ 100 Msg: 8 A\nCM_\nCM_ BO_\nCM_ BO_ 100 "\nCM_ SG_ 100\n');
+});
+test('dbc: messages and signals without a comment have comment === null', () => {
+  const net = CanCore.dbc.parse('BU_: A\nBO_ 100 Msg: 8 A\n SG_ S : 0|8@1+ (1,0) [0|255] "" A\n');
+  eq(net.nodeComments, {});
+  eq(net.messages[0].comment, null);
+  eq(net.messages[0].signals[0].comment, null);
+  const bn = bodyNet();
+  eq(msgOf(bn, 'BCM_VehicleInfo').comment, null);
+  eq(sigOf(msgOf(bn, 'BCM_VehicleInfo'), 'BCM_OutsideTemp').comment, null);
+});
 test('dbc: extended IDs are skipped with a warning', () => {
   const net = CanCore.dbc.parse('BU_: A\nBO_ 100 Ok: 1 A\n SG_ S : 0|8@1+ (1,0) [0|255] "" A\nBO_ 2147483905 Ext: 8 A\n SG_ E : 0|8@1+ (1,0) [0|255] "" A\n');
   eq(net.messages.map(m => m.name), ['Ok']);

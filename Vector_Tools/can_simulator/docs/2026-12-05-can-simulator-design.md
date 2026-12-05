@@ -41,8 +41,8 @@ Also: add links from `Vector_Tools/README.md` (folder map) and `week01_can_and_d
 2. `<script id="can-ui">`: DOM, rendering, animation, challenges. Calls only `CanCore`; holds no CAN rules.
 
 ### 3.1 `CanCore.dbc`: DBC parser
-- `parse(text) → { nodes, messages }` where each message is `{ id, name, dlc, sender, cycleMs|null, signals[] }` and each signal is `{ name, startBit, length, byteOrder: 'intel'|'motorola', signed, factor, offset, min, max, unit, receivers[], mux: null|'M'|<int>, values: {raw→label} }`.
-- Reads `BU_`, `BO_`, ` SG_`, `VAL_` and `BA_ "GenMsgCycleTime" BO_`. Ignores everything else.
+- `parse(text) → { nodes, nodeComments, messages, warnings }` where `nodeComments` is `{ node: text }` and each message is `{ id, name, dlc, sender, cycleMs|null, comment: string|null, signals[] }` and each signal is `{ name, startBit, length, byteOrder: 'intel'|'motorola', signed, factor, offset, min, max, unit, receivers[], mux: null|'M'|<int>, values: {raw→label}, comment: string|null }`.
+- Reads `BU_`, `BO_`, ` SG_`, `VAL_`, `BA_ "GenMsgCycleTime" BO_` and the descriptions `CM_ BU_ <node>`, `CM_ BO_ <id>` and `CM_ SG_ <id> <signal>` (text in quotes, may span several lines, `\"` is an escaped quote; the id is decimal and matched to `message.id` like `VAL_`). Network comments (`CM_ "..."`) and `CM_ EV_` are ignored, and so is a comment for an unknown node, message or signal. A malformed `CM_` never throws: comments are optional decoration. Ignores everything else.
 - Messages with `id > 0x7FF` (extended) are skipped and listed in `warnings[]`.
 - Malformed `BO_`/`SG_` lines throw `DbcError` with the line number and text. The UI shows the error and keeps the previous network.
 - `BODYNET_DBC`: built-in text copy of `week01_can_and_dbc/reference/BodyNet_reference.dbc`.
