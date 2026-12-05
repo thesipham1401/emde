@@ -293,6 +293,172 @@ var CanCore = (function () {
     build: buildFrame, crc15: crc15, destuff: destuff, BITRATE: BITRATE,
     STUFFED_FIELDS: STUFFED_FIELDS, FIELD_ORDER: FIELD_ORDER
   };
+  // ================= Bus model =================
+  var ERR_FLAG_BITS = 6, ERR_DELIM_BITS = 8, IFS_BITS = 3, SUSPEND_BITS = 8, RECOVERY_BITS = 128 * 11;
+  var US_PER_BIT = 1e6 / BITRATE;
+  var FAULT_KINDS = ['bit', 'stuff', 'crc', 'form', 'noAck', 'unplug'];
+  var ARB_FIELDS = ['SOF', 'ID', 'RTR'];
+
+  function stateOf(n) {
+    if (n.tec > 255) return 'busoff';
+    return (n.tec >= 128 || n.rec >= 128) ? 'passive' : 'active';
+  }
+  function firstIndex(stream, pred) {
+    for (var i = 0; i < stream.length; i++) if (pred(stream[i])) return i;
+    return -1;
+  }
+  function fieldIs(name) { return function (b) { return b.field === name; }; }
+  // Where on the wire each kind of error is detected (index into the stuffed bit stream).
+  function errorPosition(stream, kind) {
+    var p;
+    switch (kind) {
+      case 'bit': p = firstIndex(stream, fieldIs('DATA')); return p >= 0 ? p : firstIndex(stream, fieldIs('DLC'));
+      case 'stuff': p = firstIndex(stream, function (b) { return b.isStuff; }); return p >= 0 ? p : firstIndex(stream, fieldIs('CRC'));
+      case 'crc': return firstIndex(stream, fieldIs('ACK_DEL')) + 1;   // error flag starts after the ACK delimiter
+      case 'form': return firstIndex(stream, fieldIs('CRC_DEL'));
+      case 'ack': return firstIndex(stream, fieldIs('ACK'));
+    }
+    throw new Error('unknown error kind ' + kind);
+  }
+  function nm(n) { return n.name; }
+
+  function createBus(nodeNames) {
+    var order = nodeNames.slice(), nodes = {}, pending = [];
+    order.forEach(function (name) {
+      nodes[name] = { name: name, tec: 0, rec: 0, state: 'active', connected: true, faulty: false, txQueue: [] };
+    });
+    var bus = { nodes: nodes, time: 0 };
+
+    function node(name) {
+      if (!Object.prototype.hasOwnProperty.call(nodes, name)) throw new Error('unknown node ' + name);
+      return nodes[name];
+    }
+    function live() { return order.map(function (k) { return nodes[k]; }).filter(function (n) { return n.state !== 'busoff'; }); }
+    function snapshotStates() { var s = {}; order.forEach(function (k) { s[k] = nodes[k].state; }); return s; }
+    function stateEvents(before, events, t) {
+      order.forEach(function (k) {
+        var n = nodes[k];
+        n.state = stateOf(n);
+        if (n.state !== before[k]) events.push({ type: 'stateChange', t: t, node: k, from: before[k], to: n.state });
+      });
+    }
+
+    function arbitrate(contenders) {
+      var streams = {}, active = contenders.slice(), lost = [], trace = [];
+      contenders.forEach(function (n) { streams[n.name] = buildFrame(n.txQueue[0], { ack: false }).bits; });
+      for (var k = 0; ; k++) {
+        var lead = streams[active[0].name][k];
+        if (!lead || ARB_FIELDS.indexOf(lead.field) < 0) break;
+        var busBit = 1, tx = {};
+        active.forEach(function (n) { var b = streams[n.name][k].value; tx[n.name] = b; busBit = busBit & b; });
+        trace.push({ bit: k, field: lead.field, isStuff: lead.isStuff, bus: busBit, tx: tx });
+        active = active.filter(function (n) {
+          if (tx[n.name] === 1 && busBit === 0) { lost.push({ node: n.name, bitIndex: k }); return false; }
+          return true;
+        });
+      }
+      return { winners: active, lost: lost, trace: trace };
+    }
+
+    // One transmission attempt by the arbitration winner(s). Returns the bit times it used.
+    function transmit(winners, receivers, events, t0) {
+      var tx = winners[0], frame = tx.txQueue[0];
+      var stream = buildFrame(frame, { ack: false }).bits;
+      var kind = null, position = -1, clash = false;
+      if (winners.length > 1) {                       // same ID from several ECUs
+        var streams = winners.map(function (w) { return buildFrame(w.txQueue[0], { ack: false }).bits; });
+        var len = Math.min.apply(null, streams.map(function (s) { return s.length; }));
+        for (var k = 0; k < len && kind === null; k++) {
+          var v0 = streams[0][k].value;
+          if (streams.some(function (s) { return s[k].value !== v0; })) { kind = 'bit'; position = k; clash = true; }
+        }
+      }
+      if (kind === null && winners.some(function (w) { return w.faulty; })) kind = 'bit';
+      if (kind === null) {
+        var pi = pending.findIndex(function (p) { return !p.target || winners.some(function (w) { return w.name === p.target; }); });
+        if (pi >= 0) { kind = pending[pi].kind; pending.splice(pi, 1); }
+      }
+      if (kind === null && !receivers.length) kind = 'ack';
+
+      if (kind === null) {
+        winners.forEach(function (w) { w.tec = Math.max(0, w.tec - 1); });
+        receivers.forEach(function (r) { r.rec = r.rec > 127 ? 119 : Math.max(0, r.rec - 1); });
+        winners.forEach(function (w) {
+          events.push({ type: 'frameOk', t: t0, node: w.name, frame: w.txQueue.shift(), receivers: receivers.map(nm), bits: stream.length });
+        });
+        return stream.length;
+      }
+
+      if (position < 0) position = errorPosition(stream, kind);
+      var flag = tx.state === 'passive' ? 'passive' : 'active';
+      var tecUnchanged = kind === 'ack' && tx.state === 'passive';
+      winners.forEach(function (w) { if (!(kind === 'ack' && w.state === 'passive')) w.tec += 8; });
+      receivers.forEach(function (r) { r.rec += 1; });
+      events.push({
+        type: 'errorDetected', t: t0, kind: kind, nodes: winners.map(nm), frame: frame, position: position,
+        field: stream[position].field, detectedBy: (kind === 'bit' || kind === 'ack') ? 'transmitter' : 'receivers',
+        flag: flag, receivers: receivers.map(nm), clash: clash, tecUnchanged: tecUnchanged
+      });
+      return position + 1 + ERR_FLAG_BITS + ERR_DELIM_BITS + IFS_BITS + (flag === 'passive' ? SUSPEND_BITS : 0);
+    }
+
+    bus.send = function (name, f) {
+      var n = node(name), data = checkFrame(f);
+      n.txQueue.push({ id: f.id, dlc: f.dlc, data: data, name: f.name || null });
+    };
+    bus.inject = function (kind, target) {
+      if (FAULT_KINDS.indexOf(kind) < 0) throw new Error('unknown fault ' + kind);
+      if (kind === 'unplug') { node(target).connected = false; return; }
+      if (target) node(target);
+      pending.push({ kind: kind === 'noAck' ? 'ack' : kind, target: target || null });
+    };
+    bus.replug = function (name) { node(name).connected = true; };
+    bus.faultyNode = function (name, on) { node(name).faulty = !!on; };
+    bus.setCounters = function (name, tec, rec) { var n = node(name); n.tec = tec; n.rec = rec; n.state = stateOf(n); };
+    bus.advanceTo = function (us) { if (us > bus.time) bus.time = us; };
+    bus.step = function () {
+      var events = [], t0 = bus.time, before = snapshotStates(), maxBits = 0;
+      var connected = live().filter(function (n) { return n.connected && n.txQueue.length; });
+      var isolated = live().filter(function (n) { return !n.connected && n.txQueue.length; });
+      if (!connected.length && !isolated.length) return events;
+      if (connected.length) {
+        var arb = arbitrate(connected);
+        if (connected.length > 1) {
+          events.push({
+            type: 'arbitration', t: t0, winners: arb.winners.map(nm), lost: arb.lost, trace: arb.trace,
+            contenders: connected.map(function (n) { return { node: n.name, id: n.txQueue[0].id }; })
+          });
+          arb.lost.forEach(function (l) {
+            events.push({ type: 'arbLost', t: t0, node: l.node, id: nodes[l.node].txQueue[0].id, bitIndex: l.bitIndex, winner: arb.winners[0].name });
+          });
+        }
+        var receivers = live().filter(function (n) { return n.connected && arb.winners.indexOf(n) < 0; });
+        maxBits = transmit(arb.winners, receivers, events, t0);
+      }
+      isolated.forEach(function (n) { maxBits = Math.max(maxBits, transmit([n], [], events, t0)); });
+      bus.time = t0 + maxBits * US_PER_BIT;
+      stateEvents(before, events, bus.time);
+      return events;
+    };
+    bus.runUntilIdle = function (maxSteps) {
+      var all = [], limit = maxSteps || 1000;
+      for (var i = 0; i < limit; i++) {
+        var ev = bus.step();
+        if (!ev.length) break;
+        all = all.concat(ev);
+      }
+      return all;
+    };
+    bus.recover = function (name) {
+      var n = node(name);
+      if (n.state !== 'busoff') return [];
+      bus.time += RECOVERY_BITS * US_PER_BIT;
+      n.tec = 0; n.rec = 0; n.state = 'active';
+      return [{ type: 'stateChange', t: bus.time, node: name, from: 'busoff', to: 'active', recovered: true }];
+    };
+    return bus;
+  }
+  api.bus = { create: createBus, stateOf: stateOf, US_PER_BIT: US_PER_BIT, RECOVERY_BITS: RECOVERY_BITS };
   /*@@CORE@@*/
   return api;
 })();

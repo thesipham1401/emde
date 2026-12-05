@@ -191,6 +191,95 @@ test('frame: invalid frames throw RangeError', () => {
   }
 });
 
+// ---------- Bus model ----------
+const frameOf = (id, data = [0]) => ({ id, dlc: data.length, data });
+const bodyBus = () => CanCore.bus.create(['BCM', 'DDM', 'IPC']);
+const ofType = (evs, t) => evs.filter(e => e.type === t);
+test('bus: a lone frame succeeds, receivers listed, time advances by its bits', () => {
+  const b = bodyBus(); b.send('BCM', frameOf(0x101, [1, 2]));
+  const ev = b.step(), okEv = ofType(ev, 'frameOk');
+  eq(okEv.map(e => [e.node, e.receivers]), [['BCM', ['DDM', 'IPC']]]);
+  eq(b.time, CanCore.frame.build(frameOf(0x101, [1, 2])).stats.totalBits * 2);
+  eq(b.step(), []);
+});
+test('bus: lowest ID wins; loser lost at bit 6 (ID5) and goes next', () => {
+  const b = bodyBus(); b.send('DDM', frameOf(0x120)); b.send('BCM', frameOf(0x101));
+  const ev = b.step();
+  eq(ofType(ev, 'arbLost').map(e => [e.node, e.bitIndex, e.winner]), [['DDM', 6, 'BCM']]);
+  eq(ofType(ev, 'frameOk').map(e => e.node), ['BCM']);
+  const arb = ofType(ev, 'arbitration')[0];
+  eq(arb.trace.length, 14);              // SOF + 11 ID + RTR + 1 stuff bit (after five 0s)
+  eq(arb.trace[9].isStuff, true);
+  eq(arb.trace[6].tx, { BCM: 0, DDM: 1 });
+  eq(ofType(b.step(), 'frameOk').map(e => e.node), ['DDM']);
+  eq([b.nodes.BCM.tec, b.nodes.DDM.tec, b.nodes.IPC.rec], [0, 0, 0]);
+});
+test('bus: three-way race is served in ID order', () => {
+  const b = bodyBus(); b.send('BCM', frameOf(0x200)); b.send('DDM', frameOf(0x120)); b.send('IPC', frameOf(0x300));
+  eq(ofType(b.runUntilIdle(), 'frameOk').map(e => e.frame.id), [0x120, 0x200, 0x300]);
+});
+test('bus: same ID from two ECUs -> bit error, both TEC +8, receiver REC +1', () => {
+  const b = bodyBus(); b.send('BCM', frameOf(0x101, [1])); b.send('DDM', frameOf(0x101, [2]));
+  const ev = b.step(), err = ofType(ev, 'errorDetected');
+  eq(err.map(e => [e.kind, e.clash, e.nodes]), [['bit', true, ['BCM', 'DDM']]]);
+  eq(ofType(ev, 'arbLost'), []);
+  eq([b.nodes.BCM.tec, b.nodes.DDM.tec, b.nodes.IPC.rec], [8, 8, 1]);
+});
+test('bus: faulty sender -> error-passive after 16 attempts, bus-off after 32', () => {
+  const b = bodyBus(); b.faultyNode('BCM', true); b.send('BCM', frameOf(0x101));
+  const changes = [];
+  for (let i = 1; i <= 40; i++) {
+    ofType(b.step(), 'stateChange').filter(e => e.node === 'BCM').forEach(e => changes.push([i, e.from, e.to]));
+  }
+  eq(changes, [[16, 'active', 'passive'], [32, 'passive', 'busoff']]);
+  eq([b.nodes.BCM.tec, b.nodes.DDM.rec, b.nodes.IPC.rec, b.nodes.DDM.state], [256, 32, 32, 'active']);
+});
+test('bus: recovery from bus-off takes 128 x 11 bits and resets counters', () => {
+  const b = bodyBus(); b.faultyNode('BCM', true); b.send('BCM', frameOf(0x101)); b.runUntilIdle();
+  const t = b.time, ev = b.recover('BCM');
+  eq(ev.map(e => [e.node, e.from, e.to]), [['BCM', 'busoff', 'active']]);
+  eq([b.nodes.BCM.tec, b.nodes.BCM.rec, b.nodes.BCM.state, b.time - t], [0, 0, 'active', 128 * 11 * 2]);
+  eq(b.recover('DDM'), []);
+});
+test('bus: unplugged ECU climbs to TEC 128 and stays error-passive (ACK rule)', () => {
+  const b = bodyBus(); b.inject('unplug', 'DDM'); b.send('DDM', frameOf(0x120));
+  for (let i = 0; i < 40; i++) ofType(b.step(), 'errorDetected').forEach(e => eq(e.kind, 'ack'));
+  eq([b.nodes.DDM.tec, b.nodes.DDM.state, b.nodes.BCM.rec, b.nodes.IPC.rec], [128, 'passive', 0, 0]);
+  b.replug('DDM');
+  eq(ofType(b.step(), 'frameOk').map(e => e.node), ['DDM']);
+  eq([b.nodes.DDM.tec, b.nodes.DDM.state], [127, 'active']);
+});
+test('bus: injected CRC error -> receivers detect it; TEC 8 / REC 1, retry lowers them', () => {
+  const b = bodyBus(); b.inject('crc'); b.send('BCM', frameOf(0x101));
+  const e = ofType(b.step(), 'errorDetected')[0];
+  eq([e.kind, e.detectedBy, e.field, e.flag], ['crc', 'receivers', 'EOF', 'active']);
+  eq([b.nodes.BCM.tec, b.nodes.DDM.rec, b.nodes.IPC.rec], [8, 1, 1]);
+  eq(ofType(b.step(), 'frameOk').length, 1);
+  eq([b.nodes.BCM.tec, b.nodes.DDM.rec], [7, 0]);
+});
+test('bus: each injected fault kind is reported at its field', () => {
+  const where = { bit: 'DATA', form: 'CRC_DEL', noAck: 'ACK', stuff: null };
+  for (const kind of Object.keys(where)) {
+    const b = bodyBus(); b.inject(kind, 'BCM'); b.send('BCM', frameOf(0x101, [0]));
+    const e = ofType(b.step(), 'errorDetected')[0];
+    eq(e.kind, kind === 'noAck' ? 'ack' : kind);
+    if (where[kind]) eq(e.field, where[kind], kind); else ok(e.position >= 0, kind);
+  }
+});
+test('bus: REC above 127 drops to 119 after a good reception', () => {
+  const b = bodyBus(); b.setCounters('DDM', 0, 130); eq(b.nodes.DDM.state, 'passive');
+  b.send('BCM', frameOf(0x101));
+  const ev = b.step();
+  eq(b.nodes.DDM.rec, 119);
+  eq(ofType(ev, 'stateChange').map(e => [e.node, e.to]), [['DDM', 'active']]);
+});
+test('bus: inputs are validated', () => {
+  const b = bodyBus();
+  throws(() => b.send('XYZ', frameOf(1)), null, 'unknown node');
+  throws(() => b.send('BCM', { id: 0x800, dlc: 0, data: [] }), e => e.name === 'RangeError', 'bad id');
+  throws(() => b.inject('laser', 'BCM'), null, 'unknown fault');
+});
+
 /*@@TESTS@@*/
 
 let pass = 0, fail = 0;
