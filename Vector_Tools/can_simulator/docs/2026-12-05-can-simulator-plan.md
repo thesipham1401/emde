@@ -1570,7 +1570,7 @@ canvas { width: 100%; height: 180px; background: var(--bg); border-radius: 6px; 
   function explainEvent(ev) {
     switch (ev.type) {
       case 'frameOk': return ev.node + ' sent ' + frameName(ev.frame) + ' (' + idStr(ev.frame.id) + ') successfully: ' +
-        ev.receivers.join(' and ') + ' checked it and pulled the ACK slot to 0. Each good frame lowers the TEC of the sender by 1 (never below 0).';
+        ev.receivers.join(' and ') + ' checked it and pulled the ACK slot to 0. A good frame lowers the sender\'s TEC by 1 and each receiver\'s REC by 1 (never below 0; a receiver above 127 drops straight to 119).';
       case 'arbLost': return ev.node + ' lost arbitration to ' + ev.winner + ' at bit ' + ev.bitIndex +
         ': it sent 1 (recessive) but read 0 (dominant), so it stopped sending and will retry when the bus is free.';
       case 'errorDetected': return explainError(ev) + ' The frame is destroyed for everyone and ' + ev.nodes.join(' and ') + ' will retry. ' +
@@ -2502,6 +2502,21 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
       toggleUnplug(second); drain();
       check(second + ' delivers its frame after being plugged back in', S.bus.nodes[second].tec === 127);
       check('TEC/REC history is recorded for the chart', S.history.length > 10);
+      // fix round 1: node controls survive bus events (same elements, state updated in place)
+      resetBus(); showTab('errors');
+      var fBtn = $('e-nodes').querySelector('.row:nth-child(1) button'), rBtn = $('e-nodes').querySelector('[data-recover="' + first + '"]');
+      check('Recover is disabled for an active ECU', rBtn.disabled === true);
+      toggleFaulty(first);
+      check('faulty button shows on', fBtn.classList.contains('on') && /on$/.test(fBtn.textContent));
+      drain();
+      check('faulty and Recover buttons are the same DOM elements after many bus events', document.contains(fBtn) && document.contains(rBtn) && $('e-nodes').querySelector('[data-recover="' + first + '"]') === rBtn);
+      check('Recover became enabled in place when the ECU went bus-off', rBtn.disabled === false);
+      var hits = 0; rBtn.addEventListener('click', function () { hits++; });
+      click(rBtn);
+      check('listener on the surviving Recover button still fires', hits === 1);
+      toggleFaulty(first); resetBus();
+      check('controls persist across a bus reset with updated state', document.contains(fBtn) && !fBtn.classList.contains('on') && rBtn.disabled === true);
+      check('Tab 4 intro states the 119 rule', /119/.test(document.querySelector('#tab-errors p.muted').textContent));
 ```
 
 - [ ] **Step 2: Run to verify it fails**
@@ -2515,7 +2530,8 @@ Expected: `FAIL exception: ReferenceError: toggleFaulty is not defined`, then `U
     <h2>4 · Errors, error frames and bus-off</h2>
     <p class="muted">Every ECU checks every frame. If one finds an error it sends an <b>error frame</b> that destroys the frame
       for everyone, and the sender retries automatically. Two counters track who causes trouble: <b>TEC</b> (transmit error
-      counter, +8 per error as sender) and <b>REC</b> (receive error counter, +1 as receiver). Every good frame lowers them by 1.
+      counter) and <b>REC</b> (receive error counter). Error as transmitter: TEC +8. Error as receiver: REC +1.
+      Good transmission: TEC −1. Good reception: REC −1, but a receiver above 127 drops straight to 119 (neither goes below 0).
       TEC or REC ≥ 128 → <b>error-passive</b>; TEC &gt; 255 → <b>bus-off</b>: the ECU leaves the bus.</p>
     <div class="row"><label>Sender <select id="e-node"></select></label><label>Message <select id="e-msg"></select></label>
       <button id="e-send">Send once</button></div>
@@ -2534,29 +2550,46 @@ Expected: `FAIL exception: ReferenceError: toggleFaulty is not defined`, then `U
 ```js id=T9-code insert=can_simulator.html@UI
   // ================= Tab 4: errors and bus-off =================
   function firstMsgOf(node) { return S.net.messages.find(function (m) { return m.sender === node; }) || S.net.messages[0]; }
-  function renderErrNodes() {
+  var E = { names: [], rows: {} };
+  function buildErrNodes() {
     var box = $('e-nodes'); box.innerHTML = '';
-    S.net.nodes.forEach(function (name) {
-      var n = S.bus.nodes[name];
-      var rec = { text: 'Recover', 'data-recover': name, title: 'Bring a bus-off ECU back (takes 128 × 11 recessive bits)',
-        onclick: function () { processEvents(S.bus.recover(name)); } };
-      if (n.state !== 'busoff') rec.disabled = 'disabled';
-      box.appendChild(h('div', { class: 'row' }, [
-        h('b', { text: name, style: 'min-width:48px' }),
-        h('span', { class: 'mono', style: 'min-width:300px', text: 'TEC ' + String(n.tec).padStart(3) + '   REC ' + String(n.rec).padStart(3) + '   ' + STATE_TEXT[n.state] }),
-        h('button', { class: n.faulty ? 'on' : '', text: 'Faulty ECU: ' + (n.faulty ? 'on' : 'off'),
-          title: 'Corrupt every frame this ECU sends (like a broken transceiver)', onclick: function () { toggleFaulty(name); } }),
-        h('button', { class: n.connected ? '' : 'on', text: n.connected ? 'Unplug' : 'Plug back in', onclick: function () { toggleUnplug(name); } }),
-        h('button', rec)
-      ]));
+    E.names = S.net.nodes.slice(); E.rows = {};
+    E.names.forEach(function (name) {
+      var r = E.rows[name] = {
+        info: h('span', { class: 'mono', style: 'min-width:300px' }),
+        faulty: h('button', { title: 'Corrupt every frame this ECU sends (like a broken transceiver)', onclick: function () { toggleFaulty(name); } }),
+        unplug: h('button', { onclick: function () { toggleUnplug(name); } }),
+        rec: h('button', { text: 'Recover', 'data-recover': name, title: 'Bring a bus-off ECU back (takes 128 × 11 recessive bits)',
+          onclick: function () { processEvents(S.bus.recover(name)); } })
+      };
+      box.appendChild(h('div', { class: 'row' }, [h('b', { text: name, style: 'min-width:48px' }), r.info, r.faulty, r.unplug, r.rec]));
+    });
+  }
+  // Updates the existing controls in place (no rebuild), so presses and keyboard focus survive every bus event.
+  function renderErrNodes() {
+    if (E.names.join('|') !== S.net.nodes.join('|')) buildErrNodes();
+    E.names.forEach(function (name) {
+      var n = S.bus.nodes[name], r = E.rows[name];
+      var info = 'TEC ' + String(n.tec).padStart(3) + '   REC ' + String(n.rec).padStart(3) + '   ' + STATE_TEXT[n.state];
+      if (r.info.textContent !== info) r.info.textContent = info;
+      var ft = 'Faulty ECU: ' + (n.faulty ? 'on' : 'off');
+      if (r.faulty.textContent !== ft) r.faulty.textContent = ft;
+      r.faulty.classList.toggle('on', !!n.faulty);
+      var ut = n.connected ? 'Unplug' : 'Plug back in';
+      if (r.unplug.textContent !== ut) r.unplug.textContent = ut;
+      r.unplug.classList.toggle('on', !n.connected);
+      r.rec.disabled = n.state !== 'busoff';
     });
   }
   function toggleFaulty(name) {
     var n = S.bus.nodes[name], on = !n.faulty;
     S.bus.faultyNode(name, on);
     if (on && !n.txQueue.length) sendMsg(firstMsgOf(name), name);
-    setExplain(on ? name + ' is now faulty: every frame it sends is corrupted and it keeps retrying. Watch its TEC climb by 8 per attempt: 128 → error-passive, above 255 → bus-off.'
-      : name + ' is repaired: its frames get through again and every good frame lowers its TEC by 1.');
+    var off = n.state === 'busoff';
+    setExplain(on ? (off ? name + ' is now faulty, but it is bus-off and cannot send until you press Recover.'
+        : name + ' is now faulty: every frame it sends is corrupted and it keeps retrying. Watch its TEC climb by 8 per attempt: 128 → error-passive, above 255 → bus-off.')
+      : (off ? name + ' is repaired, but it is still bus-off and stays silent until you press Recover.'
+        : name + ' is repaired: its frames get through again and every good frame lowers its TEC by 1.'));
     renderBusView(); renderErrNodes();
   }
   function toggleUnplug(name) {
@@ -2564,10 +2597,12 @@ Expected: `FAIL exception: ReferenceError: toggleFaulty is not defined`, then `U
     if (n.connected) {
       S.bus.inject('unplug', name);
       if (!n.txQueue.length) sendMsg(firstMsgOf(name), name);
-      setExplain(name + ' is unplugged: it keeps sending, but nobody can acknowledge its frames, so it only sees ACK errors. Watch where its TEC stops.');
+      setExplain(n.state === 'busoff' ? name + ' is unplugged and bus-off: it cannot send until you press Recover. After that nobody can acknowledge its frames.'
+        : name + ' is unplugged: it keeps sending, but nobody can acknowledge its frames, so it only sees ACK errors. Watch where its TEC stops.');
     } else {
       S.bus.replug(name);
-      setExplain(name + ' is plugged back in: its waiting frame is acknowledged now.');
+      setExplain(n.state === 'busoff' ? name + ' is plugged back in, but it is still bus-off: press Recover before it can send.'
+        : name + ' is plugged back in: its waiting frame is acknowledged now.');
     }
     renderBusView(); renderErrNodes();
   }
@@ -2607,7 +2642,10 @@ Expected: `FAIL exception: ReferenceError: toggleFaulty is not defined`, then `U
       if (S.bus.nodes[node].state === 'busoff') { setExplain(node + ' is bus-off and cannot send: press Recover first.', true); return; }
       S.bus.inject(b.dataset.fault, node);
       sendMsg(msgByName($('e-msg').value), node);
-      setExplain('The next frame from ' + node + ' will suffer a ' + b.textContent.toLowerCase() + '. Watch the Trace: an error frame first, then the automatic retry.');
+      var kindName = { bit: 'a bit error', stuff: 'a stuff error', crc: 'a CRC error', form: 'a form error', noAck: 'a missing ACK' }[b.dataset.fault];
+      setExplain(S.bus.nodes[node].connected
+        ? 'The next frame from ' + node + ' will suffer ' + kindName + '. Watch the Trace: an error frame first, then the automatic retry.'
+        : node + ' is unplugged, so its frames get an ACK error whatever you inject (nobody can acknowledge them). The injected fault (' + kindName.replace(/^an? /, '') + ') stays queued until ' + node + ' is plugged back in.');
     });
   });
   hooks.network.push(function () {
@@ -2631,7 +2669,7 @@ Expected: `FAIL exception: ReferenceError: toggleFaulty is not defined`, then `U
       answer: function () { return faultyRun().passiveAt; } },
     { id: 'e2', kind: 'number', q: '…and after how many failed attempts is it bus-off?',
       answer: function () { return faultyRun().busoffAt; } },
-    { id: 'e3', kind: 'number', q: 'A receiver has REC = 130 and then receives one good frame. What is its REC now?',
+    { id: 'e3', kind: 'number', q: 'A receiver has REC = 130 and then receives one good frame. What is its REC now? (hint: re-read the good-reception rule in the intro)',
       answer: function () {
         var b = C.bus.create(['A', 'B']); b.setCounters('B', 0, 130);
         b.send('A', { id: 0x100, dlc: 0, data: [] }); b.step();
@@ -2643,7 +2681,7 @@ Expected: `FAIL exception: ReferenceError: toggleFaulty is not defined`, then `U
         for (var i = 0; i < 60; i++) b.step();
         return b.nodes.A.tec;
       } },
-    { id: 'e5', kind: 'text', q: 'Which error do receivers detect when the 15-bit checksum at the end of the frame does not match? (one word)',
+    { id: 'e5', kind: 'text', q: 'Which error do receivers detect when the 15-bit checksum near the end of the frame, just before the ACK slot, does not match? (one word)',
       answer: function () { return ['CRC']; } }
   ]);
 ```
@@ -2651,7 +2689,7 @@ Expected: `FAIL exception: ReferenceError: toggleFaulty is not defined`, then `U
 - [ ] **Step 5: Run to verify it passes**
 
 Run: `node tests/ui_smoke.mjs && node tests/run_tests.mjs`
-Expected: all `ok`, including 9 Tab 4 checks and challenges e1–e5. Then `UI self-test: pass` and `34 passed, 0 failed`.
+Expected: all `ok`, including 16 Tab 4 checks and challenges e1–e5. Then `UI self-test: pass` and `34 passed, 0 failed`.
 
 - [ ] **Step 6: Commit**
 
