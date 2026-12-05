@@ -126,6 +126,21 @@ canvas { width: 100%; height: 180px; background: var(--bg); border-radius: 6px; 
 <!--@@TAB-FRAME@@-->
   </section>
   <section class="panel hidden" id="tab-signals">
+    <h2>2 · Signals: from physical values to bytes</h2>
+    <p class="muted">The DBC tells every ECU where each signal sits in the data bytes and how to scale it:
+      <b>raw = (physical − offset) / factor</b>. Intel signals grow upward from their start bit; Motorola signals start at
+      their most significant bit and continue into the next byte. Change a value and watch the bytes, or type bytes and watch the values.</p>
+    <div class="row">
+      <label>Message <select id="s-msg"></select></label>
+      <span id="s-muxwrap" class="row hidden"><label>Multiplexer page <select id="s-mux"></select></label></span>
+      <button id="s-send" class="primary">Send this frame</button>
+    </div>
+    <div id="s-sigs"></div>
+    <h3>Data bytes <span class="muted">(edit the hex; bits no signal uses become 0)</span></h3>
+    <div class="row" id="s-hex"></div>
+    <h3>Bit layout <span class="muted">(one row per byte, bit 7 on the left; each color is one signal; hover a cell)</span></h3>
+    <table class="grid" id="s-grid"></table>
+    <div class="chals" data-tab="signals"></div>
 <!--@@TAB-SIGNALS@@-->
   </section>
   <section class="panel hidden" id="tab-arb">
@@ -987,6 +1002,25 @@ var CanCore = (function () {
       check('valid custom frame is accepted', !$('f-id').classList.contains('bad-input') && F.built.id === 0x123);
       drain();
       check('legend lists all 13 fields', $('f-legend').children.length === 13);
+      // --- Tab 2: signals ---
+      showTab('signals');
+      change($('s-msg'), 'DDM_DoorStatus');
+      change($('s-sigs').querySelector('input[type=number]'), '50');          // DDM_WindowPosition
+      check('WindowPosition = 50 puts 32 in byte 1', $('s-hex').querySelectorAll('input')[1].value === '32');
+      check('formula is shown', /raw = \(50 /.test($('s-sigs').textContent));
+      change($('s-hex').querySelectorAll('input')[1], '64');
+      check('editing hex decodes WindowPosition = 100', Math.abs(S.values.DDM_DoorStatus.DDM_WindowPosition - 100) < 1e-9);
+      check('bit grid has a header + 8 byte rows', $('s-grid').rows.length === 9);
+      change($('s-msg'), 'DDM_Info');
+      check('mux page selector shown for DDM_Info', !$('s-muxwrap').classList.contains('hidden'));
+      change($('s-mux'), '1');
+      check('page 1 shows DDM_MotorCurrent only', /DDM_MotorCurrent/.test($('s-sigs').textContent) && !/DDM_SwVersionMajor/.test($('s-sigs').textContent));
+      change($('s-msg'), 'BCM_VehicleInfo');
+      change($('s-sigs').querySelector('input[type=number]'), '123.45');      // BCM_VehicleSpeed
+      var vh = $('s-hex').querySelectorAll('input');
+      check('Motorola VehicleSpeed 123.45 -> 30 39', vh[0].value === '30' && vh[1].value === '39');
+      click($('s-send')); drain();
+      check('Send this frame reaches the trace', /BCM_VehicleInfo/.test($('traceBody').textContent));
       /*@@SELFTEST@@*/
       resetBus();
       Object.keys(CHALLENGES).forEach(function (tab) {
@@ -1140,6 +1174,133 @@ var CanCore = (function () {
       answer: function () { return ['DLC']; } },
     { id: 'f5', kind: 'text', q: 'The sender transmits 1 in the ACK slot. What level does the bus show there if at least one receiver got the frame correctly? (0 or 1)',
       answer: function () { return ['0']; } }
+  ]);
+  // ================= Tab 2: signals =================
+  function curSigMsg() { return msgByName($('s-msg').value); }
+  function sigColor(m, s) { return COLORS[m.signals.indexOf(s) % COLORS.length]; }
+  function renderSignals() {
+    var m = curSigMsg(); if (!m) return;
+    var ms = C.codec.muxSignal(m);
+    $('s-muxwrap').classList.toggle('hidden', !ms);
+    if (ms) {
+      var sel = $('s-mux'); sel.innerHTML = '';
+      C.codec.muxPages(m).forEach(function (p) { sel.appendChild(h('option', { value: String(p), text: ms.name + ' = ' + p })); });
+      sel.value = String(S.muxSel[m.name]);
+    }
+    var box = $('s-sigs'); box.innerHTML = '';
+    C.codec.activeSignals(m, S.muxSel[m.name]).forEach(function (s) {
+      if (s.mux === 'M') return;                                     // set by the page selector
+      var val = S.values[m.name][s.name], ctrl;
+      if (Object.keys(s.values).length === Math.pow(2, s.length)) {  // complete value table -> dropdown
+        ctrl = h('select');
+        Object.keys(s.values).forEach(function (r) { ctrl.appendChild(h('option', { value: r, text: r + ' = ' + s.values[r] })); });
+        ctrl.value = String(C.codec.physToRaw(s, val));
+        ctrl.addEventListener('change', function () { S.values[m.name][s.name] = C.codec.rawToPhys(s, Number(ctrl.value)); updateBytes(); });
+      } else {
+        ctrl = h('input', { type: 'number', step: String(s.factor), min: String(s.min), max: String(s.max), value: fmt(val) });
+        ctrl.addEventListener('input', function () {
+          var v = parseFloat(ctrl.value);
+          if (isFinite(v)) { S.values[m.name][s.name] = v; updateBytes(); }
+        });
+      }
+      box.appendChild(h('div', { class: 'sigrow' }, [
+        h('span', { class: 'swatch', style: 'background:' + sigColor(m, s) }),
+        h('span', {}, [h('b', { text: s.name }), h('span', { class: 'muted', text: '  ' + (s.unit ? '[' + s.unit + '] ' : '') +
+          s.byteOrder + (s.signed ? ', signed' : '') + ', start bit ' + s.startBit + ', ' + s.length + ' bit' + (s.length > 1 ? 's' : '') })]),
+        ctrl,
+        h('span', { class: 'mono muted', 'data-fx': s.name })
+      ]));
+    });
+    updateBytes();
+  }
+  function updateBytes() {
+    var m = curSigMsg(), bytes = C.codec.encode(m, S.values[m.name], S.muxSel[m.name]);
+    document.querySelectorAll('#s-sigs [data-fx]').forEach(function (sp) {
+      var s = m.signals.find(function (x) { return x.name === sp.dataset.fx; });
+      var phys = S.values[m.name][s.name], raw = C.codec.physToRaw(s, phys);
+      var clamped = Math.abs(C.codec.rawToPhys(s, raw) - phys) > Math.abs(s.factor) / 2 + 1e-9;
+      var off = s.offset < 0 ? '(' + fmt(s.offset) + ')' : fmt(s.offset);
+      sp.textContent = 'raw = (' + fmt(phys) + ' − ' + off + ') / ' + fmt(s.factor) + ' = ' + raw +
+        ' = 0x' + hex(raw < 0 ? raw + Math.pow(2, s.length) : raw) + (s.values[raw] !== undefined ? ' "' + s.values[raw] + '"' : '') +
+        (clamped ? '   ⚠ outside the signal range, clamped' : '');
+    });
+    var hx = $('s-hex'); hx.innerHTML = '';
+    Array.from(bytes).forEach(function (b, i) {
+      var inp = h('input', { class: 'hex', value: hex(b), title: 'byte ' + i, maxlength: '2' });
+      inp.addEventListener('change', onHexEdit);
+      hx.appendChild(h('span', { class: 'muted', text: 'B' + i }));
+      hx.appendChild(inp);
+    });
+    renderGrid(m, bytes);
+  }
+  function onHexEdit() {
+    var m = curSigMsg(), bytes = [], ok = true;
+    $('s-hex').querySelectorAll('input').forEach(function (inp) {
+      var bad = !/^[0-9a-f]{1,2}$/i.test(inp.value.trim());
+      inp.classList.toggle('bad-input', bad);
+      if (bad) ok = false;
+      bytes.push(bad ? 0 : parseInt(inp.value.trim(), 16));
+    });
+    if (!ok) { setExplain('Each byte must be 1–2 hex digits (00–FF).', true); return; }
+    var dec = C.codec.decode(m, bytes), ms = C.codec.muxSignal(m);
+    Object.keys(dec).forEach(function (k) { S.values[m.name][k] = dec[k].phys; });
+    if (ms) S.muxSel[m.name] = dec[ms.name].raw;
+    renderSignals();
+    setExplain('Decoded the bytes you typed: ' + Object.keys(dec).map(function (k) {
+      return k + ' = ' + fmt(dec[k].phys) + (dec[k].label ? ' "' + dec[k].label + '"' : '');
+    }).join(', ') + '.');
+  }
+  function renderGrid(m, bytes) {
+    var owner = {};
+    C.codec.activeSignals(m, S.muxSel[m.name]).forEach(function (s) {
+      C.codec.bitPositions(s).forEach(function (p, i) { owner[p.byte * 8 + p.bit] = { s: s, i: i }; });
+    });
+    var t = $('s-grid'); t.innerHTML = '';
+    var head = h('tr', {}, [h('th', { text: '' })]);
+    for (var b = 7; b >= 0; b--) head.appendChild(h('th', { text: 'bit ' + b }));
+    t.appendChild(head);
+    for (var by = 0; by < m.dlc; by++) {
+      var tr = h('tr', {}, [h('th', { text: 'byte ' + by + ' = 0x' + hex(bytes[by]) })]);
+      for (var bit = 7; bit >= 0; bit--) {
+        var o = owner[by * 8 + bit];
+        var td = h('td', { text: String((bytes[by] >> bit) & 1), title: 'DBC bit ' + (by * 8 + bit) + (o ? ': ' + o.s.name + ' bit ' + o.i +
+          (o.i === 0 ? ' (LSB)' : o.i === o.s.length - 1 ? ' (MSB)' : '') : ': unused') });
+        if (o) { td.style.background = sigColor(m, o.s); td.style.color = '#fff'; }
+        tr.appendChild(td);
+      }
+      t.appendChild(tr);
+    }
+  }
+  $('s-msg').addEventListener('change', renderSignals);
+  $('s-mux').addEventListener('change', function () {
+    var m = curSigMsg(), p = Number(this.value);
+    S.muxSel[m.name] = p; S.values[m.name][C.codec.muxSignal(m).name] = p;
+    renderSignals();
+  });
+  $('s-send').addEventListener('click', function () {
+    var m = curSigMsg(); sendMsg(m);
+    setExplain(m.sender + ' queued ' + m.name + ' with data ' + bytesStr(frameFor(m).data) + '. Click its row in the Trace to see the decoded signals.');
+  });
+  hooks.network.push(function () { fillMsgSelect($('s-msg'), false); renderSignals(); });
+
+  function encodeOnly(msgName, vals, mux) { return Array.from(C.codec.encode(msgByName(msgName), vals, mux)); }
+  function decodeOnly(msgName, bytes) { return C.codec.decode(msgByName(msgName), bytes); }
+  addChallenges('signals', [
+    { id: 's1', bodynetOnly: true, kind: 'hex',
+      q: 'Set DDM_WindowPosition = 50 % in DDM_DoorStatus (all other signals 0). What is data byte 1, in hex?',
+      answer: function () { return hex(encodeOnly('DDM_DoorStatus', { DDM_WindowPosition: 50 })[1]); } },
+    { id: 's2', bodynetOnly: true, kind: 'hex',
+      q: 'Set BCM_VehicleSpeed = 123.45 km/h (Motorola, all other signals 0). What are bytes 0 and 1 of BCM_VehicleInfo? (e.g. AB CD)',
+      answer: function () { var b = encodeOnly('BCM_VehicleInfo', { BCM_VehicleSpeed: 123.45 }); return hex(b[0]) + ' ' + hex(b[1]); } },
+    { id: 's3', bodynetOnly: true, kind: 'number',
+      q: 'Which raw value is sent for BCM_OutsideTemp = 20 degC? (factor 0.5, offset −40)',
+      answer: function () { var m = msgByName('BCM_VehicleInfo'); return C.codec.physToRaw(m.signals.find(function (s) { return s.name === 'BCM_OutsideTemp'; }), 20); } },
+    { id: 's4', bodynetOnly: true, kind: 'number',
+      q: 'DDM_Info carries 00 03 07 00 00 00 00 00. What is DDM_SwVersionMinor? (type the bytes into the hex boxes)',
+      answer: function () { return decodeOnly('DDM_Info', [0, 3, 7, 0, 0, 0, 0, 0]).DDM_SwVersionMinor.phys; } },
+    { id: 's5', bodynetOnly: true, kind: 'number',
+      q: 'DDM_Info carries 01 F4 01 E7 00 00 00 00. What is DDM_BoardTemp in degC? (hint: it is a signed signal)',
+      answer: function () { return decodeOnly('DDM_Info', [1, 0xF4, 1, 0xE7, 0, 0, 0, 0]).DDM_BoardTemp.phys; } }
   ]);
   /*@@UI@@*/
   // ================= start =================
