@@ -1,0 +1,168 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CAN Simulator · BodyNet</title>
+<style>
+/*@@CSS@@*/
+</style>
+</head>
+<body>
+<!--@@BODY@@-->
+<script id="can-core">
+"use strict";
+var CanCore = (function () {
+  var api = {};
+  // ================= DBC parser =================
+  class DbcError extends Error {
+    constructor(lineNo, line, reason) {
+      super('DBC line ' + lineNo + ': ' + reason + (line ? ' -> "' + String(line).trim() + '"' : ''));
+      this.name = 'DbcError';
+      this.lineNo = lineNo;
+    }
+  }
+
+  // Bit positions of a signal, LSB first, as {byte, bit}.
+  // Intel (@1): consecutive bits upward from the start bit.
+  // Motorola (@0): the start bit is the MSB; walk down inside a byte, then jump to bit 7 of the next byte.
+  function bitPositions(sig) {
+    var list = [], i, pos;
+    if (sig.byteOrder === 'intel') {
+      for (i = 0; i < sig.length; i++) list.push(sig.startBit + i);
+    } else {
+      pos = sig.startBit;
+      for (i = 0; i < sig.length; i++) { list.push(pos); pos = (pos % 8 === 0) ? pos + 15 : pos - 1; }
+      list.reverse();
+    }
+    return list.map(function (p) { return { byte: Math.floor(p / 8), bit: p % 8 }; });
+  }
+
+  var NUM = '([-+]?[0-9]*\\.?[0-9]+(?:[eE][-+]?[0-9]+)?)';
+  var RE_BO = /^BO_\s+(\d+)\s+(\w+)\s*:\s*(\d+)\s+(\w+)\s*$/;
+  var RE_SG = new RegExp('^SG_\\s+(\\w+)\\s*(M|m\\d+)?\\s*:\\s*(\\d+)\\|(\\d+)@([01])([+-])\\s*\\(\\s*' + NUM +
+    '\\s*,\\s*' + NUM + '\\s*\\)\\s*\\[\\s*' + NUM + '\\s*\\|\\s*' + NUM + '\\s*\\]\\s*"([^"]*)"\\s*(.*)$');
+  var RE_CYCLE = /^BA_\s+"GenMsgCycleTime"\s+BO_\s+(\d+)\s+(\d+)\s*;/;
+  var RE_VAL = /^VAL_\s+(\d+)\s+(\w+)\s+(.*);\s*$/;
+
+  function parseDbc(text) {
+    var lines = String(text).split(/\r?\n/);
+    var net = { nodes: [], messages: [], warnings: [] };
+    var byId = {}, cur = null, skipping = false, m, i;
+    for (i = 0; i < lines.length; i++) {
+      var raw = lines[i], line = raw.trim(), n = i + 1;
+      if (line === '') continue;
+      if (/^SG_\s/.test(line)) {
+        if (skipping) continue;
+        if (!cur) throw new DbcError(n, raw, 'SG_ (signal) line outside a BO_ (message)');
+        m = RE_SG.exec(line);
+        if (!m) throw new DbcError(n, raw, 'malformed SG_ (signal) line');
+        var sig = {
+          name: m[1], startBit: Number(m[3]), length: Number(m[4]),
+          byteOrder: m[5] === '1' ? 'intel' : 'motorola', signed: m[6] === '-',
+          factor: Number(m[7]), offset: Number(m[8]), min: Number(m[9]), max: Number(m[10]), unit: m[11],
+          receivers: m[12].split(',').map(function (s) { return s.trim(); }).filter(Boolean),
+          mux: !m[2] ? null : (m[2] === 'M' ? 'M' : Number(m[2].slice(1))), values: {}
+        };
+        if (sig.length < 1 || sig.length > 64) throw new DbcError(n, raw, 'signal length must be 1..64');
+        if (sig.factor === 0) throw new DbcError(n, raw, 'factor must not be 0');
+        if (bitPositions(sig).some(function (p) { return p.byte >= cur.dlc; })) {
+          throw new DbcError(n, raw, 'signal does not fit in the ' + cur.dlc + ' data bytes of ' + cur.name);
+        }
+        cur.signals.push(sig);
+        continue;
+      }
+      cur = null; skipping = false;
+      if (/^BU_\s*:/.test(line)) {
+        net.nodes = line.replace(/^BU_\s*:/, '').trim().split(/\s+/).filter(Boolean);
+      } else if (/^BO_\s/.test(line)) {
+        m = RE_BO.exec(line);
+        if (!m) throw new DbcError(n, raw, 'malformed BO_ (message) line');
+        var id = Number(m[1]), dlc = Number(m[3]);
+        if (id > 0x7FF) { net.warnings.push('Skipped ' + m[2] + ': extended (29-bit) IDs are not supported'); skipping = true; continue; }
+        if (dlc > 8) throw new DbcError(n, raw, 'DLC ' + dlc + ' > 8 (CAN FD is not supported)');
+        if (byId[id]) throw new DbcError(n, raw, 'duplicate message ID ' + id);
+        cur = { id: id, name: m[2], dlc: dlc, sender: m[4], cycleMs: null, signals: [] };
+        byId[id] = cur;
+        net.messages.push(cur);
+      } else if (/^BA_\s/.test(line)) {
+        m = RE_CYCLE.exec(line);
+        if (m && byId[Number(m[1])]) byId[Number(m[1])].cycleMs = Number(m[2]) || null;
+      } else if (/^VAL_\s/.test(line)) {
+        m = RE_VAL.exec(line);
+        if (!m) throw new DbcError(n, raw, 'malformed VAL_ line');
+        var msg = byId[Number(m[1])];
+        var s = msg && msg.signals.find(function (x) { return x.name === m[2]; });
+        if (!s) continue;
+        var re = /(-?\d+)\s+"([^"]*)"/g, v;
+        while ((v = re.exec(m[3]))) s.values[v[1]] = v[2];
+      }
+    }
+    if (!net.messages.length) throw new DbcError(0, '', 'no messages (BO_) with 11-bit IDs found');
+    net.messages.forEach(function (msg) {
+      if (msg.sender !== 'Vector__XXX' && net.nodes.indexOf(msg.sender) < 0) net.nodes.push(msg.sender);
+    });
+    net.nodes = net.nodes.filter(function (x) { return x !== 'Vector__XXX'; });
+    return net;
+  }
+
+  var BODYNET_DBC = [
+    'BU_: BCM DDM IPC',
+    'BO_ 257 BCM_Status: 8 BCM',
+    ' SG_ BCM_IgnitionState : 0|2@1+ (1,0) [0|3] "" DDM,IPC',
+    ' SG_ BCM_LockCmd : 2|2@1+ (1,0) [0|3] "" DDM',
+    ' SG_ BCM_InteriorLight : 4|1@1+ (1,0) [0|1] "" IPC',
+    ' SG_ BCM_AliveCounter : 48|4@1+ (1,0) [0|15] "" DDM,IPC',
+    ' SG_ BCM_Checksum : 56|8@1+ (1,0) [0|255] "" DDM,IPC',
+    'BO_ 288 DDM_DoorStatus: 8 DDM',
+    ' SG_ DDM_DoorOpen : 0|1@1+ (1,0) [0|1] "" BCM,IPC',
+    ' SG_ DDM_LockState : 1|2@1+ (1,0) [0|3] "" BCM,IPC',
+    ' SG_ DDM_WindowPosition : 8|7@1+ (1,0) [0|100] "%" BCM',
+    ' SG_ DDM_AliveCounter : 48|4@1+ (1,0) [0|15] "" BCM,IPC',
+    ' SG_ DDM_Checksum : 56|8@1+ (1,0) [0|255] "" BCM,IPC',
+    'BO_ 384 DDM_Switches: 1 DDM',
+    ' SG_ DDM_LockSwitch : 0|2@1+ (1,0) [0|3] "" BCM',
+    ' SG_ DDM_WindowSwitch : 2|2@1+ (1,0) [0|3] "" BCM',
+    ' SG_ DDM_MirrorFold : 4|1@1+ (1,0) [0|1] "" BCM',
+    'BO_ 512 BCM_VehicleInfo: 4 BCM',
+    ' SG_ BCM_VehicleSpeed : 7|16@0+ (0.01,0) [0|655.35] "km/h" DDM,IPC',
+    ' SG_ BCM_OutsideTemp : 23|8@0+ (0.5,-40) [-40|87.5] "degC" IPC',
+    ' SG_ BCM_BatteryVoltage : 31|8@0+ (0.1,0) [0|25.5] "V" IPC',
+    'BO_ 768 IPC_UserSettings: 2 IPC',
+    ' SG_ IPC_AutoLockSpeed : 0|8@1+ (1,0) [0|250] "km/h" BCM',
+    ' SG_ IPC_LightDelay : 8|4@1+ (5,0) [0|75] "s" BCM',
+    'BO_ 1024 DDM_Info: 8 DDM',
+    ' SG_ DDM_InfoMux M : 0|8@1+ (1,0) [0|255] "" IPC',
+    ' SG_ DDM_SwVersionMajor m0 : 8|8@1+ (1,0) [0|255] "" IPC',
+    ' SG_ DDM_SwVersionMinor m0 : 16|8@1+ (1,0) [0|255] "" IPC',
+    ' SG_ DDM_MotorCurrent m1 : 8|12@1+ (0.01,0) [0|40.95] "A" IPC',
+    ' SG_ DDM_BoardTemp m1 : 24|8@1- (1,0) [-128|127] "degC" IPC',
+    'BA_ "GenMsgCycleTime" BO_ 257 100;',
+    'BA_ "GenMsgCycleTime" BO_ 288 50;',
+    'BA_ "GenMsgCycleTime" BO_ 512 20;',
+    'BA_ "GenMsgCycleTime" BO_ 1024 1000;',
+    'VAL_ 257 BCM_IgnitionState 3 "START" 2 "ON" 1 "ACC" 0 "OFF" ;',
+    'VAL_ 257 BCM_LockCmd 3 "Invalid" 2 "Unlock" 1 "Lock" 0 "NoRequest" ;',
+    'VAL_ 257 BCM_InteriorLight 1 "On" 0 "Off" ;',
+    'VAL_ 288 DDM_DoorOpen 1 "Open" 0 "Closed" ;',
+    'VAL_ 288 DDM_LockState 3 "Error" 2 "Moving" 1 "Locked" 0 "Unlocked" ;',
+    'VAL_ 384 DDM_LockSwitch 3 "Invalid" 2 "Unlock" 1 "Lock" 0 "Idle" ;',
+    'VAL_ 384 DDM_WindowSwitch 3 "AutoDown" 2 "Down" 1 "Up" 0 "Idle" ;',
+    'VAL_ 384 DDM_MirrorFold 1 "Fold" 0 "Unfold" ;',
+    'VAL_ 768 IPC_AutoLockSpeed 0 "Disabled" ;'
+  ].join('\n');
+
+  api.dbc = { parse: parseDbc, BODYNET_DBC: BODYNET_DBC, DbcError: DbcError };
+  /*@@CORE@@*/
+  return api;
+})();
+</script>
+<script id="can-ui">
+"use strict";
+(function () {
+  /*@@UI@@*/
+  /*@@UI-INIT@@*/
+})();
+</script>
+</body>
+</html>
