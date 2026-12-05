@@ -14,10 +14,13 @@ const ctx = {};
 vm.createContext(ctx);
 vm.runInContext(block[1], ctx, { filename: 'can-core' });
 const CanCore = ctx.CanCore;
-const REF_DBC = fs.readFileSync(path.resolve(root, '../week01_can_and_dbc/reference/BodyNet_reference.dbc'), 'utf8');
+// The reference DBC lives in the (untracked) Week 1 folder. Without it, only the tests that read it are skipped.
+const REF_PATH = path.resolve(root, '../week01_can_and_dbc/reference/BodyNet_reference.dbc');
+const REF_DBC = fs.existsSync(REF_PATH) ? fs.readFileSync(REF_PATH, 'utf8') : null;
 
 const tests = [];
-function test(name, fn) { tests.push([name, fn]); }
+function test(name, fn) { tests.push([name, fn, false]); }
+function refTest(name, fn) { tests.push([name, fn, true]); }      // needs the reference DBC file
 function eq(a, b, msg) {
   const A = JSON.stringify(a), B = JSON.stringify(b);
   if (A !== B) throw new Error(`${msg || 'not equal'}\n  got:      ${A}\n  expected: ${B}`);
@@ -36,24 +39,24 @@ const msgOf = (net, name) => net.messages.find(m => m.name === name);
 const sigOf = (m, name) => m.signals.find(s => s.name === name);
 
 // ---------- DBC ----------
-test('dbc: built-in BodyNet equals the reference DBC file', () => {
+refTest('dbc: built-in BodyNet equals the reference DBC file', () => {
   const a = CanCore.dbc.parse(CanCore.dbc.BODYNET_DBC), b = bodyNet();
   eq(a.nodes, b.nodes); eq(a.messages, b.messages);
 });
-test('dbc: BodyNet has 3 nodes, 6 messages, 23 signals', () => {
+refTest('dbc: BodyNet has 3 nodes, 6 messages, 23 signals', () => {
   const net = bodyNet();
   eq(net.nodes, ['BCM', 'DDM', 'IPC']);
   eq(net.messages.map(m => m.name), ['BCM_Status', 'DDM_DoorStatus', 'DDM_Switches', 'BCM_VehicleInfo', 'IPC_UserSettings', 'DDM_Info']);
   eq(net.messages.reduce((n, m) => n + m.signals.length, 0), 23);
 });
-test('dbc: signal fields (Motorola, factor/offset, unit, receivers)', () => {
+refTest('dbc: signal fields (Motorola, factor/offset, unit, receivers)', () => {
   const vi = msgOf(bodyNet(), 'BCM_VehicleInfo');
   eq([vi.id, vi.dlc, vi.sender, vi.cycleMs], [0x200, 4, 'BCM', 20]);
   const t = sigOf(vi, 'BCM_OutsideTemp');
   eq([t.startBit, t.length, t.byteOrder, t.signed, t.factor, t.offset, t.min, t.max, t.unit], [23, 8, 'motorola', false, 0.5, -40, -40, 87.5, 'degC']);
   eq(t.receivers, ['IPC']);
 });
-test('dbc: value tables, cycle times, multiplexing, signed', () => {
+refTest('dbc: value tables, cycle times, multiplexing, signed', () => {
   const net = bodyNet();
   const st = msgOf(net, 'BCM_Status');
   eq(st.cycleMs, 100);
@@ -79,30 +82,30 @@ test('dbc: extended IDs are skipped with a warning', () => {
 
 // ---------- Codec ----------
 const VEC = JSON.parse(fs.readFileSync(path.join(here, 'vectors.json'), 'utf8'));
-test('codec: Intel and Motorola bit positions', () => {
+refTest('codec: Intel and Motorola bit positions', () => {
   const net = bodyNet();
   eq(CanCore.codec.bitPositions(sigOf(msgOf(net, 'BCM_Status'), 'BCM_LockCmd')), [{ byte: 0, bit: 2 }, { byte: 0, bit: 3 }]);
   const speed = CanCore.codec.bitPositions(sigOf(msgOf(net, 'BCM_VehicleInfo'), 'BCM_VehicleSpeed'));
   eq(speed[0], { byte: 1, bit: 0 }); eq(speed[7], { byte: 1, bit: 7 });
   eq(speed[8], { byte: 0, bit: 0 }); eq(speed[15], { byte: 0, bit: 7 });
 });
-test('codec: VehicleSpeed 123.45 km/h -> 30 39 (Motorola)', () => {
+refTest('codec: VehicleSpeed 123.45 km/h -> 30 39 (Motorola)', () => {
   const vi = msgOf(bodyNet(), 'BCM_VehicleInfo');
   eq(Array.from(CanCore.codec.encode(vi, { BCM_VehicleSpeed: 123.45 })).slice(0, 2), [0x30, 0x39]);
 });
-test('codec: out-of-range values are clamped to the raw range', () => {
+refTest('codec: out-of-range values are clamped to the raw range', () => {
   const vi = msgOf(bodyNet(), 'BCM_VehicleInfo');
   eq(Array.from(CanCore.codec.encode(vi, { BCM_VehicleSpeed: 1000 })).slice(0, 2), [0xFF, 0xFF]);
   eq(CanCore.codec.physToRaw(sigOf(vi, 'BCM_OutsideTemp'), -100), 0);
 });
-test('codec: encode matches cantools for every vector', () => {
+refTest('codec: encode matches cantools for every vector', () => {
   const net = bodyNet();
   for (const v of VEC.encode) {
     const got = Array.from(CanCore.codec.encode(msgOf(net, v.message), v.phys, v.mux === null ? undefined : v.mux));
     eq(got, v.bytes, `${v.message} mux=${v.mux} ${JSON.stringify(v.phys)}`);
   }
 });
-test('codec: decode matches cantools (raw exact, phys within 1e-9)', () => {
+refTest('codec: decode matches cantools (raw exact, phys within 1e-9)', () => {
   const net = bodyNet();
   for (const v of VEC.encode.concat(VEC.decode)) {
     const got = CanCore.codec.decode(msgOf(net, v.message), v.bytes);
@@ -118,7 +121,7 @@ test('codec: vectors cover all 23 signals and both DDM_Info pages', () => {
   eq(seen.size, 23);
   eq([...new Set(VEC.encode.filter(v => v.message === 'DDM_Info').map(v => v.mux))], [0, 1]);
 });
-test('codec: labels, mux helpers', () => {
+refTest('codec: labels, mux helpers', () => {
   const net = bodyNet(), st = msgOf(net, 'BCM_Status'), info = msgOf(net, 'DDM_Info');
   eq(CanCore.codec.decode(st, [4, 0, 0, 0, 0, 0, 0, 0]).BCM_LockCmd.label, 'Lock');
   eq(CanCore.codec.muxPages(info), [0, 1]);
@@ -225,6 +228,33 @@ test('bus: same ID from two ECUs -> bit error, both TEC +8, receiver REC +1', ()
   eq(ofType(ev, 'arbLost'), []);
   eq([b.nodes.BCM.tec, b.nodes.DDM.tec, b.nodes.IPC.rec], [8, 8, 1]);
 });
+test('bus: same-ID clash between error-passive senders -> the dominant frame gets through', () => {
+  const b = bodyBus(); b.setCounters('BCM', 130, 0); b.setCounters('DDM', 130, 0);
+  b.send('BCM', frameOf(0x101, [1])); b.send('DDM', frameOf(0x101, [2]));   // first difference: BCM 0, DDM 1
+  const ev = b.step();
+  eq(ofType(ev, 'errorDetected').map(e => [e.kind, e.clash, e.nodes, e.flag, e.survivors, e.receivers]),
+    [['bit', true, ['DDM'], 'passive', ['BCM'], []]]);
+  eq(ofType(ev, 'frameOk').map(e => [e.node, e.frame.data, e.receivers]), [['BCM', [1], ['IPC']]]);
+  eq([b.nodes.BCM.tec, b.nodes.DDM.tec, b.nodes.IPC.rec], [129, 138, 0]);
+  eq(b.time, CanCore.frame.build(frameOf(0x101, [1])).stats.totalBits * 2);
+  const rest = b.runUntilIdle();
+  eq(ofType(rest, 'frameOk').map(e => [e.node, e.frame.data]), [['DDM', [2]]]);
+  eq(ofType(rest, 'errorDetected'), []);
+  eq([b.nodes.BCM.tec, b.nodes.DDM.tec], [129, 137]);
+  ok(Object.values(b.nodes).every(n => n.state !== 'busoff'), 'nobody may go bus-off');
+});
+test('bus: BCM/DDM same-ID 0x101 clash (Tab 3 preset) runs to idle without bus-off', () => {
+  const st = CanCore.dbc.parse(CanCore.dbc.BODYNET_DBC).messages.find(m => m.name === 'BCM_Status');
+  const data = Array.from(CanCore.codec.encode(st, {})), other = data.slice(); other[0] ^= 0xFF;
+  const b = bodyBus(); b.send('BCM', { id: 0x101, dlc: 8, data }); b.send('DDM', { id: 0x101, dlc: 8, data: other });
+  const ev = b.runUntilIdle(), errs = ofType(ev, 'errorDetected');
+  eq(errs.length, 17);
+  ok(errs.slice(0, 16).every(e => e.clash && e.flag === 'active' && e.nodes.join() === 'BCM,DDM'), 'attempts 1-16: active bit errors');
+  eq([errs[16].nodes, errs[16].flag, errs[16].survivors], [['DDM'], 'passive', ['BCM']]);
+  eq(ofType(ev, 'frameOk').map(e => e.node), ['BCM', 'DDM']);
+  eq(ofType(ev, 'stateChange').filter(e => e.to === 'busoff'), []);
+  eq([b.nodes.BCM.tec, b.nodes.DDM.tec, b.nodes.BCM.state, b.nodes.DDM.state, b.nodes.IPC.rec], [127, 135, 'active', 'passive', 14]);
+});
 test('bus: faulty sender -> error-passive after 16 attempts, bus-off after 32', () => {
   const b = bodyBus(); b.faultyNode('BCM', true); b.send('BCM', frameOf(0x101));
   const changes = [];
@@ -303,10 +333,12 @@ test('bus: receivers flag actively for a passive sender; sender still suspends',
 });
 
 
-let pass = 0, fail = 0;
-for (const [name, fn] of tests) {
+if (!REF_DBC) console.log(`SKIP: reference DBC not found at ${REF_PATH}; the tests that read it are skipped.\n`);
+let pass = 0, fail = 0, skip = 0;
+for (const [name, fn, needsRef] of tests) {
+  if (needsRef && !REF_DBC) { skip++; console.log('  SKIP ' + name); continue; }
   try { fn(); pass++; console.log('  ok   ' + name); }
   catch (e) { fail++; console.log('  FAIL ' + name + '\n       ' + String(e.message).replace(/\n/g, '\n       ')); }
 }
-console.log(`\n${pass} passed, ${fail} failed`);
+console.log(`\n${pass} passed, ${fail} failed` + (skip ? `, ${skip} skipped (reference DBC not found)` : ''));
 process.exit(fail ? 1 : 0);

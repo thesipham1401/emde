@@ -16,7 +16,7 @@ Double-click **`can_simulator.html`** (Edge, Chrome or Firefox). It works offlin
 | **Tabs 1–4** | The four practice areas (below). Each ends with **challenges** and a Check button. |
 | **What just happened?** | A plain-language explanation of the latest bus event. |
 | **Trace** | Every frame, error frame, lost arbitration and state change, like CANalyzer's Trace window. Click a frame to see its decoded signals. |
-| **Header** | Speed, **Cyclic** (periodic DBC traffic), Pause, **Load .dbc**, Reset. |
+| **Header** | Speed, **Cyclic** (periodic DBC traffic), Pause bus, **Load .dbc**, Reset. |
 
 ## Guided practice (about 2 hours)
 
@@ -37,15 +37,15 @@ Do one session at a time and keep [Week 1 · 01 CAN fundamentals](../week01_can_
 
 **Session 3: Arbitration (20 min, tab 3)**
 1. Press the **BCM vs DDM** preset. Read the table column by column: who sends 1 while the bus shows 0?
-2. Press **Three-way**, then try your own custom IDs. Predict the winner before you press Start.
-3. Press **Same ID clash** and follow the Trace: why does this end in bit errors, and eventually bus-off?
+2. Press **Three-way**, then try your own custom IDs. Predict the winner before you press **Start together**.
+3. Press **Same ID clash** and follow the Trace: why does it end in bit errors, and what changes once both ECUs are error-passive?
 4. Solve challenges a1–a4.
 
 **Session 4: Errors and bus-off (30 min, tab 4)**
 1. Inject each fault (bit, stuff, CRC, form, no ACK) once. In the Trace, note who detects it and how TEC/REC change.
 2. Turn on **Faulty ECU** for BCM. Count the attempts until error-passive and until bus-off, then press **Recover**.
 3. **Unplug** DDM. Why does its TEC stop at 128 instead of reaching bus-off?
-4. Turn on **Cyclic** in the header and watch normal traffic. Then make an ECU faulty and watch the others keep going.
+4. Turn on **Cyclic** in the header and watch normal traffic. Then make an ECU faulty and watch its TEC climb until it is bus-off; after that the others keep going.
 5. Solve challenges e1–e5.
 
 ## Use your own DBC
@@ -61,10 +61,12 @@ When you finish the Week 1 lab, press **Load .dbc** and pick `week01_can_and_dbc
 | Bit stuffing | After 5 equal bits the sender inserts one opposite bit, so receivers stay in sync. |
 | CRC | 15-bit checksum over the frame start to the data end; receivers recompute it. |
 | ACK | Receivers overwrite the sender's recessive ACK slot with dominant to say "received". |
-| Error frame | 6-bit error flag + 8-bit delimiter that destroys the current frame for everyone. |
+| Error frame | 6-bit error flag + 8-bit delimiter. An active error flag (6 dominant bits) destroys the current frame for everyone; a passive flag (6 recessive bits) does not. |
 | TEC / REC | Transmit / receive error counters: +8 per error as sender, +1 as receiver, −1 per good frame (a receiver above 127 drops straight to 119). |
 | Error-passive | TEC or REC ≥ 128: the ECU may only send recessive error flags and waits 8 extra bits before retrying. |
 | Bus-off | TEC > 255: the ECU disconnects itself until it is recovered (128 × 11 recessive bits). |
+
+**Simplification:** the 8-bit suspend time of an error-passive sender is counted in the bus time, but the other ECUs do not get the bus during it: the failing sender joins the next arbitration straight away, so it still blocks every frame with a higher ID until it succeeds or goes bus-off.
 
 ## For developers
 
