@@ -107,6 +107,38 @@ test('dbc: messages and signals without a comment have comment === null', () => 
   eq(msgOf(bn, 'BCM_VehicleInfo').comment, null);
   eq(sigOf(msgOf(bn, 'BCM_VehicleInfo'), 'BCM_OutsideTemp').comment, null);
 });
+test('dbc: an unclosed CM_ quote does not swallow later lines and warns with its line number', () => {
+  const net = CanCore.dbc.parse('BU_: A\nBO_ 1 M1: 1 A\n SG_ S1 : 0|8@1+ (1,0) [0|255] "" A\nCM_ BO_ 1 "oops;\n' +
+    'BO_ 2 M2: 1 A\n SG_ S2 : 0|8@1+ (1,0) [0|255] "V" A\nVAL_ 2 S2 1 "one" 0 "zero" ;\nBA_ "GenMsgCycleTime" BO_ 2 100;\n' +
+    'CM_ SG_ 2 S2 "ok";\nBO_ 3 M3: 1 A\n');
+  eq(net.messages.map(m => m.name), ['M1', 'M2', 'M3']);
+  const m2 = msgOf(net, 'M2');
+  eq(m2.cycleMs, 100);
+  eq(sigOf(m2, 'S2').values, { 1: 'one', 0: 'zero' });
+  eq(sigOf(m2, 'S2').comment, 'ok');
+  eq(msgOf(net, 'M1').comment, null);
+  ok(net.warnings.some(w => /Line 4\b.*CM_/.test(w)), 'warning names line 4: ' + JSON.stringify(net.warnings));
+});
+test('dbc: a stray backslash-quote CM_ does not swallow later lines', () => {
+  const net = CanCore.dbc.parse('BU_: A\nBO_ 1 M1: 1 A\nCM_ BO_ 1 "bad \\";\nBO_ 2 M2: 1 A\nCM_ BO_ 2 "fine";\n');
+  eq(net.messages.map(m => m.name), ['M1', 'M2']);
+  eq(msgOf(net, 'M2').comment, 'fine');
+  ok(net.warnings.some(w => /Line 3\b/.test(w)), JSON.stringify(net.warnings));
+});
+test('dbc: a CM_ without its semicolon is ignored and later messages survive', () => {
+  const net = CanCore.dbc.parse('BU_: A\nBO_ 1 M1: 1 A\nCM_ BO_ 1 "no semicolon"\nBO_ 2 M2: 1 A\n SG_ S2 : 0|8@1+ (1,0) [0|255] "V" A\n');
+  eq(net.messages.map(m => m.name), ['M1', 'M2']);
+  eq(msgOf(net, 'M2').signals.length, 1);
+  eq(msgOf(net, 'M1').comment, null);
+  ok(net.warnings.some(w => /Line 3\b/.test(w)), JSON.stringify(net.warnings));
+});
+test('dbc: line numbers stay correct after a valid multi-line comment', () => {
+  const text = 'BU_: A\nBO_ 1 M1: 1 A\nCM_ BO_ 1 "line one\nline two\nline three";\nBO_ x M2: 1 A\n';
+  throws(() => CanCore.dbc.parse(text), e => e.name === 'DbcError' && e.lineNo === 6, 'malformed BO_ after a comment');
+  const ok2 = CanCore.dbc.parse(text.replace('BO_ x', 'BO_ 2'));
+  eq(msgOf(ok2, 'M1').comment, 'line one\nline two\nline three');
+  eq(ok2.warnings, []);
+});
 test('dbc: extended IDs are skipped with a warning', () => {
   const net = CanCore.dbc.parse('BU_: A\nBO_ 100 Ok: 1 A\n SG_ S : 0|8@1+ (1,0) [0|255] "" A\nBO_ 2147483905 Ext: 8 A\n SG_ E : 0|8@1+ (1,0) [0|255] "" A\n');
   eq(net.messages.map(m => m.name), ['Ok']);
