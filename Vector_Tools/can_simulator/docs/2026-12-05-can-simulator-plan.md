@@ -15,7 +15,7 @@
 - CRC-15 polynomial 0x4599, initial value 0, computed over SOF through DATA (unstuffed). Bit stuffing over SOF through CRC.
 - Counters: transmitter error TEC += 8 (an error-passive transmitter with an ACK error does not increment). Receiver error REC += 1. Good transmission TEC −= 1, not below 0. Good reception REC −= 1, or REC = 119 if it was above 127. Error-passive when TEC or REC ≥ 128. Bus-off when TEC > 255. Recovery takes 128 × 11 bits and resets TEC = REC = 0.
 - The page works offline from `file://` with no external requests, fonts or libraries.
-- The BodyNet reference is `Vector_Tools/week01_can_and_dbc/reference/BodyNet_reference.dbc`. That folder is not tracked in git: when the file is missing, `tests/run_tests.mjs` prints `SKIP: reference DBC not found at …`, skips only the tests that read it, and reports them as skipped in its summary.
+- The BodyNet reference is `Vector_Tools/week01_can_and_dbc/reference/BodyNet_reference.dbc`. That folder is not tracked in git: when the file is missing, `tests/run_tests.mjs` prints `SKIP: reference DBC not found at …`, skips only the test that compares the file with the built-in `BODYNET_DBC` (every other test parses the built-in text instead), and reports it as skipped in its summary.
 - All paths below are relative to `D:\Embedded\Vector_Tools\can_simulator\` unless stated otherwise. The git repository root is `D:\Embedded`. Commit only files under `Vector_Tools/can_simulator/`.
 
 ## Plan mechanics: how code blocks reach the files
@@ -118,13 +118,14 @@ const ctx = {};
 vm.createContext(ctx);
 vm.runInContext(block[1], ctx, { filename: 'can-core' });
 const CanCore = ctx.CanCore;
-// The reference DBC lives in the (untracked) Week 1 folder. Without it, only the tests that read it are skipped.
+// The reference DBC lives in the (untracked) Week 1 folder. Without it, only the file-vs-built-in comparison is skipped;
+// every other test parses the built-in BODYNET_DBC instead.
 const REF_PATH = path.resolve(root, '../week01_can_and_dbc/reference/BodyNet_reference.dbc');
 const REF_DBC = fs.existsSync(REF_PATH) ? fs.readFileSync(REF_PATH, 'utf8') : null;
 
 const tests = [];
 function test(name, fn) { tests.push([name, fn, false]); }
-function refTest(name, fn) { tests.push([name, fn, true]); }      // needs the reference DBC file
+function refTest(name, fn) { tests.push([name, fn, true]); }      // compares against the reference DBC file
 function eq(a, b, msg) {
   const A = JSON.stringify(a), B = JSON.stringify(b);
   if (A !== B) throw new Error(`${msg || 'not equal'}\n  got:      ${A}\n  expected: ${B}`);
@@ -138,7 +139,7 @@ function throws(fn, check, msg) {
   }
   throw new Error(`${msg}: did not throw`);
 }
-const bodyNet = () => CanCore.dbc.parse(REF_DBC);
+const bodyNet = () => CanCore.dbc.parse(REF_DBC || CanCore.dbc.BODYNET_DBC);
 const msgOf = (net, name) => net.messages.find(m => m.name === name);
 const sigOf = (m, name) => m.signals.find(s => s.name === name);
 
@@ -147,20 +148,20 @@ refTest('dbc: built-in BodyNet equals the reference DBC file', () => {
   const a = CanCore.dbc.parse(CanCore.dbc.BODYNET_DBC), b = bodyNet();
   eq(a.nodes, b.nodes); eq(a.messages, b.messages);
 });
-refTest('dbc: BodyNet has 3 nodes, 6 messages, 23 signals', () => {
+test('dbc: BodyNet has 3 nodes, 6 messages, 23 signals', () => {
   const net = bodyNet();
   eq(net.nodes, ['BCM', 'DDM', 'IPC']);
   eq(net.messages.map(m => m.name), ['BCM_Status', 'DDM_DoorStatus', 'DDM_Switches', 'BCM_VehicleInfo', 'IPC_UserSettings', 'DDM_Info']);
   eq(net.messages.reduce((n, m) => n + m.signals.length, 0), 23);
 });
-refTest('dbc: signal fields (Motorola, factor/offset, unit, receivers)', () => {
+test('dbc: signal fields (Motorola, factor/offset, unit, receivers)', () => {
   const vi = msgOf(bodyNet(), 'BCM_VehicleInfo');
   eq([vi.id, vi.dlc, vi.sender, vi.cycleMs], [0x200, 4, 'BCM', 20]);
   const t = sigOf(vi, 'BCM_OutsideTemp');
   eq([t.startBit, t.length, t.byteOrder, t.signed, t.factor, t.offset, t.min, t.max, t.unit], [23, 8, 'motorola', false, 0.5, -40, -40, 87.5, 'degC']);
   eq(t.receivers, ['IPC']);
 });
-refTest('dbc: value tables, cycle times, multiplexing, signed', () => {
+test('dbc: value tables, cycle times, multiplexing, signed', () => {
   const net = bodyNet();
   const st = msgOf(net, 'BCM_Status');
   eq(st.cycleMs, 100);
@@ -186,7 +187,7 @@ test('dbc: extended IDs are skipped with a warning', () => {
 
 /*@@TESTS@@*/
 
-if (!REF_DBC) console.log(`SKIP: reference DBC not found at ${REF_PATH}; the tests that read it are skipped.\n`);
+if (!REF_DBC) console.log(`SKIP: reference DBC not found at ${REF_PATH}; skipping the file comparison, the other tests use the built-in BodyNet.\n`);
 let pass = 0, fail = 0, skip = 0;
 for (const [name, fn, needsRef] of tests) {
   if (needsRef && !REF_DBC) { skip++; console.log('  SKIP ' + name); continue; }
@@ -469,30 +470,30 @@ Expected: `wrote 35 encode + 60 decode vectors to vectors.json`. That is 5 non-m
 ```js id=T2-tests insert=tests/run_tests.mjs@TESTS
 // ---------- Codec ----------
 const VEC = JSON.parse(fs.readFileSync(path.join(here, 'vectors.json'), 'utf8'));
-refTest('codec: Intel and Motorola bit positions', () => {
+test('codec: Intel and Motorola bit positions', () => {
   const net = bodyNet();
   eq(CanCore.codec.bitPositions(sigOf(msgOf(net, 'BCM_Status'), 'BCM_LockCmd')), [{ byte: 0, bit: 2 }, { byte: 0, bit: 3 }]);
   const speed = CanCore.codec.bitPositions(sigOf(msgOf(net, 'BCM_VehicleInfo'), 'BCM_VehicleSpeed'));
   eq(speed[0], { byte: 1, bit: 0 }); eq(speed[7], { byte: 1, bit: 7 });
   eq(speed[8], { byte: 0, bit: 0 }); eq(speed[15], { byte: 0, bit: 7 });
 });
-refTest('codec: VehicleSpeed 123.45 km/h -> 30 39 (Motorola)', () => {
+test('codec: VehicleSpeed 123.45 km/h -> 30 39 (Motorola)', () => {
   const vi = msgOf(bodyNet(), 'BCM_VehicleInfo');
   eq(Array.from(CanCore.codec.encode(vi, { BCM_VehicleSpeed: 123.45 })).slice(0, 2), [0x30, 0x39]);
 });
-refTest('codec: out-of-range values are clamped to the raw range', () => {
+test('codec: out-of-range values are clamped to the raw range', () => {
   const vi = msgOf(bodyNet(), 'BCM_VehicleInfo');
   eq(Array.from(CanCore.codec.encode(vi, { BCM_VehicleSpeed: 1000 })).slice(0, 2), [0xFF, 0xFF]);
   eq(CanCore.codec.physToRaw(sigOf(vi, 'BCM_OutsideTemp'), -100), 0);
 });
-refTest('codec: encode matches cantools for every vector', () => {
+test('codec: encode matches cantools for every vector', () => {
   const net = bodyNet();
   for (const v of VEC.encode) {
     const got = Array.from(CanCore.codec.encode(msgOf(net, v.message), v.phys, v.mux === null ? undefined : v.mux));
     eq(got, v.bytes, `${v.message} mux=${v.mux} ${JSON.stringify(v.phys)}`);
   }
 });
-refTest('codec: decode matches cantools (raw exact, phys within 1e-9)', () => {
+test('codec: decode matches cantools (raw exact, phys within 1e-9)', () => {
   const net = bodyNet();
   for (const v of VEC.encode.concat(VEC.decode)) {
     const got = CanCore.codec.decode(msgOf(net, v.message), v.bytes);
@@ -508,7 +509,7 @@ test('codec: vectors cover all 23 signals and both DDM_Info pages', () => {
   eq(seen.size, 23);
   eq([...new Set(VEC.encode.filter(v => v.message === 'DDM_Info').map(v => v.mux))], [0, 1]);
 });
-refTest('codec: labels, mux helpers', () => {
+test('codec: labels, mux helpers', () => {
   const net = bodyNet(), st = msgOf(net, 'BCM_Status'), info = msgOf(net, 'DDM_Info');
   eq(CanCore.codec.decode(st, [4, 0, 0, 0, 0, 0, 0, 0]).BCM_LockCmd.label, 'Lock');
   eq(CanCore.codec.muxPages(info), [0, 1]);
