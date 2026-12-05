@@ -76,7 +76,6 @@ input.hex { width: 42px; text-align: center; font-family: Consolas, monospace; }
 .chal.done .q::before { content: "✔ "; color: var(--ok); }
 canvas { width: 100%; height: 180px; background: var(--bg); border-radius: 6px; }
 .hidden { display: none !important; }
-/*@@CSS@@*/
 </style>
 </head>
 <body>
@@ -123,7 +122,6 @@ canvas { width: 100%; height: 180px; background: var(--bg); border-radius: 6px; 
     <p id="f-stats" class="mono"></p>
     <p id="f-field"></p>
     <div class="chals" data-tab="frame"></div>
-<!--@@TAB-FRAME@@-->
   </section>
   <section class="panel hidden" id="tab-signals">
     <h2>2 · Signals: from physical values to bytes</h2>
@@ -141,7 +139,6 @@ canvas { width: 100%; height: 180px; background: var(--bg); border-radius: 6px; 
     <h3>Bit layout <span class="muted">(one row per byte, bit 7 on the left; each color is one signal; hover a cell)</span></h3>
     <table class="grid" id="s-grid"></table>
     <div class="chals" data-tab="signals"></div>
-<!--@@TAB-SIGNALS@@-->
   </section>
   <section class="panel hidden" id="tab-arb">
     <h2>3 · Arbitration: who gets the bus?</h2>
@@ -155,7 +152,6 @@ canvas { width: 100%; height: 180px; background: var(--bg); border-radius: 6px; 
     <p id="a-result"></p>
     <div style="overflow-x:auto"><table class="arb" id="a-table"></table></div>
     <div class="chals" data-tab="arb"></div>
-<!--@@TAB-ARB@@-->
   </section>
   <section class="panel hidden" id="tab-errors">
     <h2>4 · Errors, error frames and bus-off</h2>
@@ -174,7 +170,6 @@ canvas { width: 100%; height: 180px; background: var(--bg); border-radius: 6px; 
     <h3>TEC (solid) and REC (dashed) over the last bus events</h3>
     <canvas id="e-chart" width="900" height="180"></canvas>
     <div class="chals" data-tab="errors"></div>
-<!--@@TAB-ERRORS@@-->
   </section>
   <section class="panel msg-err hidden" id="dbcNotice"></section>
   <section class="panel" id="explain">Pick a tab and press a button. This box explains what just happened on the bus.</section>
@@ -188,7 +183,6 @@ canvas { width: 100%; height: 180px; background: var(--bg); border-radius: 6px; 
     </table></div>
   </section>
 </main>
-<!--@@BODY@@-->
 <script id="can-core">
 "use strict";
 var CanCore = (function () {
@@ -643,7 +637,6 @@ var CanCore = (function () {
     return bus;
   }
   api.bus = { create: createBus, stateOf: stateOf, US_PER_BIT: US_PER_BIT, RECOVERY_BITS: RECOVERY_BITS };
-  /*@@CORE@@*/
   return api;
 })();
 </script>
@@ -1134,7 +1127,6 @@ var CanCore = (function () {
       check('event messages are not sent cyclically', !/DDM_Switches/.test(traced) && !/IPC_UserSettings/.test(traced));
       check('BCM_AliveCounter counts up', S.values.BCM_Status.BCM_AliveCounter >= 2);
       drain();
-      /*@@SELFTEST@@*/
       resetBus();
       Object.keys(CHALLENGES).forEach(function (tab) {
         CHALLENGES[tab].forEach(function (c) { check('challenge ' + c.id + ' accepts its own answer (' + formatAnswer(c) + ')', isCorrect(c, formatAnswer(c))); });
@@ -1734,13 +1726,11 @@ var CanCore = (function () {
       sendFrame(m.sender, frameFor(m, page));
     });
   });
-  /*@@UI@@*/
   // ================= start =================
   loadNetwork(C.dbc.BODYNET_DBC, 'BodyNet');
   showTab('frame');
   if (/[?&]selftest\b/.test(location.search)) runSelfTest();
   loop();
-  /*@@UI-INIT@@*/
 })();
 </script>
 </body>
