@@ -153,6 +153,64 @@ var CanCore = (function () {
   ].join('\n');
 
   api.dbc = { parse: parseDbc, BODYNET_DBC: BODYNET_DBC, DbcError: DbcError };
+  // ================= Signal codec =================
+  function rawRange(sig) {
+    if (sig.signed) return [-Math.pow(2, sig.length - 1), Math.pow(2, sig.length - 1) - 1];
+    return [0, Math.pow(2, sig.length) - 1];
+  }
+  function physToRaw(sig, phys) {
+    var r = Math.round((phys - sig.offset) / sig.factor), rr = rawRange(sig);
+    return Math.min(rr[1], Math.max(rr[0], r));
+  }
+  function rawToPhys(sig, raw) { return raw * sig.factor + sig.offset; }
+  function muxSignal(message) { return message.signals.find(function (s) { return s.mux === 'M'; }) || null; }
+  function muxPages(message) {
+    var seen = {};
+    message.signals.forEach(function (s) { if (typeof s.mux === 'number') seen[s.mux] = true; });
+    return Object.keys(seen).map(Number).sort(function (a, b) { return a - b; });
+  }
+  function isActive(sig, muxValue) { return sig.mux === null || sig.mux === 'M' || sig.mux === muxValue; }
+  function activeSignals(message, muxValue) {
+    return message.signals.filter(function (s) { return isActive(s, muxValue); });
+  }
+  function writeRaw(bytes, sig, raw) {
+    var u = BigInt(raw);
+    if (u < 0n) u += (1n << BigInt(sig.length));          // two's complement
+    bitPositions(sig).forEach(function (p, i) {
+      if ((u >> BigInt(i)) & 1n) bytes[p.byte] |= (1 << p.bit);
+      else bytes[p.byte] &= ~(1 << p.bit);
+    });
+  }
+  function readRaw(bytes, sig) {
+    var u = 0n;
+    bitPositions(sig).forEach(function (p, i) { if ((bytes[p.byte] >> p.bit) & 1) u |= (1n << BigInt(i)); });
+    if (sig.signed && ((u >> BigInt(sig.length - 1)) & 1n)) u -= (1n << BigInt(sig.length));
+    return Number(u);
+  }
+  function encode(message, physValues, muxValue) {
+    var vals = physValues || {}, bytes = new Uint8Array(message.dlc), ms = muxSignal(message);
+    if (!ms) muxValue = null;
+    else if (muxValue === undefined || muxValue === null) muxValue = (ms.name in vals) ? physToRaw(ms, vals[ms.name]) : 0;
+    message.signals.forEach(function (s) {
+      if (s === ms) { writeRaw(bytes, s, muxValue); return; }
+      if (!isActive(s, muxValue)) return;
+      writeRaw(bytes, s, (s.name in vals) ? physToRaw(s, vals[s.name]) : 0);
+    });
+    return bytes;
+  }
+  function decode(message, bytes) {
+    var out = {}, ms = muxSignal(message), muxValue = ms ? readRaw(bytes, ms) : null;
+    message.signals.forEach(function (s) {
+      if (!isActive(s, muxValue)) return;
+      var raw = readRaw(bytes, s);
+      out[s.name] = { raw: raw, phys: rawToPhys(s, raw), label: s.values[raw] !== undefined ? s.values[raw] : null };
+    });
+    return out;
+  }
+  api.codec = {
+    encode: encode, decode: decode, bitPositions: bitPositions, activeSignals: activeSignals,
+    muxSignal: muxSignal, muxPages: muxPages, physToRaw: physToRaw, rawToPhys: rawToPhys, rawRange: rawRange
+  };
   /*@@CORE@@*/
   return api;
 })();
