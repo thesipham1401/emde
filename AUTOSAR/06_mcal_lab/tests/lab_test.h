@@ -1,0 +1,29 @@
+/* lab_test.h - shared set-up for the MCAL test suites (uses the fixture configuration in tests/config/<flavour>) */
+#ifndef LAB_TEST_H
+#define LAB_TEST_H
+
+#include "tlib.h"
+#include "Board_Cfg.h"
+#include "Port.h"
+#include "Dio.h"
+#include "Mcu.h"
+#include "Gpt.h"
+
+/* fixture board wired, registers at reset, every driver uninitialised */
+static inline void Lab_Fresh(void)
+{
+    Vmcu_SetBoard(Board_Items, Board_Count);
+    Vmcu_Reset();
+    Port_Lab_Reset();
+    Mcu_Lab_Reset();
+    Gpt_Lab_Reset();
+}
+
+/* runs virtual time up to an absolute time in milliseconds */
+static inline void Lab_RunToMs(uint64_t ms)
+{
+    uint64_t t = ms * 1000000u;
+    if (t > Vmcu_Now()) Vmcu_RunFor(t - Vmcu_Now());
+}
+
+#endif /* LAB_TEST_H */
