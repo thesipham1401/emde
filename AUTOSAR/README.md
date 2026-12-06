@@ -40,6 +40,7 @@ AUTOSAR/
 │   ├── exercises.md              Sets A–G + mini-projects
 │   ├── answers.md                worked answers with explanations
 │   └── sample.arxml              tiny model to practice reading ARXML
+├── 06_mcal_lab/                  hands-on MCAL: write Mcu/Port/Dio/Gpt drivers for a virtual AURIX / SPC58 (see its README)
 └── progress/
     └── progress.md               your checklist and log
 ```
