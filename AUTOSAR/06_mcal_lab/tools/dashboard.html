@@ -1,0 +1,293 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>MCAL lab dashboard</title>
+<style>
+  :root {
+    --bg: #f6f7f9; --panel: #ffffff; --ink: #1d2330; --muted: #6b7385; --line: #dde1e8;
+    --high: #e8a33d; --low: #3b4252; --float: #c9ced8; --accent: #2f6fd6; --led: #3ccf6e; --bad: #c8423b; --warn: #b7791f;
+    font: 14px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); }
+  header { display: flex; align-items: center; gap: 16px; padding: 10px 18px; background: var(--panel); border-bottom: 1px solid var(--line); position: sticky; top: 0; z-index: 2; }
+  header h1 { font-size: 16px; margin: 0; font-weight: 600; }
+  #flavor { color: var(--accent); }
+  #time { font-variant-numeric: tabular-nums; font-family: ui-monospace, Consolas, monospace; min-width: 130px; }
+  #status { color: var(--muted); }
+  .spacer { flex: 1; }
+  button, select { font: inherit; padding: 4px 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); color: var(--ink); cursor: pointer; }
+  button:hover { border-color: var(--accent); }
+  main { display: grid; grid-template-columns: minmax(520px, 1fr) minmax(460px, 1fr); gap: 14px; padding: 14px 18px; }
+  section { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; min-width: 0; }
+  section h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); margin: 0 0 10px; font-weight: 600; }
+  .col { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+  /* board */
+  #board { display: flex; flex-wrap: wrap; gap: 14px; }
+  .item { display: flex; align-items: center; gap: 10px; padding: 8px 12px; border: 1px solid var(--line); border-radius: 8px; }
+  .item small { color: var(--muted); display: block; }
+  .lamp { width: 26px; height: 26px; border-radius: 50%; background: #d5d9e0; border: 2px solid #b7bdc8; }
+  .lamp.on { background: var(--led); border-color: #22a553; box-shadow: 0 0 12px var(--led); }
+  .switch { min-width: 92px; }
+  .switch.closed { background: var(--accent); color: #fff; border-color: var(--accent); }
+  /* clock */
+  #clock { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+  .stat b { display: block; font-size: 18px; font-variant-numeric: tabular-nums; }
+  .stat span { color: var(--muted); font-size: 12px; }
+  .locked { color: #22a553; } .unlocked { color: var(--bad); }
+  /* pins */
+  #pins { display: grid; grid-template-columns: 44px repeat(16, 1fr); gap: 3px; font-size: 11px; }
+  .plabel { color: var(--muted); align-self: center; font-family: ui-monospace, Consolas, monospace; }
+  .pin { position: relative; height: 30px; border-radius: 4px; background: var(--float); color: #fff; display: flex; align-items: center; justify-content: center;
+         font-family: ui-monospace, Consolas, monospace; border: 2px solid transparent; }
+  .pin.h { background: var(--high); } .pin.l { background: var(--low); }
+  .pin.f { background: repeating-linear-gradient(45deg, #d9dde4 0 4px, #c4cad4 4px 8px); color: var(--muted); }
+  .pin.out { border-color: #11151d; }
+  .pin.board { outline: 2px solid var(--accent); outline-offset: 1px; }
+  .pin .m { position: absolute; top: 0; right: 2px; font-size: 9px; }
+  .legend { display: flex; gap: 14px; color: var(--muted); font-size: 12px; margin-top: 8px; flex-wrap: wrap; }
+  .legend i { display: inline-block; width: 12px; height: 12px; border-radius: 3px; vertical-align: -2px; margin-right: 4px; }
+  /* registers */
+  #regs { width: 100%; border-collapse: collapse; font-family: ui-monospace, Consolas, monospace; font-size: 12px; }
+  #regs th { text-align: left; color: var(--muted); font-weight: 500; border-bottom: 1px solid var(--line); padding: 4px 6px; }
+  #regs td { border-bottom: 1px solid #eef0f4; padding: 4px 6px; vertical-align: top; }
+  #regs .f { color: var(--muted); } #regs .f b { color: var(--ink); font-weight: 600; }
+  #regs .who { color: var(--accent); white-space: nowrap; }
+  #regs tr.flash td { animation: flash 1.2s ease-out; }
+  @keyframes flash { from { background: #fff1c9; } to { background: transparent; } }
+  .regwrap { max-height: 420px; overflow: auto; }
+  .note { color: var(--muted); font-size: 12px; margin: 8px 0 0; }
+  /* log */
+  .filters { display: flex; gap: 12px; margin-bottom: 8px; flex-wrap: wrap; font-size: 13px; }
+  #log { height: 360px; overflow: auto; font-family: ui-monospace, Consolas, monospace; font-size: 12px; }
+  #log div { padding: 2px 0; border-bottom: 1px solid #f0f2f5; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #log .t { color: var(--muted); display: inline-block; width: 92px; text-align: right; margin-right: 8px; }
+  .k { display: inline-block; width: 52px; font-weight: 600; }
+  .k-det { color: var(--bad); } .k-warn { color: var(--warn); } .k-gpt { color: #22a553; } .k-irq { color: #7b52c7; } .k-reg { color: var(--accent); } .k-switch { color: #0f8a8a; }
+  @media (max-width: 1100px) { main { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<header>
+  <h1>MCAL lab · <span id="flavor">…</span></h1>
+  <span id="time">t = 0.000 ms</span>
+  <span id="status">connecting…</span>
+  <span class="spacer"></span>
+  <button id="pause">Pause</button>
+  <label>Speed <select id="speed"><option value="1">×1</option><option value="10">×10</option><option value="100">×100</option></select></label>
+  <button id="restart">Restart</button>
+</header>
+<main>
+  <div class="col">
+    <section><h2>Board</h2><div id="board"></div></section>
+    <section><h2>Clock</h2><div id="clock">
+      <div class="stat"><b id="sys">–</b><span>system clock</span></div>
+      <div class="stat"><b id="tim">–</b><span id="timlabel">timer clock</span></div>
+      <div class="stat"><b id="pll">–</b><span>PLL</span></div>
+    </div></section>
+    <section><h2>Pins</h2><div id="pins"></div>
+      <div class="legend"><span><i style="background:var(--high)"></i>high</span><span><i style="background:var(--low)"></i>low</span>
+        <span><i style="background:var(--float)"></i>floating</span><span><i style="border:2px solid #11151d"></i>output</span>
+        <span><i style="outline:2px solid var(--accent)"></i>wired on the board</span><span>A<em>n</em> = alternate function n</span></div>
+    </section>
+  </div>
+  <div class="col">
+    <section><h2>Registers</h2>
+      <select id="periph"></select>
+      <div class="regwrap"><table id="regs"><thead><tr><th>register</th><th>value</th><th>fields</th><th>last write</th></tr></thead><tbody></tbody></table></div>
+      <p class="note">Values change on register writes. Read-only status (pad levels, counters) shows in the pin map and clock panel.</p>
+    </section>
+    <section><h2>Events</h2>
+      <div class="filters" id="filters"></div>
+      <div id="log"></div>
+    </section>
+  </div>
+</main>
+<script>
+const $ = (id) => document.getElementById(id);
+const KINDS = ['gpt', 'irq', 'det', 'warn', 'switch', 'reg'];
+const shown = new Set(['gpt', 'det', 'warn', 'switch']);
+let meta = null, regs = new Map(), pins = new Map(), switches = new Map(), paused = false, ended = false;
+
+const ms = (t) => (t / 1e6).toFixed(3);
+const mhz = (hz) => hz ? (hz / 1e6).toFixed(hz % 1e6 ? 3 : 0) + ' MHz' : 'off';
+const hex = (v) => '0x' + (v >>> 0).toString(16).toUpperCase().padStart(8, '0');
+const post = (cmd) => fetch('/cmd', { method: 'POST', body: JSON.stringify(cmd) });
+
+function splitPin(name) {
+  const m = /^(P\d\d)\.(\d+)$/.exec(name) || /^(P[A-H])(\d+)$/.exec(name);
+  return m ? [m[1], Number(m[2])] : [name, 0];
+}
+
+// ---------------------------------------------------------------- meta: build the static layout
+function onMeta(ev) {
+  meta = ev;
+  $('flavor').textContent = ev.flavor === 'aurix' ? 'AURIX TC3xx-style' : 'SPC58-style';
+  $('timlabel').textContent = ev.flavor === 'aurix' ? 'fSTM (Gpt timer)' : 'fPER (PIT clock)';
+  document.title = `MCAL lab · ${ev.flavor}`;
+  for (const p of ev.periphs) for (const r of p.regs) if (!regs.has(`${p.name}.${r.name}`)) regs.set(`${p.name}.${r.name}`, { new: r.value });
+  // pins grouped by port
+  const ports = new Map();
+  for (const name of ev.pins) { const [port, i] = splitPin(name); if (!ports.has(port)) ports.set(port, []); ports.get(port)[i] = name; }
+  const grid = $('pins');
+  grid.innerHTML = '';
+  for (const [port, list] of ports) {
+    const l = document.createElement('div'); l.className = 'plabel'; l.textContent = port; grid.append(l);
+    for (let i = 0; i < 16; i++) {
+      const c = document.createElement('div'); c.className = 'pin f'; c.id = 'pin-' + list[i]; c.textContent = i;
+      grid.append(c);
+    }
+  }
+  // board
+  const board = $('board');
+  board.innerHTML = '';
+  for (const b of ev.board) {
+    const d = document.createElement('div'); d.className = 'item';
+    if (b.kind === 'led') {
+      d.innerHTML = `<div class="lamp" id="led-${b.pin}"></div><div>${b.name}<small>${b.pin} · LED, lights when ${b.arg ? 'high' : 'low'}</small></div>`;
+    } else {
+      switches.set(b.pin, b.closed === 1);
+      d.innerHTML = `<button class="switch" id="sw-${b.pin}"></button><div>${b.name}<small>${b.pin} · switch to ${b.arg ? 'VDD' : 'GND'}</small></div>`;
+      d.querySelector('button').onclick = () => post({ cmd: 'switch', pin: b.pin, closed: !switches.get(b.pin) });
+    }
+    board.append(d);
+    const cell = $('pin-' + b.pin);
+    if (cell) { cell.classList.add('board'); cell.title = b.name; }
+  }
+  for (const [pin] of switches) drawSwitch(pin);
+  // register picker
+  const sel = $('periph');
+  const prev = sel.value;
+  sel.innerHTML = ev.periphs.map((p) => `<option>${p.name}</option>`).join('');
+  if (ev.periphs.some((p) => p.name === prev)) sel.value = prev;
+  drawRegs();
+  for (const p of pins.values()) drawPin(p);
+}
+
+// ---------------------------------------------------------------- live updates
+function drawPin(ev) {
+  const c = $('pin-' + ev.pin);
+  if (!c) return;
+  c.classList.remove('h', 'l', 'f', 'out');
+  c.classList.add(ev.level === 1 ? 'h' : ev.level === 0 ? 'l' : 'f');
+  if (ev.dir === 'out') c.classList.add('out');
+  const [, i] = splitPin(ev.pin);
+  c.innerHTML = i + (ev.mode ? `<span class="m">A${ev.mode}</span>` : '');
+  const name = meta && meta.board.find((b) => b.pin === ev.pin);
+  c.title = `${ev.pin}${name ? ' (' + name.name + ')' : ''}: ${ev.dir}, ${ev.level < 0 ? 'floating' : ev.level ? 'high' : 'low'}${ev.mode ? ', alternate ' + ev.mode : ''}`;
+  const lamp = $('led-' + ev.pin);
+  if (lamp) lamp.classList.toggle('on', ev.led === 1);
+}
+
+function drawSwitch(pin) {
+  const b = $('sw-' + pin);
+  if (!b) return;
+  const closed = switches.get(pin);
+  b.classList.toggle('closed', closed);
+  b.textContent = closed ? 'closed' : 'open';
+}
+
+function decode(value, fields) {
+  return fields.map(([n, lsb, w]) => {
+    const v = w >= 32 ? value >>> 0 : (value >>> lsb) & ((1 << w) - 1);
+    return `${n}=<b>${w > 4 ? '0x' + v.toString(16).toUpperCase() : v}</b>`;
+  }).join(' ');
+}
+
+function regRow(p, r) {
+  const st = regs.get(`${p}.${r.name}`) || { new: r.value };
+  return `<tr id="reg-${p}-${r.name}"><td>${r.name}</td><td>${hex(st.new)}</td><td class="f">${decode(st.new >>> 0, r.fields)}</td>` +
+         `<td class="who">${st.func ? `${st.func}:${st.line}<br><span class="f">${ms(st.t)} ms</span>` : ''}</td></tr>`;
+}
+
+function drawRegs() {
+  if (!meta) return;
+  const p = meta.periphs.find((x) => x.name === $('periph').value) || meta.periphs[0];
+  document.querySelector('#regs tbody').innerHTML = p.regs.map((r) => regRow(p.name, r)).join('');
+}
+
+function onReg(ev) {
+  regs.set(`${ev.periph}.${ev.reg}`, ev);
+  if (!meta || $('periph').value !== ev.periph) return;
+  const row = $(`reg-${ev.periph}-${ev.reg}`);
+  const r = meta.periphs.find((x) => x.name === ev.periph).regs.find((x) => x.name === ev.reg);
+  if (!row || !r) return;
+  row.outerHTML = regRow(ev.periph, r);
+  const fresh = $(`reg-${ev.periph}-${ev.reg}`);
+  fresh.classList.add('flash');
+}
+
+function describe(ev) {
+  switch (ev.type) {
+    case 'gpt': return `channel ${ev.channel} notification`;
+    case 'irq': return `interrupt ${meta ? meta.irqs[ev.source] : ev.source}`;
+    case 'det': return `${ev.module} instance ${ev.instance}: ${ev.api} → ${ev.error}`;
+    case 'warn': return ev.text;
+    case 'switch': return `${ev.pin} ${ev.closed ? 'closed' : 'opened'}`;
+    case 'reg': return `${ev.periph}.${ev.reg} = ${hex(ev.new)} (was ${hex(ev.old)}) by ${ev.func}:${ev.line}`;
+    default: return '';
+  }
+}
+
+function log(ev) {
+  if (!shown.has(ev.type)) return;
+  const d = document.createElement('div');
+  d.innerHTML = `<span class="t">${ms(ev.t)} ms</span><span class="k k-${ev.type}">${ev.type}</span>`;
+  d.append(describe(ev));
+  d.title = describe(ev);
+  const box = $('log');
+  box.prepend(d);
+  while (box.childElementCount > 400) box.lastChild.remove();
+}
+const eventHistory = [];
+
+function setTime(t) { $('time').textContent = `t = ${ms(t)} ms`; }
+function setStatus() { $('status').textContent = ended ? 'program ended' : paused ? 'paused' : 'running'; $('pause').textContent = paused ? 'Resume' : 'Pause'; }
+
+function handle(ev) {
+  if (ev.t !== undefined && ev.type !== 'history') setTime(ev.t);
+  switch (ev.type) {
+    case 'meta': onMeta(ev); break;
+    case 'clock':
+      $('sys').textContent = mhz(ev.sysHz); $('tim').textContent = mhz(ev.timerHz);
+      $('pll').textContent = ev.pllLocked ? 'locked' : 'unlocked'; $('pll').className = ev.pllLocked ? 'locked' : 'unlocked';
+      break;
+    case 'pin': pins.set(ev.pin, ev); drawPin(ev); break;
+    case 'switch': switches.set(ev.pin, ev.closed); drawSwitch(ev.pin); eventHistory.push(ev); log(ev); break;
+    case 'reg': onReg(ev); eventHistory.push(ev); log(ev); break;
+    case 'gpt': case 'irq': case 'det': case 'warn': eventHistory.push(ev); log(ev); break;
+    case 'history': for (const h of ev.events) { eventHistory.push(h); log(h); } break;
+    case 'end': case 'exit': ended = true; setStatus(); break;
+    case 'restart':
+      meta = null; regs = new Map(); pins = new Map(); switches = new Map(); eventHistory.length = 0;
+      $('log').innerHTML = ''; ended = false; paused = false; $('speed').value = '1'; setStatus();
+      break;
+    default: break;
+  }
+  if (eventHistory.length > 2000) eventHistory.splice(0, eventHistory.length - 2000);
+}
+
+// ---------------------------------------------------------------- controls
+for (const k of KINDS) {
+  const l = document.createElement('label');
+  l.innerHTML = `<input type="checkbox" ${shown.has(k) ? 'checked' : ''}> <span class="k-${k}">${k}</span>`;
+  l.querySelector('input').onchange = (e) => {
+    if (e.target.checked) shown.add(k); else shown.delete(k);
+    $('log').innerHTML = '';
+    for (const h of eventHistory) log(h);
+  };
+  $('filters').append(l);
+}
+$('periph').onchange = drawRegs;
+$('pause').onclick = () => { paused = !paused; post({ cmd: paused ? 'pause' : 'resume' }); setStatus(); };
+$('speed').onchange = (e) => post({ cmd: 'speed', x: Number(e.target.value) });
+$('restart').onclick = () => post({ cmd: 'restart' });
+
+const es = new EventSource('/events');
+es.onopen = () => setStatus();
+es.onmessage = (m) => handle(JSON.parse(m.data));
+es.onerror = () => { $('status').textContent = 'disconnected: is tools/dashboard.mjs still running?'; };
+</script>
+</body>
+</html>
