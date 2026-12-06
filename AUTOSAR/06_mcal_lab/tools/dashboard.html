@@ -254,8 +254,8 @@ function handle(ev) {
       $('pll').textContent = ev.pllLocked ? 'locked' : 'unlocked'; $('pll').className = ev.pllLocked ? 'locked' : 'unlocked';
       break;
     case 'pin': pins.set(ev.pin, ev); drawPin(ev); break;
-    case 'switch': switches.set(ev.pin, ev.closed); drawSwitch(ev.pin); eventHistory.push(ev); log(ev); break;
-    case 'reg': onReg(ev); eventHistory.push(ev); log(ev); break;
+    case 'switch': switches.set(ev.pin, ev.closed); drawSwitch(ev.pin); if (!ev.snap) { eventHistory.push(ev); log(ev); } break;
+    case 'reg': onReg(ev); if (!ev.snap) { eventHistory.push(ev); log(ev); } break;
     case 'gpt': case 'irq': case 'det': case 'warn': eventHistory.push(ev); log(ev); break;
     case 'history': for (const h of ev.events) { eventHistory.push(h); log(h); } break;
     case 'end': case 'exit': ended = true; setStatus(); break;

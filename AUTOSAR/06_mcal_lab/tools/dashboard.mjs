@@ -60,7 +60,9 @@ function snapshot() {
   const out = [];
   if (state.meta) out.push(state.meta);
   if (state.clock) out.push(state.clock);
-  out.push(...state.regs.values(), ...state.pins.values(), ...state.switches.values());
+  // reg/switch snapshot items only restore the page state; the history item fills the log
+  for (const ev of [...state.regs.values(), ...state.switches.values()]) out.push({ ...ev, snap: true });
+  out.push(...state.pins.values());
   out.push({ type: 'history', events: state.recent });
   if (state.time) out.push(state.time);
   if (state.ended) out.push(state.ended);
@@ -81,10 +83,20 @@ function start() {
   child = spawn(exe, ['--events', '--pace', '1'], { cwd: ROOT, stdio: ['pipe', 'pipe', 'inherit'] });
   const me = child;
   createInterface({ input: child.stdout }).on('line', (line) => {
+    if (me !== child) return;   // buffered output of a program killed by restart
     let ev;
     try { ev = JSON.parse(line); } catch { ev = { type: 'warn', t: 0, text: `program output: ${line}` }; }
     remember(ev);
     broadcast(ev);
+  });
+  child.stdin.on('error', () => {});   // EPIPE when the program has just died
+  child.on('error', (err) => {         // spawn failure
+    if (me !== child) return;
+    console.error(`cannot run ${exe}: ${err.message}`);
+    for (const ev of [{ type: 'warn', t: 0, text: `cannot run the program: ${err.message}` }, { type: 'exit', code: -1 }]) {
+      remember(ev);
+      broadcast(ev);
+    }
   });
   child.on('exit', (code) => {
     if (me !== child) return;   // an old program killed by restart
@@ -95,15 +107,36 @@ function start() {
 }
 
 function send(cmd) {
-  if (child && child.exitCode === null && child.stdin.writable) child.stdin.write(JSON.stringify(cmd) + '\n');
+  if (child && child.exitCode === null && child.stdin.writable) {
+    try { child.stdin.write(JSON.stringify(cmd) + '\n'); } catch { /* program is gone */ }
+  }
 }
 
 function restart() {
   const old = child;
   child = null;
-  if (old && old.exitCode === null) { old.stdin.end(); old.kill(); }
+  if (old && old.exitCode === null) { try { old.stdin.end(); } catch { /* already closed */ } old.kill(); }
   broadcast({ type: 'restart' });
   start();
+}
+
+// ---------------------------------------------------------------- commands from the page
+// rebuilds the command from known fields only; null when it is not acceptable
+function cleanCommand(c) {
+  if (c === null || typeof c !== 'object' || Array.isArray(c)) return null;
+  const known = (...keys) => Object.keys(c).every((k) => k === 'cmd' || keys.includes(k));
+  switch (c.cmd) {
+    case 'switch':
+      if (!known('pin', 'closed') || typeof c.pin !== 'string' || !/^[A-Za-z0-9_.]{1,15}$/.test(c.pin) || typeof c.closed !== 'boolean') return null;
+      return { cmd: 'switch', pin: c.pin, closed: c.closed };
+    case 'speed':
+      if (!known('x') || typeof c.x !== 'number' || !Number.isFinite(c.x) || c.x <= 0) return null;
+      return { cmd: 'speed', x: c.x };
+    case 'pause': case 'resume': case 'quit': case 'restart':
+      return known() ? { cmd: c.cmd } : null;
+    default:
+      return null;
+  }
 }
 
 // ---------------------------------------------------------------- HTTP
@@ -120,13 +153,24 @@ const server = http.createServer((req, res) => {
   } else if (req.method === 'POST' && req.url === '/cmd') {
     let body = '';
     req.on('data', (c) => { body += c; if (body.length > 4096) req.destroy(); });
+    const origin = req.headers.origin;
+    if (origin !== undefined && origin !== `http://127.0.0.1:${server.address().port}`) {
+      res.writeHead(403).end('foreign origin');
+      req.resume();
+      return;
+    }
     req.on('end', () => {
-      let cmd;
-      try { cmd = JSON.parse(body); } catch { res.writeHead(400).end('bad json'); return; }
-      if (cmd.cmd === 'restart') restart();
-      else if (['switch', 'speed', 'pause', 'resume', 'quit'].includes(cmd.cmd)) send(cmd);
-      else { res.writeHead(400).end('unknown command'); return; }
-      res.writeHead(204).end();
+      try {
+        let parsed;
+        try { parsed = JSON.parse(body); } catch { res.writeHead(400).end('bad json'); return; }
+        const cmd = cleanCommand(parsed);
+        if (cmd === null) { res.writeHead(400).end('bad command'); return; }
+        if (cmd.cmd === 'restart') restart(); else send(cmd);
+        res.writeHead(204).end();
+      } catch (err) {
+        console.error(`/cmd failed: ${err.message}`);
+        if (!res.headersSent) res.writeHead(400).end('bad request');
+      }
     });
   } else {
     res.writeHead(404).end();
