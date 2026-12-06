@@ -41,8 +41,8 @@ Also: add links from `Vector_Tools/README.md` (folder map) and `week01_can_and_d
 2. `<script id="can-ui">`: DOM, rendering, animation, challenges. Calls only `CanCore`; holds no CAN rules.
 
 ### 3.1 `CanCore.dbc`: DBC parser
-- `parse(text) → { nodes, messages }` where each message is `{ id, name, dlc, sender, cycleMs|null, signals[] }` and each signal is `{ name, startBit, length, byteOrder: 'intel'|'motorola', signed, factor, offset, min, max, unit, receivers[], mux: null|'M'|<int>, values: {raw→label} }`.
-- Reads `BU_`, `BO_`, ` SG_`, `VAL_` and `BA_ "GenMsgCycleTime" BO_`. Ignores everything else.
+- `parse(text) → { nodes, nodeComments, messages, warnings }` where `nodeComments` is `{ node: text }` and each message is `{ id, name, dlc, sender, cycleMs|null, comment: string|null, signals[] }` and each signal is `{ name, startBit, length, byteOrder: 'intel'|'motorola', signed, factor, offset, min, max, unit, receivers[], mux: null|'M'|<int>, values: {raw→label}, comment: string|null }`.
+- Reads `BU_`, `BO_`, ` SG_`, `VAL_`, `BA_ "GenMsgCycleTime" BO_` and the descriptions `CM_ BU_ <node>`, `CM_ BO_ <id>` and `CM_ SG_ <id> <signal>` (text in quotes, may span several lines, `\"` is an escaped quote; the id is decimal and matched to `message.id` like `VAL_`). Network comments (`CM_ "..."`) and `CM_ EV_` are ignored, and so is a comment for an unknown node, message or signal. A malformed `CM_` never throws: comments are optional decoration. Ignores everything else.
 - Messages with `id > 0x7FF` (extended) are skipped and listed in `warnings[]`.
 - Malformed `BO_`/`SG_` lines throw `DbcError` with the line number and text. The UI shows the error and keeps the previous network.
 - `BODYNET_DBC`: built-in text copy of `week01_can_and_dbc/reference/BodyNet_reference.dbc`.
@@ -64,7 +64,7 @@ Also: add links from `Vector_Tools/README.md` (folder map) and `week01_can_and_d
 Discrete-time, one step = one bit time.
 - Nodes: `{ name, tec, rec, state: 'active'|'passive'|'busoff', txQueue[] }`.
 - Bus level each bit = AND of all transmitting nodes' bits (0 dominant, 1 recessive). Idle = 1.
-- **Arbitration** (ID + RTR bits): a node that sends 1 and reads 0 stops, becomes a receiver, and keeps its frame queued for retry after the IFS. Two nodes with the same ID pass arbitration together. Their data differs, so a bit error follows, which shows why same-ID transmitters are a configuration error.
+- **Arbitration** (ID + RTR bits): a node that sends 1 and reads 0 stops, becomes a receiver, and keeps its frame queued for retry after the IFS. Two nodes with the same ID pass arbitration together. Their data differs, so a bit error follows, which shows why same-ID transmitters are a configuration error. Once every sender of a 1 at the first differing bit is error-passive, its passive (recessive) error flag does not disturb the bus: only it counts TEC += 8 and retries later, while the other frame completes, is acknowledged and lowers its sender's TEC, so the clash no longer drives both nodes to bus-off.
 - **ACK**: the transmitter sends recessive in the ACK slot. Any connected, error-free receiver drives dominant. No receiver means an ACK error.
 - **Errors detected**: bit error (outside arbitration and ACK slot), stuff error, CRC error, form error (fixed-form bit is dominant), ACK error.
 - **Error frame**: 6 dominant bits (active flag) or 6 recessive bits (passive flag), then an 8-bit recessive delimiter. The transmitter retries automatically.
@@ -92,7 +92,7 @@ Tabs:
 3. **Arbitration**: pick 2–3 nodes and a message each, then **Start together**. Rows show each node's TX bit and the bus bit per arbitration bit. The losing bit is highlighted, the loser greys out and retries. Presets: "BCM vs DDM", "three-way", "same ID clash".
 4. **Errors and bus-off**: fault buttons, a "Faulty ECU" toggle per node, a TEC/REC chart over time, and a **Recover** button for bus-off nodes.
 
-Global: **Cyclic mode** toggle sends DBC-periodic messages at their cycle times, slowed down (default ×20 slower, adjustable). BCM_Status, DDM_DoorStatus, BCM_VehicleInfo and DDM_Info are periodic. DDM_Switches and IPC_UserSettings are event messages, sent by button.
+Global: **Cyclic mode** toggle sends DBC-periodic messages at their cycle times, slowed down ×20 (the header's Speed selector changes how fast the simulation runs). BCM_Status, DDM_DoorStatus, BCM_VehicleInfo and DDM_Info are periodic. DDM_Switches and IPC_UserSettings are event messages, sent by button.
 
 **Challenges**: 3–5 per tab, each with an input and a **Check** button. Answers are computed by `CanCore`, never hard-coded, so they stay correct for a loaded DBC where applicable. BodyNet-specific challenges are hidden when another DBC is loaded. Completion is saved in `localStorage`.
 

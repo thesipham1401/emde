@@ -1,0 +1,2722 @@
+{
+ "source": "BodyNet_reference.dbc",
+ "encode": [
+  {
+   "message": "BCM_Status",
+   "mux": null,
+   "phys": {
+    "BCM_IgnitionState": 0,
+    "BCM_LockCmd": 0,
+    "BCM_InteriorLight": 0,
+    "BCM_AliveCounter": 0,
+    "BCM_Checksum": 0
+   },
+   "bytes": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ],
+   "decoded": {
+    "BCM_IgnitionState": {
+     "raw": 0,
+     "phys": 0
+    },
+    "BCM_LockCmd": {
+     "raw": 0,
+     "phys": 0
+    },
+    "BCM_InteriorLight": {
+     "raw": 0,
+     "phys": 0
+    },
+    "BCM_AliveCounter": {
+     "raw": 0,
+     "phys": 0
+    },
+    "BCM_Checksum": {
+     "raw": 0,
+     "phys": 0
+    }
+   }
+  },
+  {
+   "message": "BCM_Status",
+   "mux": null,
+   "phys": {
+    "BCM_IgnitionState": 3,
+    "BCM_LockCmd": 3,
+    "BCM_InteriorLight": 1,
+    "BCM_AliveCounter": 15,
+    "BCM_Checksum": 255
+   },
+   "bytes": [
+    31,
+    0,
+    0,
+    0,
+    0,
+    0,
+    15,
+    255
+   ],
+   "decoded": {
+    "BCM_IgnitionState": {
+     "raw": 3,
+     "phys": 3
+    },
+    "BCM_LockCmd": {
+     "raw": 3,
+     "phys": 3
+    },
+    "BCM_InteriorLight": {
+     "raw": 1,
+     "phys": 1
+    },
+    "BCM_AliveCounter": {
+     "raw": 15,
+     "phys": 15
+    },
+    "BCM_Checksum": {
+     "raw": 255,
+     "phys": 255
+    }
+   }
+  },
+  {
+   "message": "BCM_Status",
+   "mux": null,
+   "phys": {
+    "BCM_IgnitionState": 0,
+    "BCM_LockCmd": 0,
+    "BCM_InteriorLight": 0,
+    "BCM_AliveCounter": 0,
+    "BCM_Checksum": 0
+   },
+   "bytes": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ],
+   "decoded": {
+    "BCM_IgnitionState": {
+     "raw": 0,
+     "phys": 0
+    },
+    "BCM_LockCmd": {
+     "raw": 0,
+     "phys": 0
+    },
+    "BCM_InteriorLight": {
+     "raw": 0,
+     "phys": 0
+    },
+    "BCM_AliveCounter": {
+     "raw": 0,
+     "phys": 0
+    },
+    "BCM_Checksum": {
+     "raw": 0,
+     "phys": 0
+    }
+   }
+  },
+  {
+   "message": "BCM_Status",
+   "mux": null,
+   "phys": {
+    "BCM_IgnitionState": 3,
+    "BCM_LockCmd": 0,
+    "BCM_InteriorLight": 0,
+    "BCM_AliveCounter": 2,
+    "BCM_Checksum": 17
+   },
+   "bytes": [
+    3,
+    0,
+    0,
+    0,
+    0,
+    0,
+    2,
+    17
+   ],
+   "decoded": {
+    "BCM_IgnitionState": {
+     "raw": 3,
+     "phys": 3
+    },
+    "BCM_LockCmd": {
+     "raw": 0,
+     "phys": 0
+    },
+    "BCM_InteriorLight": {
+     "raw": 0,
+     "phys": 0
+    },
+    "BCM_AliveCounter": {
+     "raw": 2,
+     "phys": 2
+    },
+    "BCM_Checksum": {
+     "raw": 17,
+     "phys": 17
+    }
+   }
+  },
+  {
+   "message": "BCM_Status",
+   "mux": null,
+   "phys": {
+    "BCM_IgnitionState": 0,
+    "BCM_LockCmd": 0,
+    "BCM_InteriorLight": 1,
+    "BCM_AliveCounter": 7,
+    "BCM_Checksum": 8
+   },
+   "bytes": [
+    16,
+    0,
+    0,
+    0,
+    0,
+    0,
+    7,
+    8
+   ],
+   "decoded": {
+    "BCM_IgnitionState": {
+     "raw": 0,
+     "phys": 0
+    },
+    "BCM_LockCmd": {
+     "raw": 0,
+     "phys": 0
+    },
+    "BCM_InteriorLight": {
+     "raw": 1,
+     "phys": 1
+    },
+    "BCM_AliveCounter": {
+     "raw": 7,
+     "phys": 7
+    },
+    "BCM_Checksum": {
+     "raw": 8,
+     "phys": 8
+    }
+   }
+  },
+  {
+   "message": "DDM_DoorStatus",
+   "mux": null,
+   "phys": {
+    "DDM_DoorOpen": 0,
+    "DDM_LockState": 0,
+    "DDM_WindowPosition": 0,
+    "DDM_AliveCounter": 0,
+    "DDM_Checksum": 0
+   },
+   "bytes": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ],
+   "decoded": {
+    "DDM_DoorOpen": {
+     "raw": 0,
+     "phys": 0
+    },
+    "DDM_LockState": {
+     "raw": 0,
+     "phys": 0
+    },
+    "DDM_WindowPosition": {
+     "raw": 0,
+     "phys": 0
+    },
+    "DDM_AliveCounter": {
+     "raw": 0,
+     "phys": 0
+    },
+    "DDM_Checksum": {
+     "raw": 0,
+     "phys": 0
+    }
+   }
+  },
+  {
+   "message": "DDM_DoorStatus",
+   "mux": null,
+   "phys": {
+    "DDM_DoorOpen": 1,
+    "DDM_LockState": 3,
+    "DDM_WindowPosition": 127,
+    "DDM_AliveCounter": 15,
+    "DDM_Checksum": 255
+   },
+   "bytes": [
+    7,
+    127,
+    0,
+    0,
+    0,
+    0,
+    15,
+    255
+   ],
+   "decoded": {
+    "DDM_DoorOpen": {
+     "raw": 1,
+     "phys": 1
+    },
+    "DDM_LockState": {
+     "raw": 3,
+     "phys": 3
+    },
+    "DDM_WindowPosition": {
+     "raw": 127,
+     "phys": 127
+    },
+    "DDM_AliveCounter": {
+     "raw": 15,
+     "phys": 15
+    },
+    "DDM_Checksum": {
+     "raw": 255,
+     "phys": 255
+    }
+   }
+  },
+  {
+   "message": "DDM_DoorStatus",
+   "mux": null,
+   "phys": {
+    "DDM_DoorOpen": 0,
+    "DDM_LockState": 0,
+    "DDM_WindowPosition": 0,
+    "DDM_AliveCounter": 0,
+    "DDM_Checksum": 0
+   },
+   "bytes": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ],
+   "decoded": {
+    "DDM_DoorOpen": {
+     "raw": 0,
+     "phys": 0
+    },
+    "DDM_LockState": {
+     "raw": 0,
+     "phys": 0
+    },
+    "DDM_WindowPosition": {
+     "raw": 0,
+     "phys": 0
+    },
+    "DDM_AliveCounter": {
+     "raw": 0,
+     "phys": 0
+    },
+    "DDM_Checksum": {
+     "raw": 0,
+     "phys": 0
+    }
+   }
+  },
+  {
+   "message": "DDM_DoorStatus",
+   "mux": null,
+   "phys": {
+    "DDM_DoorOpen": 0,
+    "DDM_LockState": 2,
+    "DDM_WindowPosition": 27,
+    "DDM_AliveCounter": 5,
+    "DDM_Checksum": 137
+   },
+   "bytes": [
+    4,
+    27,
+    0,
+    0,
+    0,
+    0,
+    5,
+    137
+   ],
+   "decoded": {
+    "DDM_DoorOpen": {
+     "raw": 0,
+     "phys": 0
+    },
+    "DDM_LockState": {
+     "raw": 2,
+     "phys": 2
+    },
+    "DDM_WindowPosition": {
+     "raw": 27,
+     "phys": 27
+    },
+    "DDM_AliveCounter": {
+     "raw": 5,
+     "phys": 5
+    },
+    "DDM_Checksum": {
+     "raw": 137,
+     "phys": 137
+    }
+   }
+  },
+  {
+   "message": "DDM_DoorStatus",
+   "mux": null,
+   "phys": {
+    "DDM_DoorOpen": 0,
+    "DDM_LockState": 2,
+    "DDM_WindowPosition": 114,
+    "DDM_AliveCounter": 2,
+    "DDM_Checksum": 40
+   },
+   "bytes": [
+    4,
+    114,
+    0,
+    0,
+    0,
+    0,
+    2,
+    40
+   ],
+   "decoded": {
+    "DDM_DoorOpen": {
+     "raw": 0,
+     "phys": 0
+    },
+    "DDM_LockState": {
+     "raw": 2,
+     "phys": 2
+    },
+    "DDM_WindowPosition": {
+     "raw": 114,
+     "phys": 114
+    },
+    "DDM_AliveCounter": {
+     "raw": 2,
+     "phys": 2
+    },
+    "DDM_Checksum": {
+     "raw": 40,
+     "phys": 40
+    }
+   }
+  },
+  {
+   "message": "DDM_Switches",
+   "mux": null,
+   "phys": {
+    "DDM_LockSwitch": 0,
+    "DDM_WindowSwitch": 0,
+    "DDM_MirrorFold": 0
+   },
+   "bytes": [
+    0
+   ],
+   "decoded": {
+    "DDM_LockSwitch": {
+     "raw": 0,
+     "phys": 0
+    },
+    "DDM_WindowSwitch": {
+     "raw": 0,
+     "phys": 0
+    },
+    "DDM_MirrorFold": {
+     "raw": 0,
+     "phys": 0
+    }
+   }
+  },
+  {
+   "message": "DDM_Switches",
+   "mux": null,
+   "phys": {
+    "DDM_LockSwitch": 3,
+    "DDM_WindowSwitch": 3,
+    "DDM_MirrorFold": 1
+   },
+   "bytes": [
+    31
+   ],
+   "decoded": {
+    "DDM_LockSwitch": {
+     "raw": 3,
+     "phys": 3
+    },
+    "DDM_WindowSwitch": {
+     "raw": 3,
+     "phys": 3
+    },
+    "DDM_MirrorFold": {
+     "raw": 1,
+     "phys": 1
+    }
+   }
+  },
+  {
+   "message": "DDM_Switches",
+   "mux": null,
+   "phys": {
+    "DDM_LockSwitch": 0,
+    "DDM_WindowSwitch": 0,
+    "DDM_MirrorFold": 0
+   },
+   "bytes": [
+    0
+   ],
+   "decoded": {
+    "DDM_LockSwitch": {
+     "raw": 0,
+     "phys": 0
+    },
+    "DDM_WindowSwitch": {
+     "raw": 0,
+     "phys": 0
+    },
+    "DDM_MirrorFold": {
+     "raw": 0,
+     "phys": 0
+    }
+   }
+  },
+  {
+   "message": "DDM_Switches",
+   "mux": null,
+   "phys": {
+    "DDM_LockSwitch": 2,
+    "DDM_WindowSwitch": 3,
+    "DDM_MirrorFold": 1
+   },
+   "bytes": [
+    30
+   ],
+   "decoded": {
+    "DDM_LockSwitch": {
+     "raw": 2,
+     "phys": 2
+    },
+    "DDM_WindowSwitch": {
+     "raw": 3,
+     "phys": 3
+    },
+    "DDM_MirrorFold": {
+     "raw": 1,
+     "phys": 1
+    }
+   }
+  },
+  {
+   "message": "DDM_Switches",
+   "mux": null,
+   "phys": {
+    "DDM_LockSwitch": 1,
+    "DDM_WindowSwitch": 3,
+    "DDM_MirrorFold": 1
+   },
+   "bytes": [
+    29
+   ],
+   "decoded": {
+    "DDM_LockSwitch": {
+     "raw": 1,
+     "phys": 1
+    },
+    "DDM_WindowSwitch": {
+     "raw": 3,
+     "phys": 3
+    },
+    "DDM_MirrorFold": {
+     "raw": 1,
+     "phys": 1
+    }
+   }
+  },
+  {
+   "message": "BCM_VehicleInfo",
+   "mux": null,
+   "phys": {
+    "BCM_VehicleSpeed": 0.0,
+    "BCM_OutsideTemp": -40.0,
+    "BCM_BatteryVoltage": 0.0
+   },
+   "bytes": [
+    0,
+    0,
+    0,
+    0
+   ],
+   "decoded": {
+    "BCM_VehicleSpeed": {
+     "raw": 0,
+     "phys": 0.0
+    },
+    "BCM_OutsideTemp": {
+     "raw": 0,
+     "phys": -40.0
+    },
+    "BCM_BatteryVoltage": {
+     "raw": 0,
+     "phys": 0.0
+    }
+   }
+  },
+  {
+   "message": "BCM_VehicleInfo",
+   "mux": null,
+   "phys": {
+    "BCM_VehicleSpeed": 655.35,
+    "BCM_OutsideTemp": 87.5,
+    "BCM_BatteryVoltage": 25.5
+   },
+   "bytes": [
+    255,
+    255,
+    255,
+    255
+   ],
+   "decoded": {
+    "BCM_VehicleSpeed": {
+     "raw": 65535,
+     "phys": 655.35
+    },
+    "BCM_OutsideTemp": {
+     "raw": 255,
+     "phys": 87.5
+    },
+    "BCM_BatteryVoltage": {
+     "raw": 255,
+     "phys": 25.5
+    }
+   }
+  },
+  {
+   "message": "BCM_VehicleInfo",
+   "mux": null,
+   "phys": {
+    "BCM_VehicleSpeed": 0.0,
+    "BCM_OutsideTemp": -40.0,
+    "BCM_BatteryVoltage": 0.0
+   },
+   "bytes": [
+    0,
+    0,
+    0,
+    0
+   ],
+   "decoded": {
+    "BCM_VehicleSpeed": {
+     "raw": 0,
+     "phys": 0.0
+    },
+    "BCM_OutsideTemp": {
+     "raw": 0,
+     "phys": -40.0
+    },
+    "BCM_BatteryVoltage": {
+     "raw": 0,
+     "phys": 0.0
+    }
+   }
+  },
+  {
+   "message": "BCM_VehicleInfo",
+   "mux": null,
+   "phys": {
+    "BCM_VehicleSpeed": 135.93,
+    "BCM_OutsideTemp": -33.5,
+    "BCM_BatteryVoltage": 18.7
+   },
+   "bytes": [
+    53,
+    25,
+    13,
+    187
+   ],
+   "decoded": {
+    "BCM_VehicleSpeed": {
+     "raw": 13593,
+     "phys": 135.93
+    },
+    "BCM_OutsideTemp": {
+     "raw": 13,
+     "phys": -33.5
+    },
+    "BCM_BatteryVoltage": {
+     "raw": 187,
+     "phys": 18.7
+    }
+   }
+  },
+  {
+   "message": "BCM_VehicleInfo",
+   "mux": null,
+   "phys": {
+    "BCM_VehicleSpeed": 623.66,
+    "BCM_OutsideTemp": -23.5,
+    "BCM_BatteryVoltage": 7.1000000000000005
+   },
+   "bytes": [
+    243,
+    158,
+    33,
+    71
+   ],
+   "decoded": {
+    "BCM_VehicleSpeed": {
+     "raw": 62366,
+     "phys": 623.66
+    },
+    "BCM_OutsideTemp": {
+     "raw": 33,
+     "phys": -23.5
+    },
+    "BCM_BatteryVoltage": {
+     "raw": 71,
+     "phys": 7.1000000000000005
+    }
+   }
+  },
+  {
+   "message": "IPC_UserSettings",
+   "mux": null,
+   "phys": {
+    "IPC_AutoLockSpeed": 0,
+    "IPC_LightDelay": 0
+   },
+   "bytes": [
+    0,
+    0
+   ],
+   "decoded": {
+    "IPC_AutoLockSpeed": {
+     "raw": 0,
+     "phys": 0
+    },
+    "IPC_LightDelay": {
+     "raw": 0,
+     "phys": 0
+    }
+   }
+  },
+  {
+   "message": "IPC_UserSettings",
+   "mux": null,
+   "phys": {
+    "IPC_AutoLockSpeed": 255,
+    "IPC_LightDelay": 75
+   },
+   "bytes": [
+    255,
+    15
+   ],
+   "decoded": {
+    "IPC_AutoLockSpeed": {
+     "raw": 255,
+     "phys": 255
+    },
+    "IPC_LightDelay": {
+     "raw": 15,
+     "phys": 75
+    }
+   }
+  },
+  {
+   "message": "IPC_UserSettings",
+   "mux": null,
+   "phys": {
+    "IPC_AutoLockSpeed": 0,
+    "IPC_LightDelay": 0
+   },
+   "bytes": [
+    0,
+    0
+   ],
+   "decoded": {
+    "IPC_AutoLockSpeed": {
+     "raw": 0,
+     "phys": 0
+    },
+    "IPC_LightDelay": {
+     "raw": 0,
+     "phys": 0
+    }
+   }
+  },
+  {
+   "message": "IPC_UserSettings",
+   "mux": null,
+   "phys": {
+    "IPC_AutoLockSpeed": 83,
+    "IPC_LightDelay": 75
+   },
+   "bytes": [
+    83,
+    15
+   ],
+   "decoded": {
+    "IPC_AutoLockSpeed": {
+     "raw": 83,
+     "phys": 83
+    },
+    "IPC_LightDelay": {
+     "raw": 15,
+     "phys": 75
+    }
+   }
+  },
+  {
+   "message": "IPC_UserSettings",
+   "mux": null,
+   "phys": {
+    "IPC_AutoLockSpeed": 255,
+    "IPC_LightDelay": 20
+   },
+   "bytes": [
+    255,
+    4
+   ],
+   "decoded": {
+    "IPC_AutoLockSpeed": {
+     "raw": 255,
+     "phys": 255
+    },
+    "IPC_LightDelay": {
+     "raw": 4,
+     "phys": 20
+    }
+   }
+  },
+  {
+   "message": "DDM_Info",
+   "mux": 0,
+   "phys": {
+    "DDM_InfoMux": 0,
+    "DDM_SwVersionMajor": 0,
+    "DDM_SwVersionMinor": 0
+   },
+   "bytes": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ],
+   "decoded": {
+    "DDM_InfoMux": {
+     "raw": 0,
+     "phys": 0
+    },
+    "DDM_SwVersionMajor": {
+     "raw": 0,
+     "phys": 0
+    },
+    "DDM_SwVersionMinor": {
+     "raw": 0,
+     "phys": 0
+    }
+   }
+  },
+  {
+   "message": "DDM_Info",
+   "mux": 0,
+   "phys": {
+    "DDM_InfoMux": 0,
+    "DDM_SwVersionMajor": 255,
+    "DDM_SwVersionMinor": 255
+   },
+   "bytes": [
+    0,
+    255,
+    255,
+    0,
+    0,
+    0,
+    0,
+    0
+   ],
+   "decoded": {
+    "DDM_InfoMux": {
+     "raw": 0,
+     "phys": 0
+    },
+    "DDM_SwVersionMajor": {
+     "raw": 255,
+     "phys": 255
+    },
+    "DDM_SwVersionMinor": {
+     "raw": 255,
+     "phys": 255
+    }
+   }
+  },
+  {
+   "message": "DDM_Info",
+   "mux": 0,
+   "phys": {
+    "DDM_InfoMux": 0,
+    "DDM_SwVersionMajor": 0,
+    "DDM_SwVersionMinor": 0
+   },
+   "bytes": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ],
+   "decoded": {
+    "DDM_InfoMux": {
+     "raw": 0,
+     "phys": 0
+    },
+    "DDM_SwVersionMajor": {
+     "raw": 0,
+     "phys": 0
+    },
+    "DDM_SwVersionMinor": {
+     "raw": 0,
+     "phys": 0
+    }
+   }
+  },
+  {
+   "message": "DDM_Info",
+   "mux": 0,
+   "phys": {
+    "DDM_InfoMux": 0,
+    "DDM_SwVersionMajor": 252,
+    "DDM_SwVersionMinor": 26
+   },
+   "bytes": [
+    0,
+    252,
+    26,
+    0,
+    0,
+    0,
+    0,
+    0
+   ],
+   "decoded": {
+    "DDM_InfoMux": {
+     "raw": 0,
+     "phys": 0
+    },
+    "DDM_SwVersionMajor": {
+     "raw": 252,
+     "phys": 252
+    },
+    "DDM_SwVersionMinor": {
+     "raw": 26,
+     "phys": 26
+    }
+   }
+  },
+  {
+   "message": "DDM_Info",
+   "mux": 0,
+   "phys": {
+    "DDM_InfoMux": 0,
+    "DDM_SwVersionMajor": 15,
+    "DDM_SwVersionMinor": 229
+   },
+   "bytes": [
+    0,
+    15,
+    229,
+    0,
+    0,
+    0,
+    0,
+    0
+   ],
+   "decoded": {
+    "DDM_InfoMux": {
+     "raw": 0,
+     "phys": 0
+    },
+    "DDM_SwVersionMajor": {
+     "raw": 15,
+     "phys": 15
+    },
+    "DDM_SwVersionMinor": {
+     "raw": 229,
+     "phys": 229
+    }
+   }
+  },
+  {
+   "message": "DDM_Info",
+   "mux": 1,
+   "phys": {
+    "DDM_InfoMux": 1,
+    "DDM_MotorCurrent": 0.0,
+    "DDM_BoardTemp": -128
+   },
+   "bytes": [
+    1,
+    0,
+    0,
+    128,
+    0,
+    0,
+    0,
+    0
+   ],
+   "decoded": {
+    "DDM_InfoMux": {
+     "raw": 1,
+     "phys": 1
+    },
+    "DDM_MotorCurrent": {
+     "raw": 0,
+     "phys": 0.0
+    },
+    "DDM_BoardTemp": {
+     "raw": -128,
+     "phys": -128
+    }
+   }
+  },
+  {
+   "message": "DDM_Info",
+   "mux": 1,
+   "phys": {
+    "DDM_InfoMux": 1,
+    "DDM_MotorCurrent": 40.95,
+    "DDM_BoardTemp": 127
+   },
+   "bytes": [
+    1,
+    255,
+    15,
+    127,
+    0,
+    0,
+    0,
+    0
+   ],
+   "decoded": {
+    "DDM_InfoMux": {
+     "raw": 1,
+     "phys": 1
+    },
+    "DDM_MotorCurrent": {
+     "raw": 4095,
+     "phys": 40.95
+    },
+    "DDM_BoardTemp": {
+     "raw": 127,
+     "phys": 127
+    }
+   }
+  },
+  {
+   "message": "DDM_Info",
+   "mux": 1,
+   "phys": {
+    "DDM_InfoMux": 1,
+    "DDM_MotorCurrent": 0.0,
+    "DDM_BoardTemp": 0
+   },
+   "bytes": [
+    1,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ],
+   "decoded": {
+    "DDM_InfoMux": {
+     "raw": 1,
+     "phys": 1
+    },
+    "DDM_MotorCurrent": {
+     "raw": 0,
+     "phys": 0.0
+    },
+    "DDM_BoardTemp": {
+     "raw": 0,
+     "phys": 0
+    }
+   }
+  },
+  {
+   "message": "DDM_Info",
+   "mux": 1,
+   "phys": {
+    "DDM_InfoMux": 1,
+    "DDM_MotorCurrent": 6.5600000000000005,
+    "DDM_BoardTemp": 22
+   },
+   "bytes": [
+    1,
+    144,
+    2,
+    22,
+    0,
+    0,
+    0,
+    0
+   ],
+   "decoded": {
+    "DDM_InfoMux": {
+     "raw": 1,
+     "phys": 1
+    },
+    "DDM_MotorCurrent": {
+     "raw": 656,
+     "phys": 6.5600000000000005
+    },
+    "DDM_BoardTemp": {
+     "raw": 22,
+     "phys": 22
+    }
+   }
+  },
+  {
+   "message": "DDM_Info",
+   "mux": 1,
+   "phys": {
+    "DDM_InfoMux": 1,
+    "DDM_MotorCurrent": 34.93,
+    "DDM_BoardTemp": 46
+   },
+   "bytes": [
+    1,
+    165,
+    13,
+    46,
+    0,
+    0,
+    0,
+    0
+   ],
+   "decoded": {
+    "DDM_InfoMux": {
+     "raw": 1,
+     "phys": 1
+    },
+    "DDM_MotorCurrent": {
+     "raw": 3493,
+     "phys": 34.93
+    },
+    "DDM_BoardTemp": {
+     "raw": 46,
+     "phys": 46
+    }
+   }
+  }
+ ],
+ "decode": [
+  {
+   "message": "BCM_Status",
+   "bytes": [
+    15,
+    8,
+    177,
+    247,
+    237,
+    76,
+    46,
+    93
+   ],
+   "decoded": {
+    "BCM_IgnitionState": {
+     "raw": 3,
+     "phys": 3
+    },
+    "BCM_LockCmd": {
+     "raw": 3,
+     "phys": 3
+    },
+    "BCM_InteriorLight": {
+     "raw": 0,
+     "phys": 0
+    },
+    "BCM_AliveCounter": {
+     "raw": 14,
+     "phys": 14
+    },
+    "BCM_Checksum": {
+     "raw": 93,
+     "phys": 93
+    }
+   }
+  },
+  {
+   "message": "BCM_Status",
+   "bytes": [
+    58,
+    7,
+    249,
+    127,
+    33,
+    238,
+    35,
+    45
+   ],
+   "decoded": {
+    "BCM_IgnitionState": {
+     "raw": 2,
+     "phys": 2
+    },
+    "BCM_LockCmd": {
+     "raw": 2,
+     "phys": 2
+    },
+    "BCM_InteriorLight": {
+     "raw": 1,
+     "phys": 1
+    },
+    "BCM_AliveCounter": {
+     "raw": 3,
+     "phys": 3
+    },
+    "BCM_Checksum": {
+     "raw": 45,
+     "phys": 45
+    }
+   }
+  },
+  {
+   "message": "BCM_Status",
+   "bytes": [
+    23,
+    138,
+    32,
+    154,
+    246,
+    181,
+    136,
+    127
+   ],
+   "decoded": {
+    "BCM_IgnitionState": {
+     "raw": 3,
+     "phys": 3
+    },
+    "BCM_LockCmd": {
+     "raw": 1,
+     "phys": 1
+    },
+    "BCM_InteriorLight": {
+     "raw": 1,
+     "phys": 1
+    },
+    "BCM_AliveCounter": {
+     "raw": 8,
+     "phys": 8
+    },
+    "BCM_Checksum": {
+     "raw": 127,
+     "phys": 127
+    }
+   }
+  },
+  {
+   "message": "BCM_Status",
+   "bytes": [
+    102,
+    232,
+    9,
+    36,
+    2,
+    170,
+    73,
+    242
+   ],
+   "decoded": {
+    "BCM_IgnitionState": {
+     "raw": 2,
+     "phys": 2
+    },
+    "BCM_LockCmd": {
+     "raw": 1,
+     "phys": 1
+    },
+    "BCM_InteriorLight": {
+     "raw": 0,
+     "phys": 0
+    },
+    "BCM_AliveCounter": {
+     "raw": 9,
+     "phys": 9
+    },
+    "BCM_Checksum": {
+     "raw": 242,
+     "phys": 242
+    }
+   }
+  },
+  {
+   "message": "BCM_Status",
+   "bytes": [
+    193,
+    85,
+    27,
+    39,
+    254,
+    83,
+    38,
+    110
+   ],
+   "decoded": {
+    "BCM_IgnitionState": {
+     "raw": 1,
+     "phys": 1
+    },
+    "BCM_LockCmd": {
+     "raw": 0,
+     "phys": 0
+    },
+    "BCM_InteriorLight": {
+     "raw": 0,
+     "phys": 0
+    },
+    "BCM_AliveCounter": {
+     "raw": 6,
+     "phys": 6
+    },
+    "BCM_Checksum": {
+     "raw": 110,
+     "phys": 110
+    }
+   }
+  },
+  {
+   "message": "BCM_Status",
+   "bytes": [
+    73,
+    13,
+    177,
+    56,
+    72,
+    156,
+    232,
+    20
+   ],
+   "decoded": {
+    "BCM_IgnitionState": {
+     "raw": 1,
+     "phys": 1
+    },
+    "BCM_LockCmd": {
+     "raw": 2,
+     "phys": 2
+    },
+    "BCM_InteriorLight": {
+     "raw": 0,
+     "phys": 0
+    },
+    "BCM_AliveCounter": {
+     "raw": 8,
+     "phys": 8
+    },
+    "BCM_Checksum": {
+     "raw": 20,
+     "phys": 20
+    }
+   }
+  },
+  {
+   "message": "BCM_Status",
+   "bytes": [
+    213,
+    141,
+    20,
+    90,
+    139,
+    79,
+    153,
+    79
+   ],
+   "decoded": {
+    "BCM_IgnitionState": {
+     "raw": 1,
+     "phys": 1
+    },
+    "BCM_LockCmd": {
+     "raw": 1,
+     "phys": 1
+    },
+    "BCM_InteriorLight": {
+     "raw": 1,
+     "phys": 1
+    },
+    "BCM_AliveCounter": {
+     "raw": 9,
+     "phys": 9
+    },
+    "BCM_Checksum": {
+     "raw": 79,
+     "phys": 79
+    }
+   }
+  },
+  {
+   "message": "BCM_Status",
+   "bytes": [
+    237,
+    21,
+    197,
+    178,
+    253,
+    174,
+    239,
+    243
+   ],
+   "decoded": {
+    "BCM_IgnitionState": {
+     "raw": 1,
+     "phys": 1
+    },
+    "BCM_LockCmd": {
+     "raw": 3,
+     "phys": 3
+    },
+    "BCM_InteriorLight": {
+     "raw": 0,
+     "phys": 0
+    },
+    "BCM_AliveCounter": {
+     "raw": 15,
+     "phys": 15
+    },
+    "BCM_Checksum": {
+     "raw": 243,
+     "phys": 243
+    }
+   }
+  },
+  {
+   "message": "BCM_Status",
+   "bytes": [
+    23,
+    241,
+    87,
+    225,
+    224,
+    151,
+    140,
+    63
+   ],
+   "decoded": {
+    "BCM_IgnitionState": {
+     "raw": 3,
+     "phys": 3
+    },
+    "BCM_LockCmd": {
+     "raw": 1,
+     "phys": 1
+    },
+    "BCM_InteriorLight": {
+     "raw": 1,
+     "phys": 1
+    },
+    "BCM_AliveCounter": {
+     "raw": 12,
+     "phys": 12
+    },
+    "BCM_Checksum": {
+     "raw": 63,
+     "phys": 63
+    }
+   }
+  },
+  {
+   "message": "BCM_Status",
+   "bytes": [
+    95,
+    213,
+    223,
+    61,
+    52,
+    248,
+    192,
+    130
+   ],
+   "decoded": {
+    "BCM_IgnitionState": {
+     "raw": 3,
+     "phys": 3
+    },
+    "BCM_LockCmd": {
+     "raw": 3,
+     "phys": 3
+    },
+    "BCM_InteriorLight": {
+     "raw": 1,
+     "phys": 1
+    },
+    "BCM_AliveCounter": {
+     "raw": 0,
+     "phys": 0
+    },
+    "BCM_Checksum": {
+     "raw": 130,
+     "phys": 130
+    }
+   }
+  },
+  {
+   "message": "DDM_DoorStatus",
+   "bytes": [
+    202,
+    109,
+    24,
+    146,
+    19,
+    112,
+    44,
+    162
+   ],
+   "decoded": {
+    "DDM_DoorOpen": {
+     "raw": 0,
+     "phys": 0
+    },
+    "DDM_LockState": {
+     "raw": 1,
+     "phys": 1
+    },
+    "DDM_WindowPosition": {
+     "raw": 109,
+     "phys": 109
+    },
+    "DDM_AliveCounter": {
+     "raw": 12,
+     "phys": 12
+    },
+    "DDM_Checksum": {
+     "raw": 162,
+     "phys": 162
+    }
+   }
+  },
+  {
+   "message": "DDM_DoorStatus",
+   "bytes": [
+    156,
+    235,
+    33,
+    131,
+    37,
+    218,
+    103,
+    51
+   ],
+   "decoded": {
+    "DDM_DoorOpen": {
+     "raw": 0,
+     "phys": 0
+    },
+    "DDM_LockState": {
+     "raw": 2,
+     "phys": 2
+    },
+    "DDM_WindowPosition": {
+     "raw": 107,
+     "phys": 107
+    },
+    "DDM_AliveCounter": {
+     "raw": 7,
+     "phys": 7
+    },
+    "DDM_Checksum": {
+     "raw": 51,
+     "phys": 51
+    }
+   }
+  },
+  {
+   "message": "DDM_DoorStatus",
+   "bytes": [
+    203,
+    99,
+    235,
+    120,
+    184,
+    105,
+    215,
+    89
+   ],
+   "decoded": {
+    "DDM_DoorOpen": {
+     "raw": 1,
+     "phys": 1
+    },
+    "DDM_LockState": {
+     "raw": 1,
+     "phys": 1
+    },
+    "DDM_WindowPosition": {
+     "raw": 99,
+     "phys": 99
+    },
+    "DDM_AliveCounter": {
+     "raw": 7,
+     "phys": 7
+    },
+    "DDM_Checksum": {
+     "raw": 89,
+     "phys": 89
+    }
+   }
+  },
+  {
+   "message": "DDM_DoorStatus",
+   "bytes": [
+    104,
+    154,
+    30,
+    180,
+    78,
+    255,
+    241,
+    170
+   ],
+   "decoded": {
+    "DDM_DoorOpen": {
+     "raw": 0,
+     "phys": 0
+    },
+    "DDM_LockState": {
+     "raw": 0,
+     "phys": 0
+    },
+    "DDM_WindowPosition": {
+     "raw": 26,
+     "phys": 26
+    },
+    "DDM_AliveCounter": {
+     "raw": 1,
+     "phys": 1
+    },
+    "DDM_Checksum": {
+     "raw": 170,
+     "phys": 170
+    }
+   }
+  },
+  {
+   "message": "DDM_DoorStatus",
+   "bytes": [
+    71,
+    67,
+    24,
+    84,
+    74,
+    35,
+    166,
+    87
+   ],
+   "decoded": {
+    "DDM_DoorOpen": {
+     "raw": 1,
+     "phys": 1
+    },
+    "DDM_LockState": {
+     "raw": 3,
+     "phys": 3
+    },
+    "DDM_WindowPosition": {
+     "raw": 67,
+     "phys": 67
+    },
+    "DDM_AliveCounter": {
+     "raw": 6,
+     "phys": 6
+    },
+    "DDM_Checksum": {
+     "raw": 87,
+     "phys": 87
+    }
+   }
+  },
+  {
+   "message": "DDM_DoorStatus",
+   "bytes": [
+    0,
+    31,
+    44,
+    75,
+    111,
+    20,
+    221,
+    200
+   ],
+   "decoded": {
+    "DDM_DoorOpen": {
+     "raw": 0,
+     "phys": 0
+    },
+    "DDM_LockState": {
+     "raw": 0,
+     "phys": 0
+    },
+    "DDM_WindowPosition": {
+     "raw": 31,
+     "phys": 31
+    },
+    "DDM_AliveCounter": {
+     "raw": 13,
+     "phys": 13
+    },
+    "DDM_Checksum": {
+     "raw": 200,
+     "phys": 200
+    }
+   }
+  },
+  {
+   "message": "DDM_DoorStatus",
+   "bytes": [
+    166,
+    106,
+    195,
+    143,
+    155,
+    216,
+    163,
+    77
+   ],
+   "decoded": {
+    "DDM_DoorOpen": {
+     "raw": 0,
+     "phys": 0
+    },
+    "DDM_LockState": {
+     "raw": 3,
+     "phys": 3
+    },
+    "DDM_WindowPosition": {
+     "raw": 106,
+     "phys": 106
+    },
+    "DDM_AliveCounter": {
+     "raw": 3,
+     "phys": 3
+    },
+    "DDM_Checksum": {
+     "raw": 77,
+     "phys": 77
+    }
+   }
+  },
+  {
+   "message": "DDM_DoorStatus",
+   "bytes": [
+    47,
+    133,
+    142,
+    210,
+    204,
+    141,
+    58,
+    192
+   ],
+   "decoded": {
+    "DDM_DoorOpen": {
+     "raw": 1,
+     "phys": 1
+    },
+    "DDM_LockState": {
+     "raw": 3,
+     "phys": 3
+    },
+    "DDM_WindowPosition": {
+     "raw": 5,
+     "phys": 5
+    },
+    "DDM_AliveCounter": {
+     "raw": 10,
+     "phys": 10
+    },
+    "DDM_Checksum": {
+     "raw": 192,
+     "phys": 192
+    }
+   }
+  },
+  {
+   "message": "DDM_DoorStatus",
+   "bytes": [
+    140,
+    109,
+    152,
+    203,
+    26,
+    178,
+    225,
+    119
+   ],
+   "decoded": {
+    "DDM_DoorOpen": {
+     "raw": 0,
+     "phys": 0
+    },
+    "DDM_LockState": {
+     "raw": 2,
+     "phys": 2
+    },
+    "DDM_WindowPosition": {
+     "raw": 109,
+     "phys": 109
+    },
+    "DDM_AliveCounter": {
+     "raw": 1,
+     "phys": 1
+    },
+    "DDM_Checksum": {
+     "raw": 119,
+     "phys": 119
+    }
+   }
+  },
+  {
+   "message": "DDM_DoorStatus",
+   "bytes": [
+    251,
+    84,
+    194,
+    157,
+    1,
+    37,
+    245,
+    202
+   ],
+   "decoded": {
+    "DDM_DoorOpen": {
+     "raw": 1,
+     "phys": 1
+    },
+    "DDM_LockState": {
+     "raw": 1,
+     "phys": 1
+    },
+    "DDM_WindowPosition": {
+     "raw": 84,
+     "phys": 84
+    },
+    "DDM_AliveCounter": {
+     "raw": 5,
+     "phys": 5
+    },
+    "DDM_Checksum": {
+     "raw": 202,
+     "phys": 202
+    }
+   }
+  },
+  {
+   "message": "DDM_Switches",
+   "bytes": [
+    80
+   ],
+   "decoded": {
+    "DDM_LockSwitch": {
+     "raw": 0,
+     "phys": 0
+    },
+    "DDM_WindowSwitch": {
+     "raw": 0,
+     "phys": 0
+    },
+    "DDM_MirrorFold": {
+     "raw": 1,
+     "phys": 1
+    }
+   }
+  },
+  {
+   "message": "DDM_Switches",
+   "bytes": [
+    144
+   ],
+   "decoded": {
+    "DDM_LockSwitch": {
+     "raw": 0,
+     "phys": 0
+    },
+    "DDM_WindowSwitch": {
+     "raw": 0,
+     "phys": 0
+    },
+    "DDM_MirrorFold": {
+     "raw": 1,
+     "phys": 1
+    }
+   }
+  },
+  {
+   "message": "DDM_Switches",
+   "bytes": [
+    189
+   ],
+   "decoded": {
+    "DDM_LockSwitch": {
+     "raw": 1,
+     "phys": 1
+    },
+    "DDM_WindowSwitch": {
+     "raw": 3,
+     "phys": 3
+    },
+    "DDM_MirrorFold": {
+     "raw": 1,
+     "phys": 1
+    }
+   }
+  },
+  {
+   "message": "DDM_Switches",
+   "bytes": [
+    177
+   ],
+   "decoded": {
+    "DDM_LockSwitch": {
+     "raw": 1,
+     "phys": 1
+    },
+    "DDM_WindowSwitch": {
+     "raw": 0,
+     "phys": 0
+    },
+    "DDM_MirrorFold": {
+     "raw": 1,
+     "phys": 1
+    }
+   }
+  },
+  {
+   "message": "DDM_Switches",
+   "bytes": [
+    105
+   ],
+   "decoded": {
+    "DDM_LockSwitch": {
+     "raw": 1,
+     "phys": 1
+    },
+    "DDM_WindowSwitch": {
+     "raw": 2,
+     "phys": 2
+    },
+    "DDM_MirrorFold": {
+     "raw": 0,
+     "phys": 0
+    }
+   }
+  },
+  {
+   "message": "DDM_Switches",
+   "bytes": [
+    86
+   ],
+   "decoded": {
+    "DDM_LockSwitch": {
+     "raw": 2,
+     "phys": 2
+    },
+    "DDM_WindowSwitch": {
+     "raw": 1,
+     "phys": 1
+    },
+    "DDM_MirrorFold": {
+     "raw": 1,
+     "phys": 1
+    }
+   }
+  },
+  {
+   "message": "DDM_Switches",
+   "bytes": [
+    234
+   ],
+   "decoded": {
+    "DDM_LockSwitch": {
+     "raw": 2,
+     "phys": 2
+    },
+    "DDM_WindowSwitch": {
+     "raw": 2,
+     "phys": 2
+    },
+    "DDM_MirrorFold": {
+     "raw": 0,
+     "phys": 0
+    }
+   }
+  },
+  {
+   "message": "DDM_Switches",
+   "bytes": [
+    242
+   ],
+   "decoded": {
+    "DDM_LockSwitch": {
+     "raw": 2,
+     "phys": 2
+    },
+    "DDM_WindowSwitch": {
+     "raw": 0,
+     "phys": 0
+    },
+    "DDM_MirrorFold": {
+     "raw": 1,
+     "phys": 1
+    }
+   }
+  },
+  {
+   "message": "DDM_Switches",
+   "bytes": [
+    14
+   ],
+   "decoded": {
+    "DDM_LockSwitch": {
+     "raw": 2,
+     "phys": 2
+    },
+    "DDM_WindowSwitch": {
+     "raw": 3,
+     "phys": 3
+    },
+    "DDM_MirrorFold": {
+     "raw": 0,
+     "phys": 0
+    }
+   }
+  },
+  {
+   "message": "DDM_Switches",
+   "bytes": [
+    239
+   ],
+   "decoded": {
+    "DDM_LockSwitch": {
+     "raw": 3,
+     "phys": 3
+    },
+    "DDM_WindowSwitch": {
+     "raw": 3,
+     "phys": 3
+    },
+    "DDM_MirrorFold": {
+     "raw": 0,
+     "phys": 0
+    }
+   }
+  },
+  {
+   "message": "BCM_VehicleInfo",
+   "bytes": [
+    169,
+    178,
+    148,
+    152
+   ],
+   "decoded": {
+    "BCM_VehicleSpeed": {
+     "raw": 43442,
+     "phys": 434.42
+    },
+    "BCM_OutsideTemp": {
+     "raw": 148,
+     "phys": 34.0
+    },
+    "BCM_BatteryVoltage": {
+     "raw": 152,
+     "phys": 15.200000000000001
+    }
+   }
+  },
+  {
+   "message": "BCM_VehicleInfo",
+   "bytes": [
+    169,
+    150,
+    99,
+    142
+   ],
+   "decoded": {
+    "BCM_VehicleSpeed": {
+     "raw": 43414,
+     "phys": 434.14
+    },
+    "BCM_OutsideTemp": {
+     "raw": 99,
+     "phys": 9.5
+    },
+    "BCM_BatteryVoltage": {
+     "raw": 142,
+     "phys": 14.200000000000001
+    }
+   }
+  },
+  {
+   "message": "BCM_VehicleInfo",
+   "bytes": [
+    37,
+    104,
+    173,
+    171
+   ],
+   "decoded": {
+    "BCM_VehicleSpeed": {
+     "raw": 9576,
+     "phys": 95.76
+    },
+    "BCM_OutsideTemp": {
+     "raw": 173,
+     "phys": 46.5
+    },
+    "BCM_BatteryVoltage": {
+     "raw": 171,
+     "phys": 17.1
+    }
+   }
+  },
+  {
+   "message": "BCM_VehicleInfo",
+   "bytes": [
+    164,
+    234,
+    136,
+    43
+   ],
+   "decoded": {
+    "BCM_VehicleSpeed": {
+     "raw": 42218,
+     "phys": 422.18
+    },
+    "BCM_OutsideTemp": {
+     "raw": 136,
+     "phys": 28.0
+    },
+    "BCM_BatteryVoltage": {
+     "raw": 43,
+     "phys": 4.3
+    }
+   }
+  },
+  {
+   "message": "BCM_VehicleInfo",
+   "bytes": [
+    61,
+    125,
+    131,
+    190
+   ],
+   "decoded": {
+    "BCM_VehicleSpeed": {
+     "raw": 15741,
+     "phys": 157.41
+    },
+    "BCM_OutsideTemp": {
+     "raw": 131,
+     "phys": 25.5
+    },
+    "BCM_BatteryVoltage": {
+     "raw": 190,
+     "phys": 19.0
+    }
+   }
+  },
+  {
+   "message": "BCM_VehicleInfo",
+   "bytes": [
+    70,
+    14,
+    202,
+    19
+   ],
+   "decoded": {
+    "BCM_VehicleSpeed": {
+     "raw": 17934,
+     "phys": 179.34
+    },
+    "BCM_OutsideTemp": {
+     "raw": 202,
+     "phys": 61.0
+    },
+    "BCM_BatteryVoltage": {
+     "raw": 19,
+     "phys": 1.9000000000000001
+    }
+   }
+  },
+  {
+   "message": "BCM_VehicleInfo",
+   "bytes": [
+    22,
+    106,
+    79,
+    160
+   ],
+   "decoded": {
+    "BCM_VehicleSpeed": {
+     "raw": 5738,
+     "phys": 57.38
+    },
+    "BCM_OutsideTemp": {
+     "raw": 79,
+     "phys": -0.5
+    },
+    "BCM_BatteryVoltage": {
+     "raw": 160,
+     "phys": 16.0
+    }
+   }
+  },
+  {
+   "message": "BCM_VehicleInfo",
+   "bytes": [
+    181,
+    222,
+    35,
+    156
+   ],
+   "decoded": {
+    "BCM_VehicleSpeed": {
+     "raw": 46558,
+     "phys": 465.58
+    },
+    "BCM_OutsideTemp": {
+     "raw": 35,
+     "phys": -22.5
+    },
+    "BCM_BatteryVoltage": {
+     "raw": 156,
+     "phys": 15.600000000000001
+    }
+   }
+  },
+  {
+   "message": "BCM_VehicleInfo",
+   "bytes": [
+    133,
+    248,
+    112,
+    178
+   ],
+   "decoded": {
+    "BCM_VehicleSpeed": {
+     "raw": 34296,
+     "phys": 342.96
+    },
+    "BCM_OutsideTemp": {
+     "raw": 112,
+     "phys": 16.0
+    },
+    "BCM_BatteryVoltage": {
+     "raw": 178,
+     "phys": 17.8
+    }
+   }
+  },
+  {
+   "message": "BCM_VehicleInfo",
+   "bytes": [
+    42,
+    9,
+    169,
+    117
+   ],
+   "decoded": {
+    "BCM_VehicleSpeed": {
+     "raw": 10761,
+     "phys": 107.61
+    },
+    "BCM_OutsideTemp": {
+     "raw": 169,
+     "phys": 44.5
+    },
+    "BCM_BatteryVoltage": {
+     "raw": 117,
+     "phys": 11.700000000000001
+    }
+   }
+  },
+  {
+   "message": "IPC_UserSettings",
+   "bytes": [
+    34,
+    74
+   ],
+   "decoded": {
+    "IPC_AutoLockSpeed": {
+     "raw": 34,
+     "phys": 34
+    },
+    "IPC_LightDelay": {
+     "raw": 10,
+     "phys": 50
+    }
+   }
+  },
+  {
+   "message": "IPC_UserSettings",
+   "bytes": [
+    124,
+    84
+   ],
+   "decoded": {
+    "IPC_AutoLockSpeed": {
+     "raw": 124,
+     "phys": 124
+    },
+    "IPC_LightDelay": {
+     "raw": 4,
+     "phys": 20
+    }
+   }
+  },
+  {
+   "message": "IPC_UserSettings",
+   "bytes": [
+    201,
+    167
+   ],
+   "decoded": {
+    "IPC_AutoLockSpeed": {
+     "raw": 201,
+     "phys": 201
+    },
+    "IPC_LightDelay": {
+     "raw": 7,
+     "phys": 35
+    }
+   }
+  },
+  {
+   "message": "IPC_UserSettings",
+   "bytes": [
+    66,
+    228
+   ],
+   "decoded": {
+    "IPC_AutoLockSpeed": {
+     "raw": 66,
+     "phys": 66
+    },
+    "IPC_LightDelay": {
+     "raw": 4,
+     "phys": 20
+    }
+   }
+  },
+  {
+   "message": "IPC_UserSettings",
+   "bytes": [
+    20,
+    190
+   ],
+   "decoded": {
+    "IPC_AutoLockSpeed": {
+     "raw": 20,
+     "phys": 20
+    },
+    "IPC_LightDelay": {
+     "raw": 14,
+     "phys": 70
+    }
+   }
+  },
+  {
+   "message": "IPC_UserSettings",
+   "bytes": [
+    35,
+    188
+   ],
+   "decoded": {
+    "IPC_AutoLockSpeed": {
+     "raw": 35,
+     "phys": 35
+    },
+    "IPC_LightDelay": {
+     "raw": 12,
+     "phys": 60
+    }
+   }
+  },
+  {
+   "message": "IPC_UserSettings",
+   "bytes": [
+    209,
+    22
+   ],
+   "decoded": {
+    "IPC_AutoLockSpeed": {
+     "raw": 209,
+     "phys": 209
+    },
+    "IPC_LightDelay": {
+     "raw": 6,
+     "phys": 30
+    }
+   }
+  },
+  {
+   "message": "IPC_UserSettings",
+   "bytes": [
+    36,
+    160
+   ],
+   "decoded": {
+    "IPC_AutoLockSpeed": {
+     "raw": 36,
+     "phys": 36
+    },
+    "IPC_LightDelay": {
+     "raw": 0,
+     "phys": 0
+    }
+   }
+  },
+  {
+   "message": "IPC_UserSettings",
+   "bytes": [
+    116,
+    101
+   ],
+   "decoded": {
+    "IPC_AutoLockSpeed": {
+     "raw": 116,
+     "phys": 116
+    },
+    "IPC_LightDelay": {
+     "raw": 5,
+     "phys": 25
+    }
+   }
+  },
+  {
+   "message": "IPC_UserSettings",
+   "bytes": [
+    177,
+    194
+   ],
+   "decoded": {
+    "IPC_AutoLockSpeed": {
+     "raw": 177,
+     "phys": 177
+    },
+    "IPC_LightDelay": {
+     "raw": 2,
+     "phys": 10
+    }
+   }
+  },
+  {
+   "message": "DDM_Info",
+   "bytes": [
+    1,
+    209,
+    122,
+    98,
+    227,
+    139,
+    89,
+    181
+   ],
+   "decoded": {
+    "DDM_InfoMux": {
+     "raw": 1,
+     "phys": 1
+    },
+    "DDM_MotorCurrent": {
+     "raw": 2769,
+     "phys": 27.69
+    },
+    "DDM_BoardTemp": {
+     "raw": 98,
+     "phys": 98
+    }
+   }
+  },
+  {
+   "message": "DDM_Info",
+   "bytes": [
+    0,
+    9,
+    112,
+    61,
+    197,
+    142,
+    118,
+    130
+   ],
+   "decoded": {
+    "DDM_InfoMux": {
+     "raw": 0,
+     "phys": 0
+    },
+    "DDM_SwVersionMajor": {
+     "raw": 9,
+     "phys": 9
+    },
+    "DDM_SwVersionMinor": {
+     "raw": 112,
+     "phys": 112
+    }
+   }
+  },
+  {
+   "message": "DDM_Info",
+   "bytes": [
+    0,
+    106,
+    55,
+    171,
+    222,
+    124,
+    211,
+    235
+   ],
+   "decoded": {
+    "DDM_InfoMux": {
+     "raw": 0,
+     "phys": 0
+    },
+    "DDM_SwVersionMajor": {
+     "raw": 106,
+     "phys": 106
+    },
+    "DDM_SwVersionMinor": {
+     "raw": 55,
+     "phys": 55
+    }
+   }
+  },
+  {
+   "message": "DDM_Info",
+   "bytes": [
+    0,
+    248,
+    195,
+    185,
+    205,
+    243,
+    161,
+    93
+   ],
+   "decoded": {
+    "DDM_InfoMux": {
+     "raw": 0,
+     "phys": 0
+    },
+    "DDM_SwVersionMajor": {
+     "raw": 248,
+     "phys": 248
+    },
+    "DDM_SwVersionMinor": {
+     "raw": 195,
+     "phys": 195
+    }
+   }
+  },
+  {
+   "message": "DDM_Info",
+   "bytes": [
+    0,
+    171,
+    139,
+    167,
+    200,
+    77,
+    152,
+    60
+   ],
+   "decoded": {
+    "DDM_InfoMux": {
+     "raw": 0,
+     "phys": 0
+    },
+    "DDM_SwVersionMajor": {
+     "raw": 171,
+     "phys": 171
+    },
+    "DDM_SwVersionMinor": {
+     "raw": 139,
+     "phys": 139
+    }
+   }
+  },
+  {
+   "message": "DDM_Info",
+   "bytes": [
+    0,
+    66,
+    25,
+    181,
+    76,
+    146,
+    67,
+    103
+   ],
+   "decoded": {
+    "DDM_InfoMux": {
+     "raw": 0,
+     "phys": 0
+    },
+    "DDM_SwVersionMajor": {
+     "raw": 66,
+     "phys": 66
+    },
+    "DDM_SwVersionMinor": {
+     "raw": 25,
+     "phys": 25
+    }
+   }
+  },
+  {
+   "message": "DDM_Info",
+   "bytes": [
+    1,
+    157,
+    25,
+    174,
+    7,
+    61,
+    186,
+    221
+   ],
+   "decoded": {
+    "DDM_InfoMux": {
+     "raw": 1,
+     "phys": 1
+    },
+    "DDM_MotorCurrent": {
+     "raw": 2461,
+     "phys": 24.61
+    },
+    "DDM_BoardTemp": {
+     "raw": -82,
+     "phys": -82
+    }
+   }
+  },
+  {
+   "message": "DDM_Info",
+   "bytes": [
+    0,
+    100,
+    238,
+    31,
+    200,
+    45,
+    42,
+    1
+   ],
+   "decoded": {
+    "DDM_InfoMux": {
+     "raw": 0,
+     "phys": 0
+    },
+    "DDM_SwVersionMajor": {
+     "raw": 100,
+     "phys": 100
+    },
+    "DDM_SwVersionMinor": {
+     "raw": 238,
+     "phys": 238
+    }
+   }
+  },
+  {
+   "message": "DDM_Info",
+   "bytes": [
+    0,
+    247,
+    190,
+    180,
+    137,
+    142,
+    23,
+    142
+   ],
+   "decoded": {
+    "DDM_InfoMux": {
+     "raw": 0,
+     "phys": 0
+    },
+    "DDM_SwVersionMajor": {
+     "raw": 247,
+     "phys": 247
+    },
+    "DDM_SwVersionMinor": {
+     "raw": 190,
+     "phys": 190
+    }
+   }
+  },
+  {
+   "message": "DDM_Info",
+   "bytes": [
+    1,
+    111,
+    132,
+    50,
+    96,
+    161,
+    4,
+    162
+   ],
+   "decoded": {
+    "DDM_InfoMux": {
+     "raw": 1,
+     "phys": 1
+    },
+    "DDM_MotorCurrent": {
+     "raw": 1135,
+     "phys": 11.35
+    },
+    "DDM_BoardTemp": {
+     "raw": 50,
+     "phys": 50
+    }
+   }
+  }
+ ]
+}

@@ -1,0 +1,1961 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CAN Simulator · BodyNet</title>
+<style>
+:root { --bg:#f6f7f9; --panel:#fff; --ink:#1d2330; --muted:#5d6676; --line:#d7dbe2; --accent:#2f6fde;
+  --ok:#1f9d55; --warn:#d98e04; --bad:#d64545;
+  --f-sof:#8e44ad; --f-id:#2f6fde; --f-ctl:#16a085; --f-dlc:#c0392b; --f-data:#e67e22; --f-crc:#6c7a89; --f-ack:#27ae60; --f-eof:#95a5a6; }
+@media (prefers-color-scheme: dark) { :root { --bg:#14171c; --panel:#1c2027; --ink:#e6e9ef; --muted:#9aa3b2; --line:#323844; } }
+* { box-sizing: border-box; }
+body { margin: 0; font: 14px/1.45 system-ui, "Segoe UI", sans-serif; background: var(--bg); color: var(--ink); }
+header { display: flex; gap: 10px; align-items: center; padding: 10px 16px; background: var(--panel); border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+header h1 { font-size: 17px; margin: 0 6px 0 0; }
+.sub, .muted { color: var(--muted); }
+abbr[title] { text-decoration: underline dotted; text-decoration-thickness: 1px; cursor: help; }
+.ecu .full { font-size: 12px; color: var(--muted); max-width: 220px; }
+.cmt { font-size: 12px; color: var(--muted); }
+.spacer { flex: 1; }
+button, select, input { font: inherit; color: inherit; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 4px 9px; }
+button { cursor: pointer; }
+button:hover { border-color: var(--accent); }
+button:disabled { opacity: .45; cursor: default; }
+button.primary { background: var(--accent); color: #fff; border-color: var(--accent); }
+button.on { background: var(--warn); color: #fff; border-color: var(--warn); }
+nav.tabs { display: flex; gap: 4px; padding: 10px 16px 0; flex-wrap: wrap; }
+nav.tabs button { border-radius: 6px 6px 0 0; }
+nav.tabs button.active { background: var(--accent); color: #fff; border-color: var(--accent); }
+main { padding: 0 16px 16px; display: grid; gap: 12px; }
+section.panel { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 12px; }
+h2 { font-size: 15px; margin: 0 0 8px; }
+h3 { font-size: 14px; margin: 14px 0 6px; }
+.row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 6px 0; }
+.mono { font-family: Consolas, ui-monospace, monospace; }
+#busview { display: flex; gap: 28px; padding: 4px 8px 0; flex-wrap: wrap; }
+.ecu { border: 2px solid var(--ok); border-radius: 8px; padding: 6px 10px; min-width: 150px; }
+.ecu.passive { border-color: var(--warn); }
+.ecu.busoff { border-color: var(--bad); opacity: .75; }
+.ecu.unplugged { border-style: dashed; opacity: .6; }
+.ecu .name { font-weight: 600; }
+.ecu .ctr { font-size: 12px; }
+.led { display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: var(--line); margin-left: 8px; }
+.led.tx { background: var(--accent); }
+.led.err { background: var(--bad); }
+.busline { height: 10px; margin: 8px 8px 2px; border-radius: 5px; background: var(--line); transition: background .1s; }
+.busline.dominant { background: var(--ink); }
+.strip { display: flex; flex-wrap: wrap; gap: 2px; margin: 8px 0; }
+.bit { width: 20px; height: 26px; display: flex; align-items: center; justify-content: center; font: 12px Consolas, monospace; color: #fff; border-radius: 3px; }
+.bit.stuff { background-image: repeating-linear-gradient(45deg, rgba(255,255,255,.5) 0 3px, transparent 3px 6px); outline: 2px solid var(--ink); }
+.bit.cursor { transform: translateY(-4px); box-shadow: 0 4px 0 var(--ink); }
+.f-SOF { background: var(--f-sof); } .f-ID { background: var(--f-id); }
+.f-RTR, .f-IDE, .f-r0 { background: var(--f-ctl); } .f-DLC { background: var(--f-dlc); } .f-DATA { background: var(--f-data); }
+.f-CRC, .f-CRC_DEL { background: var(--f-crc); } .f-ACK, .f-ACK_DEL { background: var(--f-ack); } .f-EOF, .f-IFS { background: var(--f-eof); }
+.legend span { display: inline-block; padding: 2px 7px; border-radius: 4px; color: #fff; margin: 2px; cursor: help; font-size: 12px; }
+table { border-collapse: collapse; }
+td, th { border: 1px solid var(--line); padding: 3px 6px; text-align: center; }
+.grid td { width: 34px; height: 28px; font: 12px Consolas, monospace; }
+.grid th { font-weight: 500; font-size: 12px; }
+input.hex { width: 42px; text-align: center; font-family: Consolas, monospace; }
+.sigrow { display: grid; grid-template-columns: 14px minmax(180px, 260px) 190px 1fr; gap: 8px; align-items: center; margin: 4px 0; }
+.swatch { width: 12px; height: 12px; border-radius: 3px; }
+.arb td, .arb th { font: 12px Consolas, monospace; min-width: 26px; }
+.arb th:first-child { text-align: left; white-space: nowrap; }
+.arb td.lost { background: var(--bad); color: #fff; }
+.arb td.off { color: var(--muted); opacity: .45; }
+.arb .stuffcol { outline: 1px dashed var(--muted); }
+#trace { max-height: 280px; overflow: auto; }
+#trace table { width: 100%; font: 12px Consolas, monospace; }
+#trace td, #trace th { text-align: left; }
+#trace tr.err td { color: var(--bad); }
+#trace tr.state td { color: var(--warn); }
+#trace tr.sig td { color: var(--muted); border-top: none; }
+#explain { border-left: 4px solid var(--accent); font-size: 15px; }
+#explain.msg-err { border-left-color: var(--bad); }
+.msg-err { color: var(--bad); }
+.bad-input { border-color: var(--bad) !important; outline: 1px solid var(--bad); }
+.chal { border-top: 1px solid var(--line); padding-top: 6px; margin-top: 6px; }
+.chal.done .q::before { content: "✔ "; color: var(--ok); }
+canvas { width: 100%; height: 180px; background: var(--bg); border-radius: 6px; }
+.hidden { display: none !important; }
+</style>
+</head>
+<body>
+<header>
+  <h1>CAN Simulator</h1>
+  <span class="sub" id="netinfo">BodyNet · 500 kbit/s</span>
+  <span class="spacer"></span>
+  <label class="row">Speed
+    <select id="tickSel"><option value="400">slow</option><option value="150" selected>normal</option><option value="40">fast</option></select>
+  </label>
+  <button id="cyclicBtn" title="Send the DBC's periodic messages at their cycle times (20x slowed down)">Cyclic: off</button>
+  <button id="pauseBtn">Pause bus</button>
+  <input type="file" id="dbcFile" accept=".dbc" class="hidden">
+  <button id="loadBtn" title="Load your own .dbc file (e.g. week01 my_work/BodyNet.dbc)">Load .dbc</button>
+  <button id="resetBtn" title="Clear counters, queues and the trace">Reset</button>
+</header>
+<nav class="tabs" id="tabs">
+  <button data-tab="frame" class="active">1 · Frame anatomy</button>
+  <button data-tab="signals">2 · Signals</button>
+  <button data-tab="arb">3 · Arbitration</button>
+  <button data-tab="errors">4 · Errors &amp; bus-off</button>
+</nav>
+<main>
+  <section class="panel">
+    <div id="busview"></div>
+    <div class="busline" id="busline" title="Bus level: light = recessive (1), dark = dominant (0)"></div>
+  </section>
+  <section class="panel" id="tab-frame">
+    <h2>1 · Frame anatomy</h2>
+    <p class="muted">A CAN data frame is a sequence of bits: each block below is one bit (0 = dominant, 1 = recessive).
+      Hover a field name to see what it is for. <b>Hatched</b> bits are stuff bits: after 5 equal bits the sender adds one
+      opposite bit so the receivers' clocks stay in sync. Receivers remove them again.</p>
+    <div class="row">
+      <label>Message <select id="f-msg"></select></label>
+      <span id="f-custom" class="row hidden">ID 0x<input id="f-id" size="4" value="123">
+        DLC <input id="f-dlc" size="2" value="2"> Data (hex) <input id="f-data" size="24" value="01 02"></span>
+      <label>Sent by <select id="f-node"></select></label>
+      <button id="f-send" class="primary">Send</button>
+    </div>
+    <div class="legend" id="f-legend"></div>
+    <div class="row"><button id="f-start">⏮ Start</button><button id="f-play">▶ Play</button><button id="f-step">Step ›</button>
+      <span class="muted" id="f-pos"></span></div>
+    <div class="strip" id="f-strip"></div>
+    <p id="f-stats" class="mono"></p>
+    <p id="f-field"></p>
+    <div class="chals" data-tab="frame"></div>
+  </section>
+  <section class="panel hidden" id="tab-signals">
+    <h2>2 · Signals: from physical values to bytes</h2>
+    <p class="muted">The DBC tells every ECU where each signal sits in the data bytes and how to scale it:
+      <b>raw = (physical − offset) / factor</b>. Intel signals grow upward from their start bit; Motorola signals start at
+      their most significant bit and continue into the next byte. Change a value and watch the bytes, or type bytes and watch the values.</p>
+    <div class="row">
+      <label>Message <select id="s-msg"></select></label>
+      <span id="s-muxwrap" class="row hidden"><label>Multiplexer page <select id="s-mux"></select></label></span>
+      <button id="s-send" class="primary">Send this frame</button>
+    </div>
+    <p id="s-msgcomment" class="muted hidden"></p>
+    <div id="s-sigs"></div>
+    <h3>Data bytes <span class="muted">(edit the hex; bits no signal uses become 0)</span></h3>
+    <div class="row" id="s-hex"></div>
+    <h3>Bit layout <span class="muted">(one row per byte, bit 7 on the left; each color is one signal; hover a cell)</span></h3>
+    <table class="grid" id="s-grid"></table>
+    <div class="chals" data-tab="signals"></div>
+  </section>
+  <section class="panel hidden" id="tab-arb">
+    <h2>3 · Arbitration: who gets the bus?</h2>
+    <p class="muted">When several ECUs start at the same moment, they all send their ID bit by bit and listen to the bus.
+      0 (dominant) beats 1 (recessive): the bus is a wired-AND. An ECU that sends 1 but reads 0 knows it lost: it stops and
+      retries after the winning frame. No bits are destroyed, so the lowest ID always wins without any delay.</p>
+    <div id="a-nodes"></div>
+    <div class="row"><button id="a-start" class="primary">Start together</button>
+      <span class="muted">Presets:</span><button data-preset="two">BCM vs DDM</button>
+      <button data-preset="three">Three-way</button><button data-preset="clash">Same ID clash</button></div>
+    <p id="a-result"></p>
+    <div style="overflow-x:auto"><table class="arb" id="a-table"></table></div>
+    <div class="chals" data-tab="arb"></div>
+  </section>
+  <section class="panel hidden" id="tab-errors">
+    <h2>4 · Errors, error frames and bus-off</h2>
+    <p class="muted">Every ECU checks every frame. If one finds an error it sends an <b>error frame</b>: an active error flag
+      (6 dominant bits) destroys the frame for everyone; a passive flag (6 recessive bits) does not, although a sender that
+      flags always abandons its own frame. The sender retries automatically. Two counters track who causes trouble: <b><abbr data-term="TEC">TEC</abbr></b> (transmit error
+      counter) and <b><abbr data-term="REC">REC</abbr></b> (receive error counter). Error as transmitter: TEC +8 (except an error-passive sender with an
+      ACK error). Error as receiver: REC +1.
+      Good transmission: TEC −1. Good reception: REC −1, but a receiver above 127 drops straight to 119 (neither goes below 0).
+      TEC or REC ≥ 128 → <b><abbr data-term="error-passive">error-passive</abbr></b>; TEC &gt; 255 → <b><abbr data-term="bus-off">bus-off</abbr></b>: the ECU leaves the bus.</p>
+    <div class="row"><label>Sender <select id="e-node"></select></label><label>Message <select id="e-msg"></select></label>
+      <button id="e-send">Send once</button></div>
+    <div class="row"><span class="muted">Corrupt the next frame of this sender:</span>
+      <button data-fault="bit">Bit error</button><button data-fault="stuff">Stuff error</button><button data-fault="crc">CRC error</button>
+      <button data-fault="form">Form error</button><button data-fault="noAck">No ACK</button></div>
+    <h3>ECUs</h3>
+    <div id="e-nodes"></div>
+    <h3><abbr data-term="TEC">TEC</abbr> (solid) and <abbr data-term="REC">REC</abbr> (dashed) over the last bus events</h3>
+    <canvas id="e-chart" width="900" height="180"></canvas>
+    <div class="chals" data-tab="errors"></div>
+  </section>
+  <section class="panel msg-err hidden" id="dbcNotice"></section>
+  <section class="panel" id="explain">Pick a tab and press a button. This box explains what just happened on the bus.</section>
+  <section class="panel">
+    <div class="row"><h2 style="margin:0">Trace</h2>
+      <span class="muted">like CANalyzer's Trace window · click a frame to see its decoded signals</span>
+      <span class="spacer"></span><button id="traceClear">Clear</button></div>
+    <div id="trace"><table>
+      <thead><tr><th>Time (ms)</th><th><abbr data-term="ID">ID</abbr></th><th>Name</th><th title="Transmitter: the ECU that sent the frame">Tx</th><th><abbr data-term="DLC">DLC</abbr></th><th>Data</th><th>Event</th></tr></thead>
+      <tbody id="traceBody"></tbody>
+    </table></div>
+  </section>
+</main>
+<script id="can-core">
+"use strict";
+var CanCore = (function () {
+  var api = {};
+  // ================= DBC parser =================
+  class DbcError extends Error {
+    constructor(lineNo, line, reason) {
+      super('DBC line ' + lineNo + ': ' + reason + (line ? ' -> "' + String(line).trim() + '"' : ''));
+      this.name = 'DbcError';
+      this.lineNo = lineNo;
+    }
+  }
+
+  // Bit positions of a signal, LSB first, as {byte, bit}.
+  // Intel (@1): consecutive bits upward from the start bit.
+  // Motorola (@0): the start bit is the MSB; walk down inside a byte, then jump to bit 7 of the next byte.
+  function bitPositions(sig) {
+    var list = [], i, pos;
+    if (sig.byteOrder === 'intel') {
+      for (i = 0; i < sig.length; i++) list.push(sig.startBit + i);
+    } else {
+      pos = sig.startBit;
+      for (i = 0; i < sig.length; i++) { list.push(pos); pos = (pos % 8 === 0) ? pos + 15 : pos - 1; }
+      list.reverse();
+    }
+    return list.map(function (p) { return { byte: Math.floor(p / 8), bit: p % 8 }; });
+  }
+
+  var NUM = '([-+]?[0-9]*\\.?[0-9]+(?:[eE][-+]?[0-9]+)?)';
+  var RE_BO = /^BO_\s+(\d+)\s+(\w+)\s*:\s*(\d+)\s+(\w+)\s*$/;
+  var RE_SG = new RegExp('^SG_\\s+(\\w+)\\s*(M|m\\d+)?\\s*:\\s*(\\d+)\\|(\\d+)@([01])([+-])\\s*\\(\\s*' + NUM +
+    '\\s*,\\s*' + NUM + '\\s*\\)\\s*\\[\\s*' + NUM + '\\s*\\|\\s*' + NUM + '\\s*\\]\\s*"([^"]*)"\\s*(.*)$');
+  var RE_CYCLE = /^BA_\s+"GenMsgCycleTime"\s+BO_\s+(\d+)\s+(\d+)\s*;/;
+  var RE_VAL = /^VAL_\s+(\d+)\s+(\w+)\s+(.*);\s*$/;
+
+  // Comments (CM_) are optional decoration: anything odd about them is ignored, never an error.
+  // Reads a quoted string that starts at the first '"' of `text`; \" and \\ are escapes.
+  // Returns { head, text }, or null if the quote is not closed.
+  function readCommentText(text) {
+    var q = text.indexOf('"');
+    if (q < 0) return null;
+    var out = '', k;
+    for (k = q + 1; k < text.length; k++) {
+      var c = text.charAt(k);
+      if (c === '\\' && k + 1 < text.length) { k++; out += text.charAt(k); continue; }
+      // a quote closes the comment only when ';' follows it on the same line; otherwise it is part of the text
+      if (c === '"' && /^\s*;/.test(text.slice(k + 1))) return { head: text.slice(0, q), text: out };
+      out += c;
+    }
+    return null;
+  }
+  var RE_KEYWORD = /^\s*(BO_|SG_|BU_|VAL_|BA_DEF_DEF_|BA_DEF_|BA_|CM_|VAL_TABLE_|SIG_VALTYPE_|BO_TX_BU_|NS_|BS_|VERSION|EV_|ENVVAR_DATA_|SGTYPE_|SIG_GROUP_)\b/;
+  // One CM_ statement may span several lines, but never into a line that starts a new DBC statement. Returns the same plus `last` (index of the last line used), or null when the quote never closes.
+  function readComment(lines, i) {
+    var text = lines[i], j = i;
+    for (;;) {
+      var r = readCommentText(text);
+      if (r) { r.last = j; return r; }
+      if (text.indexOf('"') < 0 || ++j >= lines.length || RE_KEYWORD.test(lines[j])) return null;
+      text += '\n' + lines[j];
+    }
+  }
+
+  function parseDbc(text) {
+    var lines = String(text).split(/\r?\n/);
+    var net = { nodes: [], messages: [], warnings: [] };
+    var byId = {}, cur = null, skipping = false, m, i, comments = [];
+    for (i = 0; i < lines.length; i++) {
+      var raw = lines[i], line = raw.trim(), n = i + 1;
+      if (line === '') continue;
+      if (/^SG_\s/.test(line)) {
+        if (skipping) continue;
+        if (!cur) throw new DbcError(n, raw, 'SG_ (signal) line outside a BO_ (message)');
+        m = RE_SG.exec(line);
+        if (!m) throw new DbcError(n, raw, 'malformed SG_ (signal) line');
+        var sig = {
+          name: m[1], startBit: Number(m[3]), length: Number(m[4]),
+          byteOrder: m[5] === '1' ? 'intel' : 'motorola', signed: m[6] === '-',
+          factor: Number(m[7]), offset: Number(m[8]), min: Number(m[9]), max: Number(m[10]), unit: m[11],
+          receivers: m[12].split(',').map(function (s) { return s.trim(); }).filter(Boolean),
+          mux: !m[2] ? null : (m[2] === 'M' ? 'M' : Number(m[2].slice(1))), values: {}, comment: null
+        };
+        if (sig.length < 1 || sig.length > 64) throw new DbcError(n, raw, 'signal length must be 1..64');
+        if (sig.factor === 0) throw new DbcError(n, raw, 'factor must not be 0');
+        if (bitPositions(sig).some(function (p) { return p.byte >= cur.dlc; })) {
+          throw new DbcError(n, raw, 'signal does not fit in the ' + cur.dlc + ' data bytes of ' + cur.name);
+        }
+        cur.signals.push(sig);
+        continue;
+      }
+      cur = null; skipping = false;
+      if (/^CM_(\s|$)/.test(line)) {
+        var cm = readComment(lines, i);
+        if (!cm) {
+          net.warnings.push('Line ' + n + ': CM_ comment has no closing quote and was ignored');
+        } else {
+          var head = cm.head.trim();
+          var hm = /^CM_\s+(?:(BU_)\s+(\w+)|(BO_)\s+(\d+)|(SG_)\s+(\d+)\s+(\w+))$/.exec(head);
+          if (!hm && head !== 'CM_' && !/^CM_\s+EV_(\s|$)/.test(head)) net.warnings.push('Line ' + n + ': malformed CM_ line was ignored');
+          if (hm) comments.push(hm[1] ? { kind: 'BU', node: hm[2], text: cm.text }
+            : hm[3] ? { kind: 'BO', id: Number(hm[4]), text: cm.text }
+            : { kind: 'SG', id: Number(hm[6]), sig: hm[7], text: cm.text });
+        }
+        if (cm) i = cm.last;   // an unclosed comment consumes only its own line
+      } else if (/^BU_\s*:/.test(line)) {
+        net.nodes = line.replace(/^BU_\s*:/, '').trim().split(/\s+/).filter(Boolean);
+      } else if (/^BO_\s/.test(line)) {
+        m = RE_BO.exec(line);
+        if (!m) throw new DbcError(n, raw, 'malformed BO_ (message) line');
+        var id = Number(m[1]), dlc = Number(m[3]);
+        if (id > 0x7FF) { net.warnings.push('Skipped ' + m[2] + ': extended (29-bit) IDs are not supported'); skipping = true; continue; }
+        if (dlc > 8) throw new DbcError(n, raw, 'DLC ' + dlc + ' > 8 (CAN FD is not supported)');
+        if (byId[id]) throw new DbcError(n, raw, 'duplicate message ID ' + id);
+        cur = { id: id, name: m[2], dlc: dlc, sender: m[4], cycleMs: null, signals: [], comment: null };
+        byId[id] = cur;
+        net.messages.push(cur);
+      } else if (/^BA_\s/.test(line)) {
+        m = RE_CYCLE.exec(line);
+        if (m && byId[Number(m[1])]) byId[Number(m[1])].cycleMs = Number(m[2]) || null;
+      } else if (/^VAL_\s/.test(line)) {
+        m = RE_VAL.exec(line);
+        if (!m) throw new DbcError(n, raw, 'malformed VAL_ line');
+        var msg = byId[Number(m[1])];
+        var s = msg && msg.signals.find(function (x) { return x.name === m[2]; });
+        if (!s) continue;
+        var re = /(-?\d+)\s+"([^"]*)"/g, v;
+        while ((v = re.exec(m[3]))) s.values[v[1]] = v[2];
+      }
+    }
+    if (!net.messages.length) throw new DbcError(0, '', 'no messages (BO_) with 11-bit IDs found');
+    net.messages.forEach(function (msg) {
+      if (msg.sender !== 'Vector__XXX' && net.nodes.indexOf(msg.sender) < 0) net.nodes.push(msg.sender);
+    });
+    net.nodes = net.nodes.filter(function (x) { return x !== 'Vector__XXX'; });
+    net.nodeComments = {};
+    comments.forEach(function (c) {
+      if (c.kind === 'BU') { if (net.nodes.indexOf(c.node) >= 0) net.nodeComments[c.node] = c.text; return; }
+      var msg = byId[c.id];
+      if (!msg) return;
+      if (c.kind === 'BO') { msg.comment = c.text; return; }
+      var sg = msg.signals.find(function (x) { return x.name === c.sig; });
+      if (sg) sg.comment = c.text;
+    });
+    return net;
+  }
+
+  var BODYNET_DBC = [
+    'BU_: BCM DDM IPC',
+    'BO_ 257 BCM_Status: 8 BCM',
+    ' SG_ BCM_IgnitionState : 0|2@1+ (1,0) [0|3] "" DDM,IPC',
+    ' SG_ BCM_LockCmd : 2|2@1+ (1,0) [0|3] "" DDM',
+    ' SG_ BCM_InteriorLight : 4|1@1+ (1,0) [0|1] "" IPC',
+    ' SG_ BCM_AliveCounter : 48|4@1+ (1,0) [0|15] "" DDM,IPC',
+    ' SG_ BCM_Checksum : 56|8@1+ (1,0) [0|255] "" DDM,IPC',
+    'BO_ 288 DDM_DoorStatus: 8 DDM',
+    ' SG_ DDM_DoorOpen : 0|1@1+ (1,0) [0|1] "" BCM,IPC',
+    ' SG_ DDM_LockState : 1|2@1+ (1,0) [0|3] "" BCM,IPC',
+    ' SG_ DDM_WindowPosition : 8|7@1+ (1,0) [0|100] "%" BCM',
+    ' SG_ DDM_AliveCounter : 48|4@1+ (1,0) [0|15] "" BCM,IPC',
+    ' SG_ DDM_Checksum : 56|8@1+ (1,0) [0|255] "" BCM,IPC',
+    'BO_ 384 DDM_Switches: 1 DDM',
+    ' SG_ DDM_LockSwitch : 0|2@1+ (1,0) [0|3] "" BCM',
+    ' SG_ DDM_WindowSwitch : 2|2@1+ (1,0) [0|3] "" BCM',
+    ' SG_ DDM_MirrorFold : 4|1@1+ (1,0) [0|1] "" BCM',
+    'BO_ 512 BCM_VehicleInfo: 4 BCM',
+    ' SG_ BCM_VehicleSpeed : 7|16@0+ (0.01,0) [0|655.35] "km/h" DDM,IPC',
+    ' SG_ BCM_OutsideTemp : 23|8@0+ (0.5,-40) [-40|87.5] "degC" IPC',
+    ' SG_ BCM_BatteryVoltage : 31|8@0+ (0.1,0) [0|25.5] "V" IPC',
+    'BO_ 768 IPC_UserSettings: 2 IPC',
+    ' SG_ IPC_AutoLockSpeed : 0|8@1+ (1,0) [0|250] "km/h" BCM',
+    ' SG_ IPC_LightDelay : 8|4@1+ (5,0) [0|75] "s" BCM',
+    'BO_ 1024 DDM_Info: 8 DDM',
+    ' SG_ DDM_InfoMux M : 0|8@1+ (1,0) [0|255] "" IPC',
+    ' SG_ DDM_SwVersionMajor m0 : 8|8@1+ (1,0) [0|255] "" IPC',
+    ' SG_ DDM_SwVersionMinor m0 : 16|8@1+ (1,0) [0|255] "" IPC',
+    ' SG_ DDM_MotorCurrent m1 : 8|12@1+ (0.01,0) [0|40.95] "A" IPC',
+    ' SG_ DDM_BoardTemp m1 : 24|8@1- (1,0) [-128|127] "degC" IPC',
+    'BA_ "GenMsgCycleTime" BO_ 257 100;',
+    'BA_ "GenMsgCycleTime" BO_ 288 50;',
+    'BA_ "GenMsgCycleTime" BO_ 512 20;',
+    'BA_ "GenMsgCycleTime" BO_ 1024 1000;',
+    'VAL_ 257 BCM_IgnitionState 3 "START" 2 "ON" 1 "ACC" 0 "OFF" ;',
+    'VAL_ 257 BCM_LockCmd 3 "Invalid" 2 "Unlock" 1 "Lock" 0 "NoRequest" ;',
+    'VAL_ 257 BCM_InteriorLight 1 "On" 0 "Off" ;',
+    'VAL_ 288 DDM_DoorOpen 1 "Open" 0 "Closed" ;',
+    'VAL_ 288 DDM_LockState 3 "Error" 2 "Moving" 1 "Locked" 0 "Unlocked" ;',
+    'VAL_ 384 DDM_LockSwitch 3 "Invalid" 2 "Unlock" 1 "Lock" 0 "Idle" ;',
+    'VAL_ 384 DDM_WindowSwitch 3 "AutoDown" 2 "Down" 1 "Up" 0 "Idle" ;',
+    'VAL_ 384 DDM_MirrorFold 1 "Fold" 0 "Unfold" ;',
+    'VAL_ 768 IPC_AutoLockSpeed 0 "Disabled" ;',
+    'CM_ BU_ BCM "Body Control Module - central body ECU, owns ignition state and lock commands";',
+    'CM_ BU_ DDM "Driver Door Module - lock actuator, window motor, door switches";',
+    'CM_ BU_ IPC "Instrument Panel Cluster - displays vehicle state, holds user settings";',
+    'CM_ BO_ 257 "BCM state broadcast. Protected by alive counter + checksum.";',
+    'CM_ BO_ 384 "Event message: sent when a switch changes state.";',
+    'CM_ BO_ 768 "Event message: sent when the driver changes a setting in the cluster menu.";',
+    'CM_ BO_ 1024 "Multiplexed info message. InfoMux 0 = software version, 1 = motor diagnostics.";',
+    'CM_ SG_ 257 BCM_Checksum "XOR of bytes 0..6";',
+    'CM_ SG_ 288 DDM_Checksum "XOR of bytes 0..6";',
+    'CM_ SG_ 768 IPC_AutoLockSpeed "Doors lock automatically above this speed. 0 = feature disabled.";'
+  ].join('\n');
+
+  api.dbc = { parse: parseDbc, BODYNET_DBC: BODYNET_DBC, DbcError: DbcError };
+  // ================= Signal codec =================
+  function rawRange(sig) {
+    if (sig.signed) return [-Math.pow(2, sig.length - 1), Math.pow(2, sig.length - 1) - 1];
+    return [0, Math.pow(2, sig.length) - 1];
+  }
+  function physToRaw(sig, phys) {
+    var r = Math.round((phys - sig.offset) / sig.factor), rr = rawRange(sig);
+    return Math.min(rr[1], Math.max(rr[0], r));
+  }
+  function rawToPhys(sig, raw) { return raw * sig.factor + sig.offset; }
+  function muxSignal(message) { return message.signals.find(function (s) { return s.mux === 'M'; }) || null; }
+  function muxPages(message) {
+    var seen = {};
+    message.signals.forEach(function (s) { if (typeof s.mux === 'number') seen[s.mux] = true; });
+    return Object.keys(seen).map(Number).sort(function (a, b) { return a - b; });
+  }
+  function isActive(sig, muxValue) { return sig.mux === null || sig.mux === 'M' || sig.mux === muxValue; }
+  function activeSignals(message, muxValue) {
+    return message.signals.filter(function (s) { return isActive(s, muxValue); });
+  }
+  function writeRaw(bytes, sig, raw) {
+    var u = BigInt(raw);
+    if (u < 0n) u += (1n << BigInt(sig.length));          // two's complement
+    bitPositions(sig).forEach(function (p, i) {
+      if ((u >> BigInt(i)) & 1n) bytes[p.byte] |= (1 << p.bit);
+      else bytes[p.byte] &= ~(1 << p.bit);
+    });
+  }
+  function readRaw(bytes, sig) {
+    var u = 0n;
+    bitPositions(sig).forEach(function (p, i) { if ((bytes[p.byte] >> p.bit) & 1) u |= (1n << BigInt(i)); });
+    if (sig.signed && ((u >> BigInt(sig.length - 1)) & 1n)) u -= (1n << BigInt(sig.length));
+    return Number(u);
+  }
+  function encode(message, physValues, muxValue) {
+    var vals = physValues || {}, bytes = new Uint8Array(message.dlc), ms = muxSignal(message);
+    if (!ms) muxValue = null;
+    else if (muxValue === undefined || muxValue === null) muxValue = (ms.name in vals) ? physToRaw(ms, vals[ms.name]) : 0;
+    message.signals.forEach(function (s) {
+      if (s === ms) { writeRaw(bytes, s, muxValue); return; }
+      if (!isActive(s, muxValue)) return;
+      writeRaw(bytes, s, (s.name in vals) ? physToRaw(s, vals[s.name]) : 0);
+    });
+    return bytes;
+  }
+  function decode(message, bytes) {
+    var out = {}, ms = muxSignal(message), muxValue = ms ? readRaw(bytes, ms) : null;
+    message.signals.forEach(function (s) {
+      if (!isActive(s, muxValue)) return;
+      var raw = readRaw(bytes, s);
+      out[s.name] = { raw: raw, phys: rawToPhys(s, raw), label: s.values[raw] !== undefined ? s.values[raw] : null };
+    });
+    return out;
+  }
+  api.codec = {
+    encode: encode, decode: decode, bitPositions: bitPositions, activeSignals: activeSignals,
+    muxSignal: muxSignal, muxPages: muxPages, physToRaw: physToRaw, rawToPhys: rawToPhys, rawRange: rawRange
+  };
+  // ================= Frame engine =================
+  var BITRATE = 500000;
+  var STUFFED_FIELDS = ['SOF', 'ID', 'RTR', 'IDE', 'r0', 'DLC', 'DATA', 'CRC'];
+  var FIELD_ORDER = ['SOF', 'ID', 'RTR', 'IDE', 'r0', 'DLC', 'DATA', 'CRC', 'CRC_DEL', 'ACK', 'ACK_DEL', 'EOF', 'IFS'];
+
+  function crc15(bits) {
+    var crc = 0;
+    for (var i = 0; i < bits.length; i++) {
+      var nxt = bits[i] ^ ((crc >> 14) & 1);
+      crc = (crc << 1) & 0x7FFF;
+      if (nxt) crc ^= 0x4599;
+    }
+    return crc;
+  }
+  function toBits(value, width) {
+    var a = [];
+    for (var i = width - 1; i >= 0; i--) a.push((value >> i) & 1);
+    return a;
+  }
+  function checkFrame(f) {
+    if (!f || !Number.isInteger(f.id) || f.id < 0 || f.id > 0x7FF) throw new RangeError('ID must be 0x000..0x7FF');
+    if (!Number.isInteger(f.dlc) || f.dlc < 0 || f.dlc > 8) throw new RangeError('DLC must be 0..8');
+    var data = Array.from(f.data || []);
+    if (data.length < f.dlc) throw new RangeError('DLC ' + f.dlc + ' needs ' + f.dlc + ' data bytes');
+    data = data.slice(0, f.dlc);
+    data.forEach(function (b) { if (!Number.isInteger(b) || b < 0 || b > 255) throw new RangeError('data bytes must be 0..255'); });
+    return data;
+  }
+  function stuff(raw) {
+    var out = [], last = -1, run = 0;
+    raw.forEach(function (b) {
+      out.push({ value: b.value, field: b.field, isStuff: false });
+      if (STUFFED_FIELDS.indexOf(b.field) < 0) return;
+      if (b.value === last) run++; else { last = b.value; run = 1; }
+      if (run === 5) {
+        var s = 1 - last;
+        out.push({ value: s, field: b.field, isStuff: true });
+        last = s; run = 1;                       // the stuff bit starts the next run
+      }
+    });
+    return out;
+  }
+  function destuff(values) {
+    var out = [], last = -1, run = 0;
+    for (var i = 0; i < values.length; i++) {
+      var v = values[i];
+      if (run === 5) {
+        if (v === last) return { bits: out, error: { position: i } };
+        last = v; run = 1;                       // drop the stuff bit
+        continue;
+      }
+      out.push(v);
+      if (v === last) run++; else { last = v; run = 1; }
+    }
+    return { bits: out, error: null };
+  }
+  function buildFrame(f, opts) {
+    var ack = !(opts && opts.ack === false);
+    var data = checkFrame(f), fields = [], raw = [];
+    function add(name, bits) {
+      fields.push({ name: name, start: raw.length, length: bits.length });
+      bits.forEach(function (b) { raw.push({ value: b, field: name }); });
+    }
+    add('SOF', [0]); add('ID', toBits(f.id, 11)); add('RTR', [0]); add('IDE', [0]); add('r0', [0]);
+    add('DLC', toBits(f.dlc, 4));
+    var d = []; data.forEach(function (b) { d.push.apply(d, toBits(b, 8)); });
+    add('DATA', d);
+    var crc = crc15(raw.map(function (b) { return b.value; }));
+    add('CRC', toBits(crc, 15)); add('CRC_DEL', [1]); add('ACK', [ack ? 0 : 1]); add('ACK_DEL', [1]);
+    add('EOF', [1, 1, 1, 1, 1, 1, 1]); add('IFS', [1, 1, 1]);
+    var bits = stuff(raw);
+    var stuffBits = bits.filter(function (b) { return b.isStuff; }).length;
+    return {
+      id: f.id, dlc: f.dlc, data: data, crc: crc, fields: fields,
+      unstuffed: raw.map(function (b) { return b.value; }), bits: bits,
+      stats: { totalBits: bits.length, stuffBits: stuffBits, durationUs: bits.length * 1e6 / BITRATE }
+    };
+  }
+  api.frame = {
+    build: buildFrame, crc15: crc15, destuff: destuff, BITRATE: BITRATE,
+    STUFFED_FIELDS: STUFFED_FIELDS, FIELD_ORDER: FIELD_ORDER
+  };
+  // ================= Bus model =================
+  var ERR_FLAG_BITS = 6, ERR_DELIM_BITS = 8, IFS_BITS = 3, SUSPEND_BITS = 8, RECOVERY_BITS = 128 * 11;
+  var US_PER_BIT = 1e6 / BITRATE;
+  var FAULT_KINDS = ['bit', 'stuff', 'crc', 'form', 'noAck', 'unplug'];
+  var ARB_FIELDS = ['SOF', 'ID', 'RTR'];
+
+  function stateOf(n) {
+    if (n.tec > 255) return 'busoff';
+    return (n.tec >= 128 || n.rec >= 128) ? 'passive' : 'active';
+  }
+  function firstIndex(stream, pred) {
+    for (var i = 0; i < stream.length; i++) if (pred(stream[i])) return i;
+    return -1;
+  }
+  function fieldIs(name) { return function (b) { return b.field === name; }; }
+  // Where on the wire each kind of error is detected (index into the stuffed bit stream).
+  function errorPosition(stream, kind) {
+    var p;
+    switch (kind) {
+      case 'bit': p = firstIndex(stream, fieldIs('DATA')); return p >= 0 ? p : firstIndex(stream, fieldIs('DLC'));
+      case 'stuff': p = firstIndex(stream, function (b) { return b.isStuff; }); return p >= 0 ? p : firstIndex(stream, fieldIs('CRC'));
+      case 'crc': return firstIndex(stream, fieldIs('ACK_DEL')) + 1;   // error flag starts after the ACK delimiter
+      case 'form': return firstIndex(stream, fieldIs('CRC_DEL'));
+      case 'ack': return firstIndex(stream, fieldIs('ACK'));
+    }
+    throw new Error('unknown error kind ' + kind);
+  }
+  function nm(n) { return n.name; }
+
+  function createBus(nodeNames) {
+    var order = nodeNames.slice(), nodes = {}, pending = [];
+    order.forEach(function (name) {
+      nodes[name] = { name: name, tec: 0, rec: 0, state: 'active', connected: true, faulty: false, txQueue: [] };
+    });
+    var bus = { nodes: nodes, time: 0 };
+
+    function node(name) {
+      if (!Object.prototype.hasOwnProperty.call(nodes, name)) throw new Error('unknown node ' + name);
+      return nodes[name];
+    }
+    function live() { return order.map(function (k) { return nodes[k]; }).filter(function (n) { return n.state !== 'busoff'; }); }
+    function snapshotStates() { var s = {}; order.forEach(function (k) { s[k] = nodes[k].state; }); return s; }
+    function stateEvents(before, events, t) {
+      order.forEach(function (k) {
+        var n = nodes[k];
+        n.state = stateOf(n);
+        if (n.state !== before[k]) events.push({ type: 'stateChange', t: t, node: k, from: before[k], to: n.state });
+      });
+    }
+
+    function arbitrate(contenders) {
+      var streams = {}, active = contenders.slice(), lost = [], trace = [];
+      contenders.forEach(function (n) { streams[n.name] = buildFrame(n.txQueue[0], { ack: false }).bits; });
+      for (var k = 0; ; k++) {
+        var lead = streams[active[0].name][k];
+        if (!lead || ARB_FIELDS.indexOf(lead.field) < 0) break;
+        var busBit = 1, tx = {};
+        active.forEach(function (n) { var b = streams[n.name][k].value; tx[n.name] = b; busBit = busBit & b; });
+        trace.push({ bit: k, field: lead.field, isStuff: lead.isStuff, bus: busBit, tx: tx });
+        active = active.filter(function (n) {
+          if (tx[n.name] === 1 && busBit === 0) { lost.push({ node: n.name, bitIndex: k }); return false; }
+          return true;
+        });
+      }
+      return { winners: active, lost: lost, trace: trace };
+    }
+
+    // Same ID from several ECUs. At the first bit where their frames differ, the sender(s) of a 1 read 0: a bit error.
+    // If one of them is error-active, its active flag (6 dominant bits) destroys the frame for all: returns that position.
+    // If all of them are error-passive, their passive flag (6 recessive bits) does not disturb the bus: only they get
+    // TEC +8 and drop out with their frame still queued, and the others carry on. Repeat until one sender is left or the
+    // remaining frames are identical. Returns the senders still transmitting.
+    function sameIdClash(winners, events, t0) {
+      var still = winners.slice();
+      while (still.length > 1) {
+        var streams = still.map(function (w) { return buildFrame(w.txQueue[0], { ack: false }).bits; });
+        var len = Math.min.apply(null, streams.map(function (s) { return s.length; })), k = 0;
+        while (k < len && streams.every(function (s) { return s[k].value === streams[0][k].value; })) k++;
+        if (k === len) break;                         // identical frames: the bus cannot tell them apart
+        var rec = still.filter(function (w, i) { return streams[i][k].value === 1; });
+        if (rec.some(function (w) { return w.state !== 'passive'; })) return { remaining: still, position: k };
+        var rest = still.filter(function (w) { return rec.indexOf(w) < 0; });
+        rec.forEach(function (w) { w.tec += 8; });
+        events.push({
+          type: 'errorDetected', t: t0, kind: 'bit', nodes: rec.map(nm), frame: rec[0].txQueue[0], position: k,
+          field: streams[0][k].field, detectedBy: 'transmitter', flag: 'passive', receivers: [], clash: true,
+          tecUnchanged: false, survivors: rest.map(nm)
+        });
+        still = rest;
+      }
+      return { remaining: still, position: -1 };
+    }
+
+    // One transmission attempt by the arbitration winner(s). Returns the bit times it used.
+    function transmit(winners, receivers, events, t0, offBus) {
+      var same = winners.length > 1 ? sameIdClash(winners, events, t0) : { remaining: winners, position: -1 };
+      winners = same.remaining;
+      var tx = winners[0], frame = tx.txQueue[0];
+      var stream = buildFrame(frame, { ack: false }).bits;
+      var position = same.position, clash = position >= 0, kind = clash ? 'bit' : null;
+      if (offBus) kind = 'ack';                       // unplugged: nobody to ACK; faults and pending stay for the real bus
+      if (kind === null && winners.some(function (w) { return w.faulty; })) kind = 'bit';
+      if (kind === null) {
+        var pi = pending.findIndex(function (p) { return !p.target || winners.some(function (w) { return w.name === p.target; }); });
+        if (pi >= 0) { kind = pending[pi].kind; pending.splice(pi, 1); }
+      }
+      if (kind === null && !receivers.length) kind = 'ack';
+
+      if (kind === null) {
+        winners.forEach(function (w) { w.tec = Math.max(0, w.tec - 1); });
+        receivers.forEach(function (r) { r.rec = r.rec > 127 ? 119 : Math.max(0, r.rec - 1); });
+        winners.forEach(function (w) {
+          events.push({ type: 'frameOk', t: t0, node: w.name, frame: w.txQueue.shift(), receivers: receivers.map(nm), bits: stream.length });
+        });
+        return stream.length;
+      }
+
+      if (position < 0) position = errorPosition(stream, kind);
+      var byReceivers = kind === 'stuff' || kind === 'crc' || kind === 'form';
+      var flag = byReceivers
+        ? (receivers.some(function (r) { return r.state !== 'passive'; }) ? 'active' : 'passive')
+        : (clash || tx.state !== 'passive' ? 'active' : 'passive');   // a clash only ends here if an active sender flagged
+      var tecUnchanged = kind === 'ack' && tx.state === 'passive';
+      winners.forEach(function (w) { if (!(kind === 'ack' && w.state === 'passive')) w.tec += 8; });
+      // a passive error flag is recessive: after an ACK error the receivers see only recessive bits and notice nothing
+      if (!(kind === 'ack' && flag === 'passive')) receivers.forEach(function (r) { r.rec += 1; });
+      events.push({
+        type: 'errorDetected', t: t0, kind: kind, nodes: winners.map(nm), frame: frame, position: position,
+        field: stream[position].field, detectedBy: (kind === 'bit' || kind === 'ack') ? 'transmitter' : 'receivers',
+        flag: flag, receivers: receivers.map(nm), clash: clash, tecUnchanged: tecUnchanged
+      });
+      var flagStart = kind === 'crc' ? position : position + 1;   // CRC error flag starts at the first EOF bit
+      return flagStart + ERR_FLAG_BITS + ERR_DELIM_BITS + IFS_BITS + (tx.state === 'passive' ? SUSPEND_BITS : 0);
+    }
+
+    bus.send = function (name, f) {
+      var n = node(name), data = checkFrame(f);
+      n.txQueue.push({ id: f.id, dlc: f.dlc, data: data, name: f.name || null });
+    };
+    bus.inject = function (kind, target) {
+      if (FAULT_KINDS.indexOf(kind) < 0) throw new Error('unknown fault ' + kind);
+      if (kind === 'unplug') { node(target).connected = false; return; }
+      if (target) node(target);
+      pending.push({ kind: kind === 'noAck' ? 'ack' : kind, target: target || null });
+    };
+    bus.replug = function (name) { node(name).connected = true; };
+    bus.faultyNode = function (name, on) { node(name).faulty = !!on; };
+    bus.setCounters = function (name, tec, rec) { var n = node(name); n.tec = tec; n.rec = rec; n.state = stateOf(n); };
+    bus.advanceTo = function (us) { if (us > bus.time) bus.time = us; };
+    bus.step = function () {
+      var events = [], t0 = bus.time, before = snapshotStates(), maxBits = 0;
+      var connected = live().filter(function (n) { return n.connected && n.txQueue.length; });
+      var isolated = live().filter(function (n) { return !n.connected && n.txQueue.length; });
+      if (!connected.length && !isolated.length) return events;
+      if (connected.length) {
+        var arb = arbitrate(connected);
+        if (connected.length > 1) {
+          events.push({
+            type: 'arbitration', t: t0, winners: arb.winners.map(nm), lost: arb.lost, trace: arb.trace,
+            contenders: connected.map(function (n) { return { node: n.name, id: n.txQueue[0].id }; })
+          });
+          arb.lost.forEach(function (l) {
+            events.push({ type: 'arbLost', t: t0, node: l.node, id: nodes[l.node].txQueue[0].id, bitIndex: l.bitIndex, winner: arb.winners[0].name });
+          });
+        }
+        var receivers = live().filter(function (n) { return n.connected && arb.winners.indexOf(n) < 0; });
+        maxBits = transmit(arb.winners, receivers, events, t0);
+      }
+      isolated.forEach(function (n) { maxBits = Math.max(maxBits, transmit([n], [], events, t0, true)); });
+      bus.time = t0 + maxBits * US_PER_BIT;
+      stateEvents(before, events, bus.time);
+      return events;
+    };
+    bus.runUntilIdle = function (maxSteps) {
+      var all = [], limit = maxSteps || 1000;
+      for (var i = 0; i < limit; i++) {
+        var ev = bus.step();
+        if (!ev.length) break;
+        all = all.concat(ev);
+      }
+      return all;
+    };
+    bus.recover = function (name) {
+      var n = node(name);
+      if (n.state !== 'busoff') return [];
+      bus.time += RECOVERY_BITS * US_PER_BIT;
+      n.tec = 0; n.rec = 0; n.state = 'active';
+      return [{ type: 'stateChange', t: bus.time, node: name, from: 'busoff', to: 'active', recovered: true }];
+    };
+    return bus;
+  }
+  api.bus = { create: createBus, stateOf: stateOf, US_PER_BIT: US_PER_BIT, RECOVERY_BITS: RECOVERY_BITS };
+  return api;
+})();
+</script>
+<script id="can-ui">
+"use strict";
+(function () {
+  // ================= UI shell =================
+  window.__errors = [];
+  window.addEventListener('error', function (e) { window.__errors.push(String(e.message)); });
+  var C = CanCore;
+  function $(id) { return document.getElementById(id); }
+  function h(tag, props, kids) {
+    var e = document.createElement(tag);
+    Object.keys(props || {}).forEach(function (k) {
+      var v = props[k];
+      if (k === 'class') e.className = v;
+      else if (k === 'text') e.textContent = v;
+      else if (k.slice(0, 2) === 'on') e.addEventListener(k.slice(2), v);
+      else e.setAttribute(k, v);
+    });
+    (kids || []).forEach(function (c) { if (c != null) e.appendChild(typeof c === 'string' ? document.createTextNode(c) : c); });
+    return e;
+  }
+  // CAN terms: hover help. The texts live in TERMS (defined next to FIELD_INFO in Tab 1).
+  function term(key, label) {
+    return TERMS[key] ? h('abbr', { title: TERMS[key], text: label || key }) : (label || key);
+  }
+  // Fills el with str, turning every standalone occurrence of one of keys into a term abbr. textContent stays str.
+  function setRich(el, str, keys) {
+    var re = new RegExp('(?<![\\w-])(' + keys.map(function (k) { return k.replace(/[.*+?^${}()|[\]\\\/]/g, '\\$&'); }).join('|') + ')(?![\\w-])', 'g');
+    el.textContent = '';
+    var last = 0, m;
+    while ((m = re.exec(str))) {
+      if (m.index > last) el.appendChild(document.createTextNode(str.slice(last, m.index)));
+      el.appendChild(term(m[1]));
+      last = m.index + m[0].length;
+    }
+    if (last < str.length) el.appendChild(document.createTextNode(str.slice(last)));
+  }
+  // Descriptions come from the DBC's CM_ comments (all optional).
+  function nodeComment(name) { return (S.net && S.net.nodeComments && S.net.nodeComments[name]) || ''; }
+  function shortName(comment) { return comment.split(' - ')[0]; }
+  function hex(n, w) { return n.toString(16).toUpperCase().padStart(w || 2, '0'); }
+  function idStr(id) { return '0x' + hex(id, 3); }
+  function bytesStr(b) { return Array.from(b).map(function (x) { return hex(x); }).join(' '); }
+  function fmt(v) { return String(+Number(v).toFixed(6)); }
+
+  var S = { net: null, netLabel: 'BodyNet', bus: null, values: {}, muxSel: {}, paused: false, cyclic: false,
+    tickMs: 150, slowdown: 20, simMs: 0, nextDue: {}, history: [] };
+  var hooks = { network: [], events: [], tick: [] };
+  var COLORS = ['#2f6fde', '#e67e22', '#16a085', '#8e44ad', '#c0392b', '#27ae60', '#d35400', '#34495e', '#f39c12', '#7f8c8d'];
+  var STATE_TEXT = { active: 'error-active', passive: 'error-passive', busoff: 'bus-off' };
+  var STATE_MEANING = {
+    active: 'normal operation. On an error it sends an active error flag (6 dominant bits).',
+    passive: 'it still communicates, but it may only send passive error flags (6 recessive bits) and must wait 8 extra bit times before retrying.',
+    busoff: 'it has switched itself off the bus to protect the others. It stays silent until it is recovered (128 × 11 = ' + C.bus.RECOVERY_BITS + ' recessive bits): press Recover in tab 4.'
+  };
+  var ERR_NAME = { bit: 'Bit error', stuff: 'Stuff error', crc: 'CRC error', form: 'Form error', ack: 'ACK error' };
+  var STEPS_PER_TICK = 3;
+
+  function msgById(id) { return S.net.messages.find(function (m) { return m.id === id; }) || null; }
+  function msgByName(n) { return S.net.messages.find(function (m) { return m.name === n; }) || null; }
+  function isBodyNet() { return S.netLabel === 'BodyNet'; }
+  function nodeFor(name) { return S.net.nodes.indexOf(name) >= 0 ? name : S.net.nodes[0]; }
+
+  function initValues() {
+    S.values = {}; S.muxSel = {};
+    S.net.messages.forEach(function (m) {
+      var v = {};
+      m.signals.forEach(function (s) { v[s.name] = C.codec.rawToPhys(s, 0); });
+      S.values[m.name] = v;
+      var pages = C.codec.muxPages(m);
+      if (C.codec.muxSignal(m)) S.muxSel[m.name] = pages.length ? pages[0] : 0;
+    });
+  }
+  function frameFor(m, muxPage) {
+    var page = muxPage === undefined ? S.muxSel[m.name] : muxPage;
+    return { id: m.id, dlc: m.dlc, data: Array.from(C.codec.encode(m, S.values[m.name], page)), name: m.name };
+  }
+  function sendFrame(node, frame) { S.bus.send(nodeFor(node), frame); }
+  function sendMsg(m, node) { sendFrame(node || m.sender, frameFor(m)); }
+
+  function setNetInfo(label, net) {
+    setRich($('netinfo'), label + ' · ' + net.nodes.length + ' ECUs · ' + net.messages.length + ' messages · 500 kbit/s · classic CAN, 11-bit IDs', ['kbit/s']);
+  }
+  function applyNetwork(net, label) {
+    S.net = net; S.netLabel = label;
+    initValues(); resetBus();
+    setNetInfo(label, net);
+    hooks.network.forEach(function (f) { f(); });
+    renderChallenges();
+  }
+  // All-or-nothing: parse first (a DbcError changes nothing); if anything fails after that, restore the snapshot.
+  function loadNetwork(text, label) {
+    var net = C.dbc.parse(text);
+    if (!net.nodes.length) throw new Error('the DBC defines no ECUs (BU_).');
+    var snap = { net: S.net, netLabel: S.netLabel, bus: S.bus, values: S.values, muxSel: S.muxSel,
+      simMs: S.simMs, nextDue: S.nextDue, history: S.history };
+    try {
+      applyNetwork(net, label);
+    } catch (e) {
+      Object.keys(snap).forEach(function (k) { S[k] = snap[k]; });
+      // restore the views of the old network; every step is guarded so one failing hook cannot block the rest
+      [function () { setNetInfo(S.netLabel, S.net); },
+        renderBusView,
+        function () { hooks.network.forEach(function (f) { try { f(); } catch (e3) { console.error(e3); } }); },
+        renderChallenges
+      ].forEach(function (step) { try { step(); } catch (e2) { console.error('restoring the previous network failed', e2); } });
+      throw e;
+    }
+    return net;
+  }
+  function loadDbcText(text, label) {
+    var notice = $('dbcNotice');
+    try {
+      var net = loadNetwork(text, label);
+      notice.textContent = ''; notice.classList.add('hidden');
+      setExplain('Loaded ' + label + ': ' + net.nodes.length + ' ECUs, ' + net.messages.length + ' messages.' +
+        (net.warnings.length ? ' Warnings: ' + net.warnings.join('; ') : ''));
+      return true;
+    } catch (e) {
+      var msg = 'Could not load ' + label + ': ' + e.message + '. The previous network is still loaded.';
+      notice.textContent = msg; notice.classList.remove('hidden');
+      setExplain(msg, true);
+      return false;
+    }
+  }
+  function resetBus() {
+    S.bus = C.bus.create(S.net.nodes); S.simMs = 0; S.nextDue = {}; S.history = [];
+    $('traceBody').innerHTML = '';
+    renderBusView();
+    hooks.events.forEach(function (f) { f([]); });
+  }
+
+  function renderBusView() {
+    var box = $('busview'); box.innerHTML = '';
+    S.net.nodes.forEach(function (name) {
+      var n = S.bus.nodes[name];
+      var cm = nodeComment(name);
+      var ctr = h('div', { class: 'ctr mono' }), st = h('div', { class: 'ctr' });
+      setRich(ctr, 'TEC ' + n.tec + ' · REC ' + n.rec, ['TEC', 'REC']);
+      setRich(st, STATE_TEXT[n.state] + (n.connected ? '' : ' · unplugged') + (n.faulty ? ' · faulty' : ''), ['error-active', 'error-passive', 'bus-off']);
+      var props = { class: 'ecu ' + n.state + (n.connected ? '' : ' unplugged'), id: 'ecu-' + name };
+      if (cm) props.title = cm;
+      box.appendChild(h('div', props, [
+        h('div', { class: 'name' }, [name, h('span', { class: 'led', id: 'led-' + name, title: 'blue = sending, red = error' })]),
+        cm ? h('div', { class: 'full', text: shortName(cm) }) : null,
+        ctr, st
+      ]));
+    });
+  }
+  function flash(name, cls) {
+    var led = $('led-' + name); if (!led) return;
+    led.classList.add(cls);
+    setTimeout(function () { led.classList.remove(cls); }, 350);
+  }
+  function busPulse() {
+    var b = $('busline'); b.classList.add('dominant');
+    setTimeout(function () { b.classList.remove('dominant'); }, 120);
+  }
+
+  function ms(t) { return (t / 1000).toFixed(3); }
+  function traceRow(cells, cls, onclick, titles) {
+    var tr = h('tr', { class: cls || '' }, cells.map(function (c, i) {
+      var tp = { text: c }; if (titles && titles[i]) tp.title = titles[i];
+      return h('td', tp);
+    }));
+    if (onclick) { tr.style.cursor = 'pointer'; tr.addEventListener('click', onclick); }
+    var body = $('traceBody'); body.appendChild(tr);
+    while (body.children.length > 400) body.removeChild(body.firstChild);
+    var wrap = $('trace'); wrap.scrollTop = wrap.scrollHeight;
+    return tr;
+  }
+  function toggleDecoded(tr, f, m) {
+    var next = tr.nextSibling;
+    if (next && next.classList.contains('sig')) {
+      while (next && next.classList.contains('sig')) { var after = next.nextSibling; next.remove(); next = after; }
+      return;
+    }
+    var dec = C.codec.decode(m, f.data), at = tr;
+    Object.keys(dec).forEach(function (k) {
+      var s = m.signals.find(function (x) { return x.name === k; }), d = dec[k];
+      var row = h('tr', { class: 'sig' }, [h('td'), h('td'), h('td', s && s.comment ? { text: '  ' + k, colspan: '3', title: s.comment } : { text: '  ' + k, colspan: '3' }),
+        h('td', { text: fmt(d.phys) + (s.unit ? ' ' + s.unit : '') + (d.label ? ' "' + d.label + '"' : '') }), h('td', { text: 'raw ' + d.raw })]);
+      at.parentNode.insertBefore(row, at.nextSibling); at = row;
+    });
+  }
+  function traceEvent(ev) {
+    if (ev.type === 'frameOk') {
+      var f = ev.frame, m = msgById(f.id);
+      var tr = traceRow([ms(ev.t), idStr(f.id), m ? m.name : (f.name || '-'), ev.node, String(f.dlc), bytesStr(f.data),
+        'Rx: ' + ev.receivers.join(', ')], '', m ? function () { toggleDecoded(tr, f, m); } : null, [null, null, m && m.comment]);
+    } else if (ev.type === 'errorDetected') {
+      traceRow([ms(ev.t), idStr(ev.frame.id), 'ERROR FRAME', ev.nodes.join('+'), '', '',
+        ERR_NAME[ev.kind] + ' at bit ' + ev.position + ' (' + ev.field + '), ' + ev.flag + ' error flag' +
+        (ev.survivors ? ': does not disturb the bus, ' + framesOf(ev.survivors, '+') + (ev.survivors.length > 1 ? ' continue' : ' continues') : '')], 'err');
+    } else if (ev.type === 'arbLost') {
+      traceRow([ms(ev.t), idStr(ev.id), '', ev.node, '', '', 'lost arbitration at bit ' + ev.bitIndex + ' to ' + ev.winner], 'state');
+    } else if (ev.type === 'stateChange') {
+      traceRow([ms(ev.t), '', '', ev.node, '', '', STATE_TEXT[ev.from] + ' → ' + STATE_TEXT[ev.to]], 'state');
+    }
+  }
+
+  function framesOf(names, sep) { return (names.length > 1 ? 'the frames of ' : 'the frame of ') + names.join(sep || ' and '); }
+  function frameName(f) { var m = msgById(f.id); return m ? m.name : (f.name || 'frame'); }
+  function explainError(ev) {
+    var who = ev.nodes.join(' and ');
+    switch (ev.kind) {
+      case 'bit':
+        if (ev.survivors) return who + ' and ' + ev.survivors.join(' and ') + ' sent ID ' + idStr(ev.frame.id) +
+          ' with different data, and ' + (ev.nodes.length + ev.survivors.length > 2 ? 'none of them' : 'neither') + ' lost arbitration. At bit ' + ev.position + ' ' + who +
+          ' sent 1 but read 0: a bit error. Each ID must have exactly one sender!';
+        return ev.clash
+        ? who + (ev.nodes.length > 2 ? ' all' : ' both') + ' sent ID ' + idStr(ev.frame.id) + ' with different data. ' +
+          (ev.nodes.length > 2 ? 'All' : 'Both') + ' won arbitration, then at bit ' + ev.position +
+          ' one sent 1 but read 0: a bit error. Each ID must have exactly one sender!'
+        : 'Bit error at bit ' + ev.position + ' (' + ev.field + '): ' + who + ' sent one level but read the other back from the bus.';
+      case 'stuff': return 'Stuff error at bit ' + ev.position + ': receivers saw 6 equal bits in a row, which bit stuffing makes impossible in a good frame.';
+      case 'crc': return 'CRC error: receivers recomputed the 15-bit CRC of ' + frameName(ev.frame) + ' and it did not match, so they sent an error frame after the ACK delimiter.';
+      case 'form': return 'Form error at the ' + ev.field + ': a bit that must always be 1 (recessive) was 0.';
+      case 'ack': return ev.receivers.length
+        ? 'ACK error (simulated fault): ' + ev.receivers.join(' and ') + ' did not acknowledge, so nobody pulled the ACK slot to 0 and ' +
+          who + ' sees an ACK error. ' + (ev.flag === 'passive'
+            ? 'Its error flag is passive (recessive), so the receivers see only recessive bits and notice no error.'
+            : 'Its error flag also counts as an error for the receivers.')
+        : 'ACK error: nobody pulled the ACK slot to 0, so ' + who + ' knows no one received the frame (no other ECU is connected or listening).';
+    }
+    return '';
+  }
+  function explainEvent(ev, all) {
+    switch (ev.type) {
+      case 'frameOk': return ev.node + ' sent ' + frameName(ev.frame) + ' (' + idStr(ev.frame.id) + ') successfully: ' +
+        ev.receivers.join(' and ') + ' checked it and pulled the ACK slot to 0. A good frame lowers the sender\'s TEC by 1 and each receiver\'s REC by 1 (never below 0; a receiver above 127 drops straight to 119).';
+      case 'arbLost': return ev.node + ' lost arbitration to ' + ev.winner + ' at bit ' + ev.bitIndex +
+        ': it sent 1 (recessive) but read 0 (dominant), so it stopped sending and will retry when the bus is free.';
+      case 'errorDetected':
+        var who = ev.nodes.join(' and '), many = ev.nodes.length > 1;
+        if (ev.survivors) {
+          var won = framesOf(ev.survivors), plural = ev.survivors.length > 1;
+          var later = (all || []).some(function (e) { return e.type === 'errorDetected' && e.clash && !e.survivors; });   // a later active flag
+          return explainError(ev) + ' ' + who + (many ? ' are' : ' is') + ' error-passive, so ' + (many ? 'their' : 'its') +
+            ' error flag is 6 recessive bits that do not disturb the bus: ' + won +
+            (later ? (plural ? ' are' : ' is') + ' not stopped by this flag, but see the next error. ' : (plural ? ' continue. ' : ' continues. ')) +
+            'Only ' + who + ' TEC +8 (the receivers saw no error); ' + who + (many ? ' keep their frames' : ' keeps its frame') +
+            ' queued and ' + (many ? 'retry' : 'retries') + (later ? ' once the bus is free again.' : ' after ' + won + '.');
+        }
+        return explainError(ev) + (ev.clash
+          ? ' The active error flag (6 dominant bits) destroys the frame for everyone, and ' + who + ' will retry after the error frame. '
+          : ' The frame is destroyed for everyone and ' + who + ' will retry. ') +
+          (ev.tecUnchanged ? 'Special rule: an error-passive sender with an ACK error keeps its TEC' +
+            (ev.receivers.length ? ' (its passive flag is recessive, so the receivers see only recessive bits and notice no error).' : ', so a lonely ECU never goes bus-off.')
+            : (ev.nodes.length > 1 ? 'Each sender TEC +8' : 'Sender TEC +8') + (ev.receivers.length ? ', receivers REC +1.' : '.'));
+      case 'stateChange': return ev.recovered
+        ? ev.node + ' recovered from bus-off after 128 × 11 = ' + C.bus.RECOVERY_BITS + ' recessive bits: TEC and REC are back to 0.'
+        : ev.node + ' is now ' + STATE_TEXT[ev.to].toUpperCase() + ': ' + STATE_MEANING[ev.to];
+    }
+    return null;
+  }
+  function setExplain(text, isError) {
+    var e = $('explain'); e.textContent = text; e.classList.toggle('msg-err', !!isError);
+  }
+  function processEvents(evs) {
+    if (!evs.length) return;
+    evs.forEach(traceEvent);
+    renderBusView();
+    evs.forEach(function (ev) {
+      if (ev.type === 'frameOk') flash(ev.node, 'tx');
+      if (ev.type === 'errorDetected') ev.nodes.forEach(function (n) { flash(n, 'err'); });
+    });
+    var parts = evs.map(function (ev) { return explainEvent(ev, evs); }).filter(Boolean);
+    if (parts.length) setExplain(parts.slice(-3).join(' '));
+    var snap = {};
+    S.net.nodes.forEach(function (n) { snap[n] = { tec: S.bus.nodes[n].tec, rec: S.bus.nodes[n].rec }; });
+    S.history.push(snap);
+    if (S.history.length > 150) S.history.shift();
+    busPulse();
+    hooks.events.forEach(function (f) { f(evs); });
+  }
+
+  // ----- runner: one tick = tickMs of real time = tickMs/slowdown ms of bus time -----
+  function tickBody() {
+    S.simMs += S.tickMs / S.slowdown;
+    hooks.tick.forEach(function (f) { f(); });
+    S.bus.advanceTo(S.simMs * 1000);
+    var evs = [];
+    for (var i = 0; i < STEPS_PER_TICK; i++) {
+      var e = S.bus.step();
+      if (!e.length) break;
+      evs = evs.concat(e);
+    }
+    if (S.bus.time / 1000 > S.simMs) S.simMs = S.bus.time / 1000;
+    processEvents(evs);
+  }
+  function safeTick() {
+    try { tickBody(); }
+    catch (e) {
+      console.error(e);
+      setExplain('Simulator error: ' + (e && e.message || e) + ' (the bus keeps running).', true);
+    }
+  }
+  function loop() {
+    setTimeout(loop, S.tickMs);
+    if (!S.paused) safeTick();
+  }
+  function setCyclic(on) {
+    S.cyclic = on;
+    var b = $('cyclicBtn'); b.textContent = 'Cyclic: ' + (on ? 'on' : 'off'); b.classList.toggle('on', on);
+    if (on) S.nextDue = {};
+  }
+  function showTab(name) {
+    document.querySelectorAll('#tabs button').forEach(function (b) { b.classList.toggle('active', b.dataset.tab === name); });
+    ['frame', 'signals', 'arb', 'errors'].forEach(function (t) { $('tab-' + t).classList.toggle('hidden', t !== name); });
+  }
+  function fillMsgSelect(sel, withCustom) {
+    var keep = sel.value; sel.innerHTML = '';
+    S.net.messages.forEach(function (m) {
+      var op = { value: m.name, text: idStr(m.id) + '  ' + m.name + ' (' + m.sender + ')' };
+      if (m.comment) op.title = m.comment;
+      sel.appendChild(h('option', op));
+    });
+    if (withCustom) sel.appendChild(h('option', { value: '__custom', text: 'Custom frame…' }));
+    if (Array.prototype.some.call(sel.options, function (o) { return o.value === keep; })) sel.value = keep;
+  }
+  function fillNodeSelect(sel) {
+    var keep = sel.value; sel.innerHTML = '';
+    S.net.nodes.forEach(function (n) { sel.appendChild(h('option', { value: n, text: n })); });
+    if (S.net.nodes.indexOf(keep) >= 0) sel.value = keep;
+  }
+
+  // ----- header controls -----
+  $('tickSel').addEventListener('change', function () { S.tickMs = Number(this.value); });
+  $('cyclicBtn').addEventListener('click', function () {
+    setCyclic(!S.cyclic);
+    setExplain(S.cyclic ? 'Cyclic mode on: every ECU now sends its periodic messages at their DBC cycle times (' + S.slowdown + 'x slowed down). Watch the Trace fill up like a real car network.'
+      : 'Cyclic mode off: only the frames you send appear on the bus.');
+  });
+  $('pauseBtn').addEventListener('click', function () {
+    S.paused = !S.paused; this.textContent = S.paused ? 'Resume bus' : 'Pause bus';
+  });
+  $('loadBtn').addEventListener('click', function () { $('dbcFile').click(); });
+  $('dbcFile').addEventListener('change', function () {
+    var f = this.files[0]; this.value = '';
+    if (f) f.text().then(function (txt) { loadDbcText(txt, f.name); });
+  });
+  $('resetBtn').addEventListener('click', function () {
+    resetBus(); hooks.network.forEach(function (f) { f(); });
+    setExplain('Bus reset: all counters are 0, queues are empty and the trace is cleared.');
+  });
+  $('traceClear').addEventListener('click', function () { $('traceBody').innerHTML = ''; });
+  document.querySelectorAll('#tabs button').forEach(function (b) {
+    b.addEventListener('click', function () { showTab(b.dataset.tab); });
+  });
+
+  // ----- challenges engine -----
+  var CHALLENGES = { frame: [], signals: [], arb: [], errors: [] };
+  var STORE_KEY = 'canSim.done.v1', done = {}, storeOk = true;
+  try { done = JSON.parse(localStorage.getItem(STORE_KEY) || '{}'); } catch (e) { storeOk = false; }
+  if (!done || typeof done !== 'object') done = {};                  // a saved null or number must not break start-up
+  function saveDone() {
+    if (!storeOk) return;
+    try { localStorage.setItem(STORE_KEY, JSON.stringify(done)); } catch (e) { storeOk = false; }
+  }
+  function addChallenges(tab, list) { CHALLENGES[tab] = CHALLENGES[tab].concat(list); }
+  function hexNorm(s) {
+    return String(s).toUpperCase().replace(/0X/g, ' ').split(/[^0-9A-F]+/).filter(Boolean)
+      .map(function (t) { return t.length % 2 ? '0' + t : t; }).join('');
+  }
+  function idNorm(s) {
+    return String(s).split(/[\s,;>]+/).filter(Boolean).map(function (t) { return parseInt(t.replace(/^0x/i, ''), 16); }).join(',');
+  }
+  function isCorrect(ch, input) {
+    var ans = ch.answer(), s = String(input).trim();
+    if (!s) return false;
+    switch (ch.kind) {
+      case 'number': var v = parseFloat(s.replace(',', '.')); return isFinite(v) && Math.abs(v - ans) <= 0.01;
+      case 'hex': return hexNorm(s) === hexNorm(ans);
+      case 'id': return parseInt(s.replace(/^0x/i, ''), 16) === ans;
+      case 'idlist': return idNorm(s) === ans.join(',');
+      default: return [].concat(ans).some(function (a) { return String(a).toLowerCase() === s.toLowerCase(); });
+    }
+  }
+  function formatAnswer(ch) {
+    var ans = ch.answer();
+    switch (ch.kind) {
+      case 'number': return fmt(ans);
+      case 'id': return idStr(ans);
+      case 'idlist': return ans.map(idStr).join(' ');
+      case 'text': return String([].concat(ans)[0]);
+      default: return String(ans);
+    }
+  }
+  function renderChallenges() {
+    document.querySelectorAll('.chals').forEach(function (box) {
+      var list = CHALLENGES[box.dataset.tab].filter(function (c) { return !c.bodynetOnly || isBodyNet(); });
+      box.innerHTML = '';
+      if (!list.length) return;
+      box.appendChild(h('h3', { text: 'Challenges' + (storeOk ? '' : ' (this browser cannot save your progress)') }));
+      list.forEach(function (c) {
+        var fb = h('span'), inp = h('input', { size: '22', placeholder: 'your answer' });
+        var item = h('div', { class: 'chal' + (done[c.id] ? ' done' : '') }, [h('div', { class: 'q', text: c.q })]);
+        item.appendChild(h('div', { class: 'row' }, [inp,
+          h('button', { text: 'Check', onclick: function () {
+            if (isCorrect(c, inp.value)) { fb.textContent = 'Correct!'; fb.className = ''; done[c.id] = true; saveDone(); item.classList.add('done'); }
+            else { fb.textContent = 'Not yet: try it in the simulator above.'; fb.className = 'msg-err'; }
+          } }),
+          h('button', { text: 'Show answer', onclick: function () { fb.textContent = 'Answer: ' + formatAnswer(c); fb.className = 'muted'; } }),
+          fb]));
+        box.appendChild(item);
+      });
+    });
+  }
+
+  // ----- built-in self-test, run with can_simulator.html?selftest (see tests/ui_smoke.mjs) -----
+  function runSelfTest() {
+    var log = [], fails = 0;
+    function check(name, cond) { log.push((cond ? 'ok   ' : 'FAIL ') + name); if (!cond) fails++; }
+    function drain() { processEvents(S.bus.runUntilIdle(300)); }
+    function click(el) { el.click(); }
+    function change(el, v) {
+      el.value = v;
+      el.dispatchEvent(new Event('input', { bubbles: true }));
+      el.dispatchEvent(new Event('change', { bubbles: true }));
+    }
+    S.paused = true;
+    try {
+      check('BodyNet loaded (3 ECUs, 6 messages)', S.net.nodes.length === 3 && S.net.messages.length === 6);
+      check('bus view shows 3 ECUs', $('busview').children.length === 3);
+      ['signals', 'arb', 'errors', 'frame'].forEach(function (t) {
+        showTab(t); check('tab ' + t + ' shows', !$('tab-' + t).classList.contains('hidden'));
+      });
+      // --- Tab 1: frame anatomy ---
+      resetBus(); showTab('frame');
+      change($('f-msg'), 'BCM_Status'); click($('f-send'));
+      check('frame strip shows every bit of BCM_Status', $('f-strip').children.length === C.frame.build(frameFor(msgByName('BCM_Status'))).bits.length);
+      check('stats line shows stuff bits and microseconds', /stuff bits/.test($('f-stats').textContent) && /µs/.test($('f-stats').textContent));
+      click($('f-step')); click($('f-step'));
+      check('Step moves the cursor to bit 1 (an ID bit)', F.cursor === 1 && /^ID/.test($('f-field').textContent));
+      drain();
+      check('trace shows BCM_Status', /BCM_Status/.test($('traceBody').textContent));
+      change($('f-msg'), '__custom'); change($('f-id'), '800'); click($('f-send'));
+      check('custom ID 0x800 is rejected', $('f-id').classList.contains('bad-input'));
+      change($('f-id'), '123'); change($('f-dlc'), '2'); change($('f-data'), '01 02'); click($('f-send'));
+      check('valid custom frame is accepted', !$('f-id').classList.contains('bad-input') && F.built.id === 0x123);
+      drain();
+      check('legend lists all 13 fields', $('f-legend').children.length === 13);
+      // --- Tab 2: signals ---
+      showTab('signals');
+      change($('s-msg'), 'DDM_DoorStatus');
+      change($('s-sigs').querySelector('input[type=number]'), '50');          // DDM_WindowPosition
+      check('WindowPosition = 50 puts 32 in byte 1', $('s-hex').querySelectorAll('input')[1].value === '32');
+      check('formula is shown', /raw = \(50 /.test($('s-sigs').textContent));
+      change($('s-hex').querySelectorAll('input')[1], '64');
+      check('editing hex decodes WindowPosition = 100', Math.abs(S.values.DDM_DoorStatus.DDM_WindowPosition - 100) < 1e-9);
+      check('bit grid has a header + 8 byte rows', $('s-grid').rows.length === 9);
+      change($('s-msg'), 'DDM_Info');
+      check('mux page selector shown for DDM_Info', !$('s-muxwrap').classList.contains('hidden'));
+      change($('s-mux'), '1');
+      check('page 1 shows DDM_MotorCurrent only', /DDM_MotorCurrent/.test($('s-sigs').textContent) && !/DDM_SwVersionMajor/.test($('s-sigs').textContent));
+      change($('s-msg'), 'BCM_VehicleInfo');
+      change($('s-sigs').querySelector('input[type=number]'), '123.45');      // BCM_VehicleSpeed
+      var vh = $('s-hex').querySelectorAll('input');
+      check('Motorola VehicleSpeed 123.45 -> 30 39', vh[0].value === '30' && vh[1].value === '39');
+      click($('s-send')); drain();
+      check('Send this frame reaches the trace', /BCM_VehicleInfo/.test($('traceBody').textContent));
+      // --- Tab 3: arbitration ---
+      resetBus(); showTab('arb');
+      click(document.querySelector('[data-preset="two"]')); drain(); finishArbAnimation();
+      check('arbitration table: header + 2 ECUs + bus row', $('a-table').rows.length === 4);
+      check('BCM 0x101 wins against DDM 0x120', /BCM \(0x101\) won/.test($('a-result').textContent));
+      check('DDM loses at ID5, one red cell', /DDM lost at ID5/.test($('a-result').textContent) && $('a-table').querySelectorAll('td.lost').length === 1);
+      click(document.querySelector('[data-preset="three"]')); drain(); finishArbAnimation();
+      check('three-way: DDM_Switches 0x180 wins', /DDM \(0x180\) won/.test($('a-result').textContent));
+      click(document.querySelector('[data-preset="clash"]')); processEvents(S.bus.step()); finishArbAnimation();
+      check('same-ID clash is explained', /same ID/.test($('a-result').textContent));
+      check('same-ID clash gives an error frame', /ERROR FRAME/.test($('traceBody').textContent));
+      A.rows.forEach(function (r) { r.cb.checked = false; });
+      A.rows[0].cb.checked = true; click($('a-start'));
+      check('one ECU alone is refused', $('explain').classList.contains('msg-err'));
+      A.rows[1].cb.checked = true; A.rows[1].cid.value = 'XYZ'; click($('a-start'));
+      check('bad custom ID is flagged', A.rows[1].cid.classList.contains('bad-input'));
+      A.rows[1].cid.value = '';
+      // result text tells the truth about losers, clash and retry
+      resetBus();
+      click(document.querySelector('[data-preset="two"]')); drain(); finishArbAnimation();
+      check('result states the real rule, not "leading 0s"', !/leading 0s/.test($('a-result').textContent) && /first bit where the IDs differ/.test($('a-result').textContent));
+      check('result says the loser retries automatically', /keeps its frame queued and retries automatically after the winner's frame/.test($('a-result').textContent));
+      A.rows.forEach(function (r, i) { r.cb.checked = i < 3; r.cid.value = ['100', '100', '200'][i] || ''; });
+      click($('a-start')); processEvents(S.bus.step()); finishArbAnimation();
+      check('0x100 + 0x100 + 0x200: the 0x200 ECU is reported as lost', /same ID/.test($('a-result').textContent) && /IPC lost at/.test($('a-result').textContent) && !/nobody lost/.test($('a-result').textContent));
+      check('differing same-ID frames announce a bit error', A.clash === 'active' && /bit error follows/.test($('a-result').textContent) && /active error flag/.test($('a-result').textContent));
+      check('in an active clash the loser retries after the error frame', /retries automatically after the error frame/.test($('a-result').textContent));
+      A.clash = false; showArbResult();
+      check('identical same-ID frames do not promise an error', /identical/.test($('a-result').textContent) && !/bit error follows/.test($('a-result').textContent));
+      A.rows.forEach(function (r) { r.cid.value = ''; });
+      // once both same-ID senders are error-passive, the loser's passive flag does not stop the other frame
+      resetBus(); S.bus.setCounters('BCM', 130, 0); S.bus.setCounters('DDM', 130, 0);
+      click(document.querySelector('[data-preset="clash"]')); processEvents(S.bus.step()); finishArbAnimation();
+      var passRes = $('a-result').textContent;
+      check('passive same-ID clash: one frame gets through', A.clash === 'passive' && /gets through/.test(passRes) && !/destroys/.test(passRes));
+      check('passive same-ID clash: the loser retries after the frame that got through', /DDM keeps its frame queued and retries after the frame of BCM/.test(passRes));
+      check('passive same-ID clash: trace shows the passive flag and the delivered frame', /passive error flag: does not disturb the bus/.test($('traceBody').textContent) && /Rx: IPC/.test($('traceBody').textContent));
+      check('passive same-ID clash is explained', /do not disturb the bus: the frame of BCM continues/.test($('explain').textContent) && /Only DDM TEC \+8/.test($('explain').textContent) && /BCM sent BCM_Status \(0x101\) successfully/.test($('explain').textContent));
+      drain();
+      check('passive same-ID clash ends without bus-off', S.bus.nodes.BCM.tec === 129 && S.bus.nodes.DDM.tec === 137 && S.bus.nodes.DDM.txQueue.length === 0);
+      // a network change mid-animation stops the timer (no TypeError every tick)
+      resetBus();
+      click(document.querySelector('[data-preset="two"]')); processEvents(S.bus.step());
+      check('animation timer is running', A.timer !== null && A.ev !== null);
+      var errsBefore = window.__errors.length;
+      loadDbcText(C.dbc.BODYNET_DBC, 'BodyNet');
+      check('network reload stops the animation timer and clears the result', A.timer === null && A.ev === null && A.waiting === false && $('a-result').textContent === '');
+      check('no window error after the mid-animation reload', window.__errors.length === errsBefore);
+      // a bus reset clears a pending/shown arbitration
+      click(document.querySelector('[data-preset="two"]'));
+      check('arbitration is waiting for the bus', A.waiting === true);
+      resetBus();
+      check('reset clears waiting, timer and result', A.waiting === false && A.timer === null && $('a-result').textContent === '');
+      // --- Tab 4: errors and bus-off ---
+      resetBus(); showTab('errors');
+      var first = S.net.nodes[0], second = S.net.nodes[1];
+      toggleFaulty(first); drain();
+      check(first + ' goes bus-off when faulty (TEC 256)', S.bus.nodes[first].state === 'busoff' && S.bus.nodes[first].tec === 256);
+      check('bus view shows bus-off', $('ecu-' + first).classList.contains('busoff'));
+      var recBtn = $('e-nodes').querySelector('[data-recover="' + first + '"]');
+      check('Recover is enabled for the bus-off ECU', recBtn && !recBtn.disabled);
+      toggleFaulty(first); click(recBtn);
+      check(first + ' recovers to error-active with TEC 0', S.bus.nodes[first].state === 'active' && S.bus.nodes[first].tec === 0);
+      drain();
+      var errBefore = $('traceBody').querySelectorAll('tr.err').length;
+      ['bit', 'stuff', 'crc', 'form', 'noAck'].forEach(function (k) { click(document.querySelector('[data-fault="' + k + '"]')); drain(); });
+      check('5 injected faults give 5 error frames', $('traceBody').querySelectorAll('tr.err').length === errBefore + 5);
+      click(document.querySelector('[data-fault="noAck"]')); processEvents(S.bus.step());
+      var ackTxt = $('explain').textContent;
+      check('injected No-ACK with receivers present is explained without contradiction', /simulated fault/.test(ackTxt) && !/no other ECU is connected/.test(ackTxt) && /receivers REC \+1/.test(ackTxt));
+      drain();
+      toggleUnplug(second);
+      for (var i = 0; i < 40; i++) processEvents(S.bus.step());
+      check('unplugged ' + second + ' stops at TEC 128, error-passive', S.bus.nodes[second].tec === 128 && S.bus.nodes[second].state === 'passive');
+      check('ACK error with nobody listening is explained as such', /no other ECU is connected or listening/.test($('explain').textContent) && !/simulated fault/.test($('explain').textContent));
+      toggleUnplug(second); drain();
+      check(second + ' delivers its frame after being plugged back in', S.bus.nodes[second].tec === 127);
+      check('TEC/REC history is recorded for the chart', S.history.length > 10);
+      // node controls survive bus events (same elements, state updated in place)
+      resetBus(); showTab('errors');
+      var fBtn = $('e-nodes').querySelector('.row:nth-child(1) button'), rBtn = $('e-nodes').querySelector('[data-recover="' + first + '"]');
+      check('Recover is disabled for an active ECU', rBtn.disabled === true);
+      toggleFaulty(first);
+      check('faulty button shows on', fBtn.classList.contains('on') && /on$/.test(fBtn.textContent));
+      drain();
+      check('faulty and Recover buttons are the same DOM elements after many bus events', document.contains(fBtn) && document.contains(rBtn) && $('e-nodes').querySelector('[data-recover="' + first + '"]') === rBtn);
+      check('Recover became enabled in place when the ECU went bus-off', rBtn.disabled === false);
+      var hits = 0; rBtn.addEventListener('click', function () { hits++; });
+      click(rBtn);
+      check('listener on the surviving Recover button still fires', hits === 1);
+      toggleFaulty(first); resetBus();
+      check('controls persist across a bus reset with updated state', document.contains(fBtn) && !fBtn.classList.contains('on') && rBtn.disabled === true);
+      check('Tab 4 intro states the 119 rule', /119/.test(document.querySelector('#tab-errors p.muted').textContent));
+      var intro = document.querySelector('#tab-errors p.muted').textContent.replace(/\s+/g, ' ');
+      check('Tab 4 intro: only an active flag destroys the frame; ACK exception for passive senders',
+        /a passive flag \(6 recessive bits\) does not/.test(intro) && /except an error-passive sender with an ACK error/.test(intro));
+      // --- cyclic traffic ---
+      resetBus(); setCyclic(true);
+      for (var j = 0; j < 40; j++) tickBody();
+      setCyclic(false);
+      var traced = $('traceBody').textContent;
+      check('cyclic mode sends the periodic messages', /BCM_VehicleInfo/.test(traced) && /DDM_DoorStatus/.test(traced) && /BCM_Status/.test(traced) && /DDM_Info/.test(traced));
+      check('event messages are not sent cyclically', !/DDM_Switches/.test(traced) && !/IPC_UserSettings/.test(traced));
+      check('BCM_AliveCounter counts up', S.values.BCM_Status.BCM_AliveCounter >= 2);
+      drain();
+      resetBus();
+      Object.keys(CHALLENGES).forEach(function (tab) {
+        CHALLENGES[tab].forEach(function (c) { check('challenge ' + c.id + ' accepts its own answer (' + formatAnswer(c) + ')', isCorrect(c, formatAnswer(c))); });
+      });
+      check('broken DBC is rejected and BodyNet kept', loadDbcText('BO_ 1 X: 99 A', 'broken.dbc') === false && S.netLabel === 'BodyNet');
+      check('explanation shows the DBC error', /Could not load/.test($('explain').textContent));
+      check('BodyNet reloads', loadDbcText(C.dbc.BODYNET_DBC, 'BodyNet') === true);
+      // broken DBC keeps a persistent notice, with the line number
+      check('broken DBC returns false', loadDbcText('BO_ 1 X: 99 A', 'broken.dbc') === false);
+      check('DBC notice is visible and names the line', !$('dbcNotice').classList.contains('hidden') && /line 1/.test($('dbcNotice').textContent));
+      check('old network untouched after a parse error', S.netLabel === 'BodyNet' && S.net.messages.length === 6);
+      // a failure after parsing is rolled back
+      var oldNet = S.net, boom = function () { throw new Error('boom'); };
+      hooks.network.push(boom);
+      var okLoad = loadDbcText('BU_: A\nBO_ 100 Ok: 1 A\n SG_ S : 0|8@1+ (1,0) [0|255] "" A\n', 'other.dbc');
+      hooks.network.splice(hooks.network.indexOf(boom), 1);
+      check('failed load after parse returns false', okLoad === false);
+      check('failed load is rolled back', S.net === oldNet && S.netLabel === 'BodyNet' && $('busview').children.length === 3);
+      check('successful reload hides the notice', loadDbcText(C.dbc.BODYNET_DBC, 'BodyNet') === true && $('dbcNotice').classList.contains('hidden'));
+      // --- descriptions from the DBC's CM_ comments, and CAN term tooltips ---
+      check('BCM bus-view box shows "Body Control Module"', /Body Control Module/.test($('ecu-BCM').textContent) && !!$('ecu-BCM').querySelector('.full'));
+      check('BCM box title holds the full comment', /central body ECU/.test($('ecu-BCM').title));
+      showTab('signals'); change($('s-msg'), 'IPC_UserSettings');
+      check('Tab 2 shows the IPC_AutoLockSpeed comment', /lock automatically above this speed/.test($('s-sigs').textContent));
+      change($('s-msg'), 'DDM_Info');
+      check('Tab 2 shows the DDM_Info message comment', !$('s-msgcomment').classList.contains('hidden') && /Multiplexed info message/.test($('s-msgcomment').textContent));
+      check('message options carry the comment as title', Array.prototype.some.call($('s-msg').options, function (o) { return o.value === 'DDM_Info' && /Multiplexed/.test(o.title); }));
+      var tecAbbr = Array.prototype.filter.call(document.querySelectorAll('abbr'), function (a) { return a.textContent === 'TEC' && /Transmit Error Counter/.test(a.title); });
+      check('abbr for TEC explains Transmit Error Counter', tecAbbr.length > 0);
+      check('bus-view TEC label is an abbr', !!document.querySelector('#busview abbr[title*="Transmit Error Counter"]'));
+      loadDbcText('BU_: A\nBO_ 100 Plain: 1 A\n SG_ S : 0|8@1+ (1,0) [0|255] "" A\n', 'plain.dbc');
+      check('DBC without CM_ lines loads and its ECU box has no description line', S.netLabel === 'plain.dbc' && !!$('ecu-A') && !$('ecu-A').querySelector('.full') && !$('ecu-A').title);
+      check('DBC without CM_ lines hides the message comment line', $('s-msgcomment').classList.contains('hidden'));
+      check('BodyNet restored after the no-comment DBC', loadDbcText(C.dbc.BODYNET_DBC, 'BodyNet') === true && /Body Control Module/.test($('ecu-BCM').textContent));
+      // the runner survives an exception
+      var thrower = function () { throw new Error('tick boom'); }, escaped = false;
+      hooks.tick.push(thrower);
+      var origErr = console.error; console.error = function () {};
+      try { safeTick(); } catch (e) { escaped = true; }
+      console.error = origErr;
+      hooks.tick.splice(hooks.tick.indexOf(thrower), 1);
+      check('runner survives a throwing tick hook', !escaped && /Simulator error/.test($('explain').textContent));
+    } catch (e) {
+      fails++; log.push('FAIL exception: ' + (e && e.stack || e));
+    }
+    window.__errors.forEach(function (m) { fails++; log.push('FAIL window error: ' + m); });
+    document.body.appendChild(h('pre', { id: 'selftest-log', text: log.join('\n') }));
+    document.body.dataset.selftest = fails ? 'fail' : 'pass';
+    S.paused = false;
+  }
+  // ================= Tab 1: frame anatomy =================
+  var FIELD_INFO = {
+    SOF: 'Start of frame: one dominant (0) bit. Every node synchronises on it.',
+    ID: 'Identifier, 11 bits, most significant bit first. It names the message AND sets its priority: lower ID = higher priority.',
+    RTR: 'Remote transmission request: 0 means a normal data frame.',
+    IDE: 'Identifier extension: 0 means a standard 11-bit ID.',
+    r0: 'Reserved bit, always sent as 0.',
+    DLC: 'Data length code: how many data bytes follow (0..8).',
+    DATA: 'The payload, 0..8 bytes, each byte most significant bit first. The DBC signals live here.',
+    CRC: '15-bit checksum over SOF..DATA. Every receiver recomputes it to detect corrupted bits.',
+    CRC_DEL: 'CRC delimiter: always recessive (1).',
+    ACK: 'ACK slot: the sender transmits 1; every receiver that got the frame correctly overwrites it with 0.',
+    ACK_DEL: 'ACK delimiter: always 1.',
+    EOF: 'End of frame: 7 recessive bits. No stuffing here.',
+    IFS: 'Interframe space: 3 recessive bits before the next frame may start.'
+  };
+  // Short beginner meanings of CAN terms (hover help). Field texts are reused from FIELD_INFO.
+  var TERMS = {
+    SOF: FIELD_INFO.SOF, ID: FIELD_INFO.ID, 'identifier': FIELD_INFO.ID, RTR: FIELD_INFO.RTR, IDE: FIELD_INFO.IDE, r0: FIELD_INFO.r0,
+    DLC: FIELD_INFO.DLC, DATA: FIELD_INFO.DATA, CRC: 'Cyclic Redundancy Check. ' + FIELD_INFO.CRC,
+    ACK: 'Acknowledge. ' + FIELD_INFO.ACK, EOF: FIELD_INFO.EOF, IFS: FIELD_INFO.IFS,
+    TEC: 'Transmit Error Counter. Each ECU counts its own errors as a sender: +8 per error, −1 per good frame sent. At 128 or more the ECU is error-passive; above 255 it is bus-off.',
+    REC: 'Receive Error Counter. Each ECU counts the errors it sees as a receiver: +1 per error, −1 per good frame received (a receiver above 127 drops straight back to 119). At 128 or more the ECU is error-passive.',
+    dominant: 'Dominant = logical 0. If any ECU sends a dominant bit, the whole bus shows 0 (wired-AND).',
+    recessive: 'Recessive = logical 1, the idle level. Any dominant bit overrides it.',
+    'error-active': 'Normal state (TEC and REC both below 128). On an error the ECU sends an active error flag: 6 dominant bits that destroy the frame for everyone.',
+    'error-passive': 'TEC or REC is 128 or more. The ECU may only send passive (recessive) error flags and, as a sender, waits 8 extra bits (suspend transmission) before sending again.',
+    'bus-off': 'TEC is above 255. The ECU takes itself off the bus and stays silent until it is recovered (Recover button).',
+    'kbit/s': 'Kilobits per second. At 500 kbit/s one bit lasts 2 µs.',
+    'µs': 'Microsecond: one millionth of a second.'
+  };
+  document.querySelectorAll('abbr[data-term]').forEach(function (a) { a.title = TERMS[a.dataset.term] || ''; });
+  var F = { built: null, cursor: -1, timer: null };
+
+  function frameFromInputs() {
+    var sel = $('f-msg').value;
+    if (sel !== '__custom') return frameFor(msgByName(sel));
+    var ok = true;
+    function bad(id, cond) { $(id).classList.toggle('bad-input', cond); if (cond) ok = false; }
+    var idTxt = $('f-id').value.trim(), dataTxt = $('f-data').value.trim();
+    var id = parseInt(idTxt.replace(/^0x/i, ''), 16), dlc = Number($('f-dlc').value);
+    var data = dataTxt === '' ? [] : dataTxt.split(/[\s,]+/).map(function (x) { return /^[0-9a-f]{1,2}$/i.test(x) ? parseInt(x, 16) : NaN; });
+    bad('f-id', !/^(0x)?[0-9a-f]{1,3}$/i.test(idTxt) || !(id <= 0x7FF));
+    bad('f-dlc', !(Number.isInteger(dlc) && dlc >= 0 && dlc <= 8));
+    bad('f-data', data.some(isNaN) || data.length !== dlc);
+    if (!ok) { setExplain('Fix the red fields: ID is hex 000–7FF, DLC is 0–8, and Data needs exactly DLC bytes in hex (e.g. 01 02).', true); return null; }
+    return { id: id, dlc: dlc, data: data, name: 'custom ' + idStr(id) };
+  }
+  function renderLegend() {
+    var l = $('f-legend'); l.innerHTML = '';
+    C.frame.FIELD_ORDER.forEach(function (f) { l.appendChild(h('span', { class: 'f-' + f, title: FIELD_INFO[f], text: f })); });
+  }
+  function renderStrip() {
+    var strip = $('f-strip'); strip.innerHTML = '';
+    if (!F.built) return;
+    F.built.bits.forEach(function (b, i) {
+      strip.appendChild(h('div', {
+        class: 'bit f-' + b.field + (b.isStuff ? ' stuff' : '') + (i === F.cursor ? ' cursor' : ''),
+        title: 'bit ' + i + ': ' + b.field + (b.isStuff ? ' (stuff bit)' : '') + ' = ' + b.value, text: String(b.value)
+      }));
+    });
+    var s = F.built.stats, m = msgById(F.built.id);
+    var load = m && m.cycleMs ? ' · sent every ' + m.cycleMs + ' ms it uses ' + (s.durationUs / (m.cycleMs * 10)).toFixed(2) + ' % of the bus' : '';
+    setRich($('f-stats'), 'ID ' + idStr(F.built.id) + ' · DLC ' + F.built.dlc + ' · CRC 0x' + hex(F.built.crc, 4) + ' · ' +
+      s.totalBits + ' bits on the wire, of which ' + s.stuffBits + ' stuff bits · ' + s.durationUs + ' µs at 500 kbit/s' + load, ['ID', 'DLC', 'CRC', 'µs', 'kbit/s']);
+    showCursorInfo();
+  }
+  function showCursorInfo() {
+    var b = F.built && F.built.bits[F.cursor];
+    $('f-pos').textContent = F.built ? (F.cursor < 0 ? 'cursor before SOF' : 'bit ' + F.cursor + ' of ' + (F.built.bits.length - 1)) : '';
+    $('f-field').textContent = !b ? 'Press Play or Step to walk along the frame bit by bit.'
+      : b.isStuff ? 'Stuff bit (' + b.value + '): inserted after 5 equal bits so the receivers stay in sync. Receivers drop it again.'
+      : b.field + ' = ' + b.value + ' (' + (b.value ? 'recessive' : 'dominant') + '). ' + FIELD_INFO[b.field];
+    $('busline').classList.toggle('dominant', !!b && b.value === 0);
+  }
+  function moveCursor(i) {
+    var strip = $('f-strip'), old = strip.children[F.cursor];
+    if (old) old.classList.remove('cursor');
+    F.cursor = i;
+    var cur = strip.children[i];
+    if (cur) cur.classList.add('cursor');
+    showCursorInfo();
+  }
+  function stopPlay() { if (F.timer) { clearInterval(F.timer); F.timer = null; } $('f-play').textContent = '▶ Play'; }
+  function previewFrame() {
+    var fr = frameFromInputs();
+    if (!fr) return null;
+    stopPlay(); F.built = C.frame.build(fr); F.cursor = -1; renderStrip();
+    return fr;
+  }
+  function onFrameMsgChange() {
+    var custom = $('f-msg').value === '__custom';
+    $('f-custom').classList.toggle('hidden', !custom);
+    if (!custom) { var m = msgByName($('f-msg').value); if (m) $('f-node').value = nodeFor(m.sender); }
+    previewFrame();
+  }
+  $('f-msg').addEventListener('change', onFrameMsgChange);
+  $('f-send').addEventListener('click', function () {
+    var fr = previewFrame();
+    if (!fr) return;
+    sendFrame($('f-node').value, fr);
+    setExplain($('f-node').value + ' queued ' + fr.name + ' (' + idStr(fr.id) + '). The strip shows every bit it puts on the wire; press Play to walk through it.');
+  });
+  $('f-start').addEventListener('click', function () { stopPlay(); moveCursor(-1); });
+  $('f-step').addEventListener('click', function () { if (F.built) moveCursor(Math.min(F.built.bits.length - 1, F.cursor + 1)); });
+  $('f-play').addEventListener('click', function () {
+    if (F.timer) { stopPlay(); return; }
+    if (!F.built) return;
+    if (F.cursor >= F.built.bits.length - 1) moveCursor(-1);
+    this.textContent = '⏸ Pause';
+    F.timer = setInterval(function () {
+      if (F.cursor >= F.built.bits.length - 1) { stopPlay(); return; }
+      moveCursor(F.cursor + 1);
+    }, Math.max(40, S.tickMs / 2));
+  });
+  renderLegend();
+  hooks.network.push(function () { fillMsgSelect($('f-msg'), true); fillNodeSelect($('f-node')); onFrameMsgChange(); });
+
+  function zeros(n) { return new Array(n).fill(0); }
+  addChallenges('frame', [
+    { id: 'f1', bodynetOnly: true, kind: 'number',
+      q: 'Send BCM_Status with all signals 0 (data 00 00 00 00 00 00 00 00). How many stuff bits does the frame contain?',
+      answer: function () { return C.frame.build({ id: 0x101, dlc: 8, data: zeros(8) }).stats.stuffBits; } },
+    { id: 'f2', kind: 'number',
+      q: 'Custom frame with ID 000 and DLC 0: how many bits does it take on the wire, including stuff bits and the 3 IFS bits?',
+      answer: function () { return C.frame.build({ id: 0, dlc: 0, data: [] }).stats.totalBits; } },
+    { id: 'f3', kind: 'number',
+      q: 'How many microseconds does a frame with ID 7FF, DLC 8 and data FF FF FF FF FF FF FF FF take at 500 kbit/s, including stuff bits and the 3 IFS bits?',
+      answer: function () { return C.frame.build({ id: 0x7FF, dlc: 8, data: [255, 255, 255, 255, 255, 255, 255, 255] }).stats.durationUs; } },
+    { id: 'f4', kind: 'text', q: 'Which field tells the receivers how many data bytes follow? (field name)',
+      answer: function () { return ['DLC']; } },
+    { id: 'f5', kind: 'text', q: 'The sender transmits 1 in the ACK slot. What level does the bus show there if at least one receiver got the frame correctly? (0 or 1)',
+      answer: function () { return ['0']; } }
+  ]);
+  // ================= Tab 2: signals =================
+  function curSigMsg() { return msgByName($('s-msg').value); }
+  function sigColor(m, s) { return COLORS[m.signals.indexOf(s) % COLORS.length]; }
+  function renderSignals() {
+    var m = curSigMsg(); if (!m) return;
+    var ms = C.codec.muxSignal(m);
+    $('s-muxwrap').classList.toggle('hidden', !ms);
+    if (ms) {
+      var sel = $('s-mux'); sel.innerHTML = '';
+      C.codec.muxPages(m).forEach(function (p) { sel.appendChild(h('option', { value: String(p), text: ms.name + ' = ' + p })); });
+      sel.value = String(S.muxSel[m.name]);
+    }
+    var mc = $('s-msgcomment');
+    mc.textContent = m.comment || ''; mc.classList.toggle('hidden', !m.comment);
+    var box = $('s-sigs'); box.innerHTML = '';
+    C.codec.activeSignals(m, S.muxSel[m.name]).forEach(function (s) {
+      if (s.mux === 'M') return;                                     // set by the page selector
+      var val = S.values[m.name][s.name], ctrl;
+      if (Object.keys(s.values).length === Math.pow(2, s.length)) {  // complete value table -> dropdown
+        ctrl = h('select');
+        Object.keys(s.values).forEach(function (r) { ctrl.appendChild(h('option', { value: r, text: r + ' = ' + s.values[r] })); });
+        ctrl.value = String(C.codec.physToRaw(s, val));
+        ctrl.addEventListener('change', function () { S.values[m.name][s.name] = C.codec.rawToPhys(s, Number(ctrl.value)); updateBytes(); });
+      } else {
+        ctrl = h('input', { type: 'number', step: String(s.factor), min: String(s.min), max: String(s.max), value: fmt(val) });
+        ctrl.addEventListener('input', function () {
+          var v = parseFloat(ctrl.value);
+          if (isFinite(v)) { S.values[m.name][s.name] = v; updateBytes(); }
+        });
+      }
+      box.appendChild(h('div', { class: 'sigrow' }, [
+        h('span', { class: 'swatch', style: 'background:' + sigColor(m, s) }),
+        h('span', {}, [h('b', s.comment ? { text: s.name, title: s.comment } : { text: s.name }), h('span', { class: 'muted', text: '  ' + (s.unit ? '[' + s.unit + '] ' : '') +
+          s.byteOrder + (s.signed ? ', signed' : '') + ', start bit ' + s.startBit + ', ' + s.length + ' bit' + (s.length > 1 ? 's' : '') }),
+          s.comment ? h('div', { class: 'cmt', text: s.comment }) : null]),
+        ctrl,
+        h('span', { class: 'mono muted', 'data-fx': s.name })
+      ]));
+    });
+    updateBytes();
+  }
+  function updateBytes() {
+    var m = curSigMsg(), bytes = C.codec.encode(m, S.values[m.name], S.muxSel[m.name]);
+    document.querySelectorAll('#s-sigs [data-fx]').forEach(function (sp) {
+      var s = m.signals.find(function (x) { return x.name === sp.dataset.fx; });
+      var phys = S.values[m.name][s.name], raw = C.codec.physToRaw(s, phys);
+      var clamped = Math.abs(C.codec.rawToPhys(s, raw) - phys) > Math.abs(s.factor) / 2 + 1e-9;
+      var off = s.offset < 0 ? '(' + fmt(s.offset) + ')' : fmt(s.offset);
+      sp.textContent = 'raw = (' + fmt(phys) + ' − ' + off + ') / ' + fmt(s.factor) + ' = ' + raw +
+        ' = 0x' + hex(raw < 0 ? raw + Math.pow(2, s.length) : raw) + (s.values[raw] !== undefined ? ' "' + s.values[raw] + '"' : '') +
+        (clamped ? '   ⚠ outside the signal range, clamped' : '');
+    });
+    var hx = $('s-hex'); hx.innerHTML = '';
+    Array.from(bytes).forEach(function (b, i) {
+      var inp = h('input', { class: 'hex', value: hex(b), title: 'byte ' + i, maxlength: '2' });
+      inp.addEventListener('change', onHexEdit);
+      hx.appendChild(h('span', { class: 'muted', text: 'B' + i }));
+      hx.appendChild(inp);
+    });
+    renderGrid(m, bytes);
+  }
+  function onHexEdit() {
+    var m = curSigMsg(), bytes = [], ok = true;
+    $('s-hex').querySelectorAll('input').forEach(function (inp) {
+      var bad = !/^[0-9a-f]{1,2}$/i.test(inp.value.trim());
+      inp.classList.toggle('bad-input', bad);
+      if (bad) ok = false;
+      bytes.push(bad ? 0 : parseInt(inp.value.trim(), 16));
+    });
+    if (!ok) { setExplain('Each byte must be 1–2 hex digits (00–FF).', true); return; }
+    var dec = C.codec.decode(m, bytes), ms = C.codec.muxSignal(m);
+    Object.keys(dec).forEach(function (k) { S.values[m.name][k] = dec[k].phys; });
+    if (ms) S.muxSel[m.name] = dec[ms.name].raw;
+    renderSignals();
+    setExplain('Decoded the bytes you typed: ' + Object.keys(dec).map(function (k) {
+      return k + ' = ' + fmt(dec[k].phys) + (dec[k].label ? ' "' + dec[k].label + '"' : '');
+    }).join(', ') + '.');
+  }
+  function renderGrid(m, bytes) {
+    var owner = {};
+    C.codec.activeSignals(m, S.muxSel[m.name]).forEach(function (s) {
+      C.codec.bitPositions(s).forEach(function (p, i) { owner[p.byte * 8 + p.bit] = { s: s, i: i }; });
+    });
+    var t = $('s-grid'); t.innerHTML = '';
+    var head = h('tr', {}, [h('th', { text: '' })]);
+    for (var b = 7; b >= 0; b--) head.appendChild(h('th', { text: 'bit ' + b }));
+    t.appendChild(head);
+    for (var by = 0; by < m.dlc; by++) {
+      var tr = h('tr', {}, [h('th', { text: 'byte ' + by + ' = 0x' + hex(bytes[by]) })]);
+      for (var bit = 7; bit >= 0; bit--) {
+        var o = owner[by * 8 + bit];
+        var td = h('td', { text: String((bytes[by] >> bit) & 1), title: 'DBC bit ' + (by * 8 + bit) + (o ? ': ' + o.s.name + ' bit ' + o.i +
+          (o.i === 0 ? ' (LSB)' : o.i === o.s.length - 1 ? ' (MSB)' : '') : ': unused') });
+        if (o) { td.style.background = sigColor(m, o.s); td.style.color = '#fff'; }
+        tr.appendChild(td);
+      }
+      t.appendChild(tr);
+    }
+  }
+  $('s-msg').addEventListener('change', renderSignals);
+  $('s-mux').addEventListener('change', function () {
+    var m = curSigMsg(), p = Number(this.value);
+    S.muxSel[m.name] = p; S.values[m.name][C.codec.muxSignal(m).name] = p;
+    renderSignals();
+  });
+  $('s-send').addEventListener('click', function () {
+    var m = curSigMsg(); sendMsg(m);
+    setExplain(m.sender + ' queued ' + m.name + ' with data ' + bytesStr(frameFor(m).data) + '. Click its row in the Trace to see the decoded signals.');
+  });
+  hooks.network.push(function () { fillMsgSelect($('s-msg'), false); renderSignals(); });
+
+  function encodeOnly(msgName, vals, mux) { return Array.from(C.codec.encode(msgByName(msgName), vals, mux)); }
+  function decodeOnly(msgName, bytes) { return C.codec.decode(msgByName(msgName), bytes); }
+  addChallenges('signals', [
+    { id: 's1', bodynetOnly: true, kind: 'hex',
+      q: 'Set DDM_WindowPosition = 50 % in DDM_DoorStatus (all other signals 0). What is data byte 1, in hex?',
+      answer: function () { return hex(encodeOnly('DDM_DoorStatus', { DDM_WindowPosition: 50 })[1]); } },
+    { id: 's2', bodynetOnly: true, kind: 'hex',
+      q: 'Set BCM_VehicleSpeed = 123.45 km/h (Motorola, all other signals 0). What are bytes 0 and 1 of BCM_VehicleInfo? (e.g. AB CD)',
+      answer: function () { var b = encodeOnly('BCM_VehicleInfo', { BCM_VehicleSpeed: 123.45 }); return hex(b[0]) + ' ' + hex(b[1]); } },
+    { id: 's3', bodynetOnly: true, kind: 'number',
+      q: 'Which raw value is sent for BCM_OutsideTemp = 20 degC? (factor 0.5, offset −40)',
+      answer: function () { var m = msgByName('BCM_VehicleInfo'); return C.codec.physToRaw(m.signals.find(function (s) { return s.name === 'BCM_OutsideTemp'; }), 20); } },
+    { id: 's4', bodynetOnly: true, kind: 'number',
+      q: 'DDM_Info carries 00 03 07 00 00 00 00 00. What is DDM_SwVersionMinor? (type the bytes into the hex boxes)',
+      answer: function () { return decodeOnly('DDM_Info', [0, 3, 7, 0, 0, 0, 0, 0]).DDM_SwVersionMinor.phys; } },
+    { id: 's5', bodynetOnly: true, kind: 'number',
+      q: 'DDM_Info carries 01 F4 01 E7 00 00 00 00. What is DDM_BoardTemp in degC? (hint: it is a signed signal)',
+      answer: function () { return decodeOnly('DDM_Info', [1, 0xF4, 1, 0xE7, 0, 0, 0, 0]).DDM_BoardTemp.phys; } }
+  ]);
+  // ================= Tab 3: arbitration =================
+  var A = { rows: [], ev: null, reveal: 0, timer: null, waiting: false, clash: false, clashEvs: [], clashOk: false };
+  function renderArbNodes() {
+    var box = $('a-nodes'); box.innerHTML = ''; A.rows = [];
+    S.net.nodes.forEach(function (n, i) {
+      var cb = h('input', { type: 'checkbox' }); cb.checked = i < 2;
+      var sel = h('select'); fillMsgSelect(sel, false);
+      var first = S.net.messages.find(function (m) { return m.sender === n; });
+      if (first) sel.value = first.name;
+      var cid = h('input', { size: '5', placeholder: 'e.g. 1A0', title: 'Optional: a hex ID that replaces the message ID' });
+      A.rows.push({ node: n, cb: cb, sel: sel, cid: cid });
+      box.appendChild(h('div', { class: 'row' }, [h('label', {}, [cb, h('span', nodeComment(n) ? { text: ' ' + n, title: nodeComment(n) } : { text: ' ' + n })]), h('span', { class: 'muted', text: 'sends' }), sel,
+        h('span', { class: 'muted', text: 'or custom ID 0x' }), cid]));
+    });
+  }
+  function arbStart() {
+    var chosen = A.rows.filter(function (r) { return r.cb.checked; });
+    if (chosen.length < 2) { setExplain('Tick at least two ECUs so they can compete for the bus.', true); return; }
+    var frames = [], bad = false;
+    chosen.forEach(function (r) {
+      var f = frameFor(msgByName(r.sel.value)), txt = r.cid.value.trim();
+      if (txt) {
+        var id = parseInt(txt.replace(/^0x/i, ''), 16), invalid = !/^(0x)?[0-9a-f]{1,3}$/i.test(txt) || id > 0x7FF;
+        r.cid.classList.toggle('bad-input', invalid);
+        if (invalid) { bad = true; return; }
+        f.id = id; f.name = 'custom ' + idStr(id);
+      } else r.cid.classList.remove('bad-input');
+      // another ECU puts its own data into a same-ID frame
+      if (f.dlc > 0 && frames.some(function (x) { return x.frame.id === f.id; })) { f.data = f.data.slice(); f.data[0] ^= 0xFF; }
+      frames.push({ node: r.node, frame: f });
+    });
+    if (bad) { setExplain('Custom IDs must be hex 000–7FF.', true); return; }
+    setCyclic(false);
+    frames.forEach(function (x) { sendFrame(x.node, x.frame); });
+    A.waiting = true;
+    setExplain('All ticked ECUs start sending at the same moment. Each column of the table is one bit time.');
+  }
+  function arbLabel(trace) {
+    var idCount = 0;
+    return trace.map(function (t) {
+      if (t.isStuff) return 's';
+      if (t.field === 'ID') { idCount++; return 'ID' + (11 - idCount); }
+      return t.field === 'SOF' ? 'S' : 'R';
+    });
+  }
+  function renderArbTable() {
+    var ev = A.ev, t = $('a-table'); t.innerHTML = '';
+    if (!ev) return;
+    var labels = arbLabel(ev.trace), n = Math.min(A.reveal, ev.trace.length), k;
+    var head = h('tr', {}, [h('th', { text: 'bit →' })]);
+    for (k = 0; k < n; k++) head.appendChild(h('th', { text: labels[k], class: ev.trace[k].isStuff ? 'stuffcol' : '',
+      title: ev.trace[k].isStuff ? 'stuff bit' : ev.trace[k].field }));
+    t.appendChild(head);
+    ev.contenders.forEach(function (c) {
+      var lost = ev.lost.find(function (l) { return l.node === c.node; });
+      var tr = h('tr', {}, [h('th', { text: c.node + ' ' + idStr(c.id) })]);
+      for (k = 0; k < n; k++) {
+        var v = ev.trace[k].tx[c.node];
+        tr.appendChild(h('td', { class: lost && k === lost.bitIndex ? 'lost' : (v === undefined ? 'off' : ''),
+          text: v === undefined ? '·' : String(v) }));
+      }
+      t.appendChild(tr);
+    });
+    var busRow = h('tr', {}, [h('th', { text: 'Bus (wired-AND)' })]);
+    for (k = 0; k < n; k++) busRow.appendChild(h('td', { text: String(ev.trace[k].bus) }));
+    t.appendChild(busRow);
+  }
+  function showArbResult() {
+    var ev = A.ev, labels = arbLabel(ev.trace);
+    var lostTxt = ev.lost.map(function (l) {
+      return l.node + ' lost at ' + labels[l.bitIndex] + ' (bit ' + l.bitIndex + '): it sent 1 but the bus showed 0.';
+    }).join(' ');
+    // in a clash the next attempt starts after the error frame (active flag) or after the frame that got through (passive flag)
+    var after = A.clash === 'active' ? 'the error frame' : A.clash === 'passive' ? (A.clashOk ? 'the frame that got through' : 'the bus is free again') : 'the winner\'s frame';
+    var retry = ev.lost.length ? ' The losing ' + (ev.lost.length > 1 ? 'ECUs keep their frames queued and retry' : 'ECU keeps its frame queued and retries') +
+      ' automatically after ' + after + ' and the interframe space (see the Trace).' : '';
+    if (ev.winners.length > 1) {
+      var same = ev.winners.join(' and ') + ' sent the same ID, so neither lost arbitration to the other. ', tail;
+      if (A.clash === 'active') {
+        tail = ' Their data differs, so a bit error follows (see the Trace): the sender of a 1 reads 0, and its active error flag' +
+          ' (6 dominant bits) destroys the frame for everyone. ' + (ev.winners.length > 2 ? 'All of them retry' : 'Both retry') +
+          ' after the error frame. Each ID must have exactly one sender.';
+      } else if (A.clash === 'passive') {
+        var losers = [], last = A.clashEvs[A.clashEvs.length - 1].survivors, plural = last.length > 1, won = framesOf(last);
+        tail = ' Their data differs (see the Trace).' + A.clashEvs.map(function (e) {
+          losers = losers.concat(e.nodes);
+          return ' At bit ' + e.position + ' ' + e.nodes.join(' and ') + ' sent 1 but read 0: a bit error.';
+        }).join('');
+        var many = losers.length > 1, who = losers.join(' and ');
+        tail += ' ' + who + (many ? ' are' : ' is') + ' error-passive, so ' + (many ? 'their' : 'its') + ' passive error flag' +
+          ' (6 recessive bits) does not stop the other frame: ' + won + (A.clashOk ? (plural ? ' get through' : ' gets through') : (plural ? ' continue' : ' continues') + ' (see the Trace for how it ends)') + ', and ' + who +
+          (many ? ' keep their frames queued and retry' : ' keeps its frame queued and retries') + (A.clashOk ? ' after ' + won : ' once the bus is free again') +
+          '. Each ID must have exactly one sender.';
+      } else {
+        tail = ' Their frames were identical, so the bus could not tell them apart and sees no error, but this is still a configuration error: each ID must have exactly one sender.';
+      }
+      $('a-result').textContent = (same + lostTxt + retry + tail).replace(/ {2,}/g, ' ');
+      return;
+    }
+    var w = ev.contenders.find(function (c) { return c.node === ev.winners[0]; });
+    $('a-result').textContent = w.node + ' (' + idStr(w.id) + ') won the bus. ' + lostTxt + retry +
+      ' At the first bit where the IDs differ, the lower ID sends 0 (dominant), which overwrites the 1, so the lower ID always wins.';
+  }
+  function finishArbAnimation() {
+    if (A.timer) { clearInterval(A.timer); A.timer = null; }
+    if (!A.ev) return;
+    A.reveal = A.ev.trace.length; renderArbTable(); showArbResult();
+  }
+  function startArbAnimation() {
+    if (A.timer) clearInterval(A.timer);
+    A.reveal = 0; $('a-result').textContent = '';
+    A.timer = setInterval(function () {
+      if (!A.ev) { clearInterval(A.timer); A.timer = null; return; }
+      A.reveal++; renderArbTable();
+      if (A.reveal >= A.ev.trace.length) finishArbAnimation();
+    }, Math.max(60, S.tickMs));
+  }
+  function preset(kind) {
+    var rows = A.rows;
+    if (rows.length < 2 || (kind === 'three' && rows.length < 3)) { setExplain('This network has too few ECUs for that preset.', true); return; }
+    rows.forEach(function (r) { r.cb.checked = false; r.cid.value = ''; r.cid.classList.remove('bad-input'); });
+    var use = rows.slice(0, kind === 'three' ? 3 : 2);
+    use.forEach(function (r) {
+      r.cb.checked = true;
+      r.sel.value = (S.net.messages.find(function (m) { return m.sender === r.node; }) || S.net.messages[0]).name;
+    });
+    if (isBodyNet() && kind === 'two') { rows[0].sel.value = 'BCM_Status'; rows[1].sel.value = 'DDM_DoorStatus'; }
+    if (isBodyNet() && kind === 'three') { rows[0].sel.value = 'BCM_VehicleInfo'; rows[1].sel.value = 'DDM_Switches'; rows[2].sel.value = 'IPC_UserSettings'; }
+    if (kind === 'clash') use[1].sel.value = use[0].sel.value;
+    arbStart();
+  }
+  $('a-start').addEventListener('click', arbStart);
+  document.querySelectorAll('[data-preset]').forEach(function (b) {
+    b.addEventListener('click', function () { preset(b.dataset.preset); });
+  });
+  function arbReset() {
+    if (A.timer) { clearInterval(A.timer); A.timer = null; }
+    A.waiting = false; A.ev = null; A.clash = false; A.clashEvs = []; A.clashOk = false; A.reveal = 0;
+    renderArbTable(); $('a-result').textContent = '';
+  }
+  hooks.network.push(function () { arbReset(); renderArbNodes(); });
+  hooks.events.push(function (evs) {
+    if (!evs.length) { arbReset(); return; }          // resetBus() calls the hook with []; processEvents never does
+    if (!A.waiting) return;
+    var ev = evs.find(function (e) { return e.type === 'arbitration'; });
+    if (ev) {
+      // 'active': an active error flag destroyed the frame; 'passive': passive senders dropped out, another frame got through
+      var clashes = evs.filter(function (e) { return e.type === 'errorDetected' && e.clash; });
+      A.waiting = false; A.ev = ev; A.clashEvs = clashes;
+      A.clashOk = evs.some(function (e) { return e.type === 'frameOk' && clashes.some(function (c) { return (c.survivors || []).indexOf(e.node) >= 0; }); });
+      A.clash = !clashes.length ? false : clashes.some(function (e) { return !e.survivors; }) ? 'active' : 'passive';
+      startArbAnimation();
+    }
+    else if (evs.some(function (e) { return e.type === 'frameOk' || e.type === 'errorDetected'; })) {
+      A.waiting = false;
+      $('a-result').textContent = 'Only one ECU could send (the others are bus-off or unplugged), so there was no arbitration.';
+    }
+  });
+
+  function raceIds(ids) {
+    var names = ids.map(function (_, i) { return 'N' + i; }), b = C.bus.create(names);
+    ids.forEach(function (id, i) { b.send(names[i], { id: id, dlc: 1, data: [i] }); });
+    return b.runUntilIdle(50).filter(function (e) { return e.type === 'frameOk'; }).map(function (e) { return e.frame.id; });
+  }
+  addChallenges('arb', [
+    { id: 'a1', kind: 'id', q: 'One ECU sends ID 0x101 and another sends 0x120 at the same moment. Which ID wins? (hex, e.g. 0x0AB)',
+      answer: function () { return raceIds([0x101, 0x120])[0]; } },
+    { id: 'a2', kind: 'text', q: 'In that race, at which ID bit does the 0x120 sender lose? ID10 is the first bit sent (MSB). Type e.g. ID3.',
+      answer: function () {
+        var b = C.bus.create(['A', 'B']);
+        b.send('A', { id: 0x101, dlc: 0, data: [] }); b.send('B', { id: 0x120, dlc: 0, data: [] });
+        var arb = b.step().find(function (e) { return e.type === 'arbitration'; });
+        return [arbLabel(arb.trace)[arb.lost[0].bitIndex]];
+      } },
+    { id: 'a3', kind: 'idlist', q: 'Three ECUs send 0x300, 0x200 and 0x2FF together and keep retrying. In which order do the frames reach the bus? (e.g. 0x100 0x200 0x300)',
+      answer: function () { return raceIds([0x300, 0x200, 0x2FF]); } },
+    { id: 'a4', kind: 'number', q: 'Two ECUs both send ID 0x101 with different data. After the first attempt, what is each sender\'s TEC?',
+      answer: function () {
+        var b = C.bus.create(['A', 'B', 'C']);
+        b.send('A', { id: 0x101, dlc: 1, data: [1] }); b.send('B', { id: 0x101, dlc: 1, data: [2] }); b.step();
+        return b.nodes.A.tec;
+      } }
+  ]);
+  // ================= Tab 4: errors and bus-off =================
+  function firstMsgOf(node) { return S.net.messages.find(function (m) { return m.sender === node; }) || S.net.messages[0]; }
+  var E = { names: [], rows: {} };
+  function buildErrNodes() {
+    var box = $('e-nodes'); box.innerHTML = '';
+    E.names = S.net.nodes.slice(); E.rows = {};
+    E.names.forEach(function (name) {
+      var r = E.rows[name] = {
+        info: h('span', { class: 'mono', style: 'min-width:300px' }),
+        faulty: h('button', { title: 'Corrupt every frame this ECU sends (like a broken transceiver)', onclick: function () { toggleFaulty(name); } }),
+        unplug: h('button', { onclick: function () { toggleUnplug(name); } }),
+        rec: h('button', { text: 'Recover', 'data-recover': name, title: 'Bring a bus-off ECU back (takes 128 × 11 recessive bits)',
+          onclick: function () { processEvents(S.bus.recover(name)); } })
+      };
+      box.appendChild(h('div', { class: 'row' }, [h('b', nodeComment(name) ? { text: name, style: 'min-width:48px', title: nodeComment(name) } : { text: name, style: 'min-width:48px' }), r.info, r.faulty, r.unplug, r.rec]));
+    });
+  }
+  // Updates the existing controls in place (no rebuild), so presses and keyboard focus survive every bus event.
+  function renderErrNodes() {
+    if (E.names.join('|') !== S.net.nodes.join('|')) buildErrNodes();
+    E.names.forEach(function (name) {
+      var n = S.bus.nodes[name], r = E.rows[name];
+      var info = 'TEC ' + String(n.tec).padStart(3) + '   REC ' + String(n.rec).padStart(3) + '   ' + STATE_TEXT[n.state];
+      if (r.info.textContent !== info) setRich(r.info, info, ['TEC', 'REC', 'error-active', 'error-passive', 'bus-off']);
+      var ft = 'Faulty ECU: ' + (n.faulty ? 'on' : 'off');
+      if (r.faulty.textContent !== ft) r.faulty.textContent = ft;
+      r.faulty.classList.toggle('on', !!n.faulty);
+      var ut = n.connected ? 'Unplug' : 'Plug back in';
+      if (r.unplug.textContent !== ut) r.unplug.textContent = ut;
+      r.unplug.classList.toggle('on', !n.connected);
+      r.rec.disabled = n.state !== 'busoff';
+    });
+  }
+  function toggleFaulty(name) {
+    var n = S.bus.nodes[name], on = !n.faulty;
+    S.bus.faultyNode(name, on);
+    if (on && !n.txQueue.length) sendMsg(firstMsgOf(name), name);
+    var off = n.state === 'busoff';
+    setExplain(on ? (off ? name + ' is now faulty, but it is bus-off and cannot send until you press Recover.'
+        : name + ' is now faulty: every frame it sends is corrupted and it keeps retrying. Watch its TEC climb by 8 per attempt: 128 → error-passive, above 255 → bus-off.')
+      : (off ? name + ' is repaired, but it is still bus-off and stays silent until you press Recover.'
+        : name + ' is repaired: its frames get through again and every good frame lowers its TEC by 1.'));
+    renderBusView(); renderErrNodes();
+  }
+  function toggleUnplug(name) {
+    var n = S.bus.nodes[name];
+    if (n.connected) {
+      S.bus.inject('unplug', name);
+      if (!n.txQueue.length) sendMsg(firstMsgOf(name), name);
+      setExplain(n.state === 'busoff' ? name + ' is unplugged and bus-off: it cannot send until you press Recover. After that nobody can acknowledge its frames.'
+        : name + ' is unplugged: it keeps sending, but nobody can acknowledge its frames, so it only sees ACK errors. Watch where its TEC stops.');
+    } else {
+      S.bus.replug(name);
+      setExplain(n.state === 'busoff' ? name + ' is plugged back in, but it is still bus-off: press Recover before it can send.'
+        : name + ' is plugged back in: its waiting frame is acknowledged now.');
+    }
+    renderBusView(); renderErrNodes();
+  }
+  function drawChart() {
+    var cv = $('e-chart'), g = cv.getContext && cv.getContext('2d');
+    if (!g) return;
+    var W = cv.width, H = cv.height, padL = 8, top = 10, bottom = 10, hist = S.history, n = Math.max(hist.length, 2);
+    function y(v) { return top + (1 - Math.min(v, 300) / 300) * (H - top - bottom); }
+    g.clearRect(0, 0, W, H);
+    g.font = '12px sans-serif'; g.lineWidth = 1;
+    [[128, 'error-passive (128)'], [256, 'bus-off (>255)']].forEach(function (l) {
+      g.strokeStyle = '#999'; g.setLineDash([3, 4]); g.beginPath(); g.moveTo(padL, y(l[0])); g.lineTo(W, y(l[0])); g.stroke();
+      g.setLineDash([]); g.fillStyle = '#999'; g.fillText(l[1], padL + 4, y(l[0]) - 4);
+    });
+    S.net.nodes.forEach(function (name, i) {
+      var color = COLORS[i % COLORS.length];
+      ['tec', 'rec'].forEach(function (k) {
+        g.strokeStyle = color; g.lineWidth = 2; g.setLineDash(k === 'rec' ? [6, 4] : []);
+        g.beginPath();
+        hist.forEach(function (snap, j) {
+          var x = padL + j * (W - padL - 90) / (n - 1), v = snap[name] ? snap[name][k] : 0;
+          if (j) g.lineTo(x, y(v)); else g.moveTo(x, y(v));
+        });
+        g.stroke();
+      });
+      g.setLineDash([]); g.fillStyle = color; g.fillText(name, W - 80, 16 + i * 15);
+    });
+  }
+  $('e-node').addEventListener('change', function () { $('e-msg').value = firstMsgOf(this.value).name; });
+  $('e-send').addEventListener('click', function () {
+    var node = $('e-node').value; sendMsg(msgByName($('e-msg').value), node);
+    setExplain(node + ' queued ' + $('e-msg').value + '.');
+  });
+  document.querySelectorAll('[data-fault]').forEach(function (b) {
+    b.addEventListener('click', function () {
+      var node = $('e-node').value;
+      if (S.bus.nodes[node].state === 'busoff') { setExplain(node + ' is bus-off and cannot send: press Recover first.', true); return; }
+      S.bus.inject(b.dataset.fault, node);
+      sendMsg(msgByName($('e-msg').value), node);
+      var kindName = { bit: 'a bit error', stuff: 'a stuff error', crc: 'a CRC error', form: 'a form error', noAck: 'a missing ACK' }[b.dataset.fault];
+      setExplain(S.bus.nodes[node].connected
+        ? 'The next frame from ' + node + ' will suffer ' + kindName + '. Watch the Trace: an error frame first, then the automatic retry.'
+        : node + ' is unplugged, so its frames get an ACK error whatever you inject (nobody can acknowledge them). The injected fault (' + kindName.replace(/^an? /, '') + ') stays queued until ' + node + ' is plugged back in.');
+    });
+  });
+  hooks.network.push(function () {
+    fillNodeSelect($('e-node')); fillMsgSelect($('e-msg'), false);
+    $('e-msg').value = firstMsgOf($('e-node').value).name;
+    renderErrNodes(); drawChart();
+  });
+  hooks.events.push(function () { renderErrNodes(); drawChart(); });
+
+  function faultyRun() {
+    var b = C.bus.create(['A', 'B', 'C']), attempts = 0, passiveAt = null;
+    b.faultyNode('A', true); b.send('A', { id: 0x100, dlc: 1, data: [0] });
+    while (b.nodes.A.state !== 'busoff' && attempts < 100) {
+      b.step(); attempts++;
+      if (passiveAt === null && b.nodes.A.state === 'passive') passiveAt = attempts;
+    }
+    return { passiveAt: passiveAt, busoffAt: attempts };
+  }
+  addChallenges('errors', [
+    { id: 'e1', kind: 'number', q: 'A sender starts with TEC = 0 and every frame it sends fails. After how many attempts is it error-passive? (try "Faulty ECU")',
+      answer: function () { return faultyRun().passiveAt; } },
+    { id: 'e2', kind: 'number', q: '…and after how many failed attempts is it bus-off?',
+      answer: function () { return faultyRun().busoffAt; } },
+    { id: 'e3', kind: 'number', q: 'A receiver has REC = 130 and then receives one good frame. What is its REC now? (hint: re-read the good-reception rule in the intro)',
+      answer: function () {
+        var b = C.bus.create(['A', 'B']); b.setCounters('B', 0, 130);
+        b.send('A', { id: 0x100, dlc: 0, data: [] }); b.step();
+        return b.nodes.B.rec;
+      } },
+    { id: 'e4', kind: 'number', q: 'An unplugged ECU keeps retrying and only sees ACK errors. At which TEC does it stop climbing? (try "Unplug")',
+      answer: function () {
+        var b = C.bus.create(['A', 'B']); b.inject('unplug', 'A'); b.send('A', { id: 0x100, dlc: 0, data: [] });
+        for (var i = 0; i < 60; i++) b.step();
+        return b.nodes.A.tec;
+      } },
+    { id: 'e5', kind: 'text', q: 'Which error do receivers detect when the 15-bit checksum near the end of the frame, just before the ACK slot, does not match? (one word)',
+      answer: function () { return ['CRC']; } }
+  ]);
+  // ================= Cyclic traffic =================
+  var cycPage = {};
+  function bumpAlive(m) {
+    m.signals.forEach(function (s) {
+      if (!/AliveCounter$/i.test(s.name)) return;
+      var max = C.codec.rawRange(s)[1], raw = C.codec.physToRaw(s, S.values[m.name][s.name]);
+      S.values[m.name][s.name] = C.codec.rawToPhys(s, (raw + 1) % (max + 1));
+    });
+  }
+  hooks.tick.push(function () {
+    if (!S.cyclic) return;
+    S.net.messages.forEach(function (m) {
+      if (!m.cycleMs) return;
+      var due = S.nextDue[m.name] === undefined ? S.simMs : S.nextDue[m.name];
+      if (S.simMs < due) { S.nextDue[m.name] = due; return; }
+      S.nextDue[m.name] = due + m.cycleMs > S.simMs ? due + m.cycleMs : S.simMs + m.cycleMs;
+      var sender = S.bus.nodes[nodeFor(m.sender)];
+      if (sender.txQueue.some(function (f) { return f.id === m.id; })) return;   // previous copy still waiting
+      bumpAlive(m);
+      var pages = C.codec.muxPages(m), page;
+      if (pages.length) { page = pages[(pages.indexOf(cycPage[m.name]) + 1) % pages.length]; cycPage[m.name] = page; }
+      sendFrame(m.sender, frameFor(m, page));
+    });
+  });
+  // ================= start =================
+  loadNetwork(C.dbc.BODYNET_DBC, 'BodyNet');
+  showTab('frame');
+  if (/[?&]selftest\b/.test(location.search)) runSelfTest();
+  loop();
+})();
+</script>
+</body>
+</html>
