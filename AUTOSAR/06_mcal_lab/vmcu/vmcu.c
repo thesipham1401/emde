@@ -1,0 +1,596 @@
+/* vmcu.c - virtual microcontroller core: time, register access, interrupts, pins, events */
+#include "vmcu.h"
+#include <stdio.h>
+#include <stdarg.h>
+#include <string.h>
+#include <stdlib.h>
+
+#ifdef _WIN32
+#include <windows.h>
+#else
+#include <time.h>
+#include <sys/select.h>
+#include <unistd.h>
+#endif
+
+#define VMCU_MAX_PIN 1024u
+#define REGLOG_SIZE  8192u
+
+typedef struct { const volatile void *addr; uint8_t write; uint32_t value; } RegLogEntry;
+
+static uint64_t     s_now;
+static int          s_inIsr;
+static uint8_t      s_pending[IRQ_COUNT];
+static Vmcu_IsrType s_isr[IRQ_COUNT];
+static uint8_t      s_switchClosed[VMCU_MAX_PIN];
+static int8_t       s_pinShown[VMCU_MAX_PIN];      /* last emitted state: -2 unknown */
+static int8_t       s_pinDirShown[VMCU_MAX_PIN];
+static uint8_t      s_floatWarned[VMCU_MAX_PIN];
+static uint32_t     s_rng;
+static uint32_t     s_warnCount;
+static char         s_lastWarn[256];
+static int          s_events;
+static double       s_pace;            /* 0 = run flat out */
+static uint64_t     s_maxNs;           /* 0 = no limit */
+static int          s_running;
+static int          s_paused;
+static const Vmcu_BoardItem *s_board;
+static uint16_t     s_boardCount;
+static RegLogEntry  s_log[REGLOG_SIZE];
+static uint32_t     s_logCount;
+
+/* ---------------------------------------------------------------- events */
+int Vmcu_EventsOn(void) { return s_events; }
+
+void Vmcu_Emitf(const char *fmt, ...)
+{
+    va_list ap;
+    if (!s_events) return;
+    va_start(ap, fmt);
+    vprintf(fmt, ap);
+    va_end(ap);
+    putchar('\n');
+    fflush(stdout);
+}
+
+void Vmcu_Warn(const char *fmt, ...)
+{
+    va_list ap;
+    va_start(ap, fmt);
+    vsnprintf(s_lastWarn, sizeof s_lastWarn, fmt, ap);
+    va_end(ap);
+    s_warnCount++;
+    if (s_events) {
+        char esc[512];
+        size_t i, n = 0u;
+        for (i = 0u; s_lastWarn[i] != '\0' && n < sizeof esc - 2u; i++) {
+            char ch = s_lastWarn[i];
+            if (ch == '"' || ch == '\\') esc[n++] = '\\';
+            esc[n++] = (ch == '\n' || ch == '\r') ? ' ' : ch;
+        }
+        esc[n] = '\0';
+        Vmcu_Emitf("{\"type\":\"warn\",\"t\":%llu,\"text\":\"%s\"}", (unsigned long long)s_now, esc);
+    }
+}
+
+uint32_t Vmcu_WarnCount(void) { return s_warnCount; }
+const char *Vmcu_LastWarn(void) { return s_lastWarn; }
+
+/* ---------------------------------------------------------------- time math */
+uint64_t Vmcu_TicksToNs(uint64_t ticks, uint32_t hz)
+{
+    uint64_t q, r;
+    if (hz == 0u) return UINT64_MAX;
+    q = ticks / hz;
+    r = ticks % hz;
+    return q * 1000000000ull + (r * 1000000000ull + hz - 1u) / hz;
+}
+
+uint64_t Vmcu_NsToTicks(uint64_t ns, uint32_t hz)
+{
+    return (ns / 1000000000ull) * hz + ((ns % 1000000000ull) * hz) / 1000000000ull;
+}
+
+uint64_t Vmcu_Now(void) { return s_now; }
+
+/* emits a clock event when the system clock, timer clock or PLL lock state changed */
+static uint32_t s_shownSys, s_shownTimer;
+static int      s_shownLock = -1;
+static void emit_clock(void)
+{
+    uint32_t sys = VmcuF_SysClockHz(), tim = VmcuF_TimerClockHz();
+    int lock = VmcuF_PllLocked();
+    if (!s_events || (sys == s_shownSys && tim == s_shownTimer && lock == s_shownLock)) return;
+    s_shownSys = sys;
+    s_shownTimer = tim;
+    s_shownLock = lock;
+    Vmcu_Emitf("{\"type\":\"clock\",\"t\":%llu,\"sysHz\":%lu,\"timerHz\":%lu,\"pllLocked\":%s}",
+               (unsigned long long)s_now, (unsigned long)sys, (unsigned long)tim, lock ? "true" : "false");
+}
+
+static void advance_to(uint64_t t)
+{
+    uint64_t e;
+    while ((e = VmcuF_NextEvent()) <= t) {
+        if (e > s_now) s_now = e;
+        VmcuF_ProcessEvent(s_now);
+        emit_clock();
+    }
+    if (t > s_now) s_now = t;
+}
+
+/* ---------------------------------------------------------------- interrupts */
+void Irq_Install(Irq_SourceType src, Vmcu_IsrType isr)
+{
+    if ((int)src >= 0 && (int)src < IRQ_COUNT) s_isr[src] = isr;
+}
+
+void Vmcu_RequestIrq(Irq_SourceType src)
+{
+    if ((int)src >= 0 && (int)src < IRQ_COUNT) s_pending[src] = 1u;
+}
+
+static int any_pending(void)
+{
+    int i;
+    for (i = 0; i < IRQ_COUNT; i++) if (s_pending[i]) return 1;
+    return 0;
+}
+
+static void dispatch(void)
+{
+    int i, guard = 0;
+    if (s_inIsr) return;
+    while (any_pending() && guard++ < 1000) {
+        for (i = 0; i < IRQ_COUNT; i++) {
+            if (!s_pending[i]) continue;
+            s_pending[i] = 0u;
+            Vmcu_Emitf("{\"type\":\"irq\",\"t\":%llu,\"source\":%d}", (unsigned long long)s_now, i);
+            if (s_isr[i] != NULL) {
+                s_inIsr = 1;
+                s_isr[i]();
+                s_inIsr = 0;
+            } else {
+                Vmcu_Warn("interrupt %d requested but no ISR installed (Irq_Install)", i);
+            }
+        }
+    }
+}
+
+/* ---------------------------------------------------------------- register log */
+void RegLog_Clear(void) { s_logCount = 0u; }
+
+static void log_access(const volatile void *addr, uint8_t write, uint32_t value)
+{
+    if (s_logCount < REGLOG_SIZE) {
+        s_log[s_logCount].addr = addr;
+        s_log[s_logCount].write = write;
+        s_log[s_logCount].value = value;
+        s_logCount++;
+    }
+}
+
+uint32_t RegLog_WritesTo(const volatile void *reg)
+{
+    uint32_t i, n = 0u;
+    for (i = 0u; i < s_logCount; i++) if (s_log[i].addr == reg && s_log[i].write) n++;
+    return n;
+}
+
+uint32_t RegLog_ReadsOf(const volatile void *reg)
+{
+    uint32_t i, n = 0u;
+    for (i = 0u; i < s_logCount; i++) if (s_log[i].addr == reg && !s_log[i].write) n++;
+    return n;
+}
+
+int32_t RegLog_FirstWrite(const volatile void *reg)
+{
+    uint32_t i;
+    for (i = 0u; i < s_logCount; i++) if (s_log[i].addr == reg && s_log[i].write) return (int32_t)i;
+    return -1;
+}
+
+uint32_t RegLog_LastValue(const volatile void *reg)
+{
+    uint32_t i;
+    for (i = s_logCount; i > 0u; i--) if (s_log[i - 1u].addr == reg && s_log[i - 1u].write) return s_log[i - 1u].value;
+    return 0u;
+}
+
+/* ---------------------------------------------------------------- register access */
+static void before_access(void) { advance_to(s_now + VMCU_ACCESS_NS); }
+
+static void emit_reg(const volatile void *addr, uint32_t oldv, uint32_t newv, const char *func, int line)
+{
+    char periph[16], name[24];
+    if (!s_events) return;
+    if (!VmcuF_Describe(addr, periph, name)) return;
+    Vmcu_Emitf("{\"type\":\"reg\",\"t\":%llu,\"periph\":\"%s\",\"reg\":\"%s\",\"old\":%lu,\"new\":%lu,\"func\":\"%s\",\"line\":%d}",
+               (unsigned long long)s_now, periph, name, (unsigned long)oldv, (unsigned long)newv, func, line);
+}
+
+static void check_known(const volatile void *addr, const char *func, int line)
+{
+    char periph[16], name[24];
+    if (!VmcuF_Describe(addr, periph, name)) Vmcu_Warn("%s:%d accessed an address that is not a modelled register", func, line);
+}
+
+uint32_t Vmcu_Read32(const volatile uint32_t *reg, const char *func, int line)
+{
+    uint32_t v;
+    before_access();
+    check_known(reg, func, line);
+    v = VmcuF_OnRead(reg, 4u);
+    log_access(reg, 0u, v);
+    dispatch();
+    return v;
+}
+
+void Vmcu_Write32(volatile uint32_t *reg, uint32_t value, const char *func, int line)
+{
+    uint32_t oldv;
+    before_access();
+    check_known(reg, func, line);
+    oldv = *reg;
+    VmcuF_OnWrite(reg, 4u, value);
+    log_access(reg, 1u, value);
+    emit_reg(reg, oldv, *reg, func, line);
+    emit_clock();
+    Vmcu_PinsChanged();
+    dispatch();
+}
+
+uint8_t Vmcu_Read8(const volatile uint8_t *reg, const char *func, int line)
+{
+    uint8_t v;
+    before_access();
+    check_known(reg, func, line);
+    v = (uint8_t)VmcuF_OnRead(reg, 1u);
+    log_access(reg, 0u, v);
+    dispatch();
+    return v;
+}
+
+void Vmcu_Write8(volatile uint8_t *reg, uint8_t value, const char *func, int line)
+{
+    uint8_t oldv;
+    before_access();
+    check_known(reg, func, line);
+    oldv = *reg;
+    VmcuF_OnWrite(reg, 1u, value);
+    log_access(reg, 1u, value);
+    emit_reg(reg, oldv, *reg, func, line);
+    emit_clock();
+    Vmcu_PinsChanged();
+    dispatch();
+}
+
+/* ---------------------------------------------------------------- pins and board */
+void Vmcu_SetBoard(const Vmcu_BoardItem *items, uint16_t count)
+{
+    s_board = items;
+    s_boardCount = items != NULL ? count : 0u;
+}
+
+const Vmcu_BoardItem *Vmcu_BoardItems(void) { return s_board; }
+uint16_t Vmcu_BoardCount(void) { return s_boardCount; }
+
+static int board_switch_level(uint16_t pin, int *level)
+{
+    uint16_t i;
+    for (i = 0u; i < s_boardCount; i++) {
+        if (s_board[i].pin == pin && s_board[i].kind == VMCU_BOARD_SWITCH && s_switchClosed[pin]) {
+            *level = s_board[i].arg;
+            return 1;
+        }
+    }
+    return 0;
+}
+
+/* returns 0/1, or -1 when floating */
+static int pad_state(uint16_t pin, int warn)
+{
+    Vmcu_PinCfg c;
+    int sw;
+    if (pin >= VMCU_MAX_PIN || !VmcuF_PinInfo(pin, &c)) return 0;
+    if (c.isOutput && (!c.openDrain || c.outLevel == 0u)) {
+        if (warn && board_switch_level(pin, &sw) && sw != (int)c.outLevel && !(s_floatWarned[pin] & 2u)) {
+            char nm[16];
+            VmcuF_PinName(pin, nm);
+            s_floatWarned[pin] |= 2u;   /* bit 1: contention reported */
+            Vmcu_Warn("contention on %s: output drives %d but a closed switch pulls to %d (output wins)", nm, c.outLevel, sw);
+        }
+        return c.outLevel;
+    }
+    if (board_switch_level(pin, &sw)) return sw;
+    if (c.pull == VMCU_PULL_UP) return 1;
+    if (c.pull == VMCU_PULL_DOWN) return 0;
+    return -1;
+}
+
+int Vmcu_PinState(uint16_t pin) { return pad_state(pin, 0); }
+
+static int board_has_switch(uint16_t pin)
+{
+    uint16_t i;
+    for (i = 0u; i < s_boardCount; i++)
+        if (s_board[i].pin == pin && s_board[i].kind == VMCU_BOARD_SWITCH) return 1;
+    return 0;
+}
+
+/* Floating pins read pseudo-random levels. The warning is given once per pin, and only for
+ * pins wired to a board switch: reading a port register samples all 16 pins, and unused pins
+ * floating is normal. */
+int Vmcu_PinLevel(uint16_t pin)
+{
+    int s = pad_state(pin, 1);
+    if (s >= 0) return s;
+    if (!(s_floatWarned[pin] & 1u) && board_has_switch(pin)) {
+        char nm[16];
+        VmcuF_PinName(pin, nm);
+        s_floatWarned[pin] |= 1u;   /* bit 0: floating reported */
+        Vmcu_Warn("floating input %s: the switch is open and the pin has no pull, reads are random", nm);
+    }
+    s_rng = s_rng * 1103515245u + 12345u;
+    return (int)((s_rng >> 16) & 1u);
+}
+
+int Vmcu_LedOn(uint16_t pin)
+{
+    uint16_t i;
+    Vmcu_PinCfg c;
+    if (!VmcuF_PinInfo(pin, &c) || !c.isOutput) return 0;
+    for (i = 0u; i < s_boardCount; i++) {
+        if (s_board[i].pin == pin && s_board[i].kind == VMCU_BOARD_LED) {
+            int s = pad_state(pin, 0);
+            return s == (int)s_board[i].arg;
+        }
+    }
+    return 0;
+}
+
+void Vmcu_SetSwitch(uint16_t pin, int closed)
+{
+    char nm[16];
+    if (pin >= VMCU_MAX_PIN) return;
+    s_switchClosed[pin] = closed ? 1u : 0u;
+    VmcuF_PinName(pin, nm);
+    Vmcu_Emitf("{\"type\":\"switch\",\"t\":%llu,\"pin\":\"%s\",\"closed\":%s}", (unsigned long long)s_now, nm,
+               closed ? "true" : "false");
+    Vmcu_PinsChanged();
+}
+
+void Vmcu_PinsChanged(void)
+{
+    uint16_t pin;
+    Vmcu_PinCfg c;
+    if (!s_events) return;
+    for (pin = 0u; pin < VMCU_MAX_PIN; pin++) {
+        int st, dir;
+        if (!VmcuF_PinInfo(pin, &c)) continue;
+        st = pad_state(pin, 0);
+        dir = c.isOutput ? 1 : 0;
+        if (st != s_pinShown[pin] || dir != s_pinDirShown[pin]) {
+            char nm[16];
+            s_pinShown[pin] = (int8_t)st;
+            s_pinDirShown[pin] = (int8_t)dir;
+            VmcuF_PinName(pin, nm);
+            Vmcu_Emitf("{\"type\":\"pin\",\"t\":%llu,\"pin\":\"%s\",\"dir\":\"%s\",\"level\":%d,\"mode\":%u,\"led\":%d}",
+                       (unsigned long long)s_now, nm, dir ? "out" : "in", st, c.mode, Vmcu_LedOn(pin));
+        }
+    }
+}
+
+/* ---------------------------------------------------------------- clocks */
+uint32_t Vmcu_SysClockHz(void) { return VmcuF_SysClockHz(); }
+uint32_t Vmcu_TimerClockHz(void) { return VmcuF_TimerClockHz(); }
+
+/* ---------------------------------------------------------------- lifecycle */
+void Vmcu_Reset(void)
+{
+    uint16_t i;
+    s_now = 0u;
+    s_inIsr = 0;
+    memset(s_pending, 0, sizeof s_pending);
+    memset(s_isr, 0, sizeof s_isr);
+    memset(s_switchClosed, 0, sizeof s_switchClosed);
+    memset(s_floatWarned, 0, sizeof s_floatWarned);
+    memset(s_pinShown, -2, sizeof s_pinShown);
+    memset(s_pinDirShown, -2, sizeof s_pinDirShown);
+    s_rng = 12345u;
+    s_warnCount = 0u;
+    s_lastWarn[0] = '\0';
+    s_logCount = 0u;
+    s_shownSys = s_shownTimer = 0u;
+    s_shownLock = -1;
+    VmcuF_Reset();
+    for (i = 0u; i < s_boardCount; i++) {
+        if (s_board[i].kind == VMCU_BOARD_SWITCH && s_board[i].pin < VMCU_MAX_PIN)
+            s_switchClosed[s_board[i].pin] = s_board[i].closedAtReset;
+    }
+}
+
+void Vmcu_RunFor(uint64_t ns)
+{
+    uint64_t target = s_now + ns, next;
+    dispatch();
+    while ((next = VmcuF_NextEvent()) <= target) {
+        advance_to(next);
+        dispatch();
+    }
+    advance_to(target);
+    dispatch();
+}
+
+/* ---- host helpers for dashboard mode (pacing and stdin commands) ---- */
+static uint64_t real_ms(void)
+{
+#ifdef _WIN32
+    return (uint64_t)GetTickCount64();
+#else
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (uint64_t)ts.tv_sec * 1000u + (uint64_t)ts.tv_nsec / 1000000u;
+#endif
+}
+
+static void sleep_ms(unsigned ms)
+{
+#ifdef _WIN32
+    Sleep(ms);
+#else
+    struct timespec ts;
+    ts.tv_sec = ms / 1000u;
+    ts.tv_nsec = (long)(ms % 1000u) * 1000000L;
+    nanosleep(&ts, NULL);
+#endif
+}
+
+/* reads one complete line from stdin if available, without blocking */
+static int read_command(char *buf, size_t size)
+{
+    static char acc[512];
+    static size_t len;
+    char *nl;
+    for (;;) {
+        nl = memchr(acc, '\n', len);
+        if (nl != NULL) {
+            size_t n = (size_t)(nl - acc);
+            if (n >= size) n = size - 1u;
+            memcpy(buf, acc, n);
+            buf[n] = '\0';
+            len -= (size_t)(nl - acc) + 1u;
+            memmove(acc, nl + 1, len);
+            return 1;
+        }
+        if (len >= sizeof acc - 1u) len = 0u;
+        {
+#ifdef _WIN32
+            HANDLE h = GetStdHandle(STD_INPUT_HANDLE);
+            DWORD avail = 0, got = 0;
+            if (!PeekNamedPipe(h, NULL, 0, NULL, &avail, NULL) || avail == 0) return 0;
+            if (avail > (DWORD)(sizeof acc - 1u - len)) avail = (DWORD)(sizeof acc - 1u - len);
+            if (!ReadFile(h, acc + len, avail, &got, NULL) || got == 0) return 0;
+            len += got;
+#else
+            fd_set fds;
+            struct timeval tv = {0, 0};
+            ssize_t got;
+            FD_ZERO(&fds);
+            FD_SET(0, &fds);
+            if (select(1, &fds, NULL, NULL, &tv) <= 0) return 0;
+            got = read(0, acc + len, sizeof acc - 1u - len);
+            if (got <= 0) return 0;
+            len += (size_t)got;
+#endif
+        }
+    }
+}
+
+static const char *json_str(const char *line, const char *key, char *out, size_t size)
+{
+    char pat[32];
+    const char *p, *e;
+    snprintf(pat, sizeof pat, "\"%s\":\"", key);
+    p = strstr(line, pat);
+    if (p == NULL) return NULL;
+    p += strlen(pat);
+    e = strchr(p, '"');
+    if (e == NULL || (size_t)(e - p) >= size) return NULL;
+    memcpy(out, p, (size_t)(e - p));
+    out[e - p] = '\0';
+    return out;
+}
+
+/* applies one command; returns 1 if the main loop should regain control */
+static int apply_command(const char *line)
+{
+    char cmd[16], pin[16];
+    if (json_str(line, "cmd", cmd, sizeof cmd) == NULL) return 0;
+    if (strcmp(cmd, "switch") == 0 && json_str(line, "pin", pin, sizeof pin) != NULL) {
+        int id = VmcuF_PinByName(pin);
+        if (id >= 0) Vmcu_SetSwitch((uint16_t)id, strstr(line, "\"closed\":true") != NULL);
+        return 1;
+    }
+    if (strcmp(cmd, "speed") == 0) {
+        const char *x = strstr(line, "\"x\":");
+        if (x != NULL) { double v = atof(x + 4); if (v > 0.0) s_pace = v; }
+        return 0;
+    }
+    if (strcmp(cmd, "pause") == 0) { s_paused = 1; return 0; }
+    if (strcmp(cmd, "resume") == 0) { s_paused = 0; return 0; }
+    if (strcmp(cmd, "quit") == 0) { s_running = 0; return 1; }
+    return 0;
+}
+
+/* waits in real time until virtual time reaches target (UINT64_MAX = wait for a command) */
+static void paced_wait_until(uint64_t target)
+{
+    uint64_t rbase = real_ms(), vbase = s_now, lastFrame = 0u;
+    char line[512];
+    while (s_running) {
+        uint64_t r = real_ms(), v;
+        while (read_command(line, sizeof line)) {
+            uint64_t vnow = s_paused ? s_now : vbase + (uint64_t)((double)(r - rbase) * 1e6 * s_pace);
+            if (vnow > target) vnow = target;
+            advance_to(vnow);
+            if (apply_command(line)) return;
+            rbase = real_ms();
+            vbase = s_now;
+        }
+        if (s_paused) { sleep_ms(10u); rbase = real_ms(); vbase = s_now; continue; }
+        v = vbase + (uint64_t)((double)(r - rbase) * 1e6 * s_pace);
+        if (r - lastFrame >= 100u) {
+            lastFrame = r;
+            Vmcu_Emitf("{\"type\":\"time\",\"t\":%llu}", (unsigned long long)(v < target ? v : target));
+        }
+        if (v >= target) { advance_to(target); return; }
+        sleep_ms(5u);
+    }
+}
+
+void Vmcu_Start(int argc, char **argv)
+{
+    int i;
+    s_events = 0;
+    s_pace = 0.0;
+    s_maxNs = 0u;
+    s_paused = 0;
+    for (i = 1; i < argc; i++) {
+        if (strcmp(argv[i], "--events") == 0) s_events = 1;
+        else if (strcmp(argv[i], "--pace") == 0 && i + 1 < argc) s_pace = atof(argv[++i]);
+        else if (strcmp(argv[i], "--max-ms") == 0 && i + 1 < argc) s_maxNs = (uint64_t)atof(argv[++i]) * 1000000ull;
+    }
+    Vmcu_Reset();
+    s_running = 1;
+    if (s_events) {
+        VmcuF_EmitMeta();
+        emit_clock();
+        Vmcu_PinsChanged();
+    }
+}
+
+int Vmcu_Running(void) { return s_running; }
+
+void Vmcu_WaitForInterrupt(void)
+{
+    uint64_t next;
+    if (any_pending()) { dispatch(); return; }
+    next = VmcuF_NextEvent();
+    if (s_maxNs != 0u && next > s_maxNs) next = s_maxNs;
+    if (s_pace > 0.0) {
+        paced_wait_until(next);
+    } else {
+        if (next == UINT64_MAX) { s_running = 0; return; }
+        advance_to(next);
+    }
+    if (s_maxNs != 0u && s_now >= s_maxNs) s_running = 0;
+    dispatch();
+}
+
+int Vmcu_Finish(void)
+{
+    Vmcu_Emitf("{\"type\":\"end\",\"t\":%llu,\"warnings\":%lu}", (unsigned long long)s_now, (unsigned long)s_warnCount);
+    return 0;
+}

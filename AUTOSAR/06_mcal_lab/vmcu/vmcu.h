@@ -1,0 +1,116 @@
+/* vmcu.h - virtual microcontroller: flavour-independent API.
+ * Drivers include this header and access registers only through the VMCU_* macros.
+ * Build with -DVMCU_AURIX or -DVMCU_SPC58. */
+#ifndef VMCU_H
+#define VMCU_H
+
+#include <stdint.h>
+
+#if defined(VMCU_AURIX)
+#include "aurix/regs.h"
+#elif defined(VMCU_SPC58)
+#include "spc58/regs.h"
+#else
+#error "Build with -DVMCU_AURIX or -DVMCU_SPC58"
+#endif
+
+/* ---------- register access: every driver register access goes through these ---------- */
+#define VMCU_ACCESS_NS 10u   /* virtual time cost of one register access */
+
+uint32_t Vmcu_Read32(const volatile uint32_t *reg, const char *func, int line);
+void     Vmcu_Write32(volatile uint32_t *reg, uint32_t value, const char *func, int line);
+uint8_t  Vmcu_Read8(const volatile uint8_t *reg, const char *func, int line);
+void     Vmcu_Write8(volatile uint8_t *reg, uint8_t value, const char *func, int line);
+
+#define VMCU_READ32(r)             Vmcu_Read32(&(r), __func__, __LINE__)
+#define VMCU_WRITE32(r, v)         Vmcu_Write32(&(r), (uint32_t)(v), __func__, __LINE__)
+#define VMCU_MODIFY32(r, clr, set) VMCU_WRITE32((r), (VMCU_READ32(r) & ~(uint32_t)(clr)) | (uint32_t)(set))
+#define VMCU_READ8(r)              Vmcu_Read8(&(r), __func__, __LINE__)
+#define VMCU_WRITE8(r, v)          Vmcu_Write8(&(r), (uint8_t)(v), __func__, __LINE__)
+
+/* ---------- virtual time ---------- */
+uint64_t Vmcu_Now(void);                 /* nanoseconds since reset */
+void     Vmcu_RunFor(uint64_t ns);       /* advance time by ns, dispatching interrupts on the way */
+void     Vmcu_WaitForInterrupt(void);    /* jump to the next event (paced in dashboard mode) */
+
+/* ---------- interrupts (stand-in for the OS vector table) ---------- */
+typedef void (*Vmcu_IsrType)(void);
+void Irq_Install(Irq_SourceType src, Vmcu_IsrType isr);
+
+/* ---------- board: LEDs and switches wired to pins (generated Board_Cfg.c) ---------- */
+#define VMCU_BOARD_LED    0u   /* arg = active level (1 = lights when pin drives high) */
+#define VMCU_BOARD_SWITCH 1u   /* arg = level the switch pulls to when closed (0 = GND, 1 = VDD) */
+typedef struct {
+    uint16_t    pin;
+    uint8_t     kind;
+    uint8_t     arg;
+    uint8_t     closedAtReset;
+    const char *name;
+} Vmcu_BoardItem;
+void                  Vmcu_SetBoard(const Vmcu_BoardItem *items, uint16_t count);  /* call before Vmcu_Start/Vmcu_Reset */
+const Vmcu_BoardItem *Vmcu_BoardItems(void);
+uint16_t              Vmcu_BoardCount(void);
+
+void Vmcu_SetSwitch(uint16_t pin, int closed);
+int  Vmcu_PinLevel(uint16_t pin);   /* pad level as an input buffer sees it: 0/1 (floating = pseudo-random) */
+int  Vmcu_PinState(uint16_t pin);   /* 0, 1, or -1 when floating (no randomness; for display/tests) */
+int  Vmcu_LedOn(uint16_t pin);
+
+/* ---------- lifecycle ---------- */
+void Vmcu_Reset(void);                    /* registers to reset values, time 0, logs cleared */
+void Vmcu_Start(int argc, char **argv);   /* --events  --pace <x>  --max-ms <n> */
+int  Vmcu_Running(void);
+int  Vmcu_Finish(void);
+
+/* ---------- clocks ---------- */
+uint32_t Vmcu_SysClockHz(void);
+uint32_t Vmcu_TimerClockHz(void);         /* fSTM (AURIX) or fPER (SPC58) */
+
+/* ---------- diagnostics ---------- */
+void        Vmcu_Warn(const char *fmt, ...);
+uint32_t    Vmcu_WarnCount(void);
+const char *Vmcu_LastWarn(void);
+int         Vmcu_EventsOn(void);
+void        Vmcu_Emitf(const char *fmt, ...);   /* emits one JSON line when events are on */
+
+/* ---------- register log (used by tests) ---------- */
+void     RegLog_Clear(void);
+uint32_t RegLog_WritesTo(const volatile void *reg);
+uint32_t RegLog_ReadsOf(const volatile void *reg);
+int32_t  RegLog_FirstWrite(const volatile void *reg);   /* sequence number of the first write, -1 if none */
+uint32_t RegLog_LastValue(const volatile void *reg);    /* value of the last write (0 if none) */
+
+/* ---------- flavour interface (implemented by aurix/aurix.c or spc58/spc58.c) ---------- */
+typedef struct {
+    uint8_t isOutput;     /* output driver enabled */
+    uint8_t outLevel;     /* level the output drives (0/1) */
+    uint8_t openDrain;    /* 1: drives low only, releases for high */
+    uint8_t pull;         /* VMCU_PULL_* */
+    uint8_t inputEnabled; /* input buffer enabled (reads return 0 otherwise) */
+    uint8_t mode;         /* 0 = GPIO, n = alternate function n */
+} Vmcu_PinCfg;
+#define VMCU_PULL_NONE 0u
+#define VMCU_PULL_UP   1u
+#define VMCU_PULL_DOWN 2u
+
+void     VmcuF_Reset(void);
+int      VmcuF_Describe(const volatile void *addr, char *periph, char *name); /* 1 if a modelled register */
+uint32_t VmcuF_OnRead(const volatile void *addr, unsigned size);
+void     VmcuF_OnWrite(volatile void *addr, unsigned size, uint32_t value);
+uint64_t VmcuF_NextEvent(void);              /* absolute time of the next peripheral event, UINT64_MAX if none */
+void     VmcuF_ProcessEvent(uint64_t t);     /* handle every event due at time t */
+int      VmcuF_PinInfo(uint16_t pin, Vmcu_PinCfg *cfg);   /* 0 if pin not modelled */
+void     VmcuF_PinName(uint16_t pin, char *buf);           /* e.g. "P00.5" or "PA5" */
+int      VmcuF_PinByName(const char *name);                /* -1 if unknown */
+uint32_t VmcuF_SysClockHz(void);
+uint32_t VmcuF_TimerClockHz(void);
+int      VmcuF_PllLocked(void);
+void     VmcuF_EmitMeta(void);
+
+/* core services for the flavour models */
+void     Vmcu_RequestIrq(Irq_SourceType src);
+uint64_t Vmcu_TicksToNs(uint64_t ticks, uint32_t hz);  /* ceil(ticks * 1e9 / hz) */
+uint64_t Vmcu_NsToTicks(uint64_t ns, uint32_t hz);     /* floor(ns * hz / 1e9) */
+void     Vmcu_PinsChanged(void);                       /* re-evaluate pins, emit pin events */
+
+#endif /* VMCU_H */
