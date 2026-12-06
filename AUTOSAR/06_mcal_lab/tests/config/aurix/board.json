@@ -1,0 +1,28 @@
+{
+  "leds": [
+    {
+      "name": "LockLed",
+      "pin": "P00.5",
+      "activeHigh": true
+    },
+    {
+      "name": "AuxLed",
+      "pin": "P00.6",
+      "activeHigh": false
+    }
+  ],
+  "switches": [
+    {
+      "name": "DoorSwitch",
+      "pin": "P00.7",
+      "pullsTo": "GND",
+      "closed": false
+    },
+    {
+      "name": "SenseSwitch",
+      "pin": "P00.8",
+      "pullsTo": "VDD",
+      "closed": false
+    }
+  ]
+}

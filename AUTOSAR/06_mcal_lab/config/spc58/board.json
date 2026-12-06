@@ -1,0 +1,17 @@
+{
+  "leds": [
+    {
+      "name": "LockLed",
+      "pin": "PA5",
+      "activeHigh": true
+    }
+  ],
+  "switches": [
+    {
+      "name": "DoorSwitch",
+      "pin": "PA7",
+      "pullsTo": "GND",
+      "closed": false
+    }
+  ]
+}

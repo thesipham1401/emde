@@ -1,0 +1,578 @@
+#!/usr/bin/env python3
+"""gen_config.py - EcuC ARXML (Mcu, Port, Dio, Gpt) + board.json -> C configuration files.
+
+Usage:
+    python tools/gen_config.py --flavor aurix --arxml config/aurix/Mcal.arxml \
+        --board config/aurix/board.json --out build/aurix/gen/app
+
+Every configuration error is printed as `ERROR <ARXML path>: <message>`; the exit code is then 1
+and no file is written. Standard library only.
+"""
+import argparse
+import json
+import os
+import sys
+import xml.etree.ElementTree as ET
+
+# ----------------------------------------------------------------------------- flavour data
+AURIX_PORTS = [0, 2, 10, 11, 13, 14, 15, 20, 21, 22, 23, 33]
+GPT_HW = {
+    "aurix": ["STM0_CMP0", "STM0_CMP1", "STM1_CMP0", "STM1_CMP1"],
+    "spc58": ["PIT_CH0", "PIT_CH1", "PIT_CH2", "PIT_CH3"],
+}
+TOLERANCE = 0.005   # PLL target frequency must be reached within +/- 0.5 %
+
+
+def pin_name(flavor, pin):
+    if flavor == "aurix":
+        return "P%02d.%d" % (pin // 16, pin % 16)
+    return "P%s%d" % (chr(ord("A") + pin // 16), pin % 16)
+
+
+def pin_by_name(flavor, name):
+    try:
+        if flavor == "aurix":
+            port, idx = name[1:].split(".")
+            port, idx = int(port), int(idx)
+            if port in AURIX_PORTS and 0 <= idx <= 15:
+                return port * 16 + idx
+        else:
+            port, idx = ord(name[1]) - ord("A"), int(name[2:])
+            if name[0] == "P" and 0 <= port <= 7 and 0 <= idx <= 15:
+                return port * 16 + idx
+    except (ValueError, IndexError):
+        pass
+    return None
+
+
+def pin_valid(flavor, pin):
+    if flavor == "aurix":
+        return 0 <= pin and pin // 16 in AURIX_PORTS
+    return 0 <= pin < 128
+
+
+def max_alt(flavor, pin):
+    """Lab pin-capability table: highest alternate function the pin supports."""
+    if flavor == "aurix":
+        return 3 if pin // 16 in (0, 33) else 7
+    return 4 if pin // 16 <= 3 else 2
+
+
+def port_valid(flavor, port):
+    return port in AURIX_PORTS if flavor == "aurix" else 0 <= port <= 7
+
+
+# ----------------------------------------------------------------------------- PLL search
+def pll_aurix(target):
+    """fPLL = 20 MHz * (NDIV+1) / ((PDIV+1) * (K2DIV+1)), VCO = 20 MHz * (NDIV+1) / (PDIV+1) in 400..800 MHz."""
+    best = None
+    for pdiv in range(0, 8):
+        for ndiv in range(0, 128):
+            vco = 20e6 * (ndiv + 1) / (pdiv + 1)
+            if not 400e6 <= vco <= 800e6:
+                continue
+            for k2 in range(0, 8):
+                f = vco / (k2 + 1)
+                err = abs(f - target) / target
+                if best is None or err < best[0]:
+                    best = (err, {"Ndiv": ndiv, "Pdiv": pdiv, "K2div": k2}, int(round(f)))
+    return best
+
+
+def pll_spc58(target):
+    """fPHI = 40 MHz * MFD / (PREDIV * RFDPHI), VCO = 40 MHz * MFD / PREDIV in 600..1200 MHz."""
+    best = None
+    for prediv in range(1, 8):
+        for mfd in range(8, 128):
+            vco = 40e6 * mfd / prediv
+            if not 600e6 <= vco <= 1200e6:
+                continue
+            for rfd in range(1, 64):
+                f = vco / rfd
+                err = abs(f - target) / target
+                if best is None or err < best[0]:
+                    best = (err, {"Prediv": prediv, "Mfd": mfd, "Rfdphi": rfd}, int(round(f)))
+    return best
+
+
+# ----------------------------------------------------------------------------- ARXML reading
+class Container:
+    def __init__(self, name, definition, path):
+        self.name = name
+        self.definition = definition   # last element of DEFINITION-REF
+        self.path = path
+        self.params = {}               # parameter name -> list of string values
+        self.subs = []
+
+    def has(self, param):
+        return param in self.params
+
+    def value(self, param):
+        return self.params[param][0]
+
+    def values(self, param):
+        return self.params.get(param, [])
+
+    def children(self, definition):
+        return [c for c in self.subs if c.definition == definition]
+
+
+def strip_ns(tag):
+    return tag.split("}", 1)[-1]
+
+
+def child(el, name):
+    for c in el:
+        if strip_ns(c.tag) == name:
+            return c
+    return None
+
+
+def children(el, name):
+    return [c for c in el if strip_ns(c.tag) == name]
+
+
+def read_container(el, parent_path):
+    name = child(el, "SHORT-NAME").text.strip()
+    definition = child(el, "DEFINITION-REF").text.strip().split("/")[-1]
+    c = Container(name, definition, parent_path + "/" + name)
+    pv = child(el, "PARAMETER-VALUES")
+    if pv is not None:
+        for p in pv:
+            pname = child(p, "DEFINITION-REF").text.strip().split("/")[-1]
+            v = child(p, "VALUE")
+            c.params.setdefault(pname, []).append("" if v is None or v.text is None else v.text.strip())
+    subs = child(el, "SUB-CONTAINERS")
+    if subs is not None:
+        for s in children(subs, "ECUC-CONTAINER-VALUE"):
+            c.subs.append(read_container(s, c.path))
+    return c
+
+
+def read_arxml(path):
+    root = ET.parse(path).getroot()
+    modules = {}
+    for pkg in root.iter():
+        if strip_ns(pkg.tag) != "AR-PACKAGE":
+            continue
+        pkg_name = child(pkg, "SHORT-NAME").text.strip()
+        elements = child(pkg, "ELEMENTS")
+        if elements is None:
+            continue
+        for mod in children(elements, "ECUC-MODULE-CONFIGURATION-VALUES"):
+            mname = child(mod, "SHORT-NAME").text.strip()
+            top = Container(mname, mname, "/" + pkg_name + "/" + mname)
+            conts = child(mod, "CONTAINERS")
+            if conts is not None:
+                for c in children(conts, "ECUC-CONTAINER-VALUE"):
+                    top.subs.append(read_container(c, top.path))
+            modules[mname] = top
+    return modules
+
+
+def walk(c, definition):
+    """All containers below c (any depth) with the given definition."""
+    found = []
+    for s in c.subs:
+        if s.definition == definition:
+            found.append(s)
+        found.extend(walk(s, definition))
+    return found
+
+
+# ----------------------------------------------------------------------------- generator
+class Gen:
+    def __init__(self, flavor, arxml, board):
+        self.flavor = flavor
+        self.arxml = arxml
+        self.board_path = board
+        self.errors = []
+        self.files = {}
+
+    def error(self, path, msg):
+        self.errors.append("ERROR %s: %s" % (path, msg))
+
+    def need(self, c, param):
+        if not c.has(param) or c.value(param) == "":
+            self.error(c.path + "/" + param, "missing parameter %s" % param)
+            return None
+        return c.value(param)
+
+    def need_int(self, c, param):
+        v = self.need(c, param)
+        if v is None:
+            return None
+        try:
+            return int(v, 0)
+        except ValueError:
+            self.error(c.path + "/" + param, "%s must be an integer, got '%s'" % (param, v))
+            return None
+
+    def header(self, name):
+        return "/* %s - generated by tools/gen_config.py from %s. Do not edit. */\n" % (
+            name, os.path.basename(self.arxml))
+
+    # ---------------------------------------------------------------- Mcu
+    def gen_mcu(self, mod):
+        settings = []
+        for c in walk(mod, "McuClockSettingConfig"):
+            sid = self.need_int(c, "McuClockSettingId")
+            target = self.need_int(c, "McuTargetFrequency")
+            div = self.need_int(c, "McuTimerClockDivider")
+            if None in (sid, target, div):
+                continue
+            lo, hi = (1, 15) if self.flavor == "aurix" else (1, 16)
+            if not lo <= div <= hi:
+                self.error(c.path + "/McuTimerClockDivider", "divider %d is outside %d..%d" % (div, lo, hi))
+                continue
+            best = pll_aurix(target) if self.flavor == "aurix" else pll_spc58(target)
+            if best is None or best[0] > TOLERANCE:
+                near = "" if best is None else " (nearest: %d Hz)" % best[2]
+                self.error(c.path + "/McuTargetFrequency",
+                           "the PLL cannot reach %d Hz within 0.5 %% using legal divider values%s" % (target, near))
+                continue
+            settings.append({"name": c.name, "path": c.path, "id": sid, "sys": best[2],
+                             "timer": best[2] // div, "div": div, "regs": best[1]})
+        settings.sort(key=lambda s: s["id"])
+        ids = [s["id"] for s in settings]
+        for i, s in enumerate(settings):
+            if ids.count(s["id"]) > 1:
+                self.error(s["path"] + "/McuClockSettingId", "duplicate McuClockSettingId %d" % s["id"])
+            elif s["id"] != i:
+                self.error(s["path"] + "/McuClockSettingId",
+                           "McuClockSettingId values must be 0..%d without gaps (they index the table)" % (len(settings) - 1))
+        self.mcu = settings
+        h = self.header("Mcu_Cfg.h") + "#ifndef MCU_CFG_H\n#define MCU_CFG_H\n\n"
+        for s in settings:
+            h += "#define McuConf_McuClockSettingConfig_%s ((Mcu_ClockType)%du)   /* %d Hz, timer %d Hz */\n" % (
+                s["name"], s["id"], s["sys"], s["timer"])
+        h += "\nextern const Mcu_ConfigType Mcu_Config;\n\n#endif\n"
+        c = self.header("Mcu_PBcfg.c") + '#include "Mcu.h"\n\nstatic const Mcu_ClockSettingConfigType Mcu_ClockSettings[] = {\n'
+        for s in settings:
+            r = s["regs"]
+            if self.flavor == "aurix":
+                enc = "%du, %du, %du, %du" % (r["Ndiv"], r["Pdiv"], r["K2div"], s["div"])
+                note = "Ndiv, Pdiv, K2div, StmDiv"
+            else:
+                enc = "%du, %du, %du, %du" % (r["Prediv"], r["Mfd"], r["Rfdphi"], s["div"])
+                note = "Prediv, Mfd, Rfdphi, PerDiv"
+            c += "    { %du, %du, %du, %s },   /* %s: id, SystemClockHz, TimerClockHz, %s */\n" % (
+                s["id"], s["sys"], s["timer"], enc, s["name"], note)
+        c += "};\n\nconst Mcu_ConfigType Mcu_Config = { Mcu_ClockSettings, %du };\n" % len(settings)
+        self.files["Mcu_Cfg.h"] = h
+        self.files["Mcu_PBcfg.c"] = c
+
+    # ---------------------------------------------------------------- Port
+    def mode_value(self, path, text):
+        if text == "PORT_PIN_MODE_DIO":
+            return 0
+        if text.startswith("PORT_PIN_MODE_ALT"):
+            try:
+                n = int(text[len("PORT_PIN_MODE_ALT"):])
+                if 1 <= n <= 15:
+                    return n
+            except ValueError:
+                pass
+        self.error(path, "unknown mode '%s' (PORT_PIN_MODE_DIO or PORT_PIN_MODE_ALT1..ALT15)" % text)
+        return None
+
+    def gen_port(self, mod):
+        pins = []
+        seen = {}
+        for c in walk(mod, "PortPin"):
+            pid = self.need_int(c, "PortPinId")
+            direction = self.need(c, "PortPinDirection")
+            init_mode = self.need(c, "PortPinInitialMode")
+            if None in (pid, direction, init_mode):
+                continue
+            ok = True
+            if pid in seen:
+                self.error(c.path + "/PortPinId", "duplicate PortPinId %d (also used by %s)" % (pid, seen[pid]))
+                ok = False
+            seen.setdefault(pid, c.path)
+            if not pin_valid(self.flavor, pid):
+                self.error(c.path + "/PortPinId", "pin %d does not exist on this %s (lab pin ID = port * 16 + pin)" % (pid, self.flavor))
+                continue
+            if direction not in ("PORT_PIN_IN", "PORT_PIN_OUT"):
+                self.error(c.path + "/PortPinDirection", "must be PORT_PIN_IN or PORT_PIN_OUT, got '%s'" % direction)
+                continue
+            modes = []
+            for m in c.values("PortPinMode") or ["PORT_PIN_MODE_DIO"]:
+                v = self.mode_value(c.path + "/PortPinMode", m)
+                if v is None:
+                    ok = False
+                    continue
+                if v > max_alt(self.flavor, pid):
+                    self.error(c.path + "/PortPinMode", "%s does not support %s (lab pin capabilities: up to ALT%d)" % (
+                        pin_name(self.flavor, pid), m, max_alt(self.flavor, pid)))
+                    ok = False
+                modes.append(v)
+            mode = self.mode_value(c.path + "/PortPinInitialMode", init_mode)
+            if mode is None:
+                continue
+            if mode not in modes:
+                self.error(c.path + "/PortPinInitialMode", "%s is not one of the PortPinMode values" % init_mode)
+                ok = False
+            level = 0
+            if direction == "PORT_PIN_OUT":
+                lv = c.values("PortPinLevelValue")
+                if not lv or lv[0] == "":
+                    self.error(c.path + "/PortPinLevelValue", "an output pin needs PortPinLevelValue (PORT_PIN_LEVEL_HIGH or PORT_PIN_LEVEL_LOW)")
+                    ok = False
+                elif lv[0] not in ("PORT_PIN_LEVEL_HIGH", "PORT_PIN_LEVEL_LOW"):
+                    self.error(c.path + "/PortPinLevelValue", "must be PORT_PIN_LEVEL_HIGH or PORT_PIN_LEVEL_LOW")
+                    ok = False
+                else:
+                    level = 1 if lv[0] == "PORT_PIN_LEVEL_HIGH" else 0
+            pull = (c.values("PortPinPull") or ["NONE"])[0]
+            if pull not in ("NONE", "UP", "DOWN"):
+                self.error(c.path + "/PortPinPull", "must be NONE, UP or DOWN")
+                ok = False
+            otype = (c.values("PortPinOutputType") or ["PUSH_PULL"])[0]
+            if otype not in ("PUSH_PULL", "OPEN_DRAIN"):
+                self.error(c.path + "/PortPinOutputType", "must be PUSH_PULL or OPEN_DRAIN")
+                ok = False
+            if not ok:
+                continue
+            pins.append({
+                "name": c.name, "id": pid, "out": direction == "PORT_PIN_OUT", "mode": mode, "level": level,
+                "pull": pull, "od": otype == "OPEN_DRAIN",
+                "dirch": (c.values("PortPinDirectionChangeable") or ["false"])[0].lower() in ("true", "1"),
+                "modech": (c.values("PortPinModeChangeable") or ["false"])[0].lower() in ("true", "1"),
+                "allowed": sum(1 << m for m in set(modes)),
+            })
+        self.port_pins = {p["id"]: p for p in pins}
+        h = self.header("Port_Cfg.h") + "#ifndef PORT_CFG_H\n#define PORT_CFG_H\n\n"
+        for p in pins:
+            h += "#define PortConf_PortPin_%s ((Port_PinType)%du)   /* %s */\n" % (p["name"], p["id"], pin_name(self.flavor, p["id"]))
+        h += "\nextern const Port_ConfigType Port_Config;\n\n#endif\n"
+        c = self.header("Port_PBcfg.c") + '#include "Port.h"\n\n'
+        c += "/* Pin, Direction, Mode, Level, Pull, OpenDrain, DirectionChangeable, ModeChangeable, AllowedModes, InitReg */\n"
+        c += "static const Port_PinConfigType Port_Pins[] = {\n"
+        for p in pins:
+            c += "    { %du, %s, %du, %s, %s, %s, %s, %s, 0x%04Xu, 0x%08Xu },   /* %s %s: %s */\n" % (
+                p["id"], "PORT_PIN_OUT" if p["out"] else "PORT_PIN_IN", p["mode"], "STD_HIGH" if p["level"] else "STD_LOW",
+                "PORT_PULL_" + p["pull"], "TRUE" if p["od"] else "FALSE", "TRUE" if p["dirch"] else "FALSE",
+                "TRUE" if p["modech"] else "FALSE", p["allowed"], self.init_reg(p), p["name"],
+                pin_name(self.flavor, p["id"]), self.init_note(p))
+        c += "};\n\nconst Port_ConfigType Port_Config = { Port_Pins, %du };\n" % len(pins)
+        self.files["Port_Cfg.h"] = h
+        self.files["Port_PBcfg.c"] = c
+
+    def init_reg(self, p):
+        if self.flavor == "aurix":
+            if p["out"]:
+                return 0x10 | (0x08 if p["od"] else 0) | (p["mode"] & 7)
+            return {"NONE": 0x00, "DOWN": 0x01, "UP": 0x02}[p["pull"]]
+        v = 1 << 19                                            # IBE: the pad can always be read back
+        v |= {"NONE": 0, "DOWN": 1 << 16, "UP": (1 << 16) | (1 << 17)}[p["pull"]]
+        if p["out"]:
+            v |= (1 << 25) | (p["mode"] & 0xF) | ((1 << 24) if p["od"] else 0)
+        return v
+
+    def init_note(self, p):
+        r = self.init_reg(p)
+        if self.flavor == "aurix":
+            return "PCx = 0x%02X" % r
+        bits = [n for n, b in (("OBE", 25), ("ODE", 24), ("IBE", 19), ("PUS", 17), ("PUE", 16)) if r & (1 << b)]
+        return "MSCR = %s, SSS = %d" % ("|".join(bits), r & 0xF)
+
+    # ---------------------------------------------------------------- Dio
+    def gen_dio(self, mod):
+        channels, ports, groups = [], [], []
+        port_ids = {}
+        for pc in walk(mod, "DioPort"):
+            pid = self.need_int(pc, "DioPortId")
+            if pid is None:
+                continue
+            if not port_valid(self.flavor, pid):
+                self.error(pc.path + "/DioPortId", "port %d does not exist on this %s" % (pid, self.flavor))
+                continue
+            if pid in port_ids:
+                self.error(pc.path + "/DioPortId", "duplicate DioPortId %d (also used by %s)" % (pid, port_ids[pid]))
+                continue
+            port_ids[pid] = pc.path
+            ports.append({"name": pc.name, "id": pid})
+            chan_ids = {}
+            for cc in pc.children("DioChannel"):
+                cid = self.need_int(cc, "DioChannelId")
+                if cid is None:
+                    continue
+                if cid in chan_ids:
+                    self.error(cc.path + "/DioChannelId", "duplicate DioChannelId %d in this port (also used by %s)" % (cid, chan_ids[cid]))
+                    continue
+                chan_ids[cid] = cc.path
+                pin = pid * 16 + cid
+                if not 0 <= cid <= 15 or pin not in self.port_pins:
+                    self.error(cc.path + "/DioChannelId", "no PortPin is configured for %s (PortPinId %d)" % (
+                        pin_name(self.flavor, pin) if 0 <= cid <= 15 else "channel %d" % cid, pin))
+                    continue
+                channels.append({"name": cc.name, "pin": pin})
+            for gc in pc.children("DioChannelGroup"):
+                mask = self.need_int(gc, "DioPortMask")
+                off = self.need_int(gc, "DioPortOffset")
+                if None in (mask, off):
+                    continue
+                low = (mask & -mask).bit_length() - 1 if mask else -1
+                contiguous = mask != 0 and ((mask >> low) & ((mask >> low) + 1)) == 0
+                if not contiguous or low != off or mask > 0xFFFF:
+                    self.error(gc.path + "/DioPortMask", "mask 0x%X with offset %d is not a contiguous run of bits starting at the offset" % (mask, off))
+                    continue
+                groups.append({"name": gc.name, "mask": mask, "off": off, "port": pid})
+        h = self.header("Dio_Cfg.h") + "#ifndef DIO_CFG_H\n#define DIO_CFG_H\n\n"
+        for ch in channels:
+            h += "#define DioConf_DioChannel_%s ((Dio_ChannelType)%du)   /* %s */\n" % (ch["name"], ch["pin"], pin_name(self.flavor, ch["pin"]))
+        for p in ports:
+            h += "#define DioConf_DioPort_%s ((Dio_PortType)%du)\n" % (p["name"], p["id"])
+        for i, g in enumerate(groups):
+            h += "#define DioConf_DioChannelGroup_%s (&Dio_ChannelGroups[%d])   /* mask 0x%04X, offset %d */\n" % (g["name"], i, g["mask"], g["off"])
+        h += "\n#endif\n"
+        c = self.header("Dio_Lcfg.c") + '#include "Dio.h"\n\n'
+        c += "const Dio_ChannelType Dio_ConfiguredChannels[] = { %s };\n" % (", ".join("%du" % ch["pin"] for ch in channels) or "0u")
+        c += "const uint16 Dio_ConfiguredChannelCount = %du;\n\n" % len(channels)
+        c += "const Dio_PortType Dio_ConfiguredPorts[] = { %s };\n" % (", ".join("%du" % p["id"] for p in ports) or "0u")
+        c += "const uint8 Dio_ConfiguredPortCount = %du;\n\n" % len(ports)
+        c += "const Dio_ChannelGroupType Dio_ChannelGroups[] = {\n"
+        c += "".join("    { 0x%04Xu, %du, %du },   /* %s */\n" % (g["mask"], g["off"], g["port"], g["name"]) for g in groups) or "    { 0u, 0u, 0u }\n"
+        c += "};\nconst uint8 Dio_ChannelGroupCount = %du;\n" % len(groups)
+        self.files["Dio_Cfg.h"] = h
+        self.files["Dio_Lcfg.c"] = c
+
+    # ---------------------------------------------------------------- Gpt
+    def gen_gpt(self, mod):
+        chans = []
+        ids, hws = {}, {}
+        timer_hz = self.mcu[0]["timer"] if self.mcu else None
+        for c in walk(mod, "GptChannelConfiguration"):
+            cid = self.need_int(c, "GptChannelId")
+            mode = self.need(c, "GptChannelMode")
+            freq = self.need_int(c, "GptChannelTickFrequency")
+            vmax = self.need_int(c, "GptChannelTickValueMax")
+            hw = self.need(c, "GptHwChannel")
+            if None in (cid, mode, freq, vmax, hw):
+                continue
+            ok = True
+            if cid in ids:
+                self.error(c.path + "/GptChannelId", "duplicate GptChannelId %d (also used by %s)" % (cid, ids[cid]))
+                ok = False
+            ids.setdefault(cid, c.path)
+            if mode not in ("GPT_CH_MODE_CONTINUOUS", "GPT_CH_MODE_ONESHOT"):
+                self.error(c.path + "/GptChannelMode", "mode '%s' is not supported (GPT_CH_MODE_CONTINUOUS or GPT_CH_MODE_ONESHOT)" % mode)
+                ok = False
+            if timer_hz is not None and freq != timer_hz:
+                self.error(c.path + "/GptChannelTickFrequency",
+                           "%d Hz differs from the timer clock %d Hz (Mcu clock setting %s); the timer has no per-channel prescaler" % (
+                               freq, timer_hz, self.mcu[0]["name"]))
+                ok = False
+            if not 1 <= vmax <= 0xFFFFFFFF:
+                self.error(c.path + "/GptChannelTickValueMax", "%d does not fit the 32-bit timer" % vmax)
+                ok = False
+            if hw not in GPT_HW[self.flavor]:
+                self.error(c.path + "/GptHwChannel", "'%s' is not a timer channel of this %s (%s)" % (hw, self.flavor, ", ".join(GPT_HW[self.flavor])))
+                ok = False
+            elif hw in hws:
+                self.error(c.path + "/GptHwChannel", "%s is already used by %s" % (hw, hws[hw]))
+                ok = False
+            else:
+                hws[hw] = c.path
+            notif = None
+            if c.has("GptNotification"):
+                notif = c.value("GptNotification")
+                if notif == "":
+                    self.error(c.path + "/GptNotification", "notification is configured but has no function name")
+                    ok = False
+            if ok:
+                chans.append({"name": c.name, "path": c.path, "id": cid, "hw": GPT_HW[self.flavor].index(hw), "hwname": hw,
+                              "mode": mode, "freq": freq, "max": vmax, "notif": notif})
+        chans.sort(key=lambda ch: ch["id"])
+        for i, ch in enumerate(chans):
+            if ch["id"] != i:
+                self.error(ch["path"] + "/GptChannelId", "GptChannelId values must be 0..%d without gaps (they index the table)" % (len(chans) - 1))
+        h = self.header("Gpt_Cfg.h") + "#ifndef GPT_CFG_H\n#define GPT_CFG_H\n\n"
+        for ch in chans:
+            h += "#define GptConf_GptChannelConfiguration_%s ((Gpt_ChannelType)%du)   /* %s */\n" % (ch["name"], ch["id"], ch["hwname"])
+            h += "#define GptConf_TickFrequency_%s %du   /* lab: ticks per second */\n" % (ch["name"], ch["freq"])
+        h += "\n"
+        for n in sorted({ch["notif"] for ch in chans if ch["notif"]}):
+            h += "void %s(void);\n" % n
+        h += "\nextern const Gpt_ConfigType Gpt_Config;\n\n#endif\n"
+        c = self.header("Gpt_PBcfg.c") + '#include "Gpt.h"\n\n'
+        c += "/* Channel, HwChannel, Mode, TickFrequency, TickValueMax, Notification */\n"
+        c += "static const Gpt_ChannelConfigType Gpt_Channels[] = {\n"
+        for ch in chans:
+            c += "    { %du, %du, %s, %du, %du, %s },   /* %s on %s */\n" % (
+                ch["id"], ch["hw"], ch["mode"], ch["freq"], ch["max"], ch["notif"] or "NULL_PTR", ch["name"], ch["hwname"])
+        c += "};\n\nconst Gpt_ConfigType Gpt_Config = { Gpt_Channels, %du };\n" % len(chans)
+        self.files["Gpt_Cfg.h"] = h
+        self.files["Gpt_PBcfg.c"] = c
+
+    # ---------------------------------------------------------------- board
+    def gen_board(self):
+        with open(self.board_path, encoding="utf-8") as f:
+            board = json.load(f)
+        items = []
+        for led in board.get("leds", []):
+            pin = pin_by_name(self.flavor, led["pin"])
+            if pin is None:
+                self.error(self.board_path + "/leds/" + led["name"], "unknown pin '%s'" % led["pin"])
+                continue
+            items.append((pin, "VMCU_BOARD_LED", 1 if led.get("activeHigh", True) else 0, 0, led["name"]))
+        for sw in board.get("switches", []):
+            pin = pin_by_name(self.flavor, sw["pin"])
+            if pin is None:
+                self.error(self.board_path + "/switches/" + sw["name"], "unknown pin '%s'" % sw["pin"])
+                continue
+            items.append((pin, "VMCU_BOARD_SWITCH", 1 if sw.get("pullsTo", "GND") == "VDD" else 0,
+                          1 if sw.get("closed", False) else 0, sw["name"]))
+        h = "/* Board_Cfg.h - generated by tools/gen_config.py from %s. Do not edit. */\n" % os.path.basename(self.board_path)
+        h += '#ifndef BOARD_CFG_H\n#define BOARD_CFG_H\n\n#include "vmcu.h"\n\n'
+        h += "extern const Vmcu_BoardItem Board_Items[];\nextern const uint16_t       Board_Count;\n\n#endif\n"
+        c = "/* Board_Cfg.c - generated by tools/gen_config.py from %s. Do not edit. */\n" % os.path.basename(self.board_path)
+        c += '#include "Board_Cfg.h"\n\nconst Vmcu_BoardItem Board_Items[] = {\n'
+        c += "".join('    { %du, %s, %du, %du, "%s" },   /* %s */\n' % (p, k, a, cl, n, pin_name(self.flavor, p)) for p, k, a, cl, n in items)
+        c += "};\nconst uint16_t Board_Count = %du;\n" % len(items)
+        self.files["Board_Cfg.h"] = h
+        self.files["Board_Cfg.c"] = c
+
+    def run(self):
+        try:
+            modules = read_arxml(self.arxml)
+        except (ET.ParseError, OSError, AttributeError) as e:
+            self.error(self.arxml, "cannot read the ARXML: %s" % e)
+            return
+        self.mcu, self.port_pins = [], {}
+        for name in ("Mcu", "Port", "Dio", "Gpt"):
+            if name not in modules:
+                self.error(self.arxml, "no ECUC-MODULE-CONFIGURATION-VALUES with SHORT-NAME %s" % name)
+        if self.errors:
+            return
+        self.gen_mcu(modules["Mcu"])
+        self.gen_port(modules["Port"])
+        self.gen_dio(modules["Dio"])
+        self.gen_gpt(modules["Gpt"])
+        self.gen_board()
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description="EcuC ARXML -> MCAL configuration C files")
+    ap.add_argument("--flavor", required=True, choices=["aurix", "spc58"])
+    ap.add_argument("--arxml", required=True)
+    ap.add_argument("--board", required=True)
+    ap.add_argument("--out", required=True)
+    args = ap.parse_args(argv)
+    g = Gen(args.flavor, args.arxml, args.board)
+    g.run()
+    if g.errors:
+        for e in g.errors:
+            print(e)
+        return 1
+    os.makedirs(args.out, exist_ok=True)
+    for name, text in g.files.items():
+        with open(os.path.join(args.out, name), "w", encoding="utf-8", newline="\n") as f:
+            f.write(text)
+    print("generated %d files in %s" % (len(g.files), args.out))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
