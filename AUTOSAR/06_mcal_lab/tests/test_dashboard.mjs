@@ -62,6 +62,40 @@ check('switch command reaches the program', r1.status === 204 && swEv && swEv.pi
 const r2 = await fetch(url + 'cmd', { method: 'POST', body: JSON.stringify({ cmd: 'format-disk' }) });
 check('unknown command is refused', r2.status === 400);
 
+// a body that parses to a non-object must be answered with 400 and must not kill the bridge
+let r3 = null;
+try { r3 = await fetch(url + 'cmd', { method: 'POST', body: 'null' }); } catch (e) { r3 = { status: `no answer (${e.cause?.code || e.message})` }; }
+check('null command body is refused with 400', r3.status === 400, `got ${r3.status}`);
+let alive = false;
+try { alive = (await fetch(url, { signal: AbortSignal.timeout(3000) })).status === 200; } catch { /* bridge is gone */ }
+check('bridge still answers after the bad body', alive);
+for (const body of ['3', '"x"', '[]', '{"cmd":"switch","pin":"","closed":true}', '{"cmd":"speed","x":-1}']) {
+  const r = await fetch(url + 'cmd', { method: 'POST', body }).catch(() => ({ status: 'no answer' }));
+  check(`bad command ${body} is refused`, r.status === 400, `got ${r.status}`);
+}
+
+// another web page must not be able to drive the program
+const evil = await fetch(url + 'cmd', { method: 'POST', headers: { origin: 'http://evil.example' }, body: JSON.stringify({ cmd: 'pause' }) });
+check('foreign Origin is refused with 403', evil.status === 403, `got ${evil.status}`);
+const own = await fetch(url + 'cmd', { method: 'POST', headers: { origin: new URL(url).origin }, body: JSON.stringify({ cmd: 'speed', x: 1 }) });
+check('own Origin is accepted', own.status === 204, `got ${own.status}`);
+
+// a page joining late gets the snapshot: meta first, then the history replay
+{
+  const late = (await fetch(url + 'events')).body.getReader();
+  let lb = '';
+  const types = [];
+  while (!types.includes('history')) {
+    const { value, done } = await late.read();
+    if (done) break;
+    lb += decoder.decode(value, { stream: true });
+    let n;
+    while ((n = lb.indexOf('\n\n')) >= 0) { const c = lb.slice(0, n); lb = lb.slice(n + 2); if (c.startsWith('data: ')) types.push(JSON.parse(c.slice(6)).type); }
+  }
+  late.cancel();
+  check('late-joining page gets meta first and a history', types[0] === 'meta' && types.includes('history'), types.join(','));
+}
+
 await fetch(url + 'cmd', { method: 'POST', body: JSON.stringify({ cmd: 'restart' }) });
 const again = await waitFor((e) => e.type === 'restart');
 const meta2 = again && await waitFor((e) => e.type === 'meta');
