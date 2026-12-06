@@ -1,0 +1,218 @@
+/* test_vmcu_aurix.c - step 0: the AURIX register model itself (no MCAL code involved) */
+#include "tlib.h"
+
+#define PIN_LED    VMCU_PIN_ID(0u, 5u)   /* P00.5 */
+#define PIN_OD     VMCU_PIN_ID(0u, 6u)   /* P00.6 */
+#define PIN_SWITCH VMCU_PIN_ID(0u, 7u)   /* P00.7 */
+
+static const Vmcu_BoardItem s_board[] = {
+    { PIN_LED,    VMCU_BOARD_LED,    1u, 0u, "LockLed" },
+    { PIN_SWITCH, VMCU_BOARD_SWITCH, 0u, 0u, "DoorSwitch" },
+};
+
+static void setup(void)
+{
+    Vmcu_SetBoard(s_board, 2u);
+    Vmcu_Reset();
+}
+
+static void set_pc(Vmcu_PortRegs *p, unsigned pin, uint32_t code)
+{
+    VMCU_MODIFY32(p->IOCR[PORT_IOCR_INDEX(pin)], PORT_IOCR_PC_MASK(pin), code << PORT_IOCR_PC_SHIFT(pin));
+}
+
+static void omr_sets_clears_and_toggles(void)
+{
+    VMCU_WRITE32(P00->OMR, PORT_OMR_PS(5u) | PORT_OMR_PS(9u));
+    EXPECT_EQ(P00->OUT, (1u << 5) | (1u << 9));
+    VMCU_WRITE32(P00->OMR, PORT_OMR_PCL(9u));
+    EXPECT_EQ(P00->OUT, 1u << 5);
+    VMCU_WRITE32(P00->OMR, PORT_OMR_PS(5u) | PORT_OMR_PCL(5u) | PORT_OMR_PS(1u) | PORT_OMR_PCL(1u));
+    EXPECT_EQ(P00->OUT, 1u << 1);
+    EXPECT_EQ(VMCU_READ32(P00->OMR), 0u);
+}
+
+static void output_drives_pad_and_led(void)
+{
+    set_pc(P00, 5u, PORT_PC_OUTPUT);
+    EXPECT_EQ(Vmcu_PinState(PIN_LED), 0);
+    EXPECT_EQ(Vmcu_LedOn(PIN_LED), 0);
+    VMCU_WRITE32(P00->OMR, PORT_OMR_PS(5u));
+    EXPECT_EQ(Vmcu_PinState(PIN_LED), 1);
+    EXPECT_EQ(Vmcu_LedOn(PIN_LED), 1);
+    EXPECT_EQ(VMCU_READ32(P00->IN) & (1u << 5), 1u << 5);
+}
+
+static void input_reads_pull_and_switch(void)
+{
+    set_pc(P00, 7u, PORT_PC_INPUT_PULLUP);
+    EXPECT_EQ((VMCU_READ32(P00->IN) >> 7) & 1u, 1u);
+    Vmcu_SetSwitch(PIN_SWITCH, 1);
+    EXPECT_EQ((VMCU_READ32(P00->IN) >> 7) & 1u, 0u);
+    set_pc(P00, 8u, PORT_PC_INPUT_PULLDOWN);
+    EXPECT_EQ(Vmcu_PinState(VMCU_PIN_ID(0u, 8u)), 0);
+    EXPECT_EQ(Vmcu_WarnCount(), 0u);
+}
+
+static void floating_input_warns_once(void)
+{
+    (void)VMCU_READ32(P00->IN);   /* every P00 pin is an input with no pull after reset */
+    EXPECT_EQ(Vmcu_PinState(PIN_SWITCH), -1);
+    EXPECT_TRUE(Vmcu_WarnCount() > 0u);
+    {
+        uint32_t n = Vmcu_WarnCount();
+        (void)VMCU_READ32(P00->IN);
+        EXPECT_EQ(Vmcu_WarnCount(), n);
+    }
+}
+
+static void open_drain_drives_low_or_releases(void)
+{
+    set_pc(P00, 6u, PORT_PC_OUTPUT | PORT_PC_OPENDRAIN);
+    EXPECT_EQ(Vmcu_PinState(PIN_OD), 0);
+    VMCU_WRITE32(P00->OMR, PORT_OMR_PS(6u));
+    EXPECT_EQ(Vmcu_PinState(PIN_OD), -1);   /* released, nothing pulls it */
+}
+
+static void contention_warns_and_output_wins(void)
+{
+    set_pc(P00, 7u, PORT_PC_OUTPUT);
+    VMCU_WRITE32(P00->OMR, PORT_OMR_PS(7u));
+    Vmcu_SetSwitch(PIN_SWITCH, 1);
+    EXPECT_EQ(Vmcu_PinLevel(PIN_SWITCH), 1);
+    EXPECT_TRUE(Vmcu_WarnCount() > 0u);
+}
+
+static void unsupported_pc_code_warns(void)
+{
+    set_pc(P00, 3u, 0x05u);
+    EXPECT_TRUE(Vmcu_WarnCount() > 0u);
+}
+
+static void read_only_writes_are_ignored(void)
+{
+    VMCU_WRITE32(P00->IN, 0xFFFFu);
+    EXPECT_EQ(Vmcu_WarnCount(), 1u);
+    VMCU_WRITE32(STM0->TIM0, 5u);
+    EXPECT_EQ(Vmcu_WarnCount(), 2u);
+}
+
+static void unknown_address_warns(void)
+{
+    static volatile uint32_t notARegister;
+    (void)VMCU_READ32(notARegister);
+    EXPECT_EQ(Vmcu_WarnCount(), 1u);
+}
+
+static void each_access_costs_10ns(void)
+{
+    uint64_t t0 = Vmcu_Now();
+    (void)VMCU_READ32(STM0->TIM0);
+    (void)VMCU_READ32(STM0->TIM0);
+    EXPECT_EQ(Vmcu_Now() - t0, 2u * VMCU_ACCESS_NS);
+}
+
+static void reset_clock_is_backup_100mhz(void)
+{
+    EXPECT_EQ(Vmcu_SysClockHz(), 100000000u);
+    EXPECT_EQ(Vmcu_TimerClockHz(), 100000000u);
+    EXPECT_EQ(SCU->OSCCON, 20u);
+}
+
+static void stm_counts_at_timer_clock(void)
+{
+    Vmcu_RunFor(1000u);   /* 1 us at 100 MHz = 100 ticks */
+    EXPECT_NEAR(VMCU_READ32(STM0->TIM0), 101u, 1u);
+}
+
+static void pll_locks_after_50us(void)
+{
+    VMCU_WRITE32(SCU->SYSPLLCON1, 1u << SCU_SYSPLLCON1_K2DIV_SHIFT);
+    VMCU_WRITE32(SCU->SYSPLLCON0, (29u << SCU_SYSPLLCON0_NDIV_SHIFT) | SCU_SYSPLLCON0_PLLPWD);   /* VCO 600 MHz */
+    EXPECT_EQ(VMCU_READ32(SCU->SYSPLLSTAT) & SCU_SYSPLLSTAT_PLOCK, 0u);
+    Vmcu_RunFor(VMCU_PLL_LOCK_NS);
+    EXPECT_EQ(VMCU_READ32(SCU->SYSPLLSTAT) & SCU_SYSPLLSTAT_PLOCK, SCU_SYSPLLSTAT_PLOCK);
+    VMCU_WRITE32(SCU->CCUCON0, (1u << SCU_CCUCON0_CLKSEL_SHIFT) | (3u << SCU_CCUCON0_STMDIV_SHIFT));
+    EXPECT_EQ(Vmcu_SysClockHz(), 300000000u);
+    EXPECT_EQ(Vmcu_TimerClockHz(), 100000000u);
+    EXPECT_EQ(Vmcu_WarnCount(), 0u);
+}
+
+static void pll_out_of_range_never_locks(void)
+{
+    VMCU_WRITE32(SCU->SYSPLLCON0, (9u << SCU_SYSPLLCON0_NDIV_SHIFT) | SCU_SYSPLLCON0_PLLPWD);   /* VCO 200 MHz */
+    EXPECT_EQ(Vmcu_WarnCount(), 1u);
+    Vmcu_RunFor(1000000u);
+    EXPECT_EQ(SCU->SYSPLLSTAT & SCU_SYSPLLSTAT_PLOCK, 0u);
+}
+
+static void selecting_unlocked_pll_warns(void)
+{
+    VMCU_WRITE32(SCU->CCUCON0, (1u << SCU_CCUCON0_CLKSEL_SHIFT) | (1u << SCU_CCUCON0_STMDIV_SHIFT));
+    EXPECT_EQ(Vmcu_SysClockHz(), 100000000u);
+    EXPECT_TRUE(Vmcu_WarnCount() > 0u);
+}
+
+static uint64_t s_isrAt;
+static int s_isrCount;
+static void stm_isr(void)
+{
+    s_isrAt = Vmcu_Now();
+    s_isrCount++;
+    VMCU_WRITE32(STM0->ISCR, STM_ISCR_CMPIRR(0u));
+}
+
+static void stm_compare_interrupt_at_exact_time(void)
+{
+    s_isrCount = 0;
+    Irq_Install(IRQ_STM0_SR0, stm_isr);
+    VMCU_WRITE32(STM0->CMCON, 31u << STM_CMCON_MSIZE_SHIFT(0u));
+    VMCU_WRITE32(SRC->STMSR[0][0], SRC_SRE);
+    VMCU_WRITE32(STM0->CMP[0], 1000u);                /* tick 1000 at 100 MHz = 10 us */
+    VMCU_WRITE32(STM0->ICR, STM_ICR_CMPEN(0u));
+    Vmcu_RunFor(20000u);
+    EXPECT_EQ(s_isrCount, 1);
+    EXPECT_EQ(s_isrAt, 10000u);                       /* tick 1000 = exactly 10 us */
+    EXPECT_EQ(STM0->ICR & STM_ICR_CMPIR(0u), 0u);
+}
+
+static void stm_match_without_sre_only_sets_flag(void)
+{
+    s_isrCount = 0;
+    Irq_Install(IRQ_STM0_SR0, stm_isr);
+    VMCU_WRITE32(STM0->CMCON, 31u << STM_CMCON_MSIZE_SHIFT(0u));
+    VMCU_WRITE32(STM0->CMP[0], 100u);
+    VMCU_WRITE32(STM0->ICR, STM_ICR_CMPEN(0u));
+    Vmcu_RunFor(5000u);
+    EXPECT_EQ(s_isrCount, 0);
+    EXPECT_EQ(STM0->ICR & STM_ICR_CMPIR(0u), STM_ICR_CMPIR(0u));
+}
+
+static void wrong_cmcon_warns(void)
+{
+    VMCU_WRITE32(STM0->ICR, STM_ICR_CMPEN(0u));   /* CMCON is 0 after reset: MSIZE0 = 0 */
+    EXPECT_TRUE(Vmcu_WarnCount() > 0u);
+}
+
+static const Tlib_Case s_cases[] = {
+    TLIB_CASE(0, omr_sets_clears_and_toggles),
+    TLIB_CASE(0, output_drives_pad_and_led),
+    TLIB_CASE(0, input_reads_pull_and_switch),
+    TLIB_CASE(0, floating_input_warns_once),
+    TLIB_CASE(0, open_drain_drives_low_or_releases),
+    TLIB_CASE(0, contention_warns_and_output_wins),
+    TLIB_CASE(0, unsupported_pc_code_warns),
+    TLIB_CASE(0, read_only_writes_are_ignored),
+    TLIB_CASE(0, unknown_address_warns),
+    TLIB_CASE(0, each_access_costs_10ns),
+    TLIB_CASE(0, reset_clock_is_backup_100mhz),
+    TLIB_CASE(0, stm_counts_at_timer_clock),
+    TLIB_CASE(0, pll_locks_after_50us),
+    TLIB_CASE(0, pll_out_of_range_never_locks),
+    TLIB_CASE(0, selecting_unlocked_pll_warns),
+    TLIB_CASE(0, stm_compare_interrupt_at_exact_time),
+    TLIB_CASE(0, stm_match_without_sre_only_sets_flag),
+    TLIB_CASE(0, wrong_cmcon_warns),
+};
+
+const Tlib_Suite Suite_Vmcu = { "Vmcu", setup, s_cases, TLIB_COUNT(s_cases) };
