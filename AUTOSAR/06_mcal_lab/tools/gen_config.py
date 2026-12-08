@@ -684,6 +684,8 @@ class Gen:
             if not self.errors:
                 self.error(drv.path, "Spi needs at least one SpiExternalDevice, SpiChannel, SpiJob and SpiSequence")
             return
+        if self.errors:
+            return
         self.write_spi(devices, channels, jobs, seqs, miso, level, buffers, inter_ok, hw_api, cancel_api)
 
     def spi_timing(self, d):

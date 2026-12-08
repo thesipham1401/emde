@@ -200,6 +200,10 @@ class InvalidSpiConfigurations(InvalidConfigurations):
     def test_level_other_than_2(self):
         self.expect_error(Arxml().set("SpiGeneral", "SpiLevelDelivered", 1), "/SpiGeneral/SpiLevelDelivered", "level 2")
 
+    def test_missing_required_scalar(self):
+        self.expect_error(Arxml().remove("SpiDriver", "SpiLabMisoSelect"), "/SpiDriver/SpiLabMisoSelect", "missing parameter SpiLabMisoSelect")
+        self.expect_error(Arxml().remove("SpiGeneral", "SpiLevelDelivered"), "/SpiGeneral/SpiLevelDelivered", "missing parameter SpiLevelDelivered")
+
     def test_unreachable_baud_rate(self):
         self.expect_error(Arxml().set("Sbc", "SpiBaudrate", "100.0"), "/Sbc/SpiBaudrate", "cannot be reached")
         self.expect_error(Arxml("spc58").set("Sbc", "SpiBaudrate", "100.0"), "/Sbc/SpiBaudrate", "cannot be reached")
