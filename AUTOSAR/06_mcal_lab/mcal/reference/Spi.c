@@ -7,6 +7,7 @@
 #include "Mcal_Hw.h"
 #include "Det.h"
 
+/* the generator (tools/gen_config.py SPI_MAX_TABLE) refuses configurations above these */
 #define SPI_LAB_MAX_CHANNELS  16u
 #define SPI_LAB_MAX_JOBS      16u
 #define SPI_LAB_MAX_SEQUENCES 16u
@@ -293,9 +294,10 @@ Std_ReturnType Spi_SyncTransmit(Spi_SequenceType Sequence)
         while (seek_frame()) {
             Spi_DataBufferType rx = 0u;
             uint32 polls = 0u;
+            boolean done = FALSE;
             start_frame();
-            while (!Spi_Hw_FrameDone(&rx) && polls < SPI_LAB_SYNC_POLLS) polls++;
-            if (polls >= SPI_LAB_SYNC_POLLS) {   /* the unit never finished the frame */
+            while (!done && polls < SPI_LAB_SYNC_POLLS) { done = Spi_Hw_FrameDone(&rx); polls++; }
+            if (!done) {   /* the unit never finished the frame */
                 s_jobResult[sq->Jobs[j]] = SPI_JOB_FAILED;
                 s_seqResult[Sequence] = SPI_SEQ_FAILED;
                 s_cur.seq = NONE;
