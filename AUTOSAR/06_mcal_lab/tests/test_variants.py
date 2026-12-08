@@ -2,7 +2,7 @@
 """test_variants.py - step 0: the shipped variant files are valid, broken ones are rejected, and a
 variant set turns into the Bench_Cfg.c the vmcu models use; the step 8 wiring check finds SPI pins,
 MISO select and module clock that do not fit the board; every set has a reference configuration the
-generator accepts. Run:
+generator accepts, and random sets (seed:N:<flavor>) are repeatable, valid and solvable. Run:
     python tests/test_variants.py
 """
 import contextlib
@@ -257,6 +257,60 @@ class ReferenceConfiguration(unittest.TestCase):
         with Broken("sbc", "SBC-A", slow):
             p = refcfg.solve(variants.load_set("SBC-A,EE-A,aurix-1"))
         self.assertIn("/Sbc/SpiBaudrate: 100000 Hz with these CS times cannot be reached", p[0])
+
+
+class RandomSets(unittest.TestCase):
+    def test_same_seed_same_set(self):
+        self.assertEqual(variants.load_set("seed:7:aurix"), variants.load_set("seed:7:aurix"))
+
+    def test_seeds_and_flavors_give_different_sets(self):
+        a, b, c = (variants.load_set(s) for s in ("seed:7:aurix", "seed:8:aurix", "seed:7:spc58"))
+        self.assertNotEqual((a["sbc"], a["eeprom"], a["mcu"]["pins"]), (b["sbc"], b["eeprom"], b["mcu"]["pins"]))
+        self.assertEqual((c["flavor"], c["mcu"]["spiUnit"]), ("spc58", "DSPI_0"))
+
+    def test_names(self):
+        vs = variants.load_set("seed:12:spc58")
+        self.assertEqual((vs["name"], vs["sbc"]["name"], vs["eeprom"]["name"], vs["mcu"]["name"]),
+                         ("seed:12:spc58", "SBC-s12", "EE-s12", "spc58-s12"))
+
+    def test_fifty_seeds_per_flavor_are_valid_and_solvable(self):
+        for fl in ("aurix", "spc58"):
+            for seed in range(1, 51):
+                with self.subTest(flavor=fl, seed=seed):
+                    vs = variants.load_set("seed:%d:%s" % (seed, fl))
+                    for kind in variants.KINDS:
+                        self.assertEqual(variants.validate(kind, vs[kind], kind), [])
+                    self.assertEqual(refcfg.solve(vs), [])
+                    ports = {variants.pin_by_name(fl, p["pin"]) // 16 for p in vs["mcu"]["pins"].values()}
+                    self.assertLessEqual(ports, set(variants.RANDOM_PORTS[fl]))
+
+    def test_an_unsolvable_draw_is_drawn_again(self):
+        answers = [["a problem"], []]
+        with mock.patch.object(refcfg, "solve", lambda vs: answers.pop(0)):
+            vs = variants.load_set("seed:3:aurix")
+        self.assertEqual(vs["draw"], 1)
+        self.assertNotEqual(vs["mcu"], variants.load_set("seed:3:aurix")["mcu"])   # draw 0 differs
+
+    def test_a_seed_with_no_solvable_draw_is_an_error(self):
+        with mock.patch.object(refcfg, "solve", lambda vs: ["a problem"]):
+            with self.assertRaises(variants.VariantError) as e:
+                variants.load_set("seed:3:aurix")
+        self.assertIn("seed:3:aurix: no solvable set in 20 draws", str(e.exception))
+
+    def test_malformed_seed_spec(self):
+        with self.assertRaises(variants.VariantError) as e:
+            variants.load_set("seed:x:aurix")
+        self.assertIn("or seed:N:<flavor>", str(e.exception))
+
+    def test_bench_and_generator_accept_a_seed_set(self):
+        self.assertIn('"seed:7:spc58",', variants.bench_c(variants.load_set("seed:7:spc58")))
+        with tempfile.TemporaryDirectory() as out:
+            with contextlib.redirect_stdout(io.StringIO()):
+                code = gen_config.main(["--flavor", "spc58", "--arxml", os.path.join(ROOT, "tests", "config", "spc58", "Mcal.arxml"),
+                                        "--board", os.path.join(ROOT, "tests", "config", "spc58", "board.json"),
+                                        "--out", out, "--variant", "seed:7:spc58"])
+            self.assertEqual(code, 0)
+            self.assertTrue(os.path.isfile(os.path.join(out, "Bench_Cfg.c")))
 
 
 if __name__ == "__main__":

@@ -2,12 +2,17 @@
 """variants.py - the variant set: one SBC, one EEPROM and one MCU variant from devices/*/<name>.json.
 
     python tools/variants.py SBC-A,EE-A,aurix-1     validate a set and print its bench as C
+    python tools/variants.py seed:7:aurix           the same for a random set
 
 A variant file is the single source of truth for a chip or a board: the vmcu models (through the
-generated Bench_Cfg.c), and later the datasheets and the checker, all read it. Standard library only.
+generated Bench_Cfg.c), the datasheets and the checker all read it. A random set `seed:N:<flavor>`
+draws every parameter from the ranges of the shipped files with a generator seeded by N, then proves
+the set solvable (refcfg.solve); a set that is not is drawn again. Standard library only.
 """
 import json
 import os
+import random
+import re
 import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -18,6 +23,11 @@ AURIX_PORTS = [0, 2, 10, 11, 13, 14, 15, 20, 21, 22, 23, 33]
 SPI_UNIT = {"aurix": "QSPI0", "spc58": "DSPI_0"}
 FIFO_MAX = {"aurix": 7, "spc58": 16}
 MISO_SELECT_MAX = {"aurix": 7, "spc58": 15}
+
+SEED_SET = re.compile(r"^seed:(\d{1,9}):(aurix|spc58)$")
+SEED_DRAWS = 20                                           # draws per seed before giving up
+RANDOM_PORTS = {"aurix": [14, 15, 22, 23], "spc58": [2, 3]}   # ports no board item or fixture pin uses
+RANDOM_CLOCKS = {"aurix": [80000000, 100000000], "spc58": [40000000, 80000000]}
 
 
 class VariantError(Exception):
@@ -173,6 +183,13 @@ def check_mcu(d, c):
 CHECK = {"sbc": check_sbc, "eeprom": check_eeprom, "mcu": check_mcu}
 
 
+def validate(kind, d, where):
+    """Problems of one variant (dict) against the schema of its kind; where names it in the messages."""
+    c = Checker(where)
+    CHECK[kind](d, c)
+    return c.problems
+
+
 def load(kind, name):
     path = os.path.join(DEVICES, kind, name + ".json")
     rel = "devices/%s/%s.json" % (kind, name)
@@ -187,17 +204,81 @@ def load(kind, name):
     c = Checker(rel)
     if d.get("name") != name:
         c.bad("name", "must be %r (the file name)" % name)
-    CHECK[kind](d, c)
-    if c.problems:
-        raise VariantError("\n".join(c.problems))
+    problems = c.problems + validate(kind, d, rel)
+    if problems:
+        raise VariantError("\n".join(problems))
     return d
 
 
+def pin_text(flavor, pin):
+    """Lab pin ID -> 'P15.3' (AURIX) or 'PB2' (SPC58)."""
+    return "P%02d.%d" % (pin // 16, pin % 16) if flavor == "aurix" else "P%s%d" % (chr(ord("A") + pin // 16), pin % 16)
+
+
+def random_parts(rng, seed, flavor):
+    """One draw of (sbc, eeprom, mcu) variants for a random set, from the ranges of the shipped files."""
+    bits = rng.choice([16, 24])
+    sbc = {
+        "name": "SBC-s%d" % seed, "part": "LSBC", "mode": rng.randrange(4), "frameBits": bits,
+        "crc": {"poly": "0x%02X" % rng.choice([0x1D, 0x2F, 0x07]), "init": "0x%02X" % rng.choice([0x00, 0xFF])} if bits == 24 else None,
+        "sclkMaxHz": rng.choice([2000000, 2500000, 3000000, 4000000, 5000000]),
+        "csLeadMinNs": rng.choice([100, 250, 500]), "csTrailMinNs": rng.choice([100, 250, 500]),
+        "csIdleMinNs": rng.choice([600, 1000, 2000]),
+    }
+    sbc["wdOpenUs"] = rng.randrange(8, 16) * 1000
+    sbc["wdCloseUs"] = sbc["wdOpenUs"] + rng.choice([4, 10, 15, 20]) * 1000
+    sbc["wdFailLimit"] = rng.randint(1, 3)
+    sbc["devId"] = "0x%02X" % rng.randrange(0x10, 0xF0)
+    abytes = rng.choice([2, 3])
+    eeprom = {
+        "name": "EE-s%d" % seed, "part": "LEE25", "addressBytes": abytes, "pageSize": rng.choice([32, 64]),
+        "sizeBytes": rng.choice([8192, 32768, 65536]) if abytes == 2 else 131072,
+        "twcUs": rng.choice([3000, 3500, 4000, 4500, 5000]), "sclkMaxHz": rng.choice([5000000, 8000000, 10000000]),
+        "csLeadMinNs": rng.choice([50, 100]), "csTrailMinNs": rng.choice([50, 100]), "csIdleMinNs": rng.choice([100, 200]),
+    }
+    port = rng.choice(RANDOM_PORTS[flavor])
+    idx = rng.sample(range(16), 5)
+    pins = {}
+    for sig, i in zip(("sclk", "mosi", "miso", "cs0", "cs1"), idx):
+        pin = port * 16 + i
+        pins[sig] = {"pin": pin_text(flavor, pin)}
+        if sig == "miso":
+            pins[sig]["select"] = rng.randint(0, 7)   # the MCU datasheet lists select values 0..7
+        else:
+            pins[sig]["alt"] = rng.randint(1, max_alt(flavor, pin))
+    sbc_cs = rng.randint(0, 1)
+    mcu = {
+        "name": "%s-s%d" % (flavor, seed), "flavor": flavor, "spiUnit": SPI_UNIT[flavor],
+        "spiClockHz": rng.choice(RANDOM_CLOCKS[flavor]), "fifoDepth": rng.randint(4, 6), "pins": pins,
+        "board": {"sbcCs": sbc_cs, "eepromCs": 1 - sbc_cs, "misoPull": rng.choice(["NONE", "UP", "DOWN"])},
+    }
+    return sbc, eeprom, mcu
+
+
+def random_set(seed, flavor):
+    """The random set seed:<seed>:<flavor>: the first draw that is valid and solvable."""
+    from refcfg import solve   # refcfg needs gen_config, which needs this module
+    for draw in range(SEED_DRAWS):
+        rng = random.Random("%d/%s/%d" % (seed, flavor, draw))
+        parts = dict(zip(KINDS, random_parts(rng, seed, flavor)))
+        problems = [p for kind in KINDS for p in validate(kind, parts[kind], "seed %d" % seed)]
+        if problems:
+            raise VariantError("\n".join(problems))   # a draw outside the schema is a bug in random_parts
+        vs = dict(parts, name="seed:%d:%s" % (seed, flavor), flavor=flavor, draw=draw)
+        if not solve(vs):
+            return vs
+    raise VariantError("seed:%d:%s: no solvable set in %d draws" % (seed, flavor, SEED_DRAWS))
+
+
 def load_set(spec):
-    """'SBC-A,EE-A,aurix-1' -> {'name', 'sbc', 'eeprom', 'mcu', 'flavor'}; raises VariantError."""
+    """'SBC-A,EE-A,aurix-1' or 'seed:7:aurix' -> {'name', 'sbc', 'eeprom', 'mcu', 'flavor'}; raises VariantError."""
+    m = SEED_SET.match(spec.strip())
+    if m:
+        return random_set(int(m.group(1)), m.group(2))
     names = [n.strip() for n in spec.split(",")]
     if len(names) != 3:
-        raise VariantError("a variant set is SBC,EEPROM,MCU (for example %s), got %r" % (default_set("aurix"), spec))
+        raise VariantError("a variant set is SBC,EEPROM,MCU (for example %s) or seed:N:<flavor> (for example "
+                           "seed:7:aurix), got %r" % (default_set("aurix"), spec))
     problems, parts = [], {}
     for kind, name in zip(KINDS, names):
         try:
