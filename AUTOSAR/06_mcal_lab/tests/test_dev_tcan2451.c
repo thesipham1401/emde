@@ -63,6 +63,7 @@ static uint32_t crc_frame(uint8_t poly, uint16_t frame16)
 }
 
 static void clear_pwron(void) { (void)tcan(WR(TCAN_REG_INT_2, TCAN_INT2_PWRON)); }
+static void trigger(void) { (void)tcan(WR(TCAN_REG_WD_INPUT_TRIG, TCAN_WD_TRIGGER)); }
 
 /* ---------------------------------------------------------------- frame (8.3.9, 9.1.1) */
 static void device_id_reads_c2451(void)
@@ -324,6 +325,153 @@ static void nint_follows_the_enabled_flags(void)
     EXPECT_EQ(DevTcan_Reg(TCAN_REG_INT_3), TCAN_INT3_SPIERR);
 }
 
+/* ---------------------------------------------------------------- watchdog (8.3.13.8) */
+static void initial_long_window_is_600_ms(void)
+{
+    Vmcu_RunFor(599u * MS);
+    EXPECT_EQ(Vmcu_WarnCount(), 0u);
+    Vmcu_RunFor(2u * MS);
+    EXPECT_EQ(Vmcu_WarnCount(), 2u);                    /* the watchdog error and the ECU reset */
+    EXPECT_EQ(DevTcan_Reg(TCAN_REG_INT_1), TCAN_INT1_WD);
+    EXPECT_EQ(Vmcu_ResetCount(), 1u);                   /* WD_ERR_CNT_SET 0: the first error restarts */
+    EXPECT_EQ(DevTcan_Mode(), TCAN_MODE_RESTART);
+    Vmcu_RunFor(2u * MS);
+    EXPECT_EQ(DevTcan_Mode(), TCAN_MODE_STANDBY);
+    EXPECT_EQ(DevTcan_Reg(TCAN_REG_WD_RST_PULSE) & 0x0Fu, 1u);
+}
+
+static void long_window_follows_wd_lw_sel(void)
+{
+    (void)tcan(WR(TCAN_REG_WD_CONFIG_1, 0x80u));        /* window, LW 150 ms */
+    Vmcu_RunFor(149u * MS);
+    EXPECT_EQ(Vmcu_WarnCount(), 0u);
+    Vmcu_RunFor(2u * MS);
+    EXPECT_EQ(DevTcan_Reg(TCAN_REG_INT_1), TCAN_INT1_WD);
+}
+
+static void standby_runs_a_timeout_watchdog_after_the_long_window(void)
+{
+    Vmcu_RunFor(300u * MS);
+    trigger();                                          /* serves the long window */
+    Vmcu_RunFor(250u * MS);                             /* tWD 256 ms (WD_TIMER 011, WD_PRE 00) */
+    trigger();
+    Vmcu_RunFor(10u * MS);
+    trigger();                                          /* a timeout watchdog has no closed window */
+    EXPECT_EQ(Vmcu_WarnCount(), 0u);
+    Vmcu_RunFor(257u * MS);
+    EXPECT_EQ(DevTcan_Reg(TCAN_REG_INT_1), TCAN_INT1_WD);
+}
+
+static void wd_timer_and_prescaler_set_the_period(void)
+{
+    (void)tcan(WR(TCAN_REG_WD_CONFIG_1, 0x52u));        /* timeout, WD_PRE 01 (factor 2), LW 600 ms */
+    (void)tcan(WR(TCAN_REG_WD_CONFIG_2, 0x00u));        /* WD_TIMER 000: 8 ms with factor 2 (Table 8-16) */
+    trigger();
+    Vmcu_RunFor(7u * MS);
+    EXPECT_EQ(Vmcu_WarnCount(), 0u);
+    Vmcu_RunFor(2u * MS);
+    EXPECT_EQ(DevTcan_Reg(TCAN_REG_INT_1), TCAN_INT1_WD);
+}
+
+static void normal_window_early_trigger_is_an_error(void)
+{
+    (void)tcan(WR(TCAN_REG_WD_RST_PULSE, 0x20u));       /* WD_ERR_CNT_SET 2 */
+    trigger();
+    (void)tcan(WR(TCAN_REG_SBC_CONFIG, MODE(TCAN_MODE_SEL_NORMAL)));   /* window, 256 ms */
+    Vmcu_RunFor(100u * MS);
+    trigger();                                          /* closed half: error */
+    EXPECT_EQ(DevTcan_Reg(TCAN_REG_INT_1), TCAN_INT1_WD);
+    EXPECT_EQ((DevTcan_Reg(TCAN_REG_WD_CONFIG_2) & TCAN_WD_ERR_CNT_MASK) >> 1, 1u);
+    Vmcu_RunFor(200u * MS);
+    trigger();                                          /* open half: good, the count goes down */
+    EXPECT_EQ((DevTcan_Reg(TCAN_REG_WD_CONFIG_2) & TCAN_WD_ERR_CNT_MASK) >> 1, 0u);
+    EXPECT_EQ(Vmcu_ResetCount(), 0u);
+}
+
+static void normal_window_open_trigger_is_good(void)
+{
+    trigger();
+    (void)tcan(WR(TCAN_REG_SBC_CONFIG, MODE(TCAN_MODE_SEL_NORMAL)));
+    Vmcu_RunFor(200u * MS);
+    trigger();
+    Vmcu_RunFor(200u * MS);
+    trigger();
+    EXPECT_EQ(Vmcu_WarnCount(), 0u);
+    EXPECT_EQ(DevTcan_Reg(TCAN_REG_INT_1), 0x00u);
+}
+
+static void errors_past_the_limit_restart_the_chip_and_reset_the_ecu(void)
+{
+    (void)tcan(WR(TCAN_REG_WD_RST_PULSE, 0x10u));       /* WD_ERR_CNT_SET 1 */
+    trigger();
+    Vmcu_RunFor(257u * MS);                             /* error 1: no restart yet */
+    EXPECT_EQ(Vmcu_ResetCount(), 0u);
+    Vmcu_RunFor(256u * MS);                             /* error 2 > 1: Restart */
+    EXPECT_EQ(Vmcu_ResetCount(), 1u);
+    EXPECT_EQ(DevTcan_Mode(), TCAN_MODE_RESTART);
+    EXPECT_EQ((DevTcan_Reg(TCAN_REG_WD_CONFIG_2) & TCAN_WD_ERR_CNT_MASK) >> 1, 0u);
+}
+
+static void restart_counter_past_its_limit_sends_the_chip_to_sleep(void)
+{
+    (void)tcan(WR(TCAN_REG_RSRT_CNTR, 0x10u));          /* RSRT_CNTR_SEL 1 */
+    Vmcu_RunFor(601u * MS);                             /* restart 1 */
+    EXPECT_EQ(DevTcan_Mode(), TCAN_MODE_RESTART);
+    Vmcu_RunFor(603u * MS);                             /* 2 ms Restart, 600 ms long window: restart 2 > 1 */
+    EXPECT_EQ(DevTcan_Mode(), TCAN_MODE_SLEEP);
+    EXPECT_EQ(DevTcan_Reg(TCAN_REG_INT_3) & TCAN_INT3_RSRT_CNT, TCAN_INT3_RSRT_CNT);
+    EXPECT_EQ(Vmcu_PowerOffCount(), 1u);
+}
+
+static void restart_counter_clears_by_writing_one(void)
+{
+    Vmcu_RunFor(603u * MS);
+    EXPECT_EQ(DevTcan_Reg(TCAN_REG_WD_RST_PULSE) & 0x0Fu, 1u);
+    trigger();                                          /* locks 16h, but RSRT_CNTR stays W1C */
+    (void)tcan(WR(TCAN_REG_WD_RST_PULSE, 0x01u));
+    EXPECT_EQ(DevTcan_Reg(TCAN_REG_WD_RST_PULSE) & 0x0Fu, 0u);
+}
+
+static void watchdog_registers_lock_after_the_first_trigger(void)
+{
+    trigger();
+    (void)tcan(WR(TCAN_REG_WD_CONFIG_1, 0x40u));
+    EXPECT_EQ(DevTcan_Reg(TCAN_REG_WD_CONFIG_1), 0x82u);
+}
+
+static void re_entering_standby_allows_one_write(void)
+{
+    (void)tcan(WR(TCAN_REG_SBC_CONFIG, MODE(TCAN_MODE_SEL_NORMAL)));
+    (void)tcan(WR(TCAN_REG_WD_CONFIG_1, 0x40u));        /* not in Standby: ignored */
+    EXPECT_EQ(DevTcan_Reg(TCAN_REG_WD_CONFIG_1), 0x82u);
+    (void)tcan(WR(TCAN_REG_SBC_CONFIG, MODE(TCAN_MODE_SEL_STANDBY)));
+    (void)tcan(WR(TCAN_REG_WD_CONFIG_1, 0x42u));
+    (void)tcan(WR(TCAN_REG_WD_CONFIG_1, 0x82u));        /* the second write is locked out */
+    EXPECT_EQ(DevTcan_Reg(TCAN_REG_WD_CONFIG_1), 0x42u);
+}
+
+static void standby_watchdog_can_be_disabled(void)
+{
+    (void)tcan(WR(TCAN_REG_WD_CONFIG_2, 0x60u | TCAN_WD_STBY_DIS));
+    Vmcu_RunFor(2000u * MS);
+    EXPECT_EQ(Vmcu_WarnCount(), 0u);
+    (void)tcan(WR(TCAN_REG_SBC_CONFIG, MODE(TCAN_MODE_SEL_NORMAL)));   /* Normal still runs its window watchdog */
+    Vmcu_RunFor(257u * MS);
+    EXPECT_EQ(DevTcan_Reg(TCAN_REG_INT_1), TCAN_INT1_WD);
+}
+
+static void qa_watchdog_is_not_modelled_and_stays_off(void)
+{
+    (void)tcan(WR(TCAN_REG_WD_CONFIG_1, 0xC2u));        /* Q&A */
+    trigger();
+    (void)tcan(WR(TCAN_REG_SBC_CONFIG, MODE(TCAN_MODE_SEL_NORMAL)));
+    Vmcu_RunFor(2000u * MS);
+    EXPECT_EQ(Vmcu_WarnCount(), 0u);
+    (void)tcan(WR(TCAN_REG_SBC_CONFIG, MODE(TCAN_MODE_SEL_STANDBY)));  /* Standby falls back to a timeout watchdog */
+    Vmcu_RunFor(257u * MS);
+    EXPECT_EQ(DevTcan_Reg(TCAN_REG_INT_1), TCAN_INT1_WD);
+}
+
 static const Tlib_Case s_cases[] = {
     TLIB_CASE(0, device_id_reads_c2451),
     TLIB_CASE(0, reply_starts_with_int_global),
@@ -352,6 +500,19 @@ static const Tlib_Case s_cases[] = {
     TLIB_CASE(0, sleep_is_refused_while_a_wake_flag_is_pending),
     TLIB_CASE(0, flags_clear_by_writing_one),
     TLIB_CASE(0, nint_follows_the_enabled_flags),
+    TLIB_CASE(0, initial_long_window_is_600_ms),
+    TLIB_CASE(0, long_window_follows_wd_lw_sel),
+    TLIB_CASE(0, standby_runs_a_timeout_watchdog_after_the_long_window),
+    TLIB_CASE(0, wd_timer_and_prescaler_set_the_period),
+    TLIB_CASE(0, normal_window_early_trigger_is_an_error),
+    TLIB_CASE(0, normal_window_open_trigger_is_good),
+    TLIB_CASE(0, errors_past_the_limit_restart_the_chip_and_reset_the_ecu),
+    TLIB_CASE(0, restart_counter_past_its_limit_sends_the_chip_to_sleep),
+    TLIB_CASE(0, restart_counter_clears_by_writing_one),
+    TLIB_CASE(0, watchdog_registers_lock_after_the_first_trigger),
+    TLIB_CASE(0, re_entering_standby_allows_one_write),
+    TLIB_CASE(0, standby_watchdog_can_be_disabled),
+    TLIB_CASE(0, qa_watchdog_is_not_modelled_and_stays_off),
 };
 
 const Tlib_Suite Suite_Tcan2451 = { "Tcan2451", setup, s_cases, TLIB_COUNT(s_cases) };

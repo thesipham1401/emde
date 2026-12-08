@@ -5,6 +5,8 @@
  * A window with the wrong bit count, a bad CRC, or a broken SCLK/CS limit is ignored and sets INT_3
  * (SPIERR or CRCERR; the timing case is a model assumption, the datasheet is silent).
  * Modes (8.4): Standby, Normal, Sleep (SBC_CONFIG.SBC_MODE_SEL) and Restart (nRST low for 2 ms).
+ * Watchdog (8.3.13.8): timeout or window, WD_TIMER x WD_PRE from Table 8-16 as printed, the initial
+ * long window after Restart, the error counter and the configuration lock. Q&A behaves as disabled.
  * Fail-safe, selective wake, high-side switches, PWM, WAKE pins and the regulators are not modelled:
  * their registers are plain storage. */
 #include "dev_tcan2451.h"
@@ -27,11 +29,21 @@ static const int16_t s_resetValue[128] = {
     -1,   -1,   -1,   -1,   -1,   -1,   -1,   -1,   0x00, 0x66, 0x66, 0x20, -1,   -1,   -1,   -1,     /* 70 */
 };
 
+/* Table 8-16 as printed, ms: [WD_TIMER][WD_PRE]; 0 = reserved */
+static const uint16_t s_wdTable[8][4] = {
+    { 4u, 8u, 12u, 16u }, { 32u, 64u, 96u, 128u }, { 128u, 256u, 384u, 512u }, { 256u, 384u, 512u, 768u },
+    { 512u, 1024u, 1536u, 2048u }, { 2048u, 4096u, 6144u, 8192u }, { 10240u, 20240u, 0u, 0u }, { 0u, 0u, 0u, 0u },
+};
+static const uint16_t s_longWindowMs[4] = { 150u, 300u, 600u, 1000u };
+
+enum { WD_OFF, WD_LONG, WD_TIMEOUT, WD_WINDOW };
+
 static uint8_t  s_reg[128];
 static uint8_t  s_mode;
 static uint8_t  s_vcc1On, s_spiDead;
-static uint8_t  s_rsrtCnt;
-static uint64_t s_restartEnd;
+static uint8_t  s_wd, s_wdErr, s_rsrtCnt;
+static uint64_t s_wdStart, s_restartEnd;
+static uint8_t  s_writesLeft;             /* bit 0: 13h, bit 1: 14h, bit 2: 16h may be written once more */
 static uint8_t  s_global;                 /* INT_GLOBAL latched at CS fall */
 static uint32_t s_in, s_inBits, s_outBits;
 static uint8_t  s_out[2];
@@ -79,6 +91,8 @@ uint8_t DevTcan_Reg(uint8_t addr)
     case TCAN_REG_SBC_CONFIG:
         return (uint8_t)((s_reg[addr] & ~TCAN_MODE_SEL_MASK) |
                          ((s_mode == TCAN_MODE_RESTART ? TCAN_MODE_SEL_STANDBY : s_mode) << TCAN_MODE_SEL_SHIFT));
+    case TCAN_REG_WD_CONFIG_2:   return (uint8_t)((s_reg[addr] & ~TCAN_WD_ERR_CNT_MASK) | (s_wdErr << 1));
+    case TCAN_REG_WD_RST_PULSE:  return (uint8_t)((s_reg[addr] & 0xF0u) | s_rsrtCnt);
     case TCAN_REG_INT_GLOBAL:    return global();
     default:                     return s_reg[addr];
     }
@@ -105,6 +119,59 @@ static void apply_spi_config(void)
     if (two_byte() && crc_on()) s_spiDead = 1u;              /* 8.3.9.1 note: only a reset recovers */
 }
 
+/* ---------------------------------------------------------------- watchdog */
+static uint64_t wd_period_ns(void)
+{
+    uint8_t timer = (uint8_t)(s_reg[TCAN_REG_WD_CONFIG_2] >> TCAN_WD_TIMER_SHIFT);
+    uint8_t pre = (uint8_t)((s_reg[TCAN_REG_WD_CONFIG_1] >> TCAN_WD_PRE_SHIFT) & 3u);
+    uint16_t ms = s_wdTable[timer][pre];
+    return (uint64_t)(ms != 0u ? ms : 256u) * MS;
+}
+
+/* the watchdog type the current mode runs (8.3.13.8) */
+static uint8_t wd_type(void)
+{
+    uint8_t cfg = (uint8_t)(s_reg[TCAN_REG_WD_CONFIG_1] >> TCAN_WD_CONFIG_SHIFT);
+    uint8_t normal = cfg == 1u ? WD_TIMEOUT : cfg == 2u ? WD_WINDOW : WD_OFF;   /* Q&A: not modelled */
+    if (s_mode == TCAN_MODE_NORMAL) return normal;
+    if (s_mode != TCAN_MODE_STANDBY || (s_reg[TCAN_REG_WD_CONFIG_2] & TCAN_WD_STBY_DIS)) return WD_OFF;
+    if (s_reg[TCAN_REG_WD_CONFIG_1] & TCAN_WD_STBY_TYPE) return normal;
+    return cfg == 0u ? WD_OFF : WD_TIMEOUT;
+}
+
+static void wd_start(uint64_t now)
+{
+    s_wd = wd_type();
+    s_wdStart = now;
+}
+
+static void enter_restart(uint64_t now, int resetEcu, const char *why);
+
+static void wd_error(uint64_t now, const char *why)
+{
+    char text[128];
+    s_reg[TCAN_REG_INT_1] |= TCAN_INT1_WD;
+    if (s_wdErr < 15u) s_wdErr++;
+    Vmcu_Warn("TCAN2451 watchdog %s (error count %u, limit WD_ERR_CNT_SET %u)", why, (unsigned)s_wdErr,
+              (unsigned)(s_reg[TCAN_REG_WD_RST_PULSE] >> 4));
+    if (s_wdErr > (s_reg[TCAN_REG_WD_RST_PULSE] >> 4)) {
+        s_wdErr = 0u;
+        snprintf(text, sizeof text, "ECU reset by TCAN2451 watchdog (%s)", why);
+        enter_restart(now, 1, text);
+        return;
+    }
+    wd_start(now);
+}
+
+static void wd_trigger(uint64_t now)
+{
+    if (s_wd == WD_OFF) return;
+    s_writesLeft = 0u;                        /* the first trigger locks 13h, 14h, 16h */
+    if (s_wd == WD_WINDOW && now - s_wdStart < wd_period_ns() / 2u) { wd_error(now, "triggered in the closed window"); return; }
+    if (s_wdErr > 0u) s_wdErr--;
+    wd_start(now);                            /* after the long window, the mode's own watchdog starts */
+}
+
 /* ---------------------------------------------------------------- modes */
 static void power_off(const char *why)
 {
@@ -117,13 +184,15 @@ static void power_off(const char *why)
 static void enter_sleep(const char *why)
 {
     s_mode = TCAN_MODE_SLEEP;
+    s_wd = WD_OFF;
     if ((s_reg[TCAN_REG_VREG_CONFIG1] & TCAN_VCC1_CFG_MASK) != TCAN_VCC1_ON_IN_SLEEP && s_vcc1On) power_off(why);
 }
 
 static void enter_standby(uint64_t now)
 {
-    (void)now;
     s_mode = TCAN_MODE_STANDBY;
+    s_writesLeft = 7u;                        /* one write each to 13h, 14h, 16h (8.3.13.8.2.1) */
+    wd_start(now);
 }
 
 static void enter_restart(uint64_t now, int resetEcu, const char *why)
@@ -137,6 +206,7 @@ static void enter_restart(uint64_t now, int resetEcu, const char *why)
         return;
     }
     s_mode = TCAN_MODE_RESTART;
+    s_wd = WD_OFF;
     s_restartEnd = now + RESTART_NS;
     s_vcc1On = 1u;
     if (resetEcu) Vmcu_ExternalReset("TCAN2451", why);
@@ -146,6 +216,8 @@ static void request_mode(uint8_t sel, uint64_t now)
 {
     if (sel == TCAN_MODE_SEL_NORMAL && s_mode != TCAN_MODE_NORMAL) {
         s_mode = TCAN_MODE_NORMAL;
+        s_writesLeft = 0u;                    /* entering Normal locks the watchdog registers */
+        wd_start(now);
     } else if (sel == TCAN_MODE_SEL_STANDBY && s_mode != TCAN_MODE_STANDBY) {
         enter_standby(now);
     } else if (sel == TCAN_MODE_SEL_SLEEP && s_mode != TCAN_MODE_SLEEP) {
@@ -174,6 +246,20 @@ static void write_reg(uint8_t addr, uint8_t v, uint64_t now)
         s_reg[addr] = (uint8_t)((s_reg[addr] & TCAN_MODE_SEL_MASK) | (v & ~TCAN_MODE_SEL_MASK));
         if (((v & TCAN_MODE_SEL_MASK) >> TCAN_MODE_SEL_SHIFT) != 3u) request_mode((uint8_t)((v & TCAN_MODE_SEL_MASK) >> TCAN_MODE_SEL_SHIFT), now);
         return;
+    case TCAN_REG_WD_CONFIG_1:
+    case TCAN_REG_WD_CONFIG_2:
+    case TCAN_REG_WD_RST_PULSE: {
+        uint8_t bit = addr == TCAN_REG_WD_CONFIG_1 ? 1u : addr == TCAN_REG_WD_CONFIG_2 ? 2u : 4u;
+        if (addr == TCAN_REG_WD_RST_PULSE && (v & 0x0Fu)) s_rsrtCnt = (uint8_t)(s_rsrtCnt & ~(v & 0x0Fu));   /* RSRT_CNTR: W1C */
+        if (s_mode != TCAN_MODE_STANDBY || !(s_writesLeft & bit)) return;                                 /* locked */
+        s_writesLeft &= (uint8_t)~bit;
+        if (addr == TCAN_REG_WD_CONFIG_2) s_reg[addr] = (uint8_t)(v & ~TCAN_WD_ERR_CNT_MASK);
+        else if (addr == TCAN_REG_WD_RST_PULSE) s_reg[addr] = v & 0xF0u;
+        else s_reg[addr] = v;
+        if (addr != TCAN_REG_WD_RST_PULSE && (s_wd != WD_LONG || wd_type() == WD_OFF)) wd_start(now);   /* new timing restarts the timer */
+        return;
+    }
+    case TCAN_REG_WD_INPUT_TRIG: if (v == TCAN_WD_TRIGGER) wd_trigger(now); return;
     case TCAN_REG_RSRT_CNTR:     s_reg[addr] = v & 0xF0u; return;
     case TCAN_REG_INT_1: case TCAN_REG_INT_2: case TCAN_REG_INT_3:
     case 0x54u: case 0x55u: case 0x5Au: case 0x5Cu:
@@ -252,13 +338,25 @@ static int tx(void *ctx)
 static uint64_t next_event(void *ctx)
 {
     (void)ctx;
-    return s_mode == TCAN_MODE_RESTART ? s_restartEnd : NEVER;
+    if (s_mode == TCAN_MODE_RESTART) return s_restartEnd;
+    switch (s_wd) {
+    case WD_LONG:    return s_wdStart + (uint64_t)s_longWindowMs[s_reg[TCAN_REG_WD_CONFIG_1] & TCAN_WD_LW_SEL_MASK] * MS;
+    case WD_TIMEOUT:
+    case WD_WINDOW:  return s_wdStart + wd_period_ns();
+    default:         return NEVER;
+    }
 }
 
 static void process_event(void *ctx, uint64_t t)
 {
     (void)ctx;
-    if (s_mode == TCAN_MODE_RESTART) enter_standby(t);
+    if (s_mode == TCAN_MODE_RESTART) {
+        enter_standby(t);
+        s_wd = WD_LONG;                              /* nRST rises: the initial long window (8.3.13.8) */
+        if (wd_type() == WD_OFF) s_wd = WD_OFF;
+        return;
+    }
+    wd_error(t, s_wd == WD_LONG ? "not triggered in the initial long window" : "not triggered before the window closed");
 }
 
 const SpiWire_Slave *DevTcan_Init(void)
@@ -268,6 +366,7 @@ const SpiWire_Slave *DevTcan_Init(void)
     s_reg[TCAN_REG_SBC_CONFIG] &= (uint8_t)~TCAN_MODE_SEL_MASK;
     s_vcc1On = 1u;
     s_spiDead = 0u;
+    s_wdErr = 0u;
     s_rsrtCnt = 0u;
     memset(&s_slave, 0, sizeof s_slave);
     s_slave.name = "TCAN2451";
@@ -281,5 +380,6 @@ const SpiWire_Slave *DevTcan_Init(void)
     s_slave.processEvent = process_event;
     apply_spi_config();
     enter_standby(Vmcu_Now());
+    s_wd = wd_type() == WD_OFF ? WD_OFF : WD_LONG;   /* power-up: the initial long window */
     return &s_slave;
 }
