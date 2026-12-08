@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """test_variants.py - step 0: the shipped variant files are valid, broken ones are rejected, and a
 variant set turns into the Bench_Cfg.c the vmcu models use; the step 8 wiring check finds SPI pins,
-MISO select and module clock that do not fit the board. Run:
+MISO select and module clock that do not fit the board; every set has a reference configuration the
+generator accepts. Run:
     python tests/test_variants.py
 """
 import contextlib
@@ -17,6 +18,7 @@ from unittest import mock
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "tools"))
 import gen_config  # noqa: E402
+import refcfg  # noqa: E402
 import variants  # noqa: E402
 
 SHIPPED = {
@@ -201,6 +203,60 @@ class SpiWiring(unittest.TestCase):
         p = gen_config.spi_wiring_problems(m, variants.load_set("SBC-A,EE-A,aurix-1"))
         self.assertEqual(len(p), 1)
         self.assertIn("SpiMiso: PortPinDirection is PORT_PIN_OUT, the board needs PORT_PIN_IN", p[0])
+
+
+def reference(spec):
+    """The reference configuration of a set, read back as gen_config containers."""
+    with tempfile.TemporaryDirectory() as tmp:
+        path = os.path.join(tmp, "Mcal.arxml")
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(refcfg.reference_arxml(variants.load_set(spec)))
+        return gen_config.read_arxml(path)
+
+
+def spi_container(modules, name):
+    return [c for c in gen_config.walk(modules["Spi"], c_def(name)) if c.name == name][0]
+
+
+def c_def(name):
+    return {"Sbc": "SpiExternalDevice", "Eeprom": "SpiExternalDevice", "SbcFrame": "SpiChannel", "SpiDriver": "SpiDriver"}[name]
+
+
+class ReferenceConfiguration(unittest.TestCase):
+    def test_every_shipped_set_is_solvable(self):
+        for s in SHIPPED["sbc"]:
+            for e in SHIPPED["eeprom"]:
+                for m in SHIPPED["mcu"]:
+                    spec = "%s,%s,%s" % (s, e, m)
+                    with self.subTest(spec):
+                        self.assertEqual(refcfg.solve(variants.load_set(spec)), [])
+
+    def test_it_writes_what_the_datasheets_decide(self):
+        m = reference("SBC-B,EE-B,spc58-2")
+        sbc, ee = spi_container(m, "Sbc"), spi_container(m, "Eeprom")
+        self.assertEqual((sbc.value("SpiCsIdentifier"), ee.value("SpiCsIdentifier")), ("CS1", "CS0"))
+        self.assertEqual((sbc.value("SpiDataShiftEdge"), sbc.value("SpiShiftClockIdleLevel")), ("TRAILING", "LOW"))   # mode 0
+        self.assertEqual(float(sbc.value("SpiBaudrate")), 2e6)
+        self.assertEqual((float(sbc.value("SpiTimeClk2Cs")), sbc.value("SpiLabTimeCs2ClkNs"), sbc.value("SpiLabTimeCsIdleNs")),
+                         (500e-9, "500", "2000"))
+        self.assertEqual(spi_container(m, "SbcFrame").value("SpiDataWidth"), "24")
+        drv = spi_container(m, "SpiDriver")
+        self.assertEqual((drv.value("SpiLabMisoSelect"), drv.value("SpiLabModuleClockHz")), ("3", "40000000"))
+        cs0 = port_pin(m, "SpiCs0")
+        self.assertEqual((cs0.value("PortPinId"), cs0.value("PortPinMode"), cs0.value("PortPinInitialMode")),
+                         ("35", "PORT_PIN_MODE_ALT2", "PORT_PIN_MODE_ALT2"))
+        self.assertEqual([c for c in gen_config.walk(m["Dio"], "DioPort") if c.name == "BusPort"], [])
+
+    def test_mode_3_sets_the_trailing_edge_and_a_high_idle_clock(self):
+        sbc = spi_container(reference("SBC-C,EE-A,aurix-1"), "Sbc")
+        self.assertEqual((sbc.value("SpiDataShiftEdge"), sbc.value("SpiShiftClockIdleLevel")), ("LEADING", "HIGH"))
+
+    def test_a_set_the_generator_cannot_serve_is_not_solvable(self):
+        def slow(d):
+            d["sclkMaxHz"] = 100000   # below the slowest QSPI clock at 100 MHz
+        with Broken("sbc", "SBC-A", slow):
+            p = refcfg.solve(variants.load_set("SBC-A,EE-A,aurix-1"))
+        self.assertIn("/Sbc/SpiBaudrate: 100000 Hz with these CS times cannot be reached", p[0])
 
 
 if __name__ == "__main__":

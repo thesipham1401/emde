@@ -1,0 +1,154 @@
+#!/usr/bin/env python3
+"""refcfg.py - the reference configuration of a variant set, and the proof that the set can be solved.
+
+    python tools/refcfg.py SBC-B,EE-A,spc58-2 [--out FILE]     check the set; --out also writes its ARXML
+
+The reference configuration is the test fixture tests/config/<flavor>/Mcal.arxml with what the set's
+datasheets decide written into it: the SPI pins and their alternate functions, the MISO select, the
+SPI module clock, the chip select of each chip, its SPI mode, the fastest SCLK it allows, its shortest
+CS times, and the SBC frame width. The fixture's Dio test bus is left out, so its pins are free. A set is solvable when the generator accepts that configuration
+and the step 8 wiring check finds nothing. Standard library only.
+"""
+import os
+import sys
+import tempfile
+import xml.etree.ElementTree as ET
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from gen_config import Gen, read_arxml, spi_wiring_problems, strip_ns  # noqa: E402
+from variants import VariantError, load_set, pin_by_name  # noqa: E402
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+NS = "http://autosar.org/schema/r4.0"
+PIN_CONTAINERS = {"sclk": "SpiSclk", "mosi": "SpiMosi", "miso": "SpiMiso", "cs0": "SpiCs0", "cs1": "SpiCs1"}
+
+
+def fixture_dir(flavor):
+    return os.path.join(ROOT, "tests", "config", flavor)
+
+
+def _short_name(el):
+    for c in el:
+        if strip_ns(c.tag) == "SHORT-NAME":
+            return c.text.strip()
+    return None
+
+
+def _module(root, name):
+    for el in root.iter("{%s}ECUC-MODULE-CONFIGURATION-VALUES" % NS):
+        if _short_name(el) == name:
+            return el
+    raise KeyError("module %s" % name)
+
+
+def _container(module, name):
+    for el in module.iter("{%s}ECUC-CONTAINER-VALUE" % NS):
+        if _short_name(el) == name:
+            return el
+    raise KeyError("container %s" % name)
+
+
+def _remove(module, name):
+    """Removes the container called name (any depth) from module."""
+    for parent in module.iter():
+        for el in list(parent):
+            if strip_ns(el.tag) == "ECUC-CONTAINER-VALUE" and _short_name(el) == name:
+                parent.remove(el)
+                return
+    raise KeyError("container %s" % name)
+
+
+def _set(container, param, value):
+    """Sets the VALUE of the parameter whose DEFINITION-REF ends in /param (directly in this container)."""
+    for pv in container:
+        if strip_ns(pv.tag) != "PARAMETER-VALUES":
+            continue
+        for p in pv:
+            ref = p.find("{%s}DEFINITION-REF" % NS)
+            if ref is not None and ref.text.strip().endswith("/" + param):
+                p.find("{%s}VALUE" % NS).text = str(value)
+                return
+    raise KeyError("%s/%s" % (_short_name(container), param))
+
+
+def device_values(chip, cs):
+    """ARXML values of one SpiExternalDevice for a chip (SBC or EEPROM variant) on chip select cs."""
+    mode = chip.get("mode", 0)   # the LEE25 accepts modes 0 and 3: the reference uses mode 0
+    return {
+        "SpiBaudrate": chip["sclkMaxHz"],
+        "SpiCsIdentifier": "CS%d" % cs,
+        "SpiCsPolarity": "LOW",
+        "SpiDataShiftEdge": "LEADING" if mode & 1 else "TRAILING",
+        "SpiShiftClockIdleLevel": "HIGH" if mode >> 1 else "LOW",
+        "SpiEnableCs": "true",
+        "SpiTimeClk2Cs": "%dE-9" % chip["csTrailMinNs"],
+        "SpiLabTimeCs2ClkNs": chip["csLeadMinNs"],
+        "SpiLabTimeCsIdleNs": chip["csIdleMinNs"],
+    }
+
+
+def reference_arxml(vs):
+    """ARXML text of the reference configuration of variant set vs (from variants.load_set)."""
+    ET.register_namespace("", NS)
+    tree = ET.parse(os.path.join(fixture_dir(vs["flavor"]), "Mcal.arxml"))
+    root = tree.getroot()
+    mcu, fl = vs["mcu"], vs["flavor"]
+    port = _module(root, "Port")
+    # the fixture's Dio test bus is not part of an application configuration: its pins are free for SPI
+    _remove(port, "PortContainer_Bus")
+    _remove(_module(root, "Dio"), "BusPort")
+    for sig, cname in PIN_CONTAINERS.items():
+        c = _container(port, cname)
+        _set(c, "PortPinId", pin_by_name(fl, mcu["pins"][sig]["pin"]))
+        if sig != "miso":
+            for param in ("PortPinMode", "PortPinInitialMode"):
+                _set(c, param, "PORT_PIN_MODE_ALT%d" % mcu["pins"][sig]["alt"])
+    spi = _module(root, "Spi")
+    drv = _container(spi, "SpiDriver")
+    _set(drv, "SpiLabMisoSelect", mcu["pins"]["miso"]["select"])
+    _set(drv, "SpiLabModuleClockHz", mcu["spiClockHz"])
+    for cname, chip, cs in (("Sbc", vs["sbc"], mcu["board"]["sbcCs"]), ("Eeprom", vs["eeprom"], mcu["board"]["eepromCs"])):
+        c = _container(spi, cname)
+        for param, value in device_values(chip, cs).items():
+            _set(c, param, value)
+    _set(_container(spi, "SbcFrame"), "SpiDataWidth", vs["sbc"]["frameBits"])
+    return '<?xml version="1.0" encoding="UTF-8"?>\n' + ET.tostring(root, encoding="unicode") + "\n"
+
+
+def solve(vs):
+    """Problems of the reference configuration of vs: generator errors and step 8 wiring problems.
+    An empty list means the set is solvable."""
+    with tempfile.TemporaryDirectory() as tmp:
+        path = os.path.join(tmp, "Mcal.arxml")
+        with open(path, "w", encoding="utf-8", newline="\n") as f:
+            f.write(reference_arxml(vs))
+        g = Gen(vs["flavor"], path, os.path.join(fixture_dir(vs["flavor"]), "board.json"), None)
+        g.run()
+        if g.errors:
+            return list(g.errors)
+        return spi_wiring_problems(read_arxml(path), vs)
+
+
+def main(argv):
+    if not argv or argv[0].startswith("-"):
+        print(__doc__.strip())
+        return 2
+    try:
+        vs = load_set(argv[0])
+    except VariantError as e:
+        print("ERROR " + str(e).replace("\n", "\nERROR "))
+        return 1
+    if "--out" in argv[1:]:
+        out = argv[argv.index("--out") + 1]
+        with open(out, "w", encoding="utf-8", newline="\n") as f:
+            f.write(reference_arxml(vs))
+        print("wrote %s" % out)
+    problems = solve(vs)
+    for p in problems:
+        print("PROBLEM " + p)
+    print("%s: %s" % (vs["name"], "not solvable" if problems else "solvable"))
+    return 1 if problems else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
