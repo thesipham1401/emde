@@ -239,7 +239,7 @@ static void sbc_crc_frame_as_three_8_bit_cont_frames(void)
         EXPECT_EQ(rxctr(), 3u);
         for (k = 0u; k < 3u; k++) r[k] = pop();
     }
-    EXPECT_EQ(r[0], 0x00u);                      /* the reply to the first frame: status 0, data 0xA1, CRC over both */
+    EXPECT_EQ(r[0], 0x00u);                      /* the second frame's reply, one frame late: status 0, data 0xA1 (from the DEV_ID read), CRC over both */
     EXPECT_EQ(r[1], 0xA1u);
     EXPECT_EQ(r[2], DevSbc_Crc8(0x00u, 0xA1u));
     EXPECT_EQ(DevSbc_Reg(SBC_REG_MODE), SBC_MODE_NORMAL);

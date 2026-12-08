@@ -194,7 +194,22 @@ static void wrong_cmcon_warns(void)
     EXPECT_TRUE(Vmcu_WarnCount() > 0u);
 }
 
+/* the runner clears the SPI bench before every case: these two cases run back to back */
+static void a_case_may_register_a_spi_bench(void)
+{
+    static Vmcu_SpiBench bench;
+    Vmcu_SetSpiBench(&bench);
+    EXPECT_TRUE(Vmcu_GetSpiBench() == &bench);
+}
+
+static void the_next_case_does_not_inherit_the_bench(void)
+{
+    EXPECT_TRUE(Vmcu_GetSpiBench() == NULL);
+}
+
 static const Tlib_Case s_cases[] = {
+    TLIB_CASE(0, a_case_may_register_a_spi_bench),
+    TLIB_CASE(0, the_next_case_does_not_inherit_the_bench),
     TLIB_CASE(0, omr_sets_clears_and_toggles),
     TLIB_CASE(0, output_drives_pad_and_led),
     TLIB_CASE(0, input_reads_pull_and_switch),

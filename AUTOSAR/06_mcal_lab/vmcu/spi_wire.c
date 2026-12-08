@@ -141,7 +141,7 @@ uint32_t SpiWire_Transfer(const SpiWire_Frame *f)
 
     if (b == NULL) return 0u;
     for (e = 0u; e < VMCU_SPI_CS_LINES; e++) {         /* one unit drives every CS line: a new line releases the old one */
-        if (e == cs || !s_unitOpen[e]) continue;
+        if (e == cs || !s_unitOpen[e] || !pin_in_function(b->mcu.cs[e], b->mcu.csAlt[e])) continue;   /* only a line the unit drives */
         if (s_slave[e] != NULL && s_inWindow[e]) {
             s_slave[e]->select(s_slave[e]->ctx, 0, s_viol[e]);
             s_inWindow[e] = 0u;

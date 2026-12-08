@@ -45,6 +45,7 @@ int main(int argc, char **argv)
                 const Tlib_Case *tc = &su->cases[c];
                 if (tc->step != step) continue;
                 fprintf(stderr, "RUN [%d] %s %s\n", step, su->name, tc->name);   /* names the test if it hangs or crashes */
+                Vmcu_SetSpiBench(NULL);   /* a bench from the previous case must not leak; SPI suites set theirs in setup */
                 Vmcu_Reset();
                 DetSpy_Reset();
                 if (su->setup != NULL) su->setup();

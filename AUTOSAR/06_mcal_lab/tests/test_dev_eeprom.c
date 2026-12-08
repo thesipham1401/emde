@@ -202,6 +202,33 @@ static void switching_chip_select_closes_the_open_window(void)
     EXPECT_EQ(DevEeprom_Peek(0x0020u), 0x66u);   /* the write committed when CS1 rose */
 }
 
+static void switching_chip_select_leaves_a_gpio_held_line_alone(void)
+{
+    uint8_t tx[4] = { EE_CMD_WRITE, 0x00u, 0x20u, 0x66u };
+    SpiWire_Frame f;
+    cmd(EE_CMD_WREN);
+    SpiTest_PinGpioOut(T_CS1, 0);                /* CS1 is held low by the pad, not driven by the unit */
+    s_holdCs = 1u;
+    xfer(tx, NULL, 4u);                      /* CONT on the last frame: CS1 stays low (pad) */
+    s_holdCs = 0u;
+    EXPECT_EQ(SpiWire_Selected(1u), 1);
+    memset(&f, 0, sizeof f);                 /* the unit now talks to CS0: it must not touch the pad-held CS1 */
+    f.cs = 0u;
+    f.bits = 8u;
+    f.csDriven = 1u;
+    f.csIdleHigh = 1u;
+    f.misoRouted = 1u;
+    f.halfPeriodNs = 500u;
+    f.leadNs = 200u;
+    f.trailNs = 200u;
+    f.startNs = Vmcu_Now();
+    Vmcu_RunFor(SpiWire_Duration(&f));
+    (void)SpiWire_Transfer(&f);
+    EXPECT_EQ(SpiWire_Selected(1u), 1);          /* the unit does not drive CS1: it stays selected */
+    EXPECT_EQ(SpiWire_Selected(0u), 0);
+    EXPECT_EQ(DevEeprom_Peek(0x0020u), 0xFFu);   /* CS1 never rose: nothing programmed */
+}
+
 static void zero_chip_parameters_are_clamped_with_warnings(void)
 {
     static Vmcu_SpiBench bad;
@@ -243,6 +270,7 @@ static const Tlib_Case s_cases[] = {
     TLIB_CASE(0, write_ending_off_a_byte_boundary_is_aborted),
     TLIB_CASE(0, block_protect_all_blocks_every_write),
     TLIB_CASE(0, switching_chip_select_closes_the_open_window),
+    TLIB_CASE(0, switching_chip_select_leaves_a_gpio_held_line_alone),
     TLIB_CASE(0, zero_chip_parameters_are_clamped_with_warnings),
     TLIB_CASE(0, mode3_works_too),
 };
