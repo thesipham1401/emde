@@ -39,7 +39,7 @@ check('serves the datasheet index of the variant set', sheetIndex.status === 200
       (await sheetIndex.text()).includes(`SBC-A,EE-A,${flavor}-1`));
 const sheet = await fetch(url + 'datasheet/lsbc.html');
 check('serves a datasheet page', sheet.status === 200 && (await sheet.text()).includes('LSBC system basis chip'));
-const outside = await Promise.all(['datasheet/..%2Fapp.exe', 'datasheet/../../tools/build.py', 'datasheet/nope.html']
+const outside = await Promise.all(['datasheet/..%2Fapp.exe', 'datasheet/%2e%2e/app.exe', 'datasheet/nope.html']
   .map((p) => fetch(url + p).then((r) => r.status)));
 check('refuses paths outside the datasheet pages', outside.every((s) => s === 404), outside.join(','));
 

@@ -5,7 +5,7 @@
     python tools/build.py run  --flavor aurix [--ref] [--ms N]     build and run the door-lock app (no pacing)
     python tools/build.py gen  --flavor aurix                      run the configuration generator only
     python tools/build.py app  --flavor aurix [--ref]              build build/<flavor>/app.exe only
-    python tools/build.py sheets --flavor aurix [--seed N]         write the datasheets of the variant set
+    python tools/build.py sheets --flavor aurix [--seed N] [--out DIR]   write the datasheets of the variant set
 
 --ref links mcal/reference instead of your drivers in mcal/src.
 --step N runs only the tests of exercise steps 0..N.
@@ -13,7 +13,7 @@
 fixes the flavour, so --flavor may be left out. Default: SBC-A,EE-A,<flavor>-1. --seed N picks the random
 set seed:N:<flavor> instead. The tests always use the default set of their flavour; the step 8 check holds
 config/<flavor>/Mcal.arxml against --variant or --seed (with --ref: the fixture configuration against the
-default set). 'app' and 'sheets' write the set's datasheets to build/<flavor>/datasheet/ (open index.html).
+default set). 'app' and 'sheets' write the set's datasheets to build/<flavor>/datasheet/ (open index.html); 'sheets --out DIR' writes them to DIR instead.
 Needs clang and Python 3 (standard library only).
 """
 import argparse
@@ -43,7 +43,10 @@ FLAVOR_SYMBOLS = (r"\b(P\d\d|STM[01]|SRC|SCU|SIUL2|PIT|INTC|PLLDIG|MC_ME|MC_CGM|
 
 
 def rel(p):
-    return os.path.relpath(p, ROOT)
+    try:
+        return os.path.relpath(p, ROOT)
+    except ValueError:   # another drive
+        return p
 
 
 def gen(flavor, kind, variant):
@@ -82,19 +85,19 @@ def common(flavor, ref, gendir):
 
 
 def build_app(flavor, ref, variant):
+    write_sheets(flavor, variant)   # first: a learner whose drivers do not compile still gets the datasheets
     gendir = gen(flavor, "app", variant)
     sources, includes = common(flavor, ref, gendir)
     sources += sorted(glob.glob(os.path.join(ROOT, "app", "*.c")))
     out = os.path.join(ROOT, "build", flavor, "app" + EXE)
     compile_exe(flavor, ref, sources, includes, out)
     print("built %s (variant set %s)" % (rel(out), variant))
-    write_sheets(flavor, variant)
     return out
 
 
-def write_sheets(flavor, variant):
-    """The datasheets of the variant set in build/<flavor>/datasheet/; returns the path of index.html."""
-    out = os.path.join(ROOT, "build", flavor, "datasheet")
+def write_sheets(flavor, variant, out=None):
+    """The datasheets of the variant set in out (default build/<flavor>/datasheet/); returns the path of index.html."""
+    out = out or os.path.join(ROOT, "build", flavor, "datasheet")
     datasheet.write_pages(load_set(variant), out)
     index = os.path.join(out, "index.html")
     print("datasheets of %s: %s" % (variant, rel(index)))
@@ -318,6 +321,7 @@ def main():
     ap.add_argument("--flavor", choices=["aurix", "spc58"])
     ap.add_argument("--variant", help="variant set SBC,EEPROM,MCU for the app build, e.g. SBC-B,EE-A,spc58-2")
     ap.add_argument("--seed", type=int, help="random variant set seed:N:<flavor> instead of --variant")
+    ap.add_argument("--out", help="folder for the datasheets of the 'sheets' command (default build/<flavor>/datasheet)")
     ap.add_argument("--ref", action="store_true", help="link mcal/reference instead of mcal/src")
     ap.add_argument("--step", type=int, default=99, help="run tests of exercise steps 0..N only")
     ap.add_argument("--ms", type=int, default=2000, help="virtual milliseconds for 'run'")
@@ -348,7 +352,7 @@ def main():
         build_app(args.flavor, args.ref, args.variant)
         return 0
     if args.command == "sheets":
-        write_sheets(args.flavor, args.variant)
+        write_sheets(args.flavor, args.variant, args.out)
         return 0
     if args.command == "run":
         return cmd_run(args)

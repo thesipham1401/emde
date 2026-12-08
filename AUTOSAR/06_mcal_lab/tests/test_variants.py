@@ -247,7 +247,7 @@ class ReferenceConfiguration(unittest.TestCase):
                          ("35", "PORT_PIN_MODE_ALT2", "PORT_PIN_MODE_ALT2"))
         self.assertEqual([c for c in gen_config.walk(m["Dio"], "DioPort") if c.name == "BusPort"], [])
 
-    def test_mode_3_sets_the_trailing_edge_and_a_high_idle_clock(self):
+    def test_mode_3_shifts_data_on_the_leading_edge_with_a_high_idle_clock(self):
         sbc = spi_container(reference("SBC-C,EE-A,aurix-1"), "Sbc")
         self.assertEqual((sbc.value("SpiDataShiftEdge"), sbc.value("SpiShiftClockIdleLevel")), ("LEADING", "HIGH"))
 
@@ -262,6 +262,16 @@ class ReferenceConfiguration(unittest.TestCase):
 class RandomSets(unittest.TestCase):
     def test_same_seed_same_set(self):
         self.assertEqual(variants.load_set("seed:7:aurix"), variants.load_set("seed:7:aurix"))
+
+    def test_seed_7_aurix_is_pinned(self):
+        """fixed values: the same N gives the same set in every process and on every machine"""
+        vs = variants.load_set("seed:7:aurix")
+        m = vs["mcu"]
+        self.assertEqual((vs["name"], vs["draw"], vs["sbc"]["mode"], m["spiClockHz"]), ("seed:7:aurix", 0, 2, 100000000))
+        self.assertEqual({k: (p["pin"], p.get("alt", p.get("select"))) for k, p in m["pins"].items()},
+                         {"sclk": ("P14.8", 7), "mosi": ("P14.5", 7), "miso": ("P14.7", 6),
+                          "cs0": ("P14.4", 4), "cs1": ("P14.10", 6)})
+        self.assertEqual(m["board"], {"sbcCs": 0, "eepromCs": 1, "misoPull": "DOWN"})
 
     def test_seeds_and_flavors_give_different_sets(self):
         a, b, c = (variants.load_set(s) for s in ("seed:7:aurix", "seed:8:aurix", "seed:7:spc58"))

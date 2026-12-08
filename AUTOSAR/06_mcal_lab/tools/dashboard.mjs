@@ -21,7 +21,15 @@ const opt = (name, dflt) => { const i = args.indexOf(name); return i >= 0 && i +
 const variant = opt('--variant', null);
 const seed = opt('--seed', null);
 // a variant set names its MCU variant (aurix-1, spc58-2, ...), and that fixes the flavour
-const flavor = opt('--flavor', variant ? (variant.split(',')[2] || '').trim().split('-')[0] : 'aurix');
+// the MCU variant is the third name of a comma list, or the last field of seed:N:<flavour>
+const variantFlavor = !variant ? null
+  : variant.startsWith('seed:') ? (variant.split(':')[2] || '').trim() : (variant.split(',')[2] || '').trim().split('-')[0];
+if (variant && seed !== null) { console.error('give --variant or --seed, not both'); process.exit(2); }
+const flavorArg = opt('--flavor', null);
+if (variantFlavor && flavorArg && flavorArg !== variantFlavor) {
+  console.error(`--flavor ${flavorArg} disagrees with the flavour of --variant (${variantFlavor}): leave --flavor out`); process.exit(2);
+}
+const flavor = flavorArg || variantFlavor || 'aurix';
 const port = Number(opt('--port', '8090'));
 const ref = args.includes('--ref');
 const exe = join(ROOT, 'build', flavor, process.platform === 'win32' ? 'app.exe' : 'app');

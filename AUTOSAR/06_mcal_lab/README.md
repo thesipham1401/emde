@@ -195,7 +195,7 @@ For Spi the generator turns `SpiBaudrate` and the CS times into the unit's presc
 |---|---|
 | `python tools/build.py test --flavor F [--ref] [--step N] [--variant S \| --seed N]` | generate the fixture config, build and run the C tests, the source checks, `tests/test_variants.py`, `tests/test_datasheet.py`, (step 7) `tests/test_gen.py` and (step 8) the SPI wiring check of `config/F` against the variant set |
 | `python tools/build.py app --variant SBC-B,EE-B,aurix-2` | build the app for another SPI variant set (the MCU variant picks the flavour); `--seed N --flavor F` for a random set |
-| `python tools/build.py sheets --flavor F [--variant S \| --seed N]` | write the datasheets of the set to `build/F/datasheet/` |
+| `python tools/build.py sheets --flavor F [--variant S \| --seed N] [--out DIR]` | write the datasheets of the set to `build/F/datasheet/` (or to `--out DIR`) |
 | `python tools/refcfg.py S [--out FILE]` | prove a set solvable; `--out` writes its reference ARXML (the answer: only for checking) |
 | `python tools/build.py run --flavor F [--ref] [--ms N]` | build the app and run N virtual ms (default 2000) without pacing; prints a summary |
 | `python tools/build.py app --flavor F [--ref]` | build `build/F/app.exe` only |

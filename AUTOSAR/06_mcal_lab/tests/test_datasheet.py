@@ -121,7 +121,8 @@ class Lee25(unittest.TestCase):
         self.assertIn("A WRITE ended on a byte boundary programs the data bytes received so far (within the page)", t)
         self.assertIn("must therefore stay low across the whole command", t)
         self.assertNotIn("aborted before its last data byte writes nothing", t)
-        for want in ("set WEL when CS rises on a byte boundary", "clear WEL when CS rises on a byte boundary",
+        for want in ("set WEL when CS rises after exactly this one byte (8 bits)", "clear WEL when CS rises after exactly this one byte (8 bits)",
+                     "cleared by WRDI, by a WRSR, and by a WRITE that ends on a byte boundary after at least one data byte (even when the bytes fall in a protected area)", "leave WEL clear and the WRITE does nothing",
                      "when CS rises after exactly one status byte; needs WEL",
                      "write within one page when CS rises on a byte boundary"):
             self.assertIn(want, t)
@@ -142,8 +143,8 @@ class Mcu(unittest.TestCase):
 
     def test_aurix_status_and_frame_length_follow_the_model(self):
         t = text(datasheet.mcu(variants.load_set("SBC-A,EE-A,aurix-1")))
-        self.assertIn("PT1F (end of a LAST frame)", t)
-        self.assertIn("DL + 1 bytes when BACON.BYTE = 1", t)
+        self.assertIn("PT1F (11, end of a LAST frame)", t)
+        self.assertIn("DL + 1 bytes (1..4 bytes: the total is limited to 32 bits) when BACON.BYTE = 1", t)
         self.assertNotIn("PT1F (frame finished)", t)
 
     def test_spc58(self):
@@ -227,19 +228,42 @@ def build(*args):
     return r.returncode, r.stdout + r.stderr
 
 
+class ModelWording(unittest.TestCase):
+    """sentences that must agree with the C models (final review)"""
+    def test_watchdog_missed_window_wording(self):
+        t = text(datasheet.lsbc(variants.load_set("SBC-A,EE-A,aurix-1")))
+        self.assertIn("after a missed window the next trigger is accepted at any time, provided it comes within", t)
+        self.assertNotIn("starts the next one where it closed", t)
+        self.assertIn("First 4 bits of the frame shown.", t)
+
+    def test_aurix_mcu_wording(self):
+        t = text(datasheet.mcu(variants.load_set("SBC-A,EE-A,aurix-1")))
+        self.assertIn("a long CS time needs a larger unit", t)
+        self.assertNotIn("force a smaller Q", t)
+        self.assertIn("DL + 1 bytes (1..4 bytes: the total is limited to 32 bits)", t)
+        self.assertIn("TXF (9), RXF (10), PT1F (11", t)
+
+    def test_floating_miso_needs_the_pin_pull_off(self):
+        vs = variants.load_set("SBC-A,EE-A,aurix-1")
+        vs["mcu"]["board"]["misoPull"] = "NONE"
+        self.assertIn("unless the MISO pin's own pull is on, the MCU reads noise", text(datasheet.board(vs)))
+
+
 class BuildCommand(unittest.TestCase):
     def test_sheets_of_a_seed_set(self):
-        code, out = build("sheets", "--flavor", "spc58", "--seed", "7")
-        self.assertEqual(code, 0, out)
-        self.assertIn("datasheets of seed:7:spc58: build", out)
-        with open(os.path.join(ROOT, "build", "spc58", "datasheet", "mcu.html"), encoding="utf-8") as f:
-            self.assertIn("seed:7:spc58", f.read())
+        with tempfile.TemporaryDirectory() as d:
+            code, out = build("sheets", "--flavor", "spc58", "--seed", "7", "--out", d)
+            self.assertEqual(code, 0, out)
+            self.assertIn("datasheets of seed:7:spc58: ", out)
+            with open(os.path.join(d, "mcu.html"), encoding="utf-8") as f:
+                self.assertIn("seed:7:spc58", f.read())
 
     def test_sheets_of_a_shipped_set_without_flavor(self):
-        code, out = build("sheets", "--variant", "SBC-C,EE-B,aurix-2")
-        self.assertEqual(code, 0, out)
-        with open(os.path.join(ROOT, "build", "aurix", "datasheet", "lsbc.html"), encoding="utf-8") as f:
-            self.assertIn("Variant <b>SBC-C</b>", f.read())
+        with tempfile.TemporaryDirectory() as d:
+            code, out = build("sheets", "--variant", "SBC-C,EE-B,aurix-2", "--out", d)
+            self.assertEqual(code, 0, out)
+            with open(os.path.join(d, "lsbc.html"), encoding="utf-8") as f:
+                self.assertIn("Variant <b>SBC-C</b>", f.read())
 
     def test_seed_and_variant_together_are_refused(self):
         code, out = build("sheets", "--seed", "7", "--variant", "SBC-A,EE-A,aurix-1")

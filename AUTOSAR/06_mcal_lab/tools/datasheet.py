@@ -194,17 +194,18 @@ def lsbc(vs):
         ["0x05", "RST_CNT", "R", "number of watchdog resets since power-up"]])
     wd = ("<p>The watchdog starts when MODE goes from INIT to NORMAL with WD_CFG.EN = 1. Each write to WD_TRIG must come "
           "<b>between %s and %s</b> after the previous one (the first one after the switch to NORMAL). A trigger before the "
-          "window opens, or no trigger before it closes, counts as a fail and sets STATUS.WDFAIL; a missed window starts the "
-          "next one where it closed. After <b>%d</b> fail%s the SBC pulls RSTN low and resets the MCU. Fails add up over the "
+          "window opens, or no trigger before it closes, counts as a fail and sets STATUS.WDFAIL; after a missed "
+          "window the next trigger is accepted at any time, provided it comes within %s of the missed close, and it starts a fresh window. After <b>%d</b> fail%s the SBC pulls RSTN low and resets the MCU. Fails add up over the "
           "run: a good trigger does not clear the count, only the reset does. Writing STANDBY or SLEEP to MODE stops the "
           "watchdog, and a later return to NORMAL does not restart it; only a reset (which puts MODE back to INIT) arms it "
           "again.</p>\n") % (
-        ms(s["wdOpenUs"]), ms(s["wdCloseUs"]), s["wdFailLimit"], "" if s["wdFailLimit"] == 1 else "s")
+        ms(s["wdOpenUs"]), ms(s["wdCloseUs"]), ms(s["wdCloseUs"]), s["wdFailLimit"], "" if s["wdFailLimit"] == 1 else "s")
     return page(vs, "lsbc", "Lab datasheet · system basis chip", "LSBC system basis chip", s["name"], source_of(vs, "sbc"), [
         section(1, "Features", "<ul>%s</ul>\n" % "".join("<li>%s</li>" % f for f in feats)),
         section(2, "Pinout", pins),
         section(3, "Timing", sub("3.1", "SPI timing", timing) + sub("3.2", "Timing diagram",
-                timing_svg(mode >> 1, mode & 1, bits - 1, "tLEAD", "tTRAIL", "tIDLE"))),
+                timing_svg(mode >> 1, mode & 1, bits - 1, "tLEAD", "tTRAIL", "tIDLE") +
+                "<p>First 4 bits of the frame shown.</p>\n")),
         section(4, "SPI protocol and frame format", sub("4.1", "Frame format", frame) +
                 sub("4.2", "SPI mode", mode_text(mode, "SDI", "SDO")) +
                 sub("4.3", "Bit order", "<p>MSB first, in every frame and every field.</p>\n") +
@@ -245,13 +246,13 @@ def lee25(vs):
             "array.</p>\n") % (ab, d["pageSize"])
     status = table(["Bit", "Name", "Meaning"], [
         ["0", "WIP", "write in progress: 1 for t<sub>WC</sub> after a WRITE or WRSR; every command except RDSR is ignored meanwhile"],
-        ["1", "WEL", "write enable latch: set by WREN; cleared by WRDI and after every WRITE or WRSR"],
+        ["1", "WEL", "write enable latch: set by WREN; cleared by WRDI, by a WRSR, and by a WRITE that ends on a byte boundary after at least one data byte (even when the bytes fall in a protected area)"],
         ["3:2", "BP1:BP0", "block protection: 0 none, 1 the upper quarter, 2 the upper half, 3 all; writes into a protected "
          "area are ignored silently"],
         ["7:4", "—", "read as 0"]])
     cmds = table(["Opcode", "Name", "Then", "Description"], [
-        ["0x06", "WREN", "—", "set WEL when CS rises on a byte boundary"],
-        ["0x04", "WRDI", "—", "clear WEL when CS rises on a byte boundary"],
+        ["0x06", "WREN", "—", "set WEL when CS rises after exactly this one byte (8 bits); any other length does nothing, so WREN and WRITE in one CS-low period leave WEL clear and the WRITE does nothing"],
+        ["0x04", "WRDI", "—", "clear WEL when CS rises after exactly this one byte (8 bits)"],
         ["0x05", "RDSR", "status byte out", "read the status register (§5)"],
         ["0x01", "WRSR", "status byte in", "write BP1:BP0 when CS rises after exactly one status byte; needs WEL"],
         ["0x03", "READ", "%d address bytes, data out" % ab, "read from the address on; wraps to address 0 after the last byte"],
@@ -279,14 +280,14 @@ UNIT = {
                  ["RXEXIT", "the oldest received frame"],
                  ["SSOC", "AOL (bit cs): active level of SLSOcs, 0 = low; OEN (bit 16 + cs): the QSPI drives SLSOcs"],
                  ["PISEL", "MRIS (2:0): which pin is the MISO (MRST) input (§3.2)"],
-                 ["STATUS / FLAGSCLEAR", "TXF, RXF, PT1F (end of a LAST frame) flags and their clear register"]],
+                 ["STATUS / FLAGSCLEAR", "TXF (9), RXF (10), PT1F (11, end of a LAST frame), RX FIFO level (20:18), TX FIFO level (26:24); FLAGSCLEAR clears a flag by writing 1 at the same position"]],
         "baud": ("<p>f<sub>SCLK</sub> = f<sub>QSPI</sub> / ((TQ + 1) × (Q + 1) × (A + B + C + 1)), with TQ from GLOBALCON and "
                  "Q, A, B, C from the ECON of the channel. Q is 0..63; A, B and C are 0..3 each.</p>\n"),
         "delays": ("<p>The CS times count in units of (TQ + 1) × (Q + 1) module clocks: t<sub>LEAD</sub> = (LEAD + 1) units, "
                    "t<sub>TRAIL</sub> = (TRAIL + 1) units, t<sub>IDLE</sub> = (IDLE + 1) units, each field 0..7 in BACON. Because "
-                   "the unit is shared with the baud rate, a slow CS time can force a smaller Q.</p>\n"),
+                   "the unit is shared with the baud rate, a long CS time needs a larger unit: it can force a larger TQ or Q and, to keep f<sub>SCLK</sub>, a smaller A + B + C (or a slower SCLK).</p>\n"),
         "frame": ("<p>ECON.CPOL = 1: SCLK idles high. <b>ECON.CPH = 1 latches data on the leading edge, which is SPI CPHA 0</b>; "
-                  "CPH = 0 is CPHA 1. BACON.MSB = 1 sends MSB first. A frame is DL + 1 bits (2..32), or DL + 1 bytes when BACON.BYTE = 1.</p>\n"),
+                  "CPH = 0 is CPHA 1. BACON.MSB = 1 sends MSB first. A frame is DL + 1 bits (2..32), or DL + 1 bytes (1..4 bytes: the total is limited to 32 bits) when BACON.BYTE = 1.</p>\n"),
         "outputs": "Port IOCR: PCx = 0x10 + n selects the push-pull output function ALTn",
         "miso": "QSPI0 PISEL.MRIS (bits 2:0)",
     },
@@ -424,7 +425,7 @@ def board(vs):
             for net, key, pin, ends in board_nets(vs)]
     pull = {"UP": "SPI_MISO has a <b>10 kΩ pull-up</b> to VDD: it reads 1 while no chip drives it.",
             "DOWN": "SPI_MISO has a <b>10 kΩ pull-down</b> to GND: it reads 0 while no chip drives it.",
-            "NONE": "SPI_MISO has <b>no pull resistor</b>: it floats while no chip drives it, and the MCU reads noise."}[m["board"]["misoPull"]]
+            "NONE": "SPI_MISO has <b>no pull resistor</b>: it floats while no chip drives it, and, unless the MISO pin's own pull is on, the MCU reads noise."}[m["board"]["misoPull"]]
     cs = ("<p>The SBC is on <b>CS%d</b> and the EEPROM on <b>CS%d</b>. Both chip selects are active low and have no pull "
           "resistor: the MCU must drive them high while a chip is not selected.</p>\n") % (m["board"]["sbcCs"], m["board"]["eepromCs"])
     return page(vs, "board", "Lab board", "Board %s" % m["name"], m["name"], source_of(vs, "mcu"), [
