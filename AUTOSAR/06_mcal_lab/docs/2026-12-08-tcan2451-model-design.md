@@ -82,12 +82,12 @@ Mode register: §8.4 says the modes are selected in 8'h10[2:0], but §9.1.6 plac
 - Standby ↔ Normal through SBC_MODE_SEL.
 - Sleep through SBC_MODE_SEL: refused while INT_1 holds a wake flag (CANINT_1 or LWU) (§8.4.6 note). Entered: watchdog off; if VCC1_CFG = 10b, VCC1 turns off and the chip calls `Vmcu_PowerOff("TCAN2451", ...)`.
 - Restart: nRST low for 2 ms, then Standby. 2 ms is the typical tNRST_TOG and tRSTN_act with nRST_GFO_CNTL 29h[5] = 0 (§6.9); the model uses it for both entries and ignores 29h[5] and the VCC1 ramp time. Entered from a watchdog error past the limit, and from Sleep on a wake event.
-- RSRT_CNTR counts entries to Restart; past its limit it sets INT_3.RSRT_CNT (fail-safe is out of scope, so the chip goes on to Standby).
+- RSRT_CNTR counts entries to Restart; past its limit it sets INT_3.RSRT_CNT and the chip goes to Sleep (§8.4.4; fail-safe is out of scope).
 
 ### Watchdog (§8.3.13.8)
 
 - Types: window (default) and timeout; disabled with WD_CONFIG = 00b, and in Standby with WD_STBY_DIS = 1. Q&A is out of scope and behaves as disabled.
-- Period tWD = WD_TIMER × WD_PRE from Table 8-16 (ms). Window: closed for the first half of tWD, open for the second half; a trigger in the closed half is an error, no trigger by the end of tWD is an error. Timeout: no trigger within tWD is an error. The model uses nominal times (the ±10 %/±15 % oscillator tolerance is not simulated).
+- Period tWD = WD_TIMER × WD_PRE from Table 8-16 (ms), as printed (its WD_TIMER = 011b row and the 20240 ms entry look like misprints; reserved entries run as 256 ms). Window: closed for the first half of tWD, open for the second half; a trigger in the closed half is an error, no trigger by the end of tWD is an error. Timeout: no trigger within tWD is an error. The model uses nominal times (the ±10 %/±15 % oscillator tolerance is not simulated).
 - Initial long window: after Restart (and at power-up) the first trigger must come within WD_LW_SEL (150/300/600/1000 ms, default 600 ms); then the configured watchdog starts.
 - In Standby the type is timeout unless WD_STBY_TYPE = 1.
 - Each error sets INT_1.WD and increments WD_ERR_CNT; each good trigger decrements it (not below 0). When WD_ERR_CNT exceeds WD_ERR_CNT_SET the chip enters Restart, calls `Vmcu_ExternalReset("TCAN2451", ...)` and clears the counter.
@@ -106,10 +106,10 @@ Mode register: §8.4 says the modes are selected in 8'h10[2:0], but §9.1.6 plac
 
 - New: `vmcu/dev_tcan2451.c` and `vmcu/dev_tcan2451.h`.
   - `const SpiWire_Slave *DevTcan_Init(void)`: a `SpiWire_Slave` with select/rx/tx/nextEvent/processEvent. The chip keeps its slave struct in static storage and updates `cpol`, `cpha` and `sclkMaxHz` when SPI_CONFIG changes; the wire reads them at the start of each CS window.
-  - Test access: `DevTcan_Reg(addr)`, `DevTcan_Mode()`, `DevTcan_Vcc1On()`, `DevTcan_Nint()`, `DevTcan_Crc8(poly, a, b)`, `DevTcan_InjectWake(source)`.
+  - Test access: `DevTcan_Reg(addr)`, `DevTcan_Mode()`, `DevTcan_Vcc1On()`, `DevTcan_Nint()`, `DevTcan_Crc8(poly, data, n)`, `DevTcan_InjectWake(source)`.
 - `vmcu.h`/`vmcu.c`: `void Vmcu_PowerOff(const char *source, const char *text)` — logs, emits `{"type":"power","state":"off",...}`, ends the app run like `Vmcu_ExternalReset`, but is not counted as a reset.
 - `tools/build.py`: registers the new suite like `test_dev_sbc.c`, in both flavours.
-- `README.md`: the deviations list gets the model's assumptions (timing violation = SPIERR, nominal watchdog times, Q&A as disabled, Restart without fail-safe) and the mode-register inconsistency.
+- `README.md`: the deviations list gets the model's assumptions (timing violation = SPIERR, nominal watchdog times, Q&A as disabled, Restart without fail-safe and restart-counter overflow to Sleep, Table 8-16 as printed) and the mode-register inconsistency.
 - Unchanged: the LSBC and LEE25 models, the bench (`Vmcu_SetSpiBench`), the variant files, steps 8–12, the generator, datasheet pages, dashboard.
 
 ## Tests

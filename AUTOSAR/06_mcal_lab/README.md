@@ -216,6 +216,8 @@ The program itself, `build/F/app.exe`, takes `--events` (JSON event stream on st
 - Register addresses are not real.
 - The floating-input warning is given only for pins wired to a board switch: reading a port register samples all 16 pins, and unused pins float on real chips too.
 - SPI: one unit (QSPI0 or DSPI_0), master only, two CS lines, no DMA and no interrupts yet (milestone 3). The SPI module clock is a fixed frequency per MCU variant instead of coming from the clock tree. QSPI has no long-frame (`BACON.BYTE`) mode and `GLOBALCON.TQ` stays 0; DSPI has no EOQ queues and no continuous SCK.
+- TCAN2451-Q1 model (`vmcu/dev_tcan2451.c`, real-board track R1, tested by `tests/test_dev_tcan2451.c`; not on the lab board until R3): a driver-focused subset of TI SLLSFO8C. Where the datasheet is silent or the model is simpler: a frame that breaks a timing limit (SCLK, tnCSS, tnCSH, tnCSD) is ignored and sets INT_3.SPIERR; watchdog times are nominal (no oscillator tolerance); the Q&A watchdog (WD_CONFIG = 11b) behaves as disabled; a write other than FFh to WD_INPUT_TRIG (15h) is ignored; every Restart holds nRST low for 2 ms (typical tNRST_TOG); there is no fail-safe mode, so a restart count past RSRT_CNTR_SEL sets INT_3.RSRT_CNT and the chip goes to Sleep. The watchdog periods follow Table 8-16 as printed, including its uneven WD_TIMER = 011b row (256/384/512/768 ms) and 20240 ms at WD_TIMER = 110b, WD_PRE = 01b; reserved entries run as 256 ms. SBC_CONFIG reads back the current mode in SBC_MODE_SEL.
+- TCAN2451 datasheet inconsistency: §8.4 says the modes are selected in 8'h10[2:0], but §9.1.6 places SBC_MODE_SEL in SBC_CONFIG (0Ch) bits [3:2], and 10h is CAN_CNTRL_1. The model follows the register table.
 
 ### Differences from the design document
 
