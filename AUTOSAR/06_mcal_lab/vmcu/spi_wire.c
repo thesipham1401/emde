@@ -80,6 +80,7 @@ void SpiBench_Reset(void)
     const Vmcu_SpiBench *b = Vmcu_GetSpiBench();
     SpiWire_Reset();
     if (b == NULL) return;
+    SpiWire_Attach(b->eepromCs, DevEeprom_Init(&b->eeprom));
 }
 
 uint64_t SpiWire_Duration(const SpiWire_Frame *f)
