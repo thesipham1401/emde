@@ -34,6 +34,14 @@ int VmcuF_Describe(const volatile void *addr, char *periph, char *name)
         sprintf(name, "STM%uSR%u", (unsigned)(r / 2u), (unsigned)(r % 2u));
         return 1;
     }
+    b = (const volatile uint8_t *)&Vmcu_AurixQspi0;
+    if (a >= b && a < b + sizeof Vmcu_AurixQspi0 && ((size_t)(a - b) % 4u) == 0u) {
+        static const char *const regs[] = { "GLOBALCON", "ECON0", "ECON1", "ECON2", "ECON3", "ECON4", "ECON5", "ECON6", "ECON7",
+                                            "STATUS", "SSOC", "PISEL", "FLAGSCLEAR", "BACONENTRY", "DATAENTRY", "RXEXIT" };
+        strcpy(periph, "QSPI0");
+        strcpy(name, regs[(size_t)(a - b) / 4u]);
+        return 1;
+    }
     b = (const volatile uint8_t *)&Vmcu_AurixScu;
     if (a >= b && a < b + sizeof Vmcu_AurixScu && ((size_t)(a - b) % 4u) == 0u) {
         strcpy(periph, "SCU");
@@ -115,6 +123,20 @@ void VmcuF_EmitMeta(void)
     reg("SYSPLLCON1", SCU->SYSPLLCON1, "[\"K2DIV\",0,3]");
     reg("SYSPLLSTAT", SCU->SYSPLLSTAT, "[\"PLOCK\",2,1]");
     reg("CCUCON0", SCU->CCUCON0, "[\"STMDIV\",0,4],[\"CLKSEL\",28,2]");
+    end_list();
+    put("]},{\"name\":\"QSPI0\",\"regs\":[");
+    reg("GLOBALCON", QSPI0->GLOBALCON, "[\"TQ\",0,8],[\"EN\",24,1],[\"MS\",25,2]");
+    for (i = 0u; i < 2u; i++) {
+        char nm[16];
+        sprintf(nm, "ECON%u", i);
+        reg(nm, QSPI0->ECON[i], "[\"Q\",0,6],[\"A\",6,2],[\"B\",8,2],[\"C\",10,2],[\"CPH\",12,1],[\"CPOL\",13,1],[\"BE\",15,2]");
+    }
+    reg("STATUS", QSPI0->STATUS, "[\"ERRORFLAGS\",0,9],[\"TXF\",9,1],[\"RXF\",10,1],[\"PT1F\",11,1],[\"RXFIFOLEVEL\",18,3],[\"TXFIFOLEVEL\",24,3]");
+    reg("SSOC", QSPI0->SSOC, "[\"AOL\",0,16],[\"OEN\",16,16]");
+    reg("PISEL", QSPI0->PISEL, "[\"MRIS\",0,3]");
+    reg("BACONENTRY", QSPI0->BACONENTRY, "[\"LAST\",0,1],[\"IDLE\",4,3],[\"LEAD\",10,3],[\"TRAIL\",16,3],[\"MSB\",21,1],[\"BYTE\",22,1],[\"DL\",23,5],[\"CS\",28,4]");
+    reg("DATAENTRY", QSPI0->DATAENTRY, "");
+    reg("RXEXIT", QSPI0->RXEXIT, "");
     end_list();
     put("]}],\"pins\":[");
     for (pin = 0u; pin < 1024u; pin++) {

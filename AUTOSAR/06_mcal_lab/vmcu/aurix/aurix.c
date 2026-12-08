@@ -1,5 +1,6 @@
 /* aurix/aurix.c - behaviour of the AURIX TC3xx-style peripherals */
 #include "../vmcu.h"
+#include "qspi.h"
 #include <string.h>
 #include <stdio.h>
 #include <stddef.h>
@@ -132,6 +133,7 @@ void VmcuF_Reset(void)
     s_sysHz = VMCU_BACKUP_HZ;
     s_stm[0].match[0] = s_stm[0].match[1] = s_stm[1].match[0] = s_stm[1].match[1] = UINT64_MAX;
     update_clocks();
+    Qspi_Reset();
 }
 
 /* ---------------------------------------------------------------- pins */
@@ -192,7 +194,9 @@ uint32_t VmcuF_OnRead(const volatile void *addr, unsigned size)
 {
     int pi, x;
     size_t off;
+    uint32_t v;
     (void)size;
+    if (Qspi_OnRead(addr, &v)) return v;
     if (port_of(addr, &pi, &off)) {
         Vmcu_PortRegs *p = &Vmcu_AurixPorts[pi];
         if (off == offsetof(Vmcu_PortRegs, IN)) {
@@ -242,6 +246,7 @@ void VmcuF_OnWrite(volatile void *addr, unsigned size, uint32_t v)
     int pi, x;
     size_t off;
     (void)size;
+    if (Qspi_OnWrite(addr, v)) return;
     if (port_of(addr, &pi, &off)) {
         Vmcu_PortRegs *p = &Vmcu_AurixPorts[pi];
         if (off == offsetof(Vmcu_PortRegs, OMR)) {
@@ -301,6 +306,7 @@ uint64_t VmcuF_NextEvent(void)
     for (x = 0; x < 2; x++)
         for (c = 0; c < 2; c++)
             if (s_stm[x].match[c] < e) e = s_stm[x].match[c];
+    if (Qspi_NextEvent() < e) e = Qspi_NextEvent();
     return e;
 }
 
@@ -312,6 +318,7 @@ void VmcuF_ProcessEvent(uint64_t t)
         SCU->SYSPLLSTAT |= SCU_SYSPLLSTAT_PLOCK;
         update_clocks();
     }
+    Qspi_ProcessEvent(t);
     for (x = 0; x < 2; x++) {
         for (c = 0; c < 2; c++) {
             if (s_stm[x].match[c] > t) continue;

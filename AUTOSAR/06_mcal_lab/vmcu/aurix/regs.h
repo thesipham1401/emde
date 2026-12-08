@@ -82,6 +82,68 @@ extern Vmcu_SrcRegs Vmcu_AurixSrc;
 #define SRC (&Vmcu_AurixSrc)
 #define SRC_SRE (1u << 10)            /* service request enable */
 
+/* ---------------- QSPI0: SPI unit, master mode only ----------------
+ * Positions follow the TC3xx manual except where marked lab layout. The lab drops the BACON
+ * prescalers (IPRE, LPRE, TPRE): one delay unit is (TQ + 1) x (Q + 1) module clocks. */
+typedef struct {
+    volatile uint32_t GLOBALCON;     /* TQ, EN, MS */
+    volatile uint32_t ECON[8];       /* per channel (= CS line): Q, A, B, C, CPH, CPOL, BE */
+    volatile uint32_t STATUS;        /* ERRORFLAGS, TXF, RXF, PT1F, FIFO levels; read-only */
+    volatile uint32_t SSOC;          /* AOL (active level) and OEN (output enable) per CS */
+    volatile uint32_t PISEL;         /* MRIS: MISO input select */
+    volatile uint32_t FLAGSCLEAR;    /* write 1 to clear the STATUS flag at the same position; reads 0 */
+    volatile uint32_t BACONENTRY;    /* the frame format for the next DATAENTRY writes */
+    volatile uint32_t DATAENTRY;     /* TX FIFO push, with the current BACON */
+    volatile uint32_t RXEXIT;        /* RX FIFO pop, read-only */
+} Vmcu_QspiRegs;
+extern Vmcu_QspiRegs Vmcu_AurixQspi0;
+#define QSPI0 (&Vmcu_AurixQspi0)
+
+#define QSPI_GLOBALCON_TQ_SHIFT   0u      /* time quantum: module clock / (TQ + 1) */
+#define QSPI_GLOBALCON_TQ_MASK    0xFFu
+#define QSPI_GLOBALCON_EN         (1u << 24)
+#define QSPI_GLOBALCON_MS_SHIFT   25u     /* 0 = master; slave modes are not modelled */
+#define QSPI_GLOBALCON_MS_MASK    0x3u
+
+#define QSPI_ECON_Q_SHIFT   0u            /* bit quantum: SCLK = fQSPI / ((TQ + 1)(Q + 1)(A + B + C + 1)) */
+#define QSPI_ECON_Q_MASK    0x3Fu
+#define QSPI_ECON_A_SHIFT   6u
+#define QSPI_ECON_B_SHIFT   8u
+#define QSPI_ECON_C_SHIFT   10u
+#define QSPI_ECON_ABC_MASK  0x3u
+#define QSPI_ECON_CPH       (1u << 12)    /* 1 = latch on the LEADING edge (SPI CPHA 0), 0 = latch on the trailing edge (CPHA 1) */
+#define QSPI_ECON_CPOL      (1u << 13)    /* 1 = SCLK idles high */
+#define QSPI_ECON_BE_SHIFT  15u
+
+#define QSPI_BACON_LAST         (1u << 0)     /* last frame of the transfer: CS rises after it */
+#define QSPI_BACON_IDLE_SHIFT   4u            /* CS high time after the frame = (IDLE + 1) units */
+#define QSPI_BACON_LEAD_SHIFT   10u           /* CS to first edge = (LEAD + 1) units */
+#define QSPI_BACON_TRAIL_SHIFT  16u           /* last edge to CS = (TRAIL + 1) units */
+#define QSPI_BACON_DELAY_MASK   0x7u
+#define QSPI_BACON_MSB          (1u << 21)    /* 1 = MSB first */
+#define QSPI_BACON_BYTE         (1u << 22)    /* 1 = DL counts bytes, 0 = bits */
+#define QSPI_BACON_DL_SHIFT     23u           /* data length - 1 */
+#define QSPI_BACON_DL_MASK      0x1Fu
+#define QSPI_BACON_CS_SHIFT     28u           /* channel = CS line */
+#define QSPI_BACON_CS_MASK      0xFu
+
+#define QSPI_STATUS_ERR_TXOVF   (1u << 3)     /* lab layout inside ERRORFLAGS: TX FIFO overflow */
+#define QSPI_STATUS_ERR_RXOVF   (1u << 5)     /* lab layout inside ERRORFLAGS: RX FIFO overflow */
+#define QSPI_STATUS_ERR_RXUDF   (1u << 6)     /* lab layout inside ERRORFLAGS: RX FIFO underflow */
+#define QSPI_STATUS_ERRORFLAGS  0x1FFu
+#define QSPI_STATUS_TXF         (1u << 9)     /* a frame left the TX FIFO */
+#define QSPI_STATUS_RXF         (1u << 10)    /* a frame entered the RX FIFO */
+#define QSPI_STATUS_PT1F        (1u << 11)    /* lab: phase transition 1 = end of a LAST frame */
+#define QSPI_STATUS_RXFIFOLEVEL_SHIFT 18u
+#define QSPI_STATUS_TXFIFOLEVEL_SHIFT 24u
+#define QSPI_STATUS_LEVEL_MASK  0x7u
+#define QSPI_STATUS_FLAGS       (QSPI_STATUS_ERRORFLAGS | QSPI_STATUS_TXF | QSPI_STATUS_RXF | QSPI_STATUS_PT1F)
+
+#define QSPI_SSOC_AOL(cs)       (1u << (cs))         /* active level: 0 = low */
+#define QSPI_SSOC_OEN(cs)       (1u << (16u + (cs))) /* the QSPI drives SLSOcs */
+#define QSPI_PISEL_MRIS_MASK    0x7u
+#define QSPI_FIFO_MAX           8u
+
 /* ---------------- SCU clock control (lab layout for bit positions) ---------------- */
 typedef struct {
     volatile uint32_t OSCCON;      /* fixed 20 MHz crystal, read-only in the lab */
