@@ -207,7 +207,7 @@ def run_checks(step, ref, flavor, variant):
 
 
 # Python test files: (exercise step, suite name, file)
-PY_TESTS = [(0, "Variants", "test_variants.py"), (7, "Gen", "test_gen.py")]
+PY_TESTS = [(0, "Variants", "test_variants.py"), (0, "Datasheet", "test_datasheet.py"), (7, "Gen", "test_gen.py")]
 
 
 def run_py_tests(step, name, script):
