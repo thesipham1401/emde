@@ -9,6 +9,7 @@
 #include "Dio.h"
 #include "Mcu.h"
 #include "Gpt.h"
+#include "Spi.h"
 
 /* ---- Port ---- */
 void Port_Hw_InitPin(const Port_PinConfigType *pin);   /* output level first, then InitReg */
@@ -33,5 +34,13 @@ void          Gpt_Hw_Stop(const Gpt_ChannelConfigType *ch);
 Gpt_ValueType Gpt_Hw_Elapsed(const Gpt_ChannelConfigType *ch);              /* ticks since the period started */
 void          Gpt_Hw_Expired(const Gpt_ChannelConfigType *ch, Gpt_ValueType value);   /* ISR: ack, re-arm or stop */
 void          Gpt_Lab_Isr(uint8 hwChannel);   /* generic part, called by the Hw part's ISRs */
+
+/* ---- Spi ---- */
+void    Spi_Hw_Init(const Spi_ConfigType *cfg);   /* unit on as master, MISO input select, CS outputs, per-device timing */
+void    Spi_Hw_DeInit(void);                      /* unit off, registers as after reset */
+/* puts one frame of channel ch on the unit for device dev; last = the last frame of the job (CS rises after it) */
+void    Spi_Hw_StartFrame(const Spi_ExternalDeviceConfigType *dev, const Spi_ChannelConfigType *ch,
+                          Spi_DataBufferType data, boolean last);
+boolean Spi_Hw_FrameDone(Spi_DataBufferType *rx);   /* TRUE once the frame's reply is in *rx; FALSE while it runs */
 
 #endif /* MCAL_HW_H */

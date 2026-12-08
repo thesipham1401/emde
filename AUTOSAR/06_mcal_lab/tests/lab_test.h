@@ -8,6 +8,7 @@
 #include "Dio.h"
 #include "Mcu.h"
 #include "Gpt.h"
+#include "Spi.h"
 
 /* fixture board wired, registers at reset, every driver uninitialised */
 static inline void Lab_Fresh(void)
@@ -18,6 +19,7 @@ static inline void Lab_Fresh(void)
     Port_Lab_Reset();
     Mcu_Lab_Reset();
     Gpt_Lab_Reset();
+    Spi_Lab_Reset();
 }
 
 /* runs virtual time up to an absolute time in milliseconds */
