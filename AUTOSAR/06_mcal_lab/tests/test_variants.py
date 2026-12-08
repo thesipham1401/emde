@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """test_variants.py - step 0: the shipped variant files are valid, broken ones are rejected, and a
-variant set turns into the Bench_Cfg.c the vmcu models use. Run:
+variant set turns into the Bench_Cfg.c the vmcu models use; the step 8 wiring check finds SPI pins,
+MISO select and module clock that do not fit the board. Run:
     python tests/test_variants.py
 """
 import contextlib
@@ -155,6 +156,40 @@ class BrokenVariants(unittest.TestCase):
 
     def test_name_must_match_the_file(self):
         self.expect("eeprom", "EE-B", lambda d: d.update(name="EE-X"), "name: must be 'EE-B' (the file name)")
+
+
+def fixture(flavor):
+    return gen_config.read_arxml(os.path.join(ROOT, "tests", "config", flavor, "Mcal.arxml"))
+
+
+def port_pin(modules, name):
+    return [c for c in gen_config.walk(modules["Port"], "PortPin") if c.name == name][0]
+
+
+class SpiWiring(unittest.TestCase):
+    def test_fixture_fits_the_default_set(self):
+        for fl in ("aurix", "spc58"):
+            self.assertEqual(gen_config.spi_wiring_problems(fixture(fl), variants.load_set(variants.default_set(fl))), [])
+
+    def test_other_board_needs_other_pins_select_and_clock(self):
+        p = gen_config.spi_wiring_problems(fixture("aurix"), variants.load_set("SBC-A,EE-A,aurix-2"))
+        self.assertIn("SCLK pin P22.3 (PortPinId 355): no PortPin configures it", p)
+        self.assertIn("/EcucConfig/Spi/SpiDriver/SpiLabMisoSelect: 1, aurix-2 needs 2", p)
+        self.assertIn("/EcucConfig/Spi/SpiDriver/SpiLabModuleClockHz: 100000000, aurix-2 needs 80000000", p)
+
+    def test_pin_in_the_wrong_alternate_function(self):
+        m = fixture("spc58")
+        port_pin(m, "SpiCs1").params["PortPinInitialMode"] = ["PORT_PIN_MODE_ALT1"]
+        p = gen_config.spi_wiring_problems(m, variants.load_set("SBC-A,EE-A,spc58-1"))
+        self.assertEqual(len(p), 1)
+        self.assertIn("SpiCs1: PortPinInitialMode is PORT_PIN_MODE_ALT1, CS1 pin PB6 (PortPinId 22) needs PORT_PIN_MODE_ALT2", p[0])
+
+    def test_miso_must_be_an_input(self):
+        m = fixture("aurix")
+        port_pin(m, "SpiMiso").params["PortPinDirection"] = ["PORT_PIN_OUT"]
+        p = gen_config.spi_wiring_problems(m, variants.load_set("SBC-A,EE-A,aurix-1"))
+        self.assertEqual(len(p), 1)
+        self.assertIn("SpiMiso: PortPinDirection is PORT_PIN_OUT, the board needs PORT_PIN_IN", p[0])
 
 
 if __name__ == "__main__":

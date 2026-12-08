@@ -10,7 +10,8 @@
 --step N runs only the tests of exercise steps 0..N.
 --variant SBC,EEPROM,MCU picks the SPI chips and board (devices/*.json) of the app build; the MCU variant
 fixes the flavour, so --flavor may be left out. Default: SBC-A,EE-A,<flavor>-1. The tests always use the
-default set of their flavour.
+default set of their flavour; the step 8 check holds config/<flavor>/Mcal.arxml against --variant
+(with --ref: the fixture configuration against the default set).
 Needs clang and Python 3 (standard library only).
 """
 import argparse
@@ -22,6 +23,7 @@ import subprocess
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from gen_config import read_arxml, spi_wiring_problems  # noqa: E402
 from variants import VariantError, default_set, load_set  # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -169,13 +171,24 @@ def check_app():
     return problems
 
 
-def run_checks(step, ref):
+def check_spi_wiring(flavor, variant, ref):
+    """Step 8: the configuration routes the SPI pins of the board and selects its MISO pin."""
+    if ref:
+        arxml, vs = os.path.join(ROOT, "tests", "config", flavor, "Mcal.arxml"), load_set(default_set(flavor))
+    else:
+        arxml, vs = os.path.join(ROOT, "config", flavor, "Mcal.arxml"), load_set(variant)
+    return ["%s (variant set %s): %s" % (rel(arxml), vs["name"], p) for p in spi_wiring_problems(read_arxml(arxml), vs)]
+
+
+def run_checks(step, ref, flavor, variant):
     """Prints PASS/FAIL lines in the test runner's format; returns (passed, total)."""
     checks = []
     if step >= 1:
         checks.append((1, "drivers_use_vmcu_macros_for_registers", check_drivers(ref)))
     if step >= 5:
         checks.append((5, "app_has_no_chip_specific_symbols", check_app()))
+    if step >= 8:
+        checks.append((8, "config_routes_the_spi_pins_of_the_variant", check_spi_wiring(flavor, variant, ref)))
     passed = 0
     for s, name, problems in checks:
         if problems:
@@ -237,7 +250,7 @@ def cmd_test(args):
         print("FAIL  incomplete: the test program stopped in %s - it %s; the tests after it did not run." % (stuck, why or "ended without a RESULT line"))
         print("RESULT (%s%s): incomplete, the test program stopped in %s" % (args.flavor, ", reference" if args.ref else "", stuck))
         return 1
-    p, t = run_checks(args.step, args.ref)
+    p, t = run_checks(args.step, args.ref, args.flavor, args.variant)
     passed, total = passed + p, total + t
     for step, name, script in PY_TESTS:
         if args.step >= step:

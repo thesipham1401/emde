@@ -171,6 +171,54 @@ def walk(c, definition):
     return found
 
 
+# ----------------------------------------------------------------------------- SPI wiring (exercise step 8)
+SPI_OUTPUTS = ("sclk", "mosi", "cs0", "cs1")
+
+
+def spi_wiring_problems(modules, vs):
+    """The configuration against the board of a variant set: every SPI output pin in its alternate
+    function, MISO an input, SpiLabMisoSelect and SpiLabModuleClockHz as the MCU variant needs.
+    Returns a list of problems (empty if the configuration fits)."""
+    mcu = vs["mcu"]
+    fl, pins = mcu["flavor"], mcu["pins"]
+    problems = []
+    port_pins = {}
+    if "Port" in modules:
+        for c in walk(modules["Port"], "PortPin"):
+            if c.has("PortPinId"):
+                port_pins[int(c.value("PortPinId"))] = c
+
+    def first(c, param):
+        return c.values(param)[0] if c.values(param) else "(not set)"
+
+    for sig in SPI_OUTPUTS + ("miso",):
+        name = pins[sig]["pin"]
+        pid = pin_by_name(fl, name)
+        what = "%s pin %s (PortPinId %d)" % (sig.upper(), name, pid)
+        c = port_pins.get(pid)
+        if c is None:
+            problems.append("%s: no PortPin configures it" % what)
+            continue
+        if sig == "miso":
+            want_dir, want_mode = "PORT_PIN_IN", "PORT_PIN_MODE_DIO"
+        else:
+            want_dir, want_mode = "PORT_PIN_OUT", "PORT_PIN_MODE_ALT%d" % pins[sig]["alt"]
+        if first(c, "PortPinDirection") != want_dir:
+            problems.append("%s: PortPinDirection is %s, the board needs %s" % (c.path, first(c, "PortPinDirection"), want_dir))
+        if first(c, "PortPinInitialMode") != want_mode:
+            problems.append("%s: PortPinInitialMode is %s, %s needs %s" % (c.path, first(c, "PortPinInitialMode"), what, want_mode))
+    drivers = walk(modules["Spi"], "SpiDriver") if "Spi" in modules else []
+    if not drivers:
+        problems.append("Spi/SpiDriver: missing")
+        return problems
+    drv = drivers[0]
+    for param, want in (("SpiLabMisoSelect", pins["miso"]["select"]), ("SpiLabModuleClockHz", mcu["spiClockHz"])):
+        got = first(drv, param)
+        if got != str(want):
+            problems.append("%s/%s: %s, %s needs %d" % (drv.path, param, got, mcu["name"], want))
+    return problems
+
+
 # ----------------------------------------------------------------------------- generator
 class Gen:
     def __init__(self, flavor, arxml, board, variant=None):
