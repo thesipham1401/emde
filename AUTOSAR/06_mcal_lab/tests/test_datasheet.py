@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""test_datasheet.py - step 0: the datasheet pages of a variant set have their fixed section numbers
-and show the values of the variant files. Run:
+"""test_datasheet.py - step 0: the datasheet pages of a variant set (LSBC, LEE25, MCU, board,
+requirements, index) have their fixed section numbers and show the values of the variant files. Run:
     python tests/test_datasheet.py
 """
 import contextlib
@@ -19,6 +19,10 @@ import variants  # noqa: E402
 SECTIONS = {
     "lsbc": ["s1", "s2", "s3", "s3-1", "s3-2", "s4", "s4-1", "s4-2", "s4-3", "s4-4", "s4-5", "s5", "s6"],
     "lee25": ["s1", "s2", "s3", "s3-1", "s3-2", "s4", "s4-1", "s4-2", "s4-3", "s4-4", "s5", "s6"],
+    "mcu": ["s1", "s1-1", "s2", "s2-1", "s2-2", "s2-3", "s2-4", "s2-5", "s3", "s3-1", "s3-2", "s4", "s5"],
+    "board": ["s1", "s2", "s3"],
+    "requirements": ["s1", "s2"],
+    "index": ["s1"],
 }
 
 
@@ -32,13 +36,20 @@ def ids(page):
 
 
 class Sections(unittest.TestCase):
-    def test_every_shipped_chip_has_the_fixed_sections(self):
+    def test_every_shipped_variant_has_the_fixed_sections(self):
         for sbc in ("SBC-A", "SBC-B", "SBC-C"):
             for ee in ("EE-A", "EE-B"):
-                pages = datasheet.pages(variants.load_set("%s,%s,aurix-1" % (sbc, ee)))
-                for key, want in SECTIONS.items():
-                    with self.subTest(set=(sbc, ee), page=key):
-                        self.assertEqual(ids(pages[key]), want)
+                for mcu in ("aurix-1", "aurix-2", "spc58-1", "spc58-2"):
+                    pages = datasheet.pages(variants.load_set("%s,%s,%s" % (sbc, ee, mcu)))
+                    self.assertEqual(sorted(pages), sorted(SECTIONS))
+                    for key, want in SECTIONS.items():
+                        with self.subTest(set=(sbc, ee, mcu), page=key):
+                            self.assertEqual(ids(pages[key]), want)
+
+    def test_every_page_links_to_all_pages(self):
+        for key, page in datasheet.pages(variants.load_set("SBC-A,EE-A,aurix-1")).items():
+            for target in ("index", "lsbc", "lee25", "mcu", "board", "requirements"):
+                self.assertIn('href="%s.html"' % target, page, key)
 
     def test_random_set_has_the_same_sections(self):
         pages = datasheet.pages(variants.load_set("seed:7:aurix"))
@@ -120,6 +131,60 @@ class Lee25(unittest.TestCase):
         self.assertIn("read from the address on; wraps to address 0 after the last byte", t)
 
 
+class Mcu(unittest.TestCase):
+    def test_aurix(self):
+        t = text(datasheet.mcu(variants.load_set("SBC-A,EE-A,aurix-1")))
+        for want in ("AURIX-style lab MCU", "f QSPI , the module clock of QSPI0, is 100 MHz", "hold 4 frames",
+                     "ECON.CPH = 1 latches data on the leading edge, which is SPI CPHA 0", "SCLK P15.3 ALT3: QSPI0 SCLK clock out",
+                     "CS1 P15.1 ALT3: QSPI0 CS1", "QSPI0 PISEL.MRIS (bits 2:0)", "1 P15.7", "(TQ + 1) × (Q + 1) × (A + B + C + 1)"):
+            self.assertIn(want, t)
+
+    def test_spc58(self):
+        t = text(datasheet.mcu(variants.load_set("SBC-A,EE-A,spc58-2")))
+        for want in ("SPC58-style lab MCU", "f PER , the module clock of DSPI_0, is 40 MHz", "hold 5 frames", "CS0 PC3 ALT2: DSPI_0 CS0",
+                     "SIUL2 IMCR40 (DSPI_0 SIN)", "3 PC2", "f PER × (1 + DBR) / (PBR × BR)", "MSCR: SSS = n with OBE = 1"):
+            self.assertIn(want, t)
+
+    def test_miso_table_names_the_board_pin_once_and_no_other_spi_pin(self):
+        for spec in ("SBC-A,EE-A,aurix-1", "SBC-A,EE-A,aurix-2", "SBC-A,EE-A,spc58-1", "SBC-A,EE-A,spc58-2", "seed:5:spc58"):
+            vs = variants.load_set(spec)
+            rows = datasheet.miso_choices(vs)
+            pins = vs["mcu"]["pins"]
+            with self.subTest(spec):
+                self.assertEqual([v for v, p in rows], list(range(8)))
+                self.assertEqual(dict(rows)[pins["miso"]["select"]], pins["miso"]["pin"])
+                names = [p for v, p in rows]
+                self.assertEqual(len(set(names)), 8)
+                self.assertFalse({pins[k]["pin"] for k in ("sclk", "mosi", "cs0", "cs1")} & set(names))
+
+
+class Board(unittest.TestCase):
+    def test_nets_follow_the_board(self):
+        t = text(datasheet.board(variants.load_set("SBC-B,EE-B,spc58-2")))
+        for want in ("SPI_CS0_N PC3 (CS0) EEPROM CS", "SPI_CS1_N PC4 (CS1) SBC CSN", "SPI_MISO PC2 (MISO) SBC SDO, EEPROM SO",
+                     "The SBC is on CS1 and the EEPROM on CS0", "no pull resistor"):
+            self.assertIn(want, t)
+
+    def test_pull_resistor_is_drawn_only_when_fitted(self):
+        self.assertIn("10 kΩ to VDD", datasheet.board(variants.load_set("SBC-A,EE-A,aurix-1")))
+        self.assertIn("10 kΩ pull-up", text(datasheet.board(variants.load_set("SBC-A,EE-A,aurix-1"))))
+        self.assertNotIn("10 kΩ to", datasheet.board(variants.load_set("SBC-A,EE-A,aurix-2")))
+        down = variants.load_set("SBC-A,EE-A,aurix-1")
+        down["mcu"]["board"]["misoPull"] = "DOWN"
+        self.assertIn("10 kΩ to GND", datasheet.board(down))
+
+
+class Requirements(unittest.TestCase):
+    def test_traffic_comes_from_the_chips(self):
+        traffic, budgets = datasheet.requirements(variants.load_set("SBC-A,EE-A,aurix-1"))
+        self.assertEqual([p for _, p, _ in traffic], [20.0, 10.0, 100.0])
+        self.assertEqual(budgets, {"SPI bus load in any 10 ms window": 60, "CPU time in SPI interrupts": 5})
+        t = text(datasheet.requirements_page(variants.load_set("SBC-B,EE-B,aurix-1")))
+        for want in ("write WD_TRIG 20 ms inside the window: 15 ms to 25 ms", "read STATUS 10 ms 2 ms", "100 ms 8 ms (t WC + 5 ms)",
+                     "SPI bus load in any 10 ms window 60 %"):
+            self.assertIn(want, t)
+
+
 class Output(unittest.TestCase):
     def test_names_are_escaped(self):
         vs = variants.load_set("SBC-A,EE-A,aurix-1")
@@ -131,12 +196,16 @@ class Output(unittest.TestCase):
     def test_footer_names_the_source(self):
         self.assertIn("from devices/sbc/SBC-A.json", datasheet.lsbc(variants.load_set("SBC-A,EE-A,aurix-1")))
         self.assertIn("from the random set seed:7:aurix", datasheet.lee25(variants.load_set("seed:7:aurix")))
+        self.assertIn("from devices/sbc/SBC-B.json and devices/eeprom/EE-A.json",
+                      datasheet.requirements_page(variants.load_set("SBC-B,EE-A,aurix-1")))
+        self.assertIn("from devices/sbc/SBC-B.json, devices/eeprom/EE-A.json and devices/mcu/aurix-1.json",
+                      datasheet.index(variants.load_set("SBC-B,EE-A,aurix-1")))
 
     def test_command_line_writes_the_pages(self):
         with tempfile.TemporaryDirectory() as out:
             with contextlib.redirect_stdout(io.StringIO()) as o:
                 self.assertEqual(datasheet.main(["SBC-B,EE-A,spc58-2", "--out", out]), 0)
-            self.assertEqual(sorted(os.listdir(out)), ["lee25.html", "lsbc.html"])
+            self.assertEqual(sorted(os.listdir(out)), ["board.html", "index.html", "lee25.html", "lsbc.html", "mcu.html", "requirements.html"])
             self.assertIn("for SBC-B,EE-A,spc58-2", o.getvalue())
 
     def test_command_line_reports_a_bad_set(self):
