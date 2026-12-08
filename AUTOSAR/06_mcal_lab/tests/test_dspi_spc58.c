@@ -213,6 +213,39 @@ static void mode0_against_the_sbc_shifts_the_reply(void)
     EXPECT_EQ(pop(), 0x8050u);           /* 0x00A1 one bit late, the pull-up in front */
 }
 
+/* SBC-B: 24-bit frames with a CRC-8 (poly 0x1D, init 0xFF), sent as three 8-bit CONT frames in mode 1 */
+static void sbc_crc_frame_as_three_8_bit_cont_frames(void)
+{
+    static Vmcu_SpiBench crcBench;
+    uint32_t frame[2][3], r[3] = { 0u, 0u, 0u }, i, k;
+    crcBench = SpiTest_Bench;
+    crcBench.sbc.crc = 1u;
+    crcBench.sbc.frameBits = 24u;
+    crcBench.sbc.crcPoly = 0x1Du;
+    crcBench.sbc.crcInit = 0xFFu;
+    Vmcu_SetSpiBench(&crcBench);
+    Vmcu_Reset();                                /* resets the DSPI registers too: set them up again */
+    SpiTest_RoutePins();
+    VMCU_WRITE32(SIUL2->IMCR[SIUL2_IMCR_DSPI0_SIN], T_MISO_SELECT);
+    VMCU_WRITE32(DSPI_0->CTAR[0], (CTAR_SBC & ~(15u << DSPI_CTAR_FMSZ_SHIFT)) | (7u << DSPI_CTAR_FMSZ_SHIFT));
+    start();
+    frame[0][0] = SBC_REG_DEV_ID;                                           /* read DEV_ID: R/W 0, address 0 */
+    frame[0][1] = 0x00u; frame[0][2] = DevSbc_Crc8(0x00u, 0x00u);
+    frame[1][0] = 0x80u | SBC_REG_MODE; frame[1][1] = SBC_MODE_NORMAL;      /* write MODE = NORMAL */
+    frame[1][2] = DevSbc_Crc8(0x80u | SBC_REG_MODE, SBC_MODE_NORMAL);
+    for (i = 0u; i < 2u; i++) {                  /* the RX FIFO holds 4: one 24-bit frame at a time */
+        for (k = 0u; k < 3u; k++) push(TO_SBC(frame[i][k]) | (k < 2u ? DSPI_PUSHR_CONT : 0u));
+        Vmcu_RunFor(60000u);
+        EXPECT_EQ(rxctr(), 3u);
+        for (k = 0u; k < 3u; k++) r[k] = pop();
+    }
+    EXPECT_EQ(r[0], 0x00u);                      /* the reply to the first frame: status 0, data 0xA1, CRC over both */
+    EXPECT_EQ(r[1], 0xA1u);
+    EXPECT_EQ(r[2], DevSbc_Crc8(0x00u, 0xA1u));
+    EXPECT_EQ(DevSbc_Reg(SBC_REG_MODE), SBC_MODE_NORMAL);
+    EXPECT_EQ(Vmcu_WarnCount(), 0u);
+}
+
 static void too_short_dt_makes_the_sbc_drop_frames(void)
 {
     VMCU_WRITE32(DSPI_0->CTAR[0], CTAR_SBC & ~(DSPI_CTAR_S_MASK << DSPI_CTAR_DT_SHIFT));   /* 125 ns, the SBC needs 1000 */
@@ -241,6 +274,7 @@ static const Tlib_Case s_cases[] = {
     TLIB_CASE(0, pcsis_zero_never_selects_the_chip),
     TLIB_CASE(0, mstr_zero_sends_nothing),
     TLIB_CASE(0, mode0_against_the_sbc_shifts_the_reply),
+    TLIB_CASE(0, sbc_crc_frame_as_three_8_bit_cont_frames),
     TLIB_CASE(0, too_short_dt_makes_the_sbc_drop_frames),
 };
 

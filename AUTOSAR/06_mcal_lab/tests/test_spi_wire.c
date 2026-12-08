@@ -83,6 +83,32 @@ static void matching_modes_carry_both_directions(void)
     EXPECT_EQ(s_probe.deselects, 4u);
 }
 
+/* all 16 master/chip mode pairs: MOSI 0xB4, the chip drives 0x2D, undriven MISO reads the pull-up (1).
+ * Cell = what the master read / what the chip received. */
+static void all_sixteen_mode_pairs(void)
+{
+    static const uint8_t master[4][4] = { { 0x2Du, 0x96u, 0x2Du, 0x96u }, { 0x2Du, 0x2Du, 0x5Au, 0x96u },
+                                          { 0x2Du, 0x96u, 0x2Du, 0x96u }, { 0x5Au, 0x96u, 0x2Du, 0x2Du } };
+    static const uint8_t chip[4][4] = { { 0xB4u, 0xB4u, 0xB4u, 0xB4u }, { 0x5Au, 0xB4u, 0xB4u, 0x5Au },
+                                        { 0xB4u, 0xB4u, 0xB4u, 0xB4u }, { 0xB4u, 0x5Au, 0x5Au, 0xB4u } };
+    uint8_t m, c;
+    for (m = 0u; m < 4u; m++) {
+        for (c = 0u; c < 4u; c++) {
+            SpiWire_Frame f = frame(0xB4u);
+            uint32_t got;
+            f.cpol = m >> 1;
+            f.cpha = m & 1u;
+            s_probeSlave.cpol = c >> 1;
+            s_probeSlave.cpha = c & 1u;
+            s_probe.rx = s_probe.rxBits = 0u;
+            got = run(&f);
+            if (got != master[m][c] || (s_probe.rx & 0xFFu) != chip[m][c])
+                Tlib_Fail(__FILE__, __LINE__, "master mode %u, chip mode %u: master read 0x%02X (expected 0x%02X), chip received 0x%02X (expected 0x%02X)",
+                          (unsigned)m, (unsigned)c, (unsigned)got, (unsigned)master[m][c], (unsigned)s_probe.rx, (unsigned)chip[m][c]);
+        }
+    }
+}
+
 static void master_mode0_chip_mode1_shifts_the_read(void)
 {
     SpiWire_Frame f = frame(0xB4u);
@@ -224,6 +250,7 @@ static void overclocking_corrupts_bits_the_same_way_each_run(void)
 
 static const Tlib_Case s_cases[] = {
     TLIB_CASE(0, matching_modes_carry_both_directions),
+    TLIB_CASE(0, all_sixteen_mode_pairs),
     TLIB_CASE(0, master_mode0_chip_mode1_shifts_the_read),
     TLIB_CASE(0, master_mode1_chip_mode0_shifts_the_write),
     TLIB_CASE(0, lsb_first_master_reverses_the_byte),
