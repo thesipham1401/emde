@@ -38,6 +38,9 @@ void Spi_Hw_StartFrame(const Spi_ExternalDeviceConfigType *dev, const Spi_Channe
     uint32 pcs = dev->CsEnabled ? DSPI_PUSHR_PCS(dev->CsId) : 0u;
     uint32 cont = last ? 0u : DSPI_PUSHR_CONT;
     s_lsbFirst = ch->LsbFirst;
+    /* CTAR is rewritten for every frame: allowed here because one frame is in flight at a time. A real DSPI
+     * must not rewrite a CTARn while the module runs, and queued frames (milestone 3) need one CTAR per
+     * device, selected by CTAS. */
     if (ch->DataWidth <= 16u) {
         s_parts = 1u;
         VMCU_WRITE32(DSPI_0->CTAR[0], ctar(dev, ch, ch->DataWidth));

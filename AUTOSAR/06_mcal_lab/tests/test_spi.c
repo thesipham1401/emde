@@ -468,7 +468,7 @@ static void non_interruptible_sequence_keeps_the_unit(void)
     Spi_MainFunction_Handling();
     EXPECT_EQ(Spi_AsyncTransmit(SpiConf_SpiSequence_SbcSeq), E_OK);
     run_async_until_done(SpiConf_SpiJob_EeWrenJob);
-    Spi_MainFunction_Handling();   /* the job after WREN gets the unit */
+    Spi_MainFunction_Handling();   /* the access job already got the unit in the call that ended WREN; this call moves one more frame */
     EXPECT_EQ(Spi_GetJobResult(SpiConf_SpiJob_EeAccessJob), SPI_JOB_PENDING);
     EXPECT_EQ(Spi_GetJobResult(SpiConf_SpiJob_SbcJob), SPI_JOB_QUEUED);
     (void)run_async();
