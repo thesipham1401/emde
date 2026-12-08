@@ -1,11 +1,12 @@
 #!/usr/bin/env node
 // dashboard.mjs - local bridge between the virtual-MCU program and the browser dashboard.
 //
-//   node tools/dashboard.mjs [--flavor aurix|spc58] [--ref] [--port 8090] [--no-build]
+//   node tools/dashboard.mjs [--flavor aurix|spc58] [--variant SBC,EEPROM,MCU | --seed N] [--ref] [--port 8090] [--no-build]
 //
 // Builds build/<flavor>/app.exe (python tools/build.py app), runs it with --events --pace 1,
 // serves tools/dashboard.html on 127.0.0.1 only, relays the program's JSON events to the page
 // with Server-Sent Events (GET /events) and the page's commands to the program's stdin (POST /cmd).
+// GET /datasheet/ serves the datasheets of the variant set that the build wrote to build/<flavor>/datasheet/.
 // Node 22, no npm packages.
 import http from 'node:http';
 import { spawn, spawnSync } from 'node:child_process';
@@ -17,7 +18,10 @@ import { createInterface } from 'node:readline';
 const ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
 const args = process.argv.slice(2);
 const opt = (name, dflt) => { const i = args.indexOf(name); return i >= 0 && i + 1 < args.length ? args[i + 1] : dflt; };
-const flavor = opt('--flavor', 'aurix');
+const variant = opt('--variant', null);
+const seed = opt('--seed', null);
+// a variant set names its MCU variant (aurix-1, spc58-2, ...), and that fixes the flavour
+const flavor = opt('--flavor', variant ? (variant.split(',')[2] || '').trim().split('-')[0] : 'aurix');
 const port = Number(opt('--port', '8090'));
 const ref = args.includes('--ref');
 const exe = join(ROOT, 'build', flavor, process.platform === 'win32' ? 'app.exe' : 'app');
@@ -26,7 +30,8 @@ const python = process.env.PYTHON || (process.platform === 'win32' ? 'python' : 
 if (!['aurix', 'spc58'].includes(flavor)) { console.error('--flavor must be aurix or spc58'); process.exit(2); }
 
 if (!args.includes('--no-build')) {
-  const b = spawnSync(python, [join(ROOT, 'tools', 'build.py'), 'app', '--flavor', flavor, ...(ref ? ['--ref'] : [])],
+  const set = variant ? ['--variant', variant] : seed ? ['--seed', seed, '--flavor', flavor] : ['--flavor', flavor];
+  const b = spawnSync(python, [join(ROOT, 'tools', 'build.py'), 'app', ...set, ...(ref ? ['--ref'] : [])],
                       { cwd: ROOT, stdio: 'inherit' });
   if (b.status !== 0) { console.error('build failed'); process.exit(1); }
 }
@@ -141,10 +146,25 @@ function cleanCommand(c) {
 
 // ---------------------------------------------------------------- HTTP
 const page = () => readFileSync(join(ROOT, 'tools', 'dashboard.html'));
+const SHEETS = join(ROOT, 'build', flavor, 'datasheet');
+// /datasheet/ and /datasheet/<page>.html: only plain page names, so no path can leave the folder
+function datasheet(req, res) {
+  if (req.url === '/datasheet') { res.writeHead(301, { location: '/datasheet/' }).end(); return; }
+  const m = /^\/datasheet\/([a-z0-9]+\.html)?$/.exec(req.url);
+  const file = m && join(SHEETS, m[1] || 'index.html');
+  if (!file || !existsSync(file)) {
+    res.writeHead(404, { 'content-type': 'text/plain; charset=utf-8' }).end('no such datasheet page (build the app without --no-build to write them)');
+    return;
+  }
+  res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' });
+  res.end(readFileSync(file));
+}
 const server = http.createServer((req, res) => {
   if (req.method === 'GET' && (req.url === '/' || req.url === '/index.html')) {
     res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' });
     res.end(page());
+  } else if (req.method === 'GET' && req.url.startsWith('/datasheet')) {
+    datasheet(req, res);
   } else if (req.method === 'GET' && req.url === '/events') {
     res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store', connection: 'keep-alive' });
     for (const ev of snapshot()) res.write(`data: ${JSON.stringify(ev)}\n\n`);

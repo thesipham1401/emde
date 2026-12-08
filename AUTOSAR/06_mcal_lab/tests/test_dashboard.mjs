@@ -2,7 +2,7 @@
 // test_dashboard.mjs - smoke test of tools/dashboard.mjs with the reference drivers.
 //   node tests/test_dashboard.mjs [--flavor aurix|spc58]
 // Builds the app with --ref, starts the bridge on a free port, and checks the page, the event
-// stream, a switch command, an unknown command and a restart.
+// stream, a switch command, an unknown command, the datasheet pages and a restart.
 import { spawn, spawnSync } from 'node:child_process';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -30,7 +30,18 @@ const url = await new Promise((resolve) => {
 check('listens on 127.0.0.1', url.startsWith('http://127.0.0.1:'));
 
 const page = await fetch(url);
-check('serves the page', page.status === 200 && (await page.text()).includes('MCAL lab dashboard'));
+const pageText = await page.text();
+check('serves the page', page.status === 200 && pageText.includes('MCAL lab dashboard'));
+check('page links to the datasheets', pageText.includes('href="/datasheet/"'));
+
+const sheetIndex = await fetch(url + 'datasheet/');
+check('serves the datasheet index of the variant set', sheetIndex.status === 200 &&
+      (await sheetIndex.text()).includes(`SBC-A,EE-A,${flavor}-1`));
+const sheet = await fetch(url + 'datasheet/lsbc.html');
+check('serves a datasheet page', sheet.status === 200 && (await sheet.text()).includes('LSBC system basis chip'));
+const outside = await Promise.all(['datasheet/..%2Fapp.exe', 'datasheet/../../tools/build.py', 'datasheet/nope.html']
+  .map((p) => fetch(url + p).then((r) => r.status)));
+check('refuses paths outside the datasheet pages', outside.every((s) => s === 404), outside.join(','));
 
 // read the event stream until a predicate matches
 const stream = (await fetch(url + 'events')).body.getReader();
