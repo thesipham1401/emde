@@ -106,6 +106,9 @@ const Vmcu_SpiBench *Vmcu_GetSpiBench(void);
 /* an external chip reset the ECU (SBC watchdog): emits a "reset" event and ends the run */
 void     Vmcu_ExternalReset(const char *source, const char *text);
 uint32_t Vmcu_ResetCount(void);
+/* an external chip switched the MCU supply off (SBC Sleep): emits a "power" event and ends the run */
+void     Vmcu_PowerOff(const char *source, const char *text);
+uint32_t Vmcu_PowerOffCount(void);
 
 /* ---------- lifecycle ---------- */
 void Vmcu_Reset(void);                    /* registers to reset values, time 0, logs cleared */

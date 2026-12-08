@@ -52,6 +52,7 @@ static uint32_t tcan(uint32_t word) { return xfer(word, 16u); }
 #define RD(a)    ((uint32_t)(a) << 9)
 #define WR(a, d) (((uint32_t)(a) << 9) | 0x100u | (uint32_t)(d))
 #define MODE(m)  (0x82u | ((m) << TCAN_MODE_SEL_SHIFT))   /* SBC_CONFIG reset bits 0x86 with another SBC_MODE_SEL */
+#define MS       1000000ull
 
 static uint32_t crc_frame(uint8_t poly, uint16_t frame16)
 {
@@ -241,6 +242,64 @@ static void standby_normal_standby(void)
     EXPECT_EQ(DevTcan_Mode(), TCAN_MODE_STANDBY);
 }
 
+static void sleep_switches_vcc1_and_the_mcu_off(void)
+{
+    (void)tcan(WR(TCAN_REG_SBC_CONFIG, MODE(TCAN_MODE_SEL_SLEEP)));
+    EXPECT_EQ(DevTcan_Mode(), TCAN_MODE_SLEEP);
+    EXPECT_EQ(DevTcan_Vcc1On(), 0);
+    EXPECT_EQ(Vmcu_PowerOffCount(), 1u);
+    EXPECT_EQ(tcan(RD(TCAN_REG_DEVICE_ID)), 0xFFFFu);  /* no SPI without VCC1 */
+}
+
+static void sleep_keeps_vcc1_when_vcc1_cfg_says_so(void)
+{
+    (void)tcan(WR(TCAN_REG_VREG_CONFIG1, TCAN_VCC1_ON_IN_SLEEP | 0x20u));
+    (void)tcan(WR(TCAN_REG_SBC_CONFIG, MODE(TCAN_MODE_SEL_SLEEP)));
+    EXPECT_EQ(DevTcan_Mode(), TCAN_MODE_SLEEP);
+    EXPECT_EQ(DevTcan_Vcc1On(), 1);
+    EXPECT_EQ(Vmcu_PowerOffCount(), 0u);
+    EXPECT_EQ(tcan(RD(TCAN_REG_DEVICE_ID)) & 0xFFu, 0x43u);
+}
+
+static void wake_goes_through_restart_to_standby(void)
+{
+    (void)tcan(WR(TCAN_REG_SBC_CONFIG, MODE(TCAN_MODE_SEL_SLEEP)));
+    DevTcan_InjectWake(TCAN_WAKE_CAN);
+    EXPECT_EQ(DevTcan_Mode(), TCAN_MODE_RESTART);
+    EXPECT_EQ(DevTcan_Vcc1On(), 1);
+    Vmcu_RunFor(2u * MS);
+    EXPECT_EQ(DevTcan_Mode(), TCAN_MODE_STANDBY);
+    EXPECT_EQ(DevTcan_Reg(TCAN_REG_INT_1), TCAN_INT1_CANINT);
+    EXPECT_EQ(Vmcu_ResetCount(), 0u);
+}
+
+static void local_wake_sets_lwu(void)
+{
+    (void)tcan(WR(TCAN_REG_SBC_CONFIG, MODE(TCAN_MODE_SEL_SLEEP)));
+    DevTcan_InjectWake(TCAN_WAKE_LOCAL);
+    Vmcu_RunFor(2u * MS);
+    EXPECT_EQ(DevTcan_Reg(TCAN_REG_INT_1), TCAN_INT1_LWU);
+}
+
+static void wake_is_ignored_outside_sleep(void)
+{
+    DevTcan_InjectWake(TCAN_WAKE_CAN);
+    EXPECT_EQ(DevTcan_Mode(), TCAN_MODE_STANDBY);
+    EXPECT_EQ(DevTcan_Reg(TCAN_REG_INT_1), 0x00u);
+}
+
+static void sleep_is_refused_while_a_wake_flag_is_pending(void)
+{
+    (void)tcan(WR(TCAN_REG_SBC_CONFIG, MODE(TCAN_MODE_SEL_SLEEP)));
+    DevTcan_InjectWake(TCAN_WAKE_CAN);
+    Vmcu_RunFor(2u * MS);
+    (void)tcan(WR(TCAN_REG_SBC_CONFIG, MODE(TCAN_MODE_SEL_SLEEP)));
+    EXPECT_EQ(DevTcan_Mode(), TCAN_MODE_STANDBY);
+    (void)tcan(WR(TCAN_REG_INT_1, TCAN_INT1_CANINT));
+    (void)tcan(WR(TCAN_REG_SBC_CONFIG, MODE(TCAN_MODE_SEL_SLEEP)));
+    EXPECT_EQ(DevTcan_Mode(), TCAN_MODE_SLEEP);
+}
+
 /* ---------------------------------------------------------------- interrupts (8.3.8, 9.1.63-) */
 static void flags_clear_by_writing_one(void)
 {
@@ -285,6 +344,12 @@ static const Tlib_Case s_cases[] = {
     TLIB_CASE(0, short_cs_disable_time_sets_spierr),
     TLIB_CASE(0, power_up_is_standby_with_pwron),
     TLIB_CASE(0, standby_normal_standby),
+    TLIB_CASE(0, sleep_switches_vcc1_and_the_mcu_off),
+    TLIB_CASE(0, sleep_keeps_vcc1_when_vcc1_cfg_says_so),
+    TLIB_CASE(0, wake_goes_through_restart_to_standby),
+    TLIB_CASE(0, local_wake_sets_lwu),
+    TLIB_CASE(0, wake_is_ignored_outside_sleep),
+    TLIB_CASE(0, sleep_is_refused_while_a_wake_flag_is_pending),
     TLIB_CASE(0, flags_clear_by_writing_one),
     TLIB_CASE(0, nint_follows_the_enabled_flags),
 };

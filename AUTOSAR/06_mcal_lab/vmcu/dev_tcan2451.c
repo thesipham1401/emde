@@ -4,11 +4,16 @@
  * SDO: INT_GLOBAL during the command byte, then the read data or, on a write, the previous content.
  * A window with the wrong bit count, a bad CRC, or a broken SCLK/CS limit is ignored and sets INT_3
  * (SPIERR or CRCERR; the timing case is a model assumption, the datasheet is silent).
- * Modes (8.4): Standby and Normal (SBC_CONFIG.SBC_MODE_SEL).
+ * Modes (8.4): Standby, Normal, Sleep (SBC_CONFIG.SBC_MODE_SEL) and Restart (nRST low for 2 ms).
  * Fail-safe, selective wake, high-side switches, PWM, WAKE pins and the regulators are not modelled:
  * their registers are plain storage. */
 #include "dev_tcan2451.h"
+#include <stdio.h>
 #include <string.h>
+
+#define NEVER     UINT64_MAX
+#define MS        1000000ull
+#define RESTART_NS (2u * MS)              /* typical tNRST_TOG / tRSTN_act with 29h[5] = 0 (6.9) */
 
 /* reset values of the documented registers (Table 9-1, 9.1.x headers); -1 = no register */
 static const int16_t s_resetValue[128] = {
@@ -25,6 +30,8 @@ static const int16_t s_resetValue[128] = {
 static uint8_t  s_reg[128];
 static uint8_t  s_mode;
 static uint8_t  s_vcc1On, s_spiDead;
+static uint8_t  s_rsrtCnt;
+static uint64_t s_restartEnd;
 static uint8_t  s_global;                 /* INT_GLOBAL latched at CS fall */
 static uint32_t s_in, s_inBits, s_outBits;
 static uint8_t  s_out[2];
@@ -70,7 +77,8 @@ uint8_t DevTcan_Reg(uint8_t addr)
     if (s_resetValue[addr] < 0) return 0u;
     switch (addr) {
     case TCAN_REG_SBC_CONFIG:
-        return (uint8_t)((s_reg[addr] & ~TCAN_MODE_SEL_MASK) | (s_mode << TCAN_MODE_SEL_SHIFT));
+        return (uint8_t)((s_reg[addr] & ~TCAN_MODE_SEL_MASK) |
+                         ((s_mode == TCAN_MODE_RESTART ? TCAN_MODE_SEL_STANDBY : s_mode) << TCAN_MODE_SEL_SHIFT));
     case TCAN_REG_INT_GLOBAL:    return global();
     default:                     return s_reg[addr];
     }
@@ -98,10 +106,40 @@ static void apply_spi_config(void)
 }
 
 /* ---------------------------------------------------------------- modes */
+static void power_off(const char *why)
+{
+    char text[128];
+    s_vcc1On = 0u;
+    snprintf(text, sizeof text, "TCAN2451 %s: VCC1 off", why);
+    Vmcu_PowerOff("TCAN2451", text);
+}
+
+static void enter_sleep(const char *why)
+{
+    s_mode = TCAN_MODE_SLEEP;
+    if ((s_reg[TCAN_REG_VREG_CONFIG1] & TCAN_VCC1_CFG_MASK) != TCAN_VCC1_ON_IN_SLEEP && s_vcc1On) power_off(why);
+}
+
 static void enter_standby(uint64_t now)
 {
     (void)now;
     s_mode = TCAN_MODE_STANDBY;
+}
+
+static void enter_restart(uint64_t now, int resetEcu, const char *why)
+{
+    uint8_t limit = (uint8_t)(s_reg[TCAN_REG_RSRT_CNTR] >> 4);
+    if (s_rsrtCnt < 15u) s_rsrtCnt++;
+    if (limit != 0u && s_rsrtCnt > limit) {   /* restart counter exceeded: to Sleep (fail-safe not modelled) */
+        s_reg[TCAN_REG_INT_3] |= TCAN_INT3_RSRT_CNT;
+        if (resetEcu) Vmcu_ExternalReset("TCAN2451", why);
+        enter_sleep("restart counter exceeded RSRT_CNTR_SEL");
+        return;
+    }
+    s_mode = TCAN_MODE_RESTART;
+    s_restartEnd = now + RESTART_NS;
+    s_vcc1On = 1u;
+    if (resetEcu) Vmcu_ExternalReset("TCAN2451", why);
 }
 
 static void request_mode(uint8_t sel, uint64_t now)
@@ -110,6 +148,9 @@ static void request_mode(uint8_t sel, uint64_t now)
         s_mode = TCAN_MODE_NORMAL;
     } else if (sel == TCAN_MODE_SEL_STANDBY && s_mode != TCAN_MODE_STANDBY) {
         enter_standby(now);
+    } else if (sel == TCAN_MODE_SEL_SLEEP && s_mode != TCAN_MODE_SLEEP) {
+        if (s_reg[TCAN_REG_INT_1] & (TCAN_INT1_CANINT | TCAN_INT1_LWU)) return;   /* wake flags pending (8.4.6) */
+        enter_sleep("Sleep by SPI");
     }
 }
 
@@ -117,6 +158,7 @@ void DevTcan_InjectWake(uint8_t source)
 {
     if (s_mode != TCAN_MODE_SLEEP) return;
     s_reg[TCAN_REG_INT_1] |= source == TCAN_WAKE_CAN ? TCAN_INT1_CANINT : TCAN_INT1_LWU;
+    enter_restart(Vmcu_Now(), 0, "wake");
 }
 
 /* ---------------------------------------------------------------- registers */
@@ -132,6 +174,7 @@ static void write_reg(uint8_t addr, uint8_t v, uint64_t now)
         s_reg[addr] = (uint8_t)((s_reg[addr] & TCAN_MODE_SEL_MASK) | (v & ~TCAN_MODE_SEL_MASK));
         if (((v & TCAN_MODE_SEL_MASK) >> TCAN_MODE_SEL_SHIFT) != 3u) request_mode((uint8_t)((v & TCAN_MODE_SEL_MASK) >> TCAN_MODE_SEL_SHIFT), now);
         return;
+    case TCAN_REG_RSRT_CNTR:     s_reg[addr] = v & 0xF0u; return;
     case TCAN_REG_INT_1: case TCAN_REG_INT_2: case TCAN_REG_INT_3:
     case 0x54u: case 0x55u: case 0x5Au: case 0x5Cu:
         s_reg[addr] = (uint8_t)(s_reg[addr] & ~v);   /* W1C */
@@ -151,7 +194,7 @@ static void frame_done(uint32_t flags)
 {
     uint64_t now = Vmcu_Now();
     uint8_t cmd, addr, d1;
-    if (s_spiDead) return;
+    if (s_spiDead || s_mode == TCAN_MODE_RESTART || !s_vcc1On) return;
     if (s_badWindow || (flags & (SPIWIRE_VIOL_OVERCLOCK | SPIWIRE_VIOL_LEAD_SHORT | SPIWIRE_VIOL_TRAIL_SHORT)) ||
         s_inBits != frame_bits()) {
         spi_error(TCAN_INT3_SPIERR);
@@ -199,10 +242,23 @@ static int tx(void *ctx)
 {
     uint32_t n = s_outBits++;
     (void)ctx;
-    if (s_spiDead) return -1;                        /* SDO high-impedance */
+    if (s_spiDead || s_mode == TCAN_MODE_RESTART || !s_vcc1On) return -1;   /* SDO high-impedance */
     if (n < 8u) return (s_global >> (7u - n)) & 1u;
     if (n < 24u) return (s_out[(n - 8u) / 8u] >> (7u - (n % 8u))) & 1u;
     return 0;
+}
+
+/* ---------------------------------------------------------------- time */
+static uint64_t next_event(void *ctx)
+{
+    (void)ctx;
+    return s_mode == TCAN_MODE_RESTART ? s_restartEnd : NEVER;
+}
+
+static void process_event(void *ctx, uint64_t t)
+{
+    (void)ctx;
+    if (s_mode == TCAN_MODE_RESTART) enter_standby(t);
 }
 
 const SpiWire_Slave *DevTcan_Init(void)
@@ -212,6 +268,7 @@ const SpiWire_Slave *DevTcan_Init(void)
     s_reg[TCAN_REG_SBC_CONFIG] &= (uint8_t)~TCAN_MODE_SEL_MASK;
     s_vcc1On = 1u;
     s_spiDead = 0u;
+    s_rsrtCnt = 0u;
     memset(&s_slave, 0, sizeof s_slave);
     s_slave.name = "TCAN2451";
     s_slave.leadMinNs = 100u;    /* tnCSS (6.9) */
@@ -220,6 +277,8 @@ const SpiWire_Slave *DevTcan_Init(void)
     s_slave.select = sel;
     s_slave.rx = rx;
     s_slave.tx = tx;
+    s_slave.nextEvent = next_event;
+    s_slave.processEvent = process_event;
     apply_spi_config();
     enter_standby(Vmcu_Now());
     return &s_slave;

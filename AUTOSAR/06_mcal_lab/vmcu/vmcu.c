@@ -44,6 +44,7 @@ static int          s_paused;
 static const Vmcu_BoardItem *s_board;
 static const Vmcu_SpiBench *s_bench;
 static uint32_t     s_resetCount;
+static uint32_t     s_powerOffCount;
 static uint16_t     s_boardCount;
 static RegLogEntry  s_log[REGLOG_SIZE];
 static uint32_t     s_logCount;
@@ -442,6 +443,7 @@ void Vmcu_Reset(void)
     s_shownSys = s_shownTimer = 0u;
     s_shownLock = -1;
     s_resetCount = 0u;
+    s_powerOffCount = 0u;
     VmcuF_Reset();
     SpiBench_Reset();
     for (i = 0u; i < s_boardCount; i++) {
@@ -462,6 +464,16 @@ void Vmcu_ExternalReset(const char *source, const char *text)
 }
 
 uint32_t Vmcu_ResetCount(void) { return s_resetCount; }
+
+void Vmcu_PowerOff(const char *source, const char *text)
+{
+    s_powerOffCount++;
+    Vmcu_Emitf("{\"type\":\"power\",\"t\":%llu,\"state\":\"off\",\"source\":\"%s\",\"text\":\"%s\"}",
+               (unsigned long long)s_now, source, text);
+    s_running = 0;   /* the MCU has no supply: the app's main loop ends */
+}
+
+uint32_t Vmcu_PowerOffCount(void) { return s_powerOffCount; }
 
 void Vmcu_RunFor(uint64_t ns)
 {
