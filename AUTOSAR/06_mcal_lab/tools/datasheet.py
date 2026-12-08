@@ -279,14 +279,14 @@ UNIT = {
                  ["RXEXIT", "the oldest received frame"],
                  ["SSOC", "AOL (bit cs): active level of SLSOcs, 0 = low; OEN (bit 16 + cs): the QSPI drives SLSOcs"],
                  ["PISEL", "MRIS (2:0): which pin is the MISO (MRST) input (§3.2)"],
-                 ["STATUS / FLAGSCLEAR", "TXF, RXF, PT1F (frame finished) flags and their clear register"]],
+                 ["STATUS / FLAGSCLEAR", "TXF, RXF, PT1F (end of a LAST frame) flags and their clear register"]],
         "baud": ("<p>f<sub>SCLK</sub> = f<sub>QSPI</sub> / ((TQ + 1) × (Q + 1) × (A + B + C + 1)), with TQ from GLOBALCON and "
                  "Q, A, B, C from the ECON of the channel. Q is 0..63; A, B and C are 0..3 each.</p>\n"),
         "delays": ("<p>The CS times count in units of (TQ + 1) × (Q + 1) module clocks: t<sub>LEAD</sub> = (LEAD + 1) units, "
                    "t<sub>TRAIL</sub> = (TRAIL + 1) units, t<sub>IDLE</sub> = (IDLE + 1) units, each field 0..7 in BACON. Because "
                    "the unit is shared with the baud rate, a slow CS time can force a smaller Q.</p>\n"),
         "frame": ("<p>ECON.CPOL = 1: SCLK idles high. <b>ECON.CPH = 1 latches data on the leading edge, which is SPI CPHA 0</b>; "
-                  "CPH = 0 is CPHA 1. BACON.MSB = 1 sends MSB first. A frame is DL + 1 bits (2..32).</p>\n"),
+                  "CPH = 0 is CPHA 1. BACON.MSB = 1 sends MSB first. A frame is DL + 1 bits (2..32), or DL + 1 bytes when BACON.BYTE = 1.</p>\n"),
         "outputs": "Port IOCR: PCx = 0x10 + n selects the push-pull output function ALTn",
         "miso": "QSPI0 PISEL.MRIS (bits 2:0)",
     },

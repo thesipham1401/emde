@@ -139,6 +139,12 @@ class Mcu(unittest.TestCase):
                      "CS1 P15.1 ALT3: QSPI0 CS1", "QSPI0 PISEL.MRIS (bits 2:0)", "1 P15.7", "(TQ + 1) × (Q + 1) × (A + B + C + 1)"):
             self.assertIn(want, t)
 
+    def test_aurix_status_and_frame_length_follow_the_model(self):
+        t = text(datasheet.mcu(variants.load_set("SBC-A,EE-A,aurix-1")))
+        self.assertIn("PT1F (end of a LAST frame)", t)
+        self.assertIn("DL + 1 bytes when BACON.BYTE = 1", t)
+        self.assertNotIn("PT1F (frame finished)", t)
+
     def test_spc58(self):
         t = text(datasheet.mcu(variants.load_set("SBC-A,EE-A,spc58-2")))
         for want in ("SPC58-style lab MCU", "f PER , the module clock of DSPI_0, is 40 MHz", "hold 5 frames", "CS0 PC3 ALT2: DSPI_0 CS0",
