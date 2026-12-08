@@ -85,7 +85,7 @@ def build_app(flavor, ref, variant):
     return out
 
 
-SUITE_ORDER = ["vmcu", "spi_wire", "dev_eeprom", "dev_sbc", "dspi", "qspi", "port", "dio", "mcu", "gpt", "app"]   # exercise-step order; other files follow
+SUITE_ORDER = ["vmcu", "spi_wire", "dev_eeprom", "dev_sbc", "dspi", "qspi", "port", "dio", "mcu", "gpt", "app", "spi"]   # exercise-step order; other files follow
 
 
 def suite_rank(path):

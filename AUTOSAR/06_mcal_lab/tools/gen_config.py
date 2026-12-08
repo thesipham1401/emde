@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""gen_config.py - EcuC ARXML (Mcu, Port, Dio, Gpt) + board.json -> C configuration files.
+"""gen_config.py - EcuC ARXML (Mcu, Port, Dio, Gpt, Spi) + board.json -> C configuration files.
 
 Usage:
     python tools/gen_config.py --flavor aurix --arxml config/aurix/Mcal.arxml \
@@ -24,6 +24,10 @@ GPT_HW = {
     "spc58": ["PIT_CH0", "PIT_CH1", "PIT_CH2", "PIT_CH3"],
 }
 TOLERANCE = 0.005   # PLL target frequency must be reached within +/- 0.5 %
+SPI_IB_POOL = 64    # IB buffer elements in the driver (SPI_LAB_IB_POOL in Spi.h)
+DSPI_PBR = [2, 3, 5, 7]
+DSPI_BR = [2, 4, 6, 8, 16, 32, 64, 128, 256, 512, 1024, 2048, 4096, 8192, 16384, 32768]
+DSPI_PRE = [1, 3, 5, 7]   # PCSSCK, PASC, PDT; the scaler is 2^(n+1)
 
 
 def pin_name(flavor, pin):
@@ -82,6 +86,7 @@ class Container:
         self.definition = definition   # last element of DEFINITION-REF
         self.path = path
         self.params = {}               # parameter name -> list of string values
+        self.refs = {}                 # reference name -> list of target paths
         self.subs = []
 
     def has(self, param):
@@ -122,6 +127,12 @@ def read_container(el, parent_path):
             pname = child(p, "DEFINITION-REF").text.strip().split("/")[-1]
             v = child(p, "VALUE")
             c.params.setdefault(pname, []).append("" if v is None or v.text is None else v.text.strip())
+    rv = child(el, "REFERENCE-VALUES")
+    if rv is not None:
+        for r in rv:
+            rname = child(r, "DEFINITION-REF").text.strip().split("/")[-1]
+            v = child(r, "VALUE-REF")
+            c.refs.setdefault(rname, []).append("" if v is None or v.text is None else v.text.strip())
     subs = child(el, "SUB-CONTAINERS")
     if subs is not None:
         for s in children(subs, "ECUC-CONTAINER-VALUE"):
@@ -487,6 +498,310 @@ class Gen:
         self.files["Gpt_Cfg.h"] = h
         self.files["Gpt_PBcfg.c"] = c
 
+    # ---------------------------------------------------------------- Spi
+    def need_float(self, c, param):
+        v = self.need(c, param)
+        if v is None:
+            return None
+        try:
+            return float(v)
+        except ValueError:
+            self.error(c.path + "/" + param, "%s must be a number, got '%s'" % (param, v))
+            return None
+
+    def need_bool(self, c, param):
+        v = self.need(c, param)
+        if v is None:
+            return None
+        if v.lower() not in ("true", "false", "1", "0"):
+            self.error(c.path + "/" + param, "%s must be true or false, got '%s'" % (param, v))
+            return None
+        return v.lower() in ("true", "1")
+
+    def need_choice(self, c, param, choices):
+        v = self.need(c, param)
+        if v is not None and v not in choices:
+            self.error(c.path + "/" + param, "%s must be %s, got '%s'" % (param, " or ".join(choices), v))
+            return None
+        return v
+
+    def need_refs(self, c, param, targets, what):
+        """Indices (into targets, a name -> index dict) of the containers c refers to with param, in order."""
+        refs = c.refs.get(param, [])
+        if not refs:
+            self.error(c.path + "/" + param, "missing reference %s" % param)
+            return None
+        out = []
+        for r in refs:
+            name = r.split("/")[-1]
+            if name not in targets:
+                self.error(c.path + "/" + param, "refers to %s, which is not a %s" % (r, what))
+                return None
+            out.append(targets[name])
+        return out
+
+    def spi_ids(self, items, param, what):
+        """Containers sorted by their id parameter; ids must be 0..n-1 without gaps. Returns name -> id."""
+        items.sort(key=lambda it: it["id"])
+        names = {}
+        for i, it in enumerate(items):
+            if it["id"] != i:
+                self.error(it["path"] + "/" + param, "%s values must be 0..%d without gaps (they index the table)" % (param, len(items) - 1))
+            names[it["name"]] = it["id"]
+        return names
+
+    def gen_spi(self, mod):
+        general = walk(mod, "SpiGeneral")
+        driver = walk(mod, "SpiDriver")
+        if len(general) != 1 or len(driver) != 1:
+            self.error(mod.path, "Spi needs exactly one SpiGeneral and one SpiDriver container")
+            return
+        g, drv = general[0], driver[0]
+        level = self.need_int(g, "SpiLevelDelivered")
+        if level is not None and level != 2:
+            self.error(g.path + "/SpiLevelDelivered", "the lab driver is level 2 (synchronous and asynchronous), got %d" % level)
+        buffers = self.need_int(g, "SpiChannelBuffersAllowed")
+        if buffers is not None and buffers not in (0, 1, 2):
+            self.error(g.path + "/SpiChannelBuffersAllowed", "must be 0 (IB), 1 (EB) or 2 (both), got %d" % buffers)
+        inter_ok = self.need_bool(g, "SpiInterruptibleSeqAllowed")
+        hw_api = self.need_bool(g, "SpiHwStatusApi")
+        cancel_api = self.need_bool(g, "SpiCancelApi")
+        miso = self.need_int(drv, "SpiLabMisoSelect")
+        self.spi_clock_hz = self.need_int(drv, "SpiLabModuleClockHz")
+        if self.spi_clock_hz is not None and not 1000000 <= self.spi_clock_hz <= 300000000:
+            self.error(drv.path + "/SpiLabModuleClockHz", "%d Hz is outside 1 MHz..300 MHz" % self.spi_clock_hz)
+            self.spi_clock_hz = None
+        if self.spi_clock_hz is None:
+            return
+        miso_max = 7 if self.flavor == "aurix" else 15
+        if miso is not None and not 0 <= miso <= miso_max:
+            self.error(drv.path + "/SpiLabMisoSelect", "%d is outside 0..%d" % (miso, miso_max))
+        unit_name = "QSPI0" if self.flavor == "aurix" else "DSPI_0"
+
+        devices = []
+        for c in drv.children("SpiExternalDevice"):
+            d = {"name": c.name, "path": c.path}
+            baud = self.need_float(c, "SpiBaudrate")
+            cs = self.need_choice(c, "SpiCsIdentifier", ["CS0", "CS1"])
+            pol = self.need_choice(c, "SpiCsPolarity", ["LOW", "HIGH"])
+            edge = self.need_choice(c, "SpiDataShiftEdge", ["LEADING", "TRAILING"])
+            idle = self.need_choice(c, "SpiShiftClockIdleLevel", ["LOW", "HIGH"])
+            en = self.need_bool(c, "SpiEnableCs")
+            unit = self.need(c, "SpiHwUnit")
+            trail = self.need_float(c, "SpiTimeClk2Cs")
+            lead = self.need_int(c, "SpiLabTimeCs2ClkNs")
+            gap = self.need_int(c, "SpiLabTimeCsIdleNs")
+            if None in (baud, cs, pol, edge, idle, en, unit, trail, lead, gap):
+                continue
+            if unit != unit_name:
+                self.error(c.path + "/SpiHwUnit", "'%s' is not the SPI unit of this %s (%s)" % (unit, self.flavor, unit_name))
+                continue
+            d.update(cs=int(cs[2]), en=en, high=pol == "HIGH", cpol=1 if idle == "HIGH" else 0, cpha=1 if edge == "LEADING" else 0,
+                     baud=baud, lead=lead, trail=int(round(trail * 1e9)), idle=gap)
+            if self.spi_timing(d):
+                devices.append(d)
+        dev_index = {d["name"]: i for i, d in enumerate(devices)}
+
+        channels = []
+        for c in drv.children("SpiChannel"):
+            cid = self.need_int(c, "SpiChannelId")
+            kind = self.need_choice(c, "SpiChannelType", ["IB", "EB"])
+            width = self.need_int(c, "SpiDataWidth")
+            dflt = self.need_int(c, "SpiDefaultData")
+            start = self.need_choice(c, "SpiTransferStart", ["MSB", "LSB"])
+            if None in (cid, kind, width, dflt, start):
+                continue
+            length = self.need_int(c, "SpiIbNBuffers" if kind == "IB" else "SpiEbMaxLength")
+            if length is None:
+                continue
+            ok = True
+            if self.flavor == "aurix" and not 2 <= width <= 32:
+                self.error(c.path + "/SpiDataWidth", "QSPI frames are 2..32 bits, got %d" % width)
+                ok = False
+            if self.flavor == "spc58" and not (4 <= width <= 16 or 20 <= width <= 32):
+                self.error(c.path + "/SpiDataWidth", "DSPI frames are 4..16 bits; wider data is sent as two frames, "
+                           "so 20..32 bits also work; got %d" % width)
+                ok = False
+            if not 0 <= dflt < (1 << max(width, 1)):
+                self.error(c.path + "/SpiDefaultData", "0x%X does not fit %d bits" % (dflt, width))
+                ok = False
+            if not 1 <= length <= SPI_IB_POOL:
+                self.error(c.path + ("/SpiIbNBuffers" if kind == "IB" else "/SpiEbMaxLength"), "%d is outside 1..%d" % (length, SPI_IB_POOL))
+                ok = False
+            if (kind == "IB" and buffers == 1) or (kind == "EB" and buffers == 0):
+                self.error(c.path + "/SpiChannelType", "%s channels are not allowed by SpiChannelBuffersAllowed = %d" % (kind, buffers))
+                ok = False
+            if ok:
+                channels.append({"name": c.name, "path": c.path, "id": cid, "eb": kind == "EB", "width": width, "dflt": dflt,
+                                 "lsb": start == "LSB", "len": length})
+        ch_names = self.spi_ids(channels, "SpiChannelId", "channel")
+        off = 0
+        for ch in channels:
+            ch["off"] = off if not ch["eb"] else 0
+            if not ch["eb"]:
+                off += ch["len"]
+        if off > SPI_IB_POOL:
+            self.error(drv.path, "the IB channels need %d buffer elements together; the driver has %d" % (off, SPI_IB_POOL))
+
+        jobs = []
+        for c in drv.children("SpiJob"):
+            jid = self.need_int(c, "SpiJobId")
+            prio = self.need_int(c, "SpiJobPriority")
+            dev = self.need_refs(c, "SpiDeviceAssignment", dev_index, "SpiExternalDevice")
+            chans = self.need_refs(c, "SpiChannelAssignment", ch_names, "SpiChannel")
+            if None in (jid, prio, dev, chans):
+                continue
+            if not 0 <= prio <= 3:
+                self.error(c.path + "/SpiJobPriority", "%d is outside 0..3" % prio)
+                continue
+            notif = c.value("SpiJobEndNotification") if c.has("SpiJobEndNotification") else None
+            if notif == "":
+                self.error(c.path + "/SpiJobEndNotification", "notification is configured but has no function name")
+                continue
+            jobs.append({"name": c.name, "path": c.path, "id": jid, "prio": prio, "dev": dev[0], "chans": chans, "notif": notif})
+        job_names = self.spi_ids(jobs, "SpiJobId", "job")
+
+        seqs = []
+        for c in drv.children("SpiSequence"):
+            sid = self.need_int(c, "SpiSequenceId")
+            inter = self.need_bool(c, "SpiInterruptibleSequence")
+            js = self.need_refs(c, "SpiJobAssignment", job_names, "SpiJob")
+            if None in (sid, inter, js):
+                continue
+            if inter and inter_ok is False:
+                self.error(c.path + "/SpiInterruptibleSequence", "interruptible sequences are not allowed by SpiInterruptibleSeqAllowed")
+                continue
+            if len(set(js)) != len(js):
+                self.error(c.path + "/SpiJobAssignment", "a job may appear only once in a sequence")
+                continue
+            notif = c.value("SpiSeqEndNotification") if c.has("SpiSeqEndNotification") else None
+            if notif == "":
+                self.error(c.path + "/SpiSeqEndNotification", "notification is configured but has no function name")
+                continue
+            seqs.append({"name": c.name, "path": c.path, "id": sid, "inter": inter, "jobs": js, "notif": notif})
+        self.spi_ids(seqs, "SpiSequenceId", "sequence")
+        if not (devices and channels and jobs and seqs):
+            if not self.errors:
+                self.error(drv.path, "Spi needs at least one SpiExternalDevice, SpiChannel, SpiJob and SpiSequence")
+            return
+        self.write_spi(devices, channels, jobs, seqs, miso, level, buffers, inter_ok, hw_api, cancel_api)
+
+    def spi_timing(self, d):
+        """Prescaler fields for the device's baud rate and CS times, as a configuration tool computes them:
+        the highest SCLK not above SpiBaudrate, then the shortest CS times not below the requested ones."""
+        f = self.spi_clock_hz
+        if self.flavor == "spc58":
+            best = None
+            for dbr in (0, 1):
+                for pi, pbr in enumerate(DSPI_PBR):
+                    for bi, br in enumerate(DSPI_BR):
+                        hz = f * (1 + dbr) / (pbr * br)
+                        if hz <= d["baud"] * (1 + 1e-9) and (best is None or hz > best[0]):
+                            best = (hz, dbr, pi, bi)
+            if best is None or best[0] < d["baud"] * 0.5:
+                self.error(d["path"] + "/SpiBaudrate", "%.0f Hz cannot be reached from fPER %d Hz within 50 %% (nearest below: %s)" % (
+                    d["baud"], f, "none" if best is None else "%.0f Hz" % best[0]))
+                return False
+            hz, dbr, pi, bi = best
+            fields, notes = [], []
+            for key, ps, ss in (("lead", 22, 12), ("trail", 20, 8), ("idle", 18, 4)):
+                need = -(-d[key] * f // 1000000000)   # module clocks, rounded up
+                pick = min(((p * (2 << s), i, s) for i, p in enumerate(DSPI_PRE) for s in range(16) if p * (2 << s) >= need),
+                           default=None)
+                if pick is None:
+                    self.error(d["path"], "%s time %d ns is longer than the DSPI can delay" % (key, d[key]))
+                    return False
+                fields.append((pick[1] << ps) | (pick[2] << ss))
+                notes.append("%s %d ns" % (key, round(pick[0] * 1e9 / f)))
+            d["timing"] = (dbr << 31) | (pi << 16) | (bi << 0) | fields[0] | fields[1] | fields[2]
+            d["delays"] = 0
+        else:
+            best = None
+            for q in range(64):
+                for s in range(1, 11):
+                    hz = f / ((q + 1) * s)
+                    if hz > d["baud"] * (1 + 1e-9):
+                        continue
+                    unit_ns = (q + 1) * 1e9 / f
+                    # module clocks each time needs (rounded up), then whole units of (Q + 1) clocks, at least 1
+                    units = [max(1, -(-(-(-d[k] * f // 1000000000)) // (q + 1))) for k in ("lead", "trail", "idle")]
+                    if max(units) > 8:
+                        continue
+                    key = (hz, -sum(units) * unit_ns)
+                    if best is None or key > best[0]:
+                        best = (key, q, s, units)
+            if best is None or best[0][0] < d["baud"] * 0.5:
+                self.error(d["path"] + "/SpiBaudrate", "%.0f Hz with these CS times cannot be reached from fQSPI %d Hz "
+                           "(the CS times share the time unit (Q+1) with the baud rate and may be at most 8 units)" % (d["baud"], f))
+                return False
+            (hz, _), q, s, units = best
+            a = min(s - 1, 3)
+            b = min(s - 1 - a, 3)
+            c = s - 1 - a - b
+            d["timing"] = (q << 0) | (a << 6) | (b << 8) | (c << 10)
+            d["delays"] = ((units[0] - 1) << 10) | ((units[1] - 1) << 16) | ((units[2] - 1) << 4)
+            notes = ["%s %d ns" % (k, round(u * (q + 1) * 1e9 / f)) for k, u in zip(("lead", "trail", "idle"), units)]
+        d["hz"] = int(round(hz))
+        d["note"] = "%d Hz (asked %.0f), %s" % (d["hz"], d["baud"], ", ".join(notes))
+        return True
+
+    def write_spi(self, devices, channels, jobs, seqs, miso, level, buffers, inter_ok, hw_api, cancel_api):
+        onoff = lambda b: "STD_ON" if b else "STD_OFF"
+        h = self.header("Spi_Cfg.h") + "#ifndef SPI_CFG_H\n#define SPI_CFG_H\n\n"
+        h += "#define SPI_LEVEL_DELIVERED           %du\n" % level
+        h += "#define SPI_CHANNEL_BUFFERS_ALLOWED   %du\n" % buffers
+        h += "#define SPI_INTERRUPTIBLE_SEQ_ALLOWED %s\n" % onoff(inter_ok)
+        h += "#define SPI_HW_STATUS_API             %s\n" % onoff(hw_api)
+        h += "#define SPI_CANCEL_API                %s\n\n" % onoff(cancel_api)
+        for i, d in enumerate(devices):
+            h += "#define SpiConf_SpiExternalDevice_%s %du   /* CS%d */\n" % (d["name"], i, d["cs"])
+        for ch in channels:
+            h += "#define SpiConf_SpiChannel_%s ((Spi_ChannelType)%du)\n" % (ch["name"], ch["id"])
+        for j in jobs:
+            h += "#define SpiConf_SpiJob_%s ((Spi_JobType)%du)\n" % (j["name"], j["id"])
+        for s in seqs:
+            h += "#define SpiConf_SpiSequence_%s ((Spi_SequenceType)%du)\n" % (s["name"], s["id"])
+        h += "\n"
+        for n in sorted({x["notif"] for x in jobs + seqs if x["notif"]}):
+            h += "void %s(void);\n" % n
+        h += "\nextern const Spi_ConfigType Spi_Config;\n\n#endif\n"
+        c = self.header("Spi_PBcfg.c") + '#include "Spi.h"\n\n'
+        reg = "CTAR" if self.flavor == "spc58" else "ECON"
+        c += "/* CsId, CsEnabled, CsActiveHigh, Cpol, Cpha, BaudrateHz, HwTiming (%s fields), HwDelays%s */\n" % (
+            reg, "" if self.flavor == "spc58" else " (BACON fields)")
+        c += "static const Spi_ExternalDeviceConfigType Spi_Devices[] = {\n"
+        for d in devices:
+            c += "    { %du, %s, %s, %du, %du, %du, 0x%08Xu, 0x%08Xu },   /* %s: %s */\n" % (
+                d["cs"], "TRUE" if d["en"] else "FALSE", "TRUE" if d["high"] else "FALSE", d["cpol"], d["cpha"], d["hz"],
+                d["timing"], d["delays"], d["name"], d["note"])
+        c += "};\n\n/* BufferType, DataWidth, LsbFirst, DefaultData, Length, IbOffset */\n"
+        c += "static const Spi_ChannelConfigType Spi_Channels[] = {\n"
+        for ch in channels:
+            c += "    { %s, %du, %s, 0x%Xu, %du, %du },   /* %s */\n" % (
+                "SPI_EB" if ch["eb"] else "SPI_IB", ch["width"], "TRUE" if ch["lsb"] else "FALSE", ch["dflt"], ch["len"],
+                ch["off"], ch["name"])
+        c += "};\n\n"
+        for j in jobs:
+            c += "static const Spi_ChannelType Spi_JobChannels_%s[] = { %s };\n" % (j["name"], ", ".join("%du" % x for x in j["chans"]))
+        c += "\n/* Priority, Device, Channels, ChannelCount, EndNotification */\nstatic const Spi_JobConfigType Spi_Jobs[] = {\n"
+        for j in jobs:
+            c += "    { %du, %du, Spi_JobChannels_%s, %du, %s },   /* %s */\n" % (
+                j["prio"], j["dev"], j["name"], len(j["chans"]), j["notif"] or "NULL_PTR", j["name"])
+        c += "};\n\n"
+        for s in seqs:
+            c += "static const Spi_JobType Spi_SeqJobs_%s[] = { %s };\n" % (s["name"], ", ".join("%du" % x for x in s["jobs"]))
+        c += "\n/* Interruptible, Jobs, JobCount, EndNotification */\nstatic const Spi_SequenceConfigType Spi_Sequences[] = {\n"
+        for s in seqs:
+            c += "    { %s, Spi_SeqJobs_%s, %du, %s },   /* %s */\n" % (
+                "TRUE" if s["inter"] else "FALSE", s["name"], len(s["jobs"]), s["notif"] or "NULL_PTR", s["name"])
+        c += "};\n\nconst Spi_ConfigType Spi_Config = {\n"
+        c += "    Spi_Channels, %du, Spi_Jobs, %du, Spi_Sequences, %du, Spi_Devices, %du,\n" % (
+            len(channels), len(jobs), len(seqs), len(devices))
+        c += "    %du,   /* SpiLabMisoSelect */\n    0u,    /* %s */\n};\n" % (
+            miso, "GLOBALCON.TQ" if self.flavor == "aurix" else "unused on SPC58")
+        self.files["Spi_Cfg.h"] = h
+        self.files["Spi_PBcfg.c"] = c
+
     # ---------------------------------------------------------------- board
     def gen_board(self):
         with open(self.board_path, encoding="utf-8") as f:
@@ -522,7 +837,7 @@ class Gen:
             self.error(self.arxml, "cannot read the ARXML: %s" % e)
             return
         self.mcu, self.port_pins = [], {}
-        for name in ("Mcu", "Port", "Dio", "Gpt"):
+        for name in ("Mcu", "Port", "Dio", "Gpt", "Spi"):
             if name not in modules:
                 self.error(self.arxml, "no ECUC-MODULE-CONFIGURATION-VALUES with SHORT-NAME %s" % name)
         if self.errors:
@@ -531,6 +846,7 @@ class Gen:
         self.gen_port(modules["Port"])
         self.gen_dio(modules["Dio"])
         self.gen_gpt(modules["Gpt"])
+        self.gen_spi(modules["Spi"])
         self.gen_board()
         if self.variant is not None:
             self.gen_bench()

@@ -60,6 +60,21 @@ class Arxml:
             pv.remove(p)
         return self
 
+    def set_ref(self, name, ref, index, target):
+        """Points the index-th reference `ref` of container `name` at /EcucConfig/Spi/SpiDriver/<target>."""
+        for c in self.tree.iter(Q + "ECUC-CONTAINER-VALUE"):
+            rv = c.find(Q + "REFERENCE-VALUES")
+            if c.find(Q + "SHORT-NAME").text != name or rv is None:
+                continue
+            found = [r for r in rv if r.find(Q + "DEFINITION-REF").text.split("/")[-1] == ref]
+            if index == len(found):   # one more: copy the last
+                copy = ET.fromstring(ET.tostring(found[-1]))
+                rv.append(copy)
+                found.append(copy)
+            found[index].find(Q + "VALUE-REF").text = "/EcucConfig/Spi/SpiDriver/" + target
+            return self
+        raise KeyError("%s/%s" % (name, ref))
+
     def add(self, name, param, value):
         pv, found = self._values(name, param)
         copy = ET.fromstring(ET.tostring(found[0]))
@@ -67,8 +82,8 @@ class Arxml:
         pv.append(copy)
         return self
 
-    def generate(self):
-        """Runs the generator; returns (exit code, printed lines)."""
+    def generate(self, read=None):
+        """Runs the generator; returns (exit code, printed lines, file names), plus the text of file `read`."""
         with tempfile.TemporaryDirectory() as tmp:
             path = os.path.join(tmp, "Mcal.arxml")
             self.tree.write(path, encoding="utf-8", xml_declaration=True)
@@ -77,6 +92,9 @@ class Arxml:
                 rc = gen_config.main(["--flavor", self.flavor, "--arxml", path, "--board", board(self.flavor),
                                       "--out", os.path.join(tmp, "gen")])
             files = os.listdir(os.path.join(tmp, "gen")) if os.path.isdir(os.path.join(tmp, "gen")) else []
+            if read is not None:
+                with open(os.path.join(tmp, "gen", read), encoding="utf-8") as f:
+                    return rc, out.getvalue().splitlines(), files, f.read()
         return rc, out.getvalue().splitlines(), files
 
 
@@ -93,11 +111,27 @@ class ValidConfigurations(unittest.TestCase):
                     self.assertEqual(rc, 0, "%s/%s: %s" % (base, flavor, out.getvalue()))
                     self.assertEqual(sorted(os.listdir(tmp)), sorted([
                         "Board_Cfg.c", "Board_Cfg.h", "Dio_Cfg.h", "Dio_Lcfg.c", "Gpt_Cfg.h", "Gpt_PBcfg.c",
-                        "Mcu_Cfg.h", "Mcu_PBcfg.c", "Port_Cfg.h", "Port_PBcfg.c"]))
+                        "Mcu_Cfg.h", "Mcu_PBcfg.c", "Port_Cfg.h", "Port_PBcfg.c", "Spi_Cfg.h", "Spi_PBcfg.c"]))
 
     def test_pll_dividers_are_computed(self):
         self.assertEqual(gen_config.pll_aurix(300e6)[1], {"Ndiv": 29, "Pdiv": 0, "K2div": 1})
         self.assertEqual(gen_config.pll_spc58(160e6)[1], {"Prediv": 1, "Mfd": 16, "Rfdphi": 4})
+
+    def test_spi_prescalers_are_computed(self):
+        # AURIX, fQSPI 100 MHz: SBC 4 MHz = Q 24 (unit 250 ns), IDLE 3 (4 units = 1000 ns)
+        rc, _, _, c = Arxml().generate("Spi_PBcfg.c")
+        self.assertEqual(rc, 0)
+        self.assertIn("{ 0u, TRUE, FALSE, 0u, 1u, 4000000u, 0x00000018u, 0x00000030u },", c)
+        # SPC58, fPER 80 MHz: PBR 5, BR 4; lead and trail 5 x 4 = 20 clocks = 250 ns, idle 5 x 16 = 80 clocks = 1000 ns
+        rc, _, _, c = Arxml("spc58").generate("Spi_PBcfg.c")
+        self.assertEqual(rc, 0)
+        self.assertIn("{ 0u, TRUE, FALSE, 0u, 1u, 4000000u, 0x00AA1131u, 0x00000000u },", c)
+
+    def test_spi_baud_rate_rounds_down(self):
+        # 3 MHz is not reachable from fPER 80 MHz: the highest rate below it is 80 MHz / (PBR 7 x BR 4) = 2.857 MHz
+        rc, _, _, c = Arxml("spc58").set("Sbc", "SpiBaudrate", "3.0E6").generate("Spi_PBcfg.c")
+        self.assertEqual(rc, 0)
+        self.assertIn("2857143 Hz (asked 3000000)", c)
 
 
 class InvalidConfigurations(unittest.TestCase):
@@ -160,6 +194,55 @@ class InvalidConfigurations(unittest.TestCase):
 
     def test_notification_without_function_name(self):
         self.expect_error(Arxml().set("OneShot", "GptNotification", ""), "/OneShot/GptNotification", "has no function name")
+
+
+class InvalidSpiConfigurations(InvalidConfigurations):
+    def test_level_other_than_2(self):
+        self.expect_error(Arxml().set("SpiGeneral", "SpiLevelDelivered", 1), "/SpiGeneral/SpiLevelDelivered", "level 2")
+
+    def test_unreachable_baud_rate(self):
+        self.expect_error(Arxml().set("Sbc", "SpiBaudrate", "100.0"), "/Sbc/SpiBaudrate", "cannot be reached")
+        self.expect_error(Arxml("spc58").set("Sbc", "SpiBaudrate", "100.0"), "/Sbc/SpiBaudrate", "cannot be reached")
+
+    def test_cs_times_longer_than_the_qspi_can_delay_at_this_rate(self):
+        self.expect_error(Arxml().set("Sbc", "SpiLabTimeCsIdleNs", 50000), "/Sbc/SpiBaudrate", "at most 8 units")
+
+    def test_unknown_chip_select(self):
+        self.expect_error(Arxml().set("Sbc", "SpiCsIdentifier", "CS2"), "/Sbc/SpiCsIdentifier", "must be CS0 or CS1")
+
+    def test_hardware_unit_of_the_other_chip(self):
+        self.expect_error(Arxml().set("Sbc", "SpiHwUnit", "DSPI_0"), "/Sbc/SpiHwUnit", "is not the SPI unit of this aurix")
+
+    def test_data_width_the_unit_cannot_send(self):
+        self.expect_error(Arxml().set("SbcFrame", "SpiDataWidth", 33), "/SbcFrame/SpiDataWidth", "QSPI frames are 2..32 bits")
+        self.expect_error(Arxml("spc58").set("SbcFrame", "SpiDataWidth", 18), "/SbcFrame/SpiDataWidth", "DSPI frames are 4..16 bits")
+
+    def test_default_data_wider_than_the_frame(self):
+        self.expect_error(Arxml().set("EeWren", "SpiDefaultData", 256), "/EeWren/SpiDefaultData", "does not fit 8 bits")
+
+    def test_ib_buffers_beyond_the_pool(self):
+        self.expect_error(Arxml().set("EeCmd", "SpiIbNBuffers", 63), "/SpiDriver", "the IB channels need 67 buffer elements")
+
+    def test_channel_id_gap(self):
+        self.expect_error(Arxml().set("EeWren", "SpiChannelId", 7), "/SpiChannelId", "without gaps")
+
+    def test_job_refers_to_something_that_is_not_a_channel(self):
+        self.expect_error(Arxml().set_ref("SbcJob", "SpiChannelAssignment", 0, "Sbc"), "/SbcJob/SpiChannelAssignment",
+                          "which is not a SpiChannel")
+
+    def test_job_priority_above_3(self):
+        self.expect_error(Arxml().set("SbcJob", "SpiJobPriority", 4), "/SbcJob/SpiJobPriority", "outside 0..3")
+
+    def test_job_twice_in_a_sequence(self):
+        self.expect_error(Arxml().set_ref("EeWriteSeq", "SpiJobAssignment", 2, "EeWrenJob"), "/EeWriteSeq/SpiJobAssignment",
+                          "only once in a sequence")
+
+    def test_interruptible_sequence_not_allowed(self):
+        self.expect_error(Arxml().set("SpiGeneral", "SpiInterruptibleSeqAllowed", "false"),
+                          "/EeWriteSeq/SpiInterruptibleSequence", "not allowed")
+
+    def test_module_clock_out_of_range(self):
+        self.expect_error(Arxml().set("SpiDriver", "SpiLabModuleClockHz", 0), "/SpiDriver/SpiLabModuleClockHz", "outside 1 MHz..300 MHz")
 
 
 if __name__ == "__main__":
