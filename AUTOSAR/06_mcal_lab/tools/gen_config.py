@@ -25,6 +25,7 @@ GPT_HW = {
 }
 TOLERANCE = 0.005   # PLL target frequency must be reached within +/- 0.5 %
 SPI_IB_POOL = 64    # IB buffer elements in the driver (SPI_LAB_IB_POOL in Spi.h)
+SPI_MAX_TABLE = 16  # SpiChannel / SpiJob / SpiSequence containers the driver's tables hold (SPI_LAB_MAX_* in reference/Spi.c)
 DSPI_PBR = [2, 3, 5, 7]
 DSPI_BR = [2, 4, 6, 8, 16, 32, 64, 128, 256, 512, 1024, 2048, 4096, 8192, 16384, 32768]
 DSPI_PRE = [1, 3, 5, 7]   # PCSSCK, PASC, PDT; the scaler is 2^(n+1)
@@ -186,7 +187,10 @@ def spi_wiring_problems(modules, vs):
     if "Port" in modules:
         for c in walk(modules["Port"], "PortPin"):
             if c.has("PortPinId"):
-                port_pins[int(c.value("PortPinId"))] = c
+                try:
+                    port_pins[int(c.value("PortPinId"))] = c
+                except ValueError:
+                    problems.append("%s/PortPinId: '%s' is not a number" % (c.path, c.value("PortPinId")))
 
     def first(c, param):
         return c.values(param)[0] if c.values(param) else "(not set)"
@@ -625,6 +629,10 @@ class Gen:
         if miso is not None and not 0 <= miso <= miso_max:
             self.error(drv.path + "/SpiLabMisoSelect", "%d is outside 0..%d" % (miso, miso_max))
         unit_name = "QSPI0" if self.flavor == "aurix" else "DSPI_0"
+        for kind in ("SpiChannel", "SpiJob", "SpiSequence"):
+            if len(drv.children(kind)) > SPI_MAX_TABLE:
+                self.error(drv.path, "at most %d SpiChannel / SpiJob / SpiSequence containers (the lab driver's tables), got %d %s" % (
+                    SPI_MAX_TABLE, len(drv.children(kind)), kind))
 
         devices = []
         for c in drv.children("SpiExternalDevice"):

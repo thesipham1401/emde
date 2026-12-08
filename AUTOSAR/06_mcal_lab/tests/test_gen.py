@@ -75,6 +75,18 @@ class Arxml:
             return self
         raise KeyError("%s/%s" % (name, ref))
 
+    def clone(self, name, times):
+        """Adds `times` copies of the container `name` (with new short names) next to it."""
+        for parent in self.tree.iter():
+            for c in list(parent):
+                if c.tag == Q + "ECUC-CONTAINER-VALUE" and c.find(Q + "SHORT-NAME").text == name:
+                    for i in range(times):
+                        copy = ET.fromstring(ET.tostring(c))
+                        copy.find(Q + "SHORT-NAME").text = "%s_x%d" % (name, i)
+                        parent.append(copy)
+                    return self
+        raise KeyError(name)
+
     def add(self, name, param, value):
         pv, found = self._values(name, param)
         copy = ET.fromstring(ET.tostring(found[0]))
@@ -226,6 +238,10 @@ class InvalidSpiConfigurations(InvalidConfigurations):
 
     def test_ib_buffers_beyond_the_pool(self):
         self.expect_error(Arxml().set("EeCmd", "SpiIbNBuffers", 63), "/SpiDriver", "the IB channels need 67 buffer elements")
+
+    def test_more_containers_than_the_driver_tables_hold(self):
+        for name, kind in (("SbcJob", "SpiJob"), ("EeWren", "SpiChannel")):
+            self.expect_error(Arxml().clone(name, 16), "/SpiDriver", "at most 16 SpiChannel / SpiJob / SpiSequence containers")
 
     def test_channel_id_gap(self):
         self.expect_error(Arxml().set("EeWren", "SpiChannelId", 7), "/SpiChannelId", "without gaps")
