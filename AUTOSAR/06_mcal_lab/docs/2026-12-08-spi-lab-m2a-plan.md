@@ -12,6 +12,10 @@
 
 **How this plan was made:** every block below was built and run before the plan was written, and the plan was then replayed from a clean copy of the lab (at 40a89b5) with the block tool. With the blocks exactly as given, the reference builds pass `RESULT (aurix, reference): 270/270 passed` and `RESULT (spc58, reference): 271/271 passed`, your drivers `RESULT (aurix): 201/270 passed` and `RESULT (spc58): 202/271 passed` (the same 69 failures as before: step 8 and Spi steps 9–12), and the dashboard smoke test `RESULT dashboard (aurix): 21/21 passed` and `RESULT dashboard (spc58): 21/21 passed`. If your result differs from an "Expected" line, the transcription differs from the plan: compare before changing code.
 
+## Execution notes
+
+- Task 3 review (executed 2026-12-08): the LSBC MODE row and the LEE25 abort sentence contradicted the chip models, and a few model facts were missing. With the user's decision, fix commit ae8f129 corrected the text of `tools/datasheet.py` to match `vmcu/dev_sbc.c` and `vmcu/dev_eeprom.c` and added 5 tests to `tests/test_datasheet.py`. The Task 3 blocks below show the text before that fix. From Task 4 on, every `Datasheet` test count and every reference total is 5 higher than written (for example 272/272 and 273/273 after Task 4), and your drivers pass 5 more.
+
 ## Global Constraints
 
 - All files live under `D:/Embedded/AUTOSAR/06_mcal_lab/`; all commands below run from that folder. Branch: `feat/mcal-lab`. Start from a clean working tree at 40a89b5 (untracked files outside the paths below do not matter; never add `.claude/` or `docs/port-debug-cheatsheet.*`).
