@@ -188,7 +188,7 @@ def spi_wiring_problems(modules, vs):
         for c in walk(modules["Port"], "PortPin"):
             if c.has("PortPinId"):
                 try:
-                    port_pins[int(c.value("PortPinId"))] = c
+                    port_pins[int(c.value("PortPinId"), 0)] = c
                 except ValueError:
                     problems.append("%s/PortPinId: '%s' is not a number" % (c.path, c.value("PortPinId")))
 

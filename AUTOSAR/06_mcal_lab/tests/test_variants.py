@@ -190,6 +190,11 @@ class SpiWiring(unittest.TestCase):
         p = gen_config.spi_wiring_problems(m, variants.load_set("SBC-A,EE-A,aurix-1"))
         self.assertIn("/SpiMiso/PortPinId: 'abc' is not a number", " ".join(p))
 
+    def test_hex_port_pin_id_is_a_number(self):
+        m = fixture("aurix")
+        port_pin(m, "SpiSclk").params["PortPinId"] = ["0xF3"]
+        self.assertEqual(gen_config.spi_wiring_problems(m, variants.load_set(variants.default_set("aurix"))), [])
+
     def test_miso_must_be_an_input(self):
         m = fixture("aurix")
         port_pin(m, "SpiMiso").params["PortPinDirection"] = ["PORT_PIN_OUT"]

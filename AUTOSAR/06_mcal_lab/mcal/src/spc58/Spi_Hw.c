@@ -12,7 +12,8 @@
 #include "Mcal_Hw.h"
 #include "vmcu.h"
 
-/* TODO step 11: remember how the data in flight was split (1 or 2 frames) and its bit order */
+/* TODO step 10: remember how many frames the data in flight was split into (1 or 2)
+ * TODO step 11: remember its bit order */
 
 void Spi_Hw_Init(const Spi_ConfigType *cfg)
 {
