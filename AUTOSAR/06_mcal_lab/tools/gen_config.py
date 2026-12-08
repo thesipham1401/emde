@@ -3,7 +3,9 @@
 
 Usage:
     python tools/gen_config.py --flavor aurix --arxml config/aurix/Mcal.arxml \
-        --board config/aurix/board.json --out build/aurix/gen/app
+        --board config/aurix/board.json --out build/aurix/gen/app [--variant SBC-A,EE-A,aurix-1]
+
+--variant also writes Bench_Cfg.c|h: the SPI chips and board wiring of that variant set (devices/*.json).
 
 Every configuration error is printed as `ERROR <ARXML path>: <message>`; the exit code is then 1
 and no file is written. Standard library only.
@@ -14,8 +16,9 @@ import os
 import sys
 import xml.etree.ElementTree as ET
 
+from variants import AURIX_PORTS, VariantError, bench_c, bench_h, load_set, max_alt, pin_by_name
+
 # ----------------------------------------------------------------------------- flavour data
-AURIX_PORTS = [0, 2, 10, 11, 13, 14, 15, 20, 21, 22, 23, 33]
 GPT_HW = {
     "aurix": ["STM0_CMP0", "STM0_CMP1", "STM1_CMP0", "STM1_CMP1"],
     "spc58": ["PIT_CH0", "PIT_CH1", "PIT_CH2", "PIT_CH3"],
@@ -29,33 +32,10 @@ def pin_name(flavor, pin):
     return "P%s%d" % (chr(ord("A") + pin // 16), pin % 16)
 
 
-def pin_by_name(flavor, name):
-    try:
-        if flavor == "aurix":
-            port, idx = name[1:].split(".")
-            port, idx = int(port), int(idx)
-            if port in AURIX_PORTS and 0 <= idx <= 15:
-                return port * 16 + idx
-        else:
-            port, idx = ord(name[1]) - ord("A"), int(name[2:])
-            if name[0] == "P" and 0 <= port <= 7 and 0 <= idx <= 15:
-                return port * 16 + idx
-    except (ValueError, IndexError):
-        pass
-    return None
-
-
 def pin_valid(flavor, pin):
     if flavor == "aurix":
         return 0 <= pin and pin // 16 in AURIX_PORTS
     return 0 <= pin < 128
-
-
-def max_alt(flavor, pin):
-    """Lab pin-capability table: highest alternate function the pin supports."""
-    if flavor == "aurix":
-        return 3 if pin // 16 in (0, 33) else 7
-    return 4 if pin // 16 <= 3 else 2
 
 
 def port_valid(flavor, port):
@@ -182,10 +162,11 @@ def walk(c, definition):
 
 # ----------------------------------------------------------------------------- generator
 class Gen:
-    def __init__(self, flavor, arxml, board):
+    def __init__(self, flavor, arxml, board, variant=None):
         self.flavor = flavor
         self.arxml = arxml
         self.board_path = board
+        self.variant = variant
         self.errors = []
         self.files = {}
 
@@ -551,6 +532,22 @@ class Gen:
         self.gen_dio(modules["Dio"])
         self.gen_gpt(modules["Gpt"])
         self.gen_board()
+        if self.variant is not None:
+            self.gen_bench()
+
+    # ---------------------------------------------------------------- SPI bench (variant set)
+    def gen_bench(self):
+        try:
+            vs = load_set(self.variant)
+        except VariantError as e:
+            for line in str(e).splitlines():
+                self.error("variant " + self.variant, line)
+            return
+        if vs["flavor"] != self.flavor:
+            self.error("variant " + self.variant, "%s is a %s board; this configuration is for %s" % (vs["mcu"]["name"], vs["flavor"], self.flavor))
+            return
+        self.files["Bench_Cfg.h"] = bench_h(vs)
+        self.files["Bench_Cfg.c"] = bench_c(vs)
 
 
 def main(argv=None):
@@ -559,8 +556,9 @@ def main(argv=None):
     ap.add_argument("--arxml", required=True)
     ap.add_argument("--board", required=True)
     ap.add_argument("--out", required=True)
+    ap.add_argument("--variant", help="variant set SBC,EEPROM,MCU: also write Bench_Cfg.c|h")
     args = ap.parse_args(argv)
-    g = Gen(args.flavor, args.arxml, args.board)
+    g = Gen(args.flavor, args.arxml, args.board, args.variant)
     g.run()
     if g.errors:
         for e in g.errors:

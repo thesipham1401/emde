@@ -1,0 +1,34 @@
+{
+  "name": "aurix-1",
+  "flavor": "aurix",
+  "spiUnit": "QSPI0",
+  "spiClockHz": 100000000,
+  "fifoDepth": 4,
+  "pins": {
+    "sclk": {
+      "pin": "P15.3",
+      "alt": 3
+    },
+    "mosi": {
+      "pin": "P15.5",
+      "alt": 3
+    },
+    "miso": {
+      "pin": "P15.7",
+      "select": 1
+    },
+    "cs0": {
+      "pin": "P15.2",
+      "alt": 3
+    },
+    "cs1": {
+      "pin": "P15.1",
+      "alt": 3
+    }
+  },
+  "board": {
+    "sbcCs": 0,
+    "eepromCs": 1,
+    "misoPull": "UP"
+  }
+}

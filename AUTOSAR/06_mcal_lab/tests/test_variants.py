@@ -1,0 +1,161 @@
+#!/usr/bin/env python3
+"""test_variants.py - step 0: the shipped variant files are valid, broken ones are rejected, and a
+variant set turns into the Bench_Cfg.c the vmcu models use. Run:
+    python tests/test_variants.py
+"""
+import contextlib
+import copy
+import io
+import json
+import os
+import sys
+import tempfile
+import unittest
+from unittest import mock
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(ROOT, "tools"))
+import gen_config  # noqa: E402
+import variants  # noqa: E402
+
+SHIPPED = {
+    "sbc": ["SBC-A", "SBC-B", "SBC-C"],
+    "eeprom": ["EE-A", "EE-B"],
+    "mcu": ["aurix-1", "aurix-2", "spc58-1", "spc58-2"],
+}
+
+
+def shipped(kind, name):
+    with open(os.path.join(ROOT, "devices", kind, name + ".json"), encoding="utf-8") as f:
+        return json.load(f)
+
+
+class Broken:
+    """A copy of devices/ in a temporary folder with one variant file changed."""
+
+    def __init__(self, kind, name, change):
+        self.tmp = tempfile.TemporaryDirectory()
+        for k, names in SHIPPED.items():
+            os.makedirs(os.path.join(self.tmp.name, k))
+            for n in names:
+                d = shipped(k, n)
+                if (k, n) == (kind, name):
+                    change(d)
+                with open(os.path.join(self.tmp.name, k, n + ".json"), "w", encoding="utf-8") as f:
+                    json.dump(d, f)
+
+    def __enter__(self):
+        self.patch = mock.patch.object(variants, "DEVICES", self.tmp.name)
+        self.patch.start()
+        return self
+
+    def __exit__(self, *exc):
+        self.patch.stop()
+        self.tmp.cleanup()
+
+
+class ShippedVariants(unittest.TestCase):
+    def test_every_shipped_file_is_valid(self):
+        for kind, names in SHIPPED.items():
+            for name in names:
+                variants.load(kind, name)
+
+    def test_every_combination_is_a_valid_set(self):
+        for s in SHIPPED["sbc"]:
+            for e in SHIPPED["eeprom"]:
+                for m in SHIPPED["mcu"]:
+                    vs = variants.load_set("%s,%s,%s" % (s, e, m))
+                    self.assertEqual(vs["flavor"], m.split("-")[0])
+
+    def test_default_set_per_flavor(self):
+        self.assertEqual(variants.default_set("aurix"), "SBC-A,EE-A,aurix-1")
+        self.assertEqual(variants.default_set("spc58"), "SBC-A,EE-A,spc58-1")
+
+
+class BenchFile(unittest.TestCase):
+    def test_aurix_default_set(self):
+        c = variants.bench_c(variants.load_set("SBC-A,EE-A,aurix-1"))
+        self.assertIn('"SBC-A,EE-A,aurix-1",', c)
+        # P15.3, P15.5, P15.7, CS0 P15.2, CS1 P15.1, ALT3, MRIS 1, pull-up, 100 MHz, FIFO 4
+        self.assertIn("{ 243u, 245u, 247u, { 242u, 241u }, 3u, 3u, { 3u, 3u }, 1u, VMCU_PULL_UP, 100000000u, 4u },", c)
+        # SBC-A: mode 1 = CPOL 0, CPHA 1
+        self.assertIn("{ 0u, 1u, 16u, 0u, 0x00u, 0x00u, 0xA1u, 3u, 4000000u, 250u, 250u, 1000u, 10000u, 30000u },", c)
+        self.assertIn("{ 2u, 32u, 8192u, 5000000u, 5000000u, 100u, 100u, 100u },", c)
+
+    def test_crc_variant_and_swapped_chip_selects(self):
+        c = variants.bench_c(variants.load_set("SBC-B,EE-B,spc58-2"))
+        self.assertIn("{ 32u, 33u, 34u, { 35u, 36u }, 1u, 1u, { 2u, 2u }, 3u, VMCU_PULL_NONE, 40000000u, 5u },", c)
+        self.assertIn("{ 0u, 0u, 24u, 1u, 0x1Du, 0xFFu, 0xB2u, 2u,", c)
+        self.assertIn("    1u,   /* the board connects the SBC to CS1 */", c)
+        self.assertIn("    0u,   /* the board connects the EEPROM to CS0 */", c)
+
+    def test_generator_writes_the_bench_only_with_a_variant(self):
+        for variant, expect in ((None, False), ("SBC-A,EE-A,aurix-1", True)):
+            with tempfile.TemporaryDirectory() as tmp:
+                argv = ["--flavor", "aurix", "--arxml", os.path.join(ROOT, "tests", "config", "aurix", "Mcal.arxml"),
+                        "--board", os.path.join(ROOT, "tests", "config", "aurix", "board.json"), "--out", tmp]
+                if variant:
+                    argv += ["--variant", variant]
+                with contextlib.redirect_stdout(io.StringIO()):
+                    self.assertEqual(gen_config.main(argv), 0)
+                self.assertEqual("Bench_Cfg.c" in os.listdir(tmp), expect)
+
+    def test_generator_rejects_a_set_of_the_other_flavor(self):
+        out = io.StringIO()
+        with tempfile.TemporaryDirectory() as tmp, contextlib.redirect_stdout(out):
+            rc = gen_config.main(["--flavor", "aurix", "--arxml", os.path.join(ROOT, "tests", "config", "aurix", "Mcal.arxml"),
+                                  "--board", os.path.join(ROOT, "tests", "config", "aurix", "board.json"), "--out", tmp,
+                                  "--variant", "SBC-A,EE-A,spc58-1"])
+        self.assertEqual(rc, 1)
+        self.assertIn("ERROR variant SBC-A,EE-A,spc58-1: spc58-1 is a spc58 board", out.getvalue())
+
+
+class BrokenVariants(unittest.TestCase):
+    def expect(self, kind, name, change, message):
+        with Broken(kind, name, change):
+            with self.assertRaises(variants.VariantError) as e:
+                variants.load(kind, name)
+        self.assertIn(message, str(e.exception))
+
+    def test_unknown_variant_lists_the_known_ones(self):
+        with self.assertRaises(variants.VariantError) as e:
+            variants.load_set("SBC-Z,EE-A,aurix-1")
+        self.assertIn("devices/sbc/SBC-Z.json: no such sbc variant (have SBC-A, SBC-B, SBC-C)", str(e.exception))
+
+    def test_set_needs_three_names(self):
+        with self.assertRaises(variants.VariantError):
+            variants.load_set("SBC-A,aurix-1")
+
+    def test_missing_key(self):
+        self.expect("sbc", "SBC-A", lambda d: d.pop("devId"), "devices/sbc/SBC-A.json: devId: missing")
+
+    def test_spi_mode_out_of_range(self):
+        self.expect("sbc", "SBC-A", lambda d: d.update(mode=4), "mode: 4 is outside 0..3")
+
+    def test_24_bit_frame_needs_a_crc(self):
+        self.expect("sbc", "SBC-A", lambda d: d.update(frameBits=24), "crc: a 24-bit frame needs {poly, init}")
+
+    def test_watchdog_window_closes_before_it_opens(self):
+        self.expect("sbc", "SBC-C", lambda d: d.update(wdOpenUs=20000), "wdCloseUs: the window closes (12000 us) before it opens (20000 us)")
+
+    def test_size_not_a_whole_number_of_pages(self):
+        self.expect("eeprom", "EE-A", lambda d: d.update(sizeBytes=8200), "sizeBytes: 8200 is not a whole number of 32-byte pages")
+
+    def test_pin_that_does_not_exist(self):
+        self.expect("mcu", "aurix-1", lambda d: d["pins"]["sclk"].update(pin="P16.3"), "pins.sclk.pin: 'P16.3' is not a pin of this aurix")
+
+    def test_alternate_function_the_pin_does_not_have(self):
+        self.expect("mcu", "spc58-2", lambda d: d["pins"]["cs0"].update(alt=5), "pins.cs0.alt: 5 is outside 1..4")
+
+    def test_pin_used_twice(self):
+        self.expect("mcu", "aurix-1", lambda d: d["pins"]["cs1"].update(pin="P15.2"), "pins.cs1.pin: P15.2 is already used by cs0")
+
+    def test_both_chips_on_one_chip_select(self):
+        self.expect("mcu", "spc58-1", lambda d: d["board"].update(eepromCs=0), "board.eepromCs: the SBC and the EEPROM cannot share CS0")
+
+    def test_name_must_match_the_file(self):
+        self.expect("eeprom", "EE-B", lambda d: d.update(name="EE-X"), "name: must be 'EE-B' (the file name)")
+
+
+if __name__ == "__main__":
+    unittest.main()

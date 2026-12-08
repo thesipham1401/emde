@@ -1,0 +1,34 @@
+{
+  "name": "spc58-1",
+  "flavor": "spc58",
+  "spiUnit": "DSPI_0",
+  "spiClockHz": 80000000,
+  "fifoDepth": 4,
+  "pins": {
+    "sclk": {
+      "pin": "PB2",
+      "alt": 1
+    },
+    "mosi": {
+      "pin": "PB3",
+      "alt": 1
+    },
+    "miso": {
+      "pin": "PB4",
+      "select": 2
+    },
+    "cs0": {
+      "pin": "PB5",
+      "alt": 1
+    },
+    "cs1": {
+      "pin": "PB6",
+      "alt": 2
+    }
+  },
+  "board": {
+    "sbcCs": 0,
+    "eepromCs": 1,
+    "misoPull": "UP"
+  }
+}

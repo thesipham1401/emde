@@ -1,0 +1,12 @@
+{
+  "name": "EE-A",
+  "part": "LEE25",
+  "addressBytes": 2,
+  "pageSize": 32,
+  "sizeBytes": 8192,
+  "twcUs": 5000,
+  "sclkMaxHz": 5000000,
+  "csLeadMinNs": 100,
+  "csTrailMinNs": 100,
+  "csIdleMinNs": 100
+}

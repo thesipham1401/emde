@@ -8,6 +8,9 @@
 
 --ref links mcal/reference instead of your drivers in mcal/src.
 --step N runs only the tests of exercise steps 0..N.
+--variant SBC,EEPROM,MCU picks the SPI chips and board (devices/*.json) of the app build; the MCU variant
+fixes the flavour, so --flavor may be left out. Default: SBC-A,EE-A,<flavor>-1. The tests always use the
+default set of their flavour.
 Needs clang and Python 3 (standard library only).
 """
 import argparse
@@ -17,6 +20,9 @@ import os
 import re
 import subprocess
 import sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from variants import VariantError, default_set, load_set  # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 EXE = ".exe" if os.name == "nt" else ""
@@ -34,13 +40,13 @@ def rel(p):
     return os.path.relpath(p, ROOT)
 
 
-def gen(flavor, kind):
+def gen(flavor, kind, variant):
     """kind 'app' uses config/<flavor>, kind 'test' uses the fixture in tests/config/<flavor>."""
     src = os.path.join(ROOT, "config" if kind == "app" else os.path.join("tests", "config"), flavor)
     out = os.path.join(ROOT, "build", flavor, "gen", kind)
     r = subprocess.run([sys.executable, os.path.join(ROOT, "tools", "gen_config.py"), "--flavor", flavor,
                         "--arxml", os.path.join(src, "Mcal.arxml"), "--board", os.path.join(src, "board.json"),
-                        "--out", out])
+                        "--out", out, "--variant", variant])
     if r.returncode != 0:
         sys.exit("configuration generator failed (%s)" % rel(os.path.join(src, "Mcal.arxml")))
     return out
@@ -69,13 +75,13 @@ def common(flavor, ref, gendir):
     return sources, includes
 
 
-def build_app(flavor, ref):
-    gendir = gen(flavor, "app")
+def build_app(flavor, ref, variant):
+    gendir = gen(flavor, "app", variant)
     sources, includes = common(flavor, ref, gendir)
     sources += sorted(glob.glob(os.path.join(ROOT, "app", "*.c")))
     out = os.path.join(ROOT, "build", flavor, "app" + EXE)
     compile_exe(flavor, ref, sources, includes, out)
-    print("built %s" % rel(out))
+    print("built %s (variant set %s)" % (rel(out), variant))
     return out
 
 
@@ -104,7 +110,7 @@ def write_suites(flavor, test_files):
 
 
 def build_tests(flavor, ref):
-    gendir = gen(flavor, "test")
+    gendir = gen(flavor, "test", default_set(flavor))
     sources, includes = common(flavor, ref, gendir)
     other = "spc58" if flavor == "aurix" else "aurix"
     tests = [f for f in sorted(glob.glob(os.path.join(ROOT, "tests", "test_*.c")))
@@ -182,6 +188,24 @@ def run_checks(step, ref):
     return passed, len(checks)
 
 
+# Python test files: (exercise step, suite name, file)
+PY_TESTS = [(0, "Variants", "test_variants.py"), (7, "Gen", "test_gen.py")]
+
+
+def run_py_tests(step, name, script):
+    """Runs one unittest file; prints its summary line in the test runner's format; returns (passed, total)."""
+    g = subprocess.run([sys.executable, os.path.join(ROOT, "tests", script)], cwd=ROOT, capture_output=True, encoding="utf-8", errors="replace")
+    m = re.search(r"Ran (\d+) test", g.stderr)
+    n = int(m.group(1)) if m else 0
+    failed = len(re.findall(r"^(FAIL|ERROR):", g.stderr, re.M))
+    if g.returncode != 0 and failed == 0:
+        failed = max(1, n)
+    print("Step %d · %s: %d/%d passed" % (step, name, n - failed, n))
+    if g.returncode != 0:
+        print(g.stderr)
+    return n - failed, n
+
+
 # ----------------------------------------------------------------------------- commands
 def cmd_test(args):
     exe = build_tests(args.flavor, args.ref)
@@ -215,23 +239,16 @@ def cmd_test(args):
         return 1
     p, t = run_checks(args.step, args.ref)
     passed, total = passed + p, total + t
-    if args.step >= 7:
-        g = subprocess.run([sys.executable, os.path.join(ROOT, "tests", "test_gen.py")], cwd=ROOT, capture_output=True, encoding="utf-8", errors="replace")
-        m = re.search(r"Ran (\d+) test", g.stderr)
-        n = int(m.group(1)) if m else 0
-        failed = len(re.findall(r"^(FAIL|ERROR):", g.stderr, re.M))
-        if g.returncode != 0 and failed == 0:
-            failed = max(1, n)
-        print("Step 7 · Gen: %d/%d passed" % (n - failed, n))
-        if g.returncode != 0:
-            print(g.stderr)
-        passed, total = passed + n - failed, total + n
+    for step, name, script in PY_TESTS:
+        if args.step >= step:
+            p, t = run_py_tests(step, name, script)
+            passed, total = passed + p, total + t
     print("RESULT (%s%s): %d/%d passed" % (args.flavor, ", reference" if args.ref else "", passed, total))
     return 0 if passed == total else 1
 
 
 def cmd_run(args):
-    exe = build_app(args.flavor, args.ref)
+    exe = build_app(args.flavor, args.ref, args.variant)
     try:
         r = subprocess.run([exe, "--events", "--max-ms", str(args.ms)], cwd=ROOT, capture_output=True, encoding="utf-8", errors="replace", timeout=TEST_TIMEOUT_S)
         out, err, code = r.stdout, r.stderr, r.returncode
@@ -267,17 +284,30 @@ def main():
         sys.stdout.reconfigure(encoding="utf-8")   # the step summary uses a middle dot
     ap = argparse.ArgumentParser(description="MCAL lab build driver")
     ap.add_argument("command", choices=["test", "run", "gen", "app"])
-    ap.add_argument("--flavor", choices=["aurix", "spc58"], default="aurix")
+    ap.add_argument("--flavor", choices=["aurix", "spc58"])
+    ap.add_argument("--variant", help="variant set SBC,EEPROM,MCU for the app build, e.g. SBC-B,EE-A,spc58-2")
     ap.add_argument("--ref", action="store_true", help="link mcal/reference instead of mcal/src")
     ap.add_argument("--step", type=int, default=99, help="run tests of exercise steps 0..N only")
     ap.add_argument("--ms", type=int, default=2000, help="virtual milliseconds for 'run'")
     args = ap.parse_args()
+    if args.variant is None:
+        args.flavor = args.flavor or "aurix"
+        args.variant = default_set(args.flavor)
+    else:
+        try:
+            vs = load_set(args.variant)
+        except VariantError as e:
+            sys.exit("ERROR " + str(e).replace("\n", "\nERROR "))
+        if args.flavor is not None and args.flavor != vs["flavor"]:
+            sys.exit("ERROR --flavor %s disagrees with the MCU variant %s (%s): leave --flavor out" % (
+                args.flavor, vs["mcu"]["name"], vs["flavor"]))
+        args.flavor = vs["flavor"]
     if args.command == "gen":
-        gen(args.flavor, "app")
-        gen(args.flavor, "test")
+        gen(args.flavor, "app", args.variant)
+        gen(args.flavor, "test", default_set(args.flavor))
         return 0
     if args.command == "app":
-        build_app(args.flavor, args.ref)
+        build_app(args.flavor, args.ref, args.variant)
         return 0
     if args.command == "run":
         return cmd_run(args)
