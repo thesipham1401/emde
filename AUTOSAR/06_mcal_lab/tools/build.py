@@ -5,13 +5,15 @@
     python tools/build.py run  --flavor aurix [--ref] [--ms N]     build and run the door-lock app (no pacing)
     python tools/build.py gen  --flavor aurix                      run the configuration generator only
     python tools/build.py app  --flavor aurix [--ref]              build build/<flavor>/app.exe only
+    python tools/build.py sheets --flavor aurix [--seed N]         write the datasheets of the variant set
 
 --ref links mcal/reference instead of your drivers in mcal/src.
 --step N runs only the tests of exercise steps 0..N.
 --variant SBC,EEPROM,MCU picks the SPI chips and board (devices/*.json) of the app build; the MCU variant
-fixes the flavour, so --flavor may be left out. Default: SBC-A,EE-A,<flavor>-1. The tests always use the
-default set of their flavour; the step 8 check holds config/<flavor>/Mcal.arxml against --variant
-(with --ref: the fixture configuration against the default set).
+fixes the flavour, so --flavor may be left out. Default: SBC-A,EE-A,<flavor>-1. --seed N picks the random
+set seed:N:<flavor> instead. The tests always use the default set of their flavour; the step 8 check holds
+config/<flavor>/Mcal.arxml against --variant or --seed (with --ref: the fixture configuration against the
+default set). 'app' and 'sheets' write the set's datasheets to build/<flavor>/datasheet/ (open index.html).
 Needs clang and Python 3 (standard library only).
 """
 import argparse
@@ -24,6 +26,7 @@ import sys
 import xml.etree.ElementTree as ET
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import datasheet  # noqa: E402
 from gen_config import read_arxml, spi_wiring_problems  # noqa: E402
 from variants import VariantError, default_set, load_set  # noqa: E402
 
@@ -85,7 +88,17 @@ def build_app(flavor, ref, variant):
     out = os.path.join(ROOT, "build", flavor, "app" + EXE)
     compile_exe(flavor, ref, sources, includes, out)
     print("built %s (variant set %s)" % (rel(out), variant))
+    write_sheets(flavor, variant)
     return out
+
+
+def write_sheets(flavor, variant):
+    """The datasheets of the variant set in build/<flavor>/datasheet/; returns the path of index.html."""
+    out = os.path.join(ROOT, "build", flavor, "datasheet")
+    datasheet.write_pages(load_set(variant), out)
+    index = os.path.join(out, "index.html")
+    print("datasheets of %s: %s" % (variant, rel(index)))
+    return index
 
 
 SUITE_ORDER = ["vmcu", "spi_wire", "dev_eeprom", "dev_sbc", "dspi", "qspi", "port", "dio", "mcu", "gpt", "app", "spi"]   # exercise-step order; other files follow
@@ -301,13 +314,20 @@ def main():
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8")   # the step summary uses a middle dot
     ap = argparse.ArgumentParser(description="MCAL lab build driver")
-    ap.add_argument("command", choices=["test", "run", "gen", "app"])
+    ap.add_argument("command", choices=["test", "run", "gen", "app", "sheets"])
     ap.add_argument("--flavor", choices=["aurix", "spc58"])
     ap.add_argument("--variant", help="variant set SBC,EEPROM,MCU for the app build, e.g. SBC-B,EE-A,spc58-2")
+    ap.add_argument("--seed", type=int, help="random variant set seed:N:<flavor> instead of --variant")
     ap.add_argument("--ref", action="store_true", help="link mcal/reference instead of mcal/src")
     ap.add_argument("--step", type=int, default=99, help="run tests of exercise steps 0..N only")
     ap.add_argument("--ms", type=int, default=2000, help="virtual milliseconds for 'run'")
     args = ap.parse_args()
+    if args.seed is not None:
+        if args.variant is not None:
+            sys.exit("ERROR give --variant or --seed, not both")
+        if args.seed < 0:
+            sys.exit("ERROR --seed must be 0 or more")
+        args.variant = "seed:%d:%s" % (args.seed, args.flavor or "aurix")
     if args.variant is None:
         args.flavor = args.flavor or "aurix"
         args.variant = default_set(args.flavor)
@@ -326,6 +346,9 @@ def main():
         return 0
     if args.command == "app":
         build_app(args.flavor, args.ref, args.variant)
+        return 0
+    if args.command == "sheets":
+        write_sheets(args.flavor, args.variant)
         return 0
     if args.command == "run":
         return cmd_run(args)

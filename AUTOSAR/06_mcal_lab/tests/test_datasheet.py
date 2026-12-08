@@ -7,6 +7,7 @@ import contextlib
 import io
 import os
 import re
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -218,6 +219,32 @@ class Output(unittest.TestCase):
         with contextlib.redirect_stdout(io.StringIO()) as o:
             self.assertEqual(datasheet.main(["SBC-X,EE-A,aurix-1", "--out", "unused"]), 1)
         self.assertIn("ERROR devices/sbc/SBC-X.json: no such sbc variant", o.getvalue())
+
+
+def build(*args):
+    r = subprocess.run([sys.executable, os.path.join(ROOT, "tools", "build.py")] + list(args), cwd=ROOT,
+                       capture_output=True, encoding="utf-8", errors="replace")
+    return r.returncode, r.stdout + r.stderr
+
+
+class BuildCommand(unittest.TestCase):
+    def test_sheets_of_a_seed_set(self):
+        code, out = build("sheets", "--flavor", "spc58", "--seed", "7")
+        self.assertEqual(code, 0, out)
+        self.assertIn("datasheets of seed:7:spc58: build", out)
+        with open(os.path.join(ROOT, "build", "spc58", "datasheet", "mcu.html"), encoding="utf-8") as f:
+            self.assertIn("seed:7:spc58", f.read())
+
+    def test_sheets_of_a_shipped_set_without_flavor(self):
+        code, out = build("sheets", "--variant", "SBC-C,EE-B,aurix-2")
+        self.assertEqual(code, 0, out)
+        with open(os.path.join(ROOT, "build", "aurix", "datasheet", "lsbc.html"), encoding="utf-8") as f:
+            self.assertIn("Variant <b>SBC-C</b>", f.read())
+
+    def test_seed_and_variant_together_are_refused(self):
+        code, out = build("sheets", "--seed", "7", "--variant", "SBC-A,EE-A,aurix-1")
+        self.assertNotEqual(code, 0)
+        self.assertIn("give --variant or --seed, not both", out)
 
 
 if __name__ == "__main__":
