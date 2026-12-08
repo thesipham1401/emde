@@ -1,0 +1,243 @@
+/* test_spiwire.c - step 0: the SPI wire (no SPI unit, no MCAL code: frames go straight to the wire) */
+#include "spi_test.h"
+#include <string.h>
+
+/* a probe chip on CS0: records what it samples, drives a fixed byte */
+static struct {
+    uint32_t rx, rxBits, selects, deselects, flags;
+    uint8_t  txByte;
+    uint32_t txBits;
+} s_probe;
+
+static void probe_select(void *ctx, int selected, uint32_t flags)
+{
+    (void)ctx;
+    if (selected) { s_probe.selects++; s_probe.flags |= flags; s_probe.txBits = 0u; }
+    else s_probe.deselects++;
+}
+static void probe_rx(void *ctx, int bit) { (void)ctx; s_probe.rx = (s_probe.rx << 1) | (uint32_t)bit; s_probe.rxBits++; }
+static int probe_tx(void *ctx)
+{
+    uint32_t n = s_probe.txBits++;
+    (void)ctx;
+    return n < 8u ? (s_probe.txByte >> (7u - n)) & 1u : 0;
+}
+
+static SpiWire_Slave s_probeSlave = {
+    "probe", 0u, 0u, 0u, 10000000u, 50u, 50u, 100u, probe_select, probe_rx, probe_tx, NULL, NULL, NULL
+};
+
+static void setup(void)
+{
+    SpiTest_Fresh();
+    SpiTest_RoutePins();
+    memset(&s_probe, 0, sizeof s_probe);
+    s_probe.txByte = 0x2Du;
+    s_probeSlave.cpol = 0u;
+    s_probeSlave.cpha = 0u;
+    SpiWire_Attach(0u, &s_probeSlave);
+}
+
+/* an 8-bit frame on CS0 at 1 MHz, mode 0, starting now */
+static SpiWire_Frame frame(uint32_t mosi)
+{
+    SpiWire_Frame f;
+    memset(&f, 0, sizeof f);
+    f.cs = 0u;
+    f.bits = 8u;
+    f.csDriven = 1u;
+    f.csIdleHigh = 1u;
+    f.misoRouted = 1u;
+    f.halfPeriodNs = 500u;
+    f.leadNs = 100u;
+    f.trailNs = 100u;
+    f.startNs = Vmcu_Now();
+    f.mosi = mosi;
+    return f;
+}
+
+static uint32_t run(SpiWire_Frame *f)
+{
+    uint32_t w;
+    Vmcu_RunFor(SpiWire_Duration(f));
+    w = SpiWire_Transfer(f);
+    Vmcu_RunFor(1000u);
+    return w;
+}
+
+static void matching_modes_carry_both_directions(void)
+{
+    uint8_t m;
+    for (m = 0u; m < 4u; m++) {
+        SpiWire_Frame f = frame(0xB4u);
+        f.cpol = m >> 1;
+        f.cpha = m & 1u;
+        s_probeSlave.cpol = f.cpol;
+        s_probeSlave.cpha = f.cpha;
+        s_probe.rx = s_probe.rxBits = 0u;
+        EXPECT_EQ(run(&f), 0x2Du);
+        EXPECT_EQ(s_probe.rx, 0xB4u);
+        EXPECT_EQ(s_probe.rxBits, 8u);
+    }
+    EXPECT_EQ(s_probe.selects, 4u);
+    EXPECT_EQ(s_probe.deselects, 4u);
+}
+
+static void master_mode0_chip_mode1_shifts_the_read(void)
+{
+    SpiWire_Frame f = frame(0xB4u);
+    s_probeSlave.cpha = 1u;   /* the chip shifts on rising edges, after the master sampled them */
+    EXPECT_EQ(run(&f), 0x80u | (0x2Du >> 1));   /* first bit: nobody drives, the pull-up reads 1 */
+    EXPECT_EQ(s_probe.rx, 0xB4u);               /* MOSI still arrives: the chip samples on falling edges */
+}
+
+static void master_mode1_chip_mode0_shifts_the_write(void)
+{
+    SpiWire_Frame f = frame(0xB4u);
+    f.cpha = 1u;              /* the master puts bit 0 out only on the first edge, after the chip sampled */
+    EXPECT_EQ(run(&f), 0x2Du);
+    EXPECT_EQ(s_probe.rx, 0xB4u >> 1);
+}
+
+static void lsb_first_master_reverses_the_byte(void)
+{
+    SpiWire_Frame f = frame(0xB4u);
+    f.lsbFirst = 1u;
+    EXPECT_EQ(run(&f), 0xB4u);                  /* 0x2D bit-reversed, as the master assembles it */
+    EXPECT_EQ(s_probe.rx, 0x2Du);               /* 0xB4 bit-reversed */
+}
+
+static void cs_pin_not_in_function_selects_nothing(void)
+{
+    SpiWire_Frame f = frame(0xB4u);
+    SpiTest_PinInput(T_CS0);   /* no pull, no driver: a 1 MHz frame sees whatever the pad floats to... */
+    SpiTest_PinGpioOut(T_CS0, 1);   /* ...so hold it high as a GPIO */
+    EXPECT_EQ(run(&f), 0xFFu);                  /* MISO undriven: the board pull-up */
+    EXPECT_EQ(s_probe.selects, 0u);
+    EXPECT_EQ(s_probe.rxBits, 0u);
+}
+
+static void cs_held_low_by_gpio_selects_the_chip(void)
+{
+    SpiWire_Frame f = frame(0xB4u);
+    SpiTest_PinGpioOut(T_CS0, 0);
+    EXPECT_EQ(run(&f), 0x2Du);
+    EXPECT_EQ(s_probe.rx, 0xB4u);
+    EXPECT_EQ(s_probe.deselects, 0u);           /* the window stays open: CS never rises */
+}
+
+static void sclk_not_in_function_clocks_nothing(void)
+{
+    SpiWire_Frame f = frame(0xB4u);
+    SpiTest_PinInput(T_SCLK);
+    EXPECT_EQ(run(&f), 0u);
+    EXPECT_EQ(s_probe.selects, 1u);
+    EXPECT_EQ(s_probe.rxBits, 0u);
+}
+
+static void miso_not_routed_reads_zero(void)
+{
+    SpiWire_Frame f = frame(0xB4u);
+    f.misoRouted = 0u;
+    EXPECT_EQ(run(&f), 0u);
+    EXPECT_EQ(s_probe.rx, 0xB4u);
+}
+
+static void cs_inactive_level_low_keeps_the_chip_selected(void)
+{
+    SpiWire_Frame f = frame(0xB4u);
+    f.csIdleHigh = 0u;        /* SPC58 MCR.PCSIS left 0: the line idles low */
+    EXPECT_EQ(run(&f), 0xFFu);   /* the unit drives the line HIGH during the frame: nobody answers */
+    EXPECT_EQ(s_probe.selects, 0u);
+}
+
+static void continuous_frames_share_one_window(void)
+{
+    SpiWire_Frame a = frame(0x12u), b;
+    a.cont = 1u;
+    (void)run(&a);
+    b = frame(0x34u);
+    EXPECT_EQ(SpiWire_Duration(&b), 16u * 500u + 100u);   /* no lead: CS is already low */
+    (void)run(&b);
+    EXPECT_EQ(s_probe.selects, 1u);
+    EXPECT_EQ(s_probe.deselects, 1u);
+    EXPECT_EQ(s_probe.rx, 0x1234u);
+    EXPECT_EQ(s_probe.rxBits, 16u);
+}
+
+static void duration_counts_lead_bits_and_trail(void)
+{
+    SpiWire_Frame f = frame(0u);
+    EXPECT_EQ(SpiWire_Duration(&f), 100u + 16u * 500u + 100u);
+    f.cont = 1u;
+    EXPECT_EQ(SpiWire_Duration(&f), 100u + 16u * 500u);
+}
+
+static void short_lead_loses_the_first_bit(void)
+{
+    SpiWire_Frame f = frame(0xB4u);
+    f.leadNs = 20u;           /* the probe needs 50 ns */
+    (void)run(&f);
+    EXPECT_EQ(s_probe.rxBits, 7u);
+    EXPECT_EQ(s_probe.rx, 0xB4u & 0x7Fu);
+    EXPECT_EQ(Vmcu_WarnCount(), 1u);
+}
+
+static void short_trail_loses_the_last_bit(void)
+{
+    SpiWire_Frame f = frame(0xB4u);
+    f.trailNs = 20u;
+    (void)run(&f);
+    EXPECT_EQ(s_probe.rxBits, 7u);
+    EXPECT_EQ(s_probe.rx, 0xB4u >> 1);
+    EXPECT_EQ(Vmcu_WarnCount(), 1u);
+}
+
+static void short_idle_is_flagged_to_the_chip(void)
+{
+    SpiWire_Frame f = frame(0xB4u), g;
+    (void)SpiWire_Transfer(&f);               /* CS rises at the frame's end */
+    g = frame(0xB4u);
+    g.startNs = f.startNs + SpiWire_Duration(&f) + 50u;   /* 50 ns later; the probe needs 100 ns */
+    (void)SpiWire_Transfer(&g);
+    EXPECT_EQ(s_probe.flags, SPIWIRE_SEL_IDLE_SHORT);
+    EXPECT_EQ(Vmcu_WarnCount(), 1u);
+}
+
+static void overclocking_corrupts_bits_the_same_way_each_run(void)
+{
+    SpiWire_Frame f = frame(0xFFFFu);
+    uint32_t first;
+    f.bits = 16u;
+    f.halfPeriodNs = 25u;     /* 20 MHz, the probe allows 10 MHz */
+    (void)run(&f);
+    first = s_probe.rx;
+    EXPECT_TRUE(first != 0xFFFFu);
+    EXPECT_EQ(Vmcu_WarnCount(), 1u);
+    setup();
+    f = frame(0xFFFFu);
+    f.bits = 16u;
+    f.halfPeriodNs = 25u;
+    (void)run(&f);
+    EXPECT_EQ(s_probe.rx, first);
+}
+
+static const Tlib_Case s_cases[] = {
+    TLIB_CASE(0, matching_modes_carry_both_directions),
+    TLIB_CASE(0, master_mode0_chip_mode1_shifts_the_read),
+    TLIB_CASE(0, master_mode1_chip_mode0_shifts_the_write),
+    TLIB_CASE(0, lsb_first_master_reverses_the_byte),
+    TLIB_CASE(0, cs_pin_not_in_function_selects_nothing),
+    TLIB_CASE(0, cs_held_low_by_gpio_selects_the_chip),
+    TLIB_CASE(0, sclk_not_in_function_clocks_nothing),
+    TLIB_CASE(0, miso_not_routed_reads_zero),
+    TLIB_CASE(0, cs_inactive_level_low_keeps_the_chip_selected),
+    TLIB_CASE(0, continuous_frames_share_one_window),
+    TLIB_CASE(0, duration_counts_lead_bits_and_trail),
+    TLIB_CASE(0, short_lead_loses_the_first_bit),
+    TLIB_CASE(0, short_trail_loses_the_last_bit),
+    TLIB_CASE(0, short_idle_is_flagged_to_the_chip),
+    TLIB_CASE(0, overclocking_corrupts_bits_the_same_way_each_run),
+};
+
+const Tlib_Suite Suite_SpiWire = { "SpiWire", setup, s_cases, TLIB_COUNT(s_cases) };

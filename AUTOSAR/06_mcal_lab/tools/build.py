@@ -63,7 +63,7 @@ def compile_exe(flavor, ref, sources, includes, out):
 
 
 def common(flavor, ref, gendir):
-    sources = [os.path.join(ROOT, "vmcu", "vmcu.c")] + sorted(glob.glob(os.path.join(ROOT, "vmcu", flavor, "*.c")))
+    sources = sorted(glob.glob(os.path.join(ROOT, "vmcu", "*.c"))) + sorted(glob.glob(os.path.join(ROOT, "vmcu", flavor, "*.c")))
     sources += [os.path.join(ROOT, "det", "Det.c")] + driver_sources(flavor, ref) + sorted(glob.glob(os.path.join(gendir, "*.c")))
     includes = [os.path.join(ROOT, d) for d in ("vmcu", "det", os.path.join("mcal", "include"), "app")] + [gendir]
     return sources, includes
@@ -79,12 +79,13 @@ def build_app(flavor, ref):
     return out
 
 
-SUITE_ORDER = ["vmcu", "port", "dio", "mcu", "gpt", "app"]   # exercise-step order; other files follow
+SUITE_ORDER = ["vmcu", "spi_wire", "dev_eeprom", "dev_sbc", "dspi", "qspi", "port", "dio", "mcu", "gpt", "app"]   # exercise-step order; other files follow
 
 
 def suite_rank(path):
-    stem = os.path.basename(path)[len("test_"):-len(".c")].split("_")[0]
-    return (SUITE_ORDER.index(stem) if stem in SUITE_ORDER else len(SUITE_ORDER), path)
+    stem = os.path.basename(path)[len("test_"):-len(".c")]
+    ranks = [i for i, s in enumerate(SUITE_ORDER) if stem == s or stem.startswith(s + "_")]
+    return (ranks[0] if ranks else len(SUITE_ORDER), path)
 
 
 def write_suites(flavor, test_files):
@@ -107,7 +108,7 @@ def build_tests(flavor, ref):
     sources, includes = common(flavor, ref, gendir)
     other = "spc58" if flavor == "aurix" else "aurix"
     tests = [f for f in sorted(glob.glob(os.path.join(ROOT, "tests", "test_*.c")))
-             if os.path.basename(f) not in ("test_main.c", "test_vmcu_%s.c" % other)]
+             if os.path.basename(f) != "test_main.c" and not os.path.basename(f).endswith("_%s.c" % other)]
     sources += [os.path.join(ROOT, "app", "App.c"), os.path.join(ROOT, "app", "DoorLock.c"),
                 os.path.join(ROOT, "tests", "test_main.c")] + tests + [write_suites(flavor, tests)]
     includes.append(os.path.join(ROOT, "tests"))

@@ -1,5 +1,6 @@
 /* vmcu.c - virtual microcontroller core: time, register access, interrupts, pins, events */
 #include "vmcu.h"
+#include "spi_wire.h"
 #include <stdio.h>
 #include <stdarg.h>
 #include <string.h>
@@ -41,6 +42,8 @@ static int          s_lastLine;
 static int          s_running;
 static int          s_paused;
 static const Vmcu_BoardItem *s_board;
+static const Vmcu_SpiBench *s_bench;
+static uint32_t     s_resetCount;
 static uint16_t     s_boardCount;
 static RegLogEntry  s_log[REGLOG_SIZE];
 static uint32_t     s_logCount;
@@ -128,13 +131,21 @@ static void stop_runaway(void)
     exit(3);
 }
 
+/* peripheral events (flavour models) and chip events (SPI bench) share one timeline */
+static uint64_t next_event(void)
+{
+    uint64_t a = VmcuF_NextEvent(), b = SpiWire_NextEvent();
+    return a < b ? a : b;
+}
+
 static void advance_to(uint64_t t)
 {
     uint64_t e;
     if (s_maxNs != 0u && t > s_maxNs + 1000000ull) stop_runaway();
-    while ((e = VmcuF_NextEvent()) <= t) {
+    while ((e = next_event()) <= t) {
         if (e > s_now) s_now = e;
         VmcuF_ProcessEvent(s_now);
+        SpiWire_ProcessEvent(s_now);
         emit_clock();
     }
     if (t > s_now) s_now = t;
@@ -430,18 +441,33 @@ void Vmcu_Reset(void)
     s_logCount = 0u;
     s_shownSys = s_shownTimer = 0u;
     s_shownLock = -1;
+    s_resetCount = 0u;
     VmcuF_Reset();
+    SpiBench_Reset();
     for (i = 0u; i < s_boardCount; i++) {
         if (s_board[i].kind == VMCU_BOARD_SWITCH && s_board[i].pin < VMCU_MAX_PIN)
             s_switchClosed[s_board[i].pin] = s_board[i].closedAtReset;
     }
 }
 
+void Vmcu_SetSpiBench(const Vmcu_SpiBench *bench) { s_bench = bench; }
+const Vmcu_SpiBench *Vmcu_GetSpiBench(void) { return s_bench; }
+
+void Vmcu_ExternalReset(const char *source, const char *text)
+{
+    s_resetCount++;
+    Vmcu_Warn("%s", text);
+    Vmcu_Emitf("{\"type\":\"reset\",\"t\":%llu,\"source\":\"%s\",\"text\":\"%s\"}", (unsigned long long)s_now, source, text);
+    s_running = 0;   /* the app's main loop ends: the ECU went through reset */
+}
+
+uint32_t Vmcu_ResetCount(void) { return s_resetCount; }
+
 void Vmcu_RunFor(uint64_t ns)
 {
     uint64_t target = s_now + ns, next;
     dispatch();
-    while ((next = VmcuF_NextEvent()) <= target) {
+    while ((next = next_event()) <= target) {
         advance_to(next);
         dispatch();
     }
@@ -630,7 +656,7 @@ void Vmcu_WaitForInterrupt(void)
 {
     uint64_t next;
     if (any_pending()) { dispatch(); return; }
-    next = VmcuF_NextEvent();
+    next = next_event();
     if (s_maxNs != 0u && next > s_maxNs) next = s_maxNs;
     if (s_pace > 0.0) {
         paced_wait_until(next);

@@ -56,6 +56,57 @@ int  Vmcu_PinLevel(uint16_t pin);   /* pad level as an input buffer sees it: 0/1
 int  Vmcu_PinState(uint16_t pin);   /* 0, 1, or -1 when floating (no randomness; for display/tests) */
 int  Vmcu_LedOn(uint16_t pin);
 
+/* ---------- SPI bench: the chips on the SPI bus and how the board wires them (generated Bench_Cfg.c) ---------- */
+#define VMCU_SPI_CS_LINES 2u
+
+typedef struct {
+    uint16_t sclk, mosi, miso;           /* pin IDs of the SPI unit's signals on this board */
+    uint16_t cs[VMCU_SPI_CS_LINES];      /* pin of chip-select line 0 and 1 */
+    uint8_t  sclkAlt, mosiAlt;           /* alternate function that connects the pin to the SPI unit */
+    uint8_t  csAlt[VMCU_SPI_CS_LINES];
+    uint8_t  misoSelect;                 /* SPC58 IMCR / AURIX PISEL.MRIS value that selects the MISO pin */
+    uint8_t  misoBoardPull;              /* VMCU_PULL_*: resistor on the board's MISO net */
+    uint8_t  clockDiv;                   /* SPI module clock = AURIX fSOURCE / clockDiv, SPC58 fPER / clockDiv */
+    uint8_t  fifoDepth;                  /* TX and RX FIFO entries */
+} Vmcu_SpiBenchMcu;
+
+typedef struct {
+    uint8_t  cpol, cpha;                 /* the SBC's SPI mode */
+    uint8_t  frameBits;                  /* 16, or 24 with CRC */
+    uint8_t  crc;                        /* 1: the last 8 bits are a CRC-8 over the first 16 */
+    uint8_t  crcPoly, crcInit;
+    uint8_t  devId;
+    uint8_t  wdFailLimit;                /* watchdog fails until the SBC resets the ECU */
+    uint32_t sclkMaxHz;
+    uint32_t leadMinNs, trailMinNs, idleMinNs;
+    uint32_t wdOpenUs, wdCloseUs;        /* a trigger must come inside [open, close] after the previous one */
+} Vmcu_SbcParams;
+
+typedef struct {
+    uint8_t  addrBytes;                  /* 2 or 3 */
+    uint16_t pageSize;
+    uint32_t sizeBytes;
+    uint32_t twcNs;                      /* write cycle time */
+    uint32_t sclkMaxHz;
+    uint32_t leadMinNs, trailMinNs, idleMinNs;
+} Vmcu_EepromParams;
+
+typedef struct {
+    const char        *name;             /* variant set, e.g. "SBC-A,EE-A,aurix-1" */
+    Vmcu_SpiBenchMcu   mcu;
+    Vmcu_SbcParams     sbc;
+    uint8_t            sbcCs;            /* CS line the board connects the SBC to */
+    Vmcu_EepromParams  eeprom;
+    uint8_t            eepromCs;
+} Vmcu_SpiBench;
+
+void                 Vmcu_SetSpiBench(const Vmcu_SpiBench *bench);   /* call before Vmcu_Start/Vmcu_Reset; NULL = no SPI bus */
+const Vmcu_SpiBench *Vmcu_GetSpiBench(void);
+
+/* an external chip reset the ECU (SBC watchdog): emits a "reset" event and ends the run */
+void     Vmcu_ExternalReset(const char *source, const char *text);
+uint32_t Vmcu_ResetCount(void);
+
 /* ---------- lifecycle ---------- */
 void Vmcu_Reset(void);                    /* registers to reset values, time 0, logs cleared */
 void Vmcu_Start(int argc, char **argv);   /* --events  --pace <x>  --max-ms <n> */
