@@ -66,7 +66,7 @@ typedef struct {
     uint8_t  csAlt[VMCU_SPI_CS_LINES];
     uint8_t  misoSelect;                 /* SPC58 IMCR / AURIX PISEL.MRIS value that selects the MISO pin */
     uint8_t  misoBoardPull;              /* VMCU_PULL_*: resistor on the board's MISO net */
-    uint8_t  clockDiv;                   /* SPI module clock = AURIX fSOURCE / clockDiv, SPC58 fPER / clockDiv */
+    uint32_t clockHz;                    /* SPI module clock in Hz, fixed by the MCU variant (lab); 0 = the chip's own clock */
     uint8_t  fifoDepth;                  /* TX and RX FIFO entries */
 } Vmcu_SpiBenchMcu;
 

@@ -1,5 +1,5 @@
 /* test_qspi_aurix.c - step 0: the QSPI0 model with the SBC on CS0 and the EEPROM on CS1.
- * fQSPI = 100 MHz after reset (back-up clock, clockDiv 1). TQ = 4 and Q = 4: one delay unit = 25 clocks = 250 ns. */
+ * the fixture bench fixes fQSPI at 100 MHz. TQ = 4 and Q = 4: one delay unit = 25 clocks = 250 ns. */
 #include "spi_test.h"
 #include <string.h>
 
@@ -15,14 +15,19 @@
 #define BACON_EE      ((7u << QSPI_BACON_DL_SHIFT) | QSPI_BACON_MSB | (1u << QSPI_BACON_CS_SHIFT))
 #define SBC_FRAME_NS  (500u + 16u * 500u + 500u)
 
-static void setup(void)
+static void setup_registers(void)
 {
-    SpiTest_Fresh();
     SpiTest_RoutePins();
     VMCU_WRITE32(QSPI0->PISEL, T_MISO_SELECT);
     VMCU_WRITE32(QSPI0->ECON[0], ECON_SBC);
     VMCU_WRITE32(QSPI0->ECON[1], ECON_EE);
     VMCU_WRITE32(QSPI0->SSOC, QSPI_SSOC_OEN(0u) | QSPI_SSOC_OEN(1u));
+}
+
+static void setup(void)
+{
+    SpiTest_Fresh();
+    setup_registers();
 }
 
 static void start(void) { VMCU_WRITE32(QSPI0->GLOBALCON, GLOBALCON_RUN); }
@@ -76,6 +81,23 @@ static void frame_lasts_lead_bits_and_trail(void)
     start();
     sbc(0u);
     Vmcu_RunFor(SBC_FRAME_NS - 100u);
+    EXPECT_EQ(rxlevel(), 0u);
+    Vmcu_RunFor(200u);
+    EXPECT_EQ(rxlevel(), 1u);
+}
+
+static void module_clock_comes_from_the_variant(void)
+{
+    /* the same registers with fQSPI = 200 MHz: every time halves */
+    static Vmcu_SpiBench fast;
+    fast = SpiTest_Bench;
+    fast.mcu.clockHz = 200000000u;
+    Vmcu_SetSpiBench(&fast);
+    Vmcu_Reset();
+    setup_registers();
+    start();
+    sbc(0u);
+    Vmcu_RunFor(SBC_FRAME_NS / 2u - 100u);
     EXPECT_EQ(rxlevel(), 0u);
     Vmcu_RunFor(200u);
     EXPECT_EQ(rxlevel(), 1u);
@@ -219,6 +241,7 @@ static const Tlib_Case s_cases[] = {
     TLIB_CASE(0, disabled_unit_keeps_frames_queued),
     TLIB_CASE(0, sbc_reply_through_the_fifos),
     TLIB_CASE(0, frame_lasts_lead_bits_and_trail),
+    TLIB_CASE(0, module_clock_comes_from_the_variant),
     TLIB_CASE(0, baud_follows_tq_q_and_abc),
     TLIB_CASE(0, full_tx_fifo_sets_the_overflow_flag),
     TLIB_CASE(0, full_rx_fifo_sets_the_overflow_flag),

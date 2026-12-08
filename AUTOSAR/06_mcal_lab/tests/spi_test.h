@@ -15,7 +15,7 @@
 #define T_ALT   3u
 #define T_ALT1  3u
 #define T_MISO_SELECT 0u
-#define T_CLOCK_DIV   1u   /* fQSPI = fSOURCE = 100 MHz after reset */
+#define T_CLOCK_HZ    100000000u   /* fQSPI 100 MHz */
 #else
 #define T_SCLK  VMCU_PIN_ID(1u, 2u)    /* PB2 */
 #define T_MOSI  VMCU_PIN_ID(1u, 3u)    /* PB3 */
@@ -25,13 +25,13 @@
 #define T_ALT   1u
 #define T_ALT1  2u
 #define T_MISO_SELECT 2u
-#define T_CLOCK_DIV   1u
+#define T_CLOCK_HZ    16000000u    /* fPER 16 MHz */
 #endif
 
 /* SBC-A on CS0, EE-A on CS1, pull-up on MISO */
 static const Vmcu_SpiBench SpiTest_Bench = {
     "SBC-A,EE-A,test",
-    { T_SCLK, T_MOSI, T_MISO, { T_CS0, T_CS1 }, T_ALT, T_ALT, { T_ALT, T_ALT1 }, T_MISO_SELECT, VMCU_PULL_UP, T_CLOCK_DIV, 4u },
+    { T_SCLK, T_MOSI, T_MISO, { T_CS0, T_CS1 }, T_ALT, T_ALT, { T_ALT, T_ALT1 }, T_MISO_SELECT, VMCU_PULL_UP, T_CLOCK_HZ, 4u },
     { 0u, 1u, 16u, 0u, 0u, 0u, 0xA1u, 3u, 4000000u, 250u, 250u, 1000u, 10000u, 30000u },
     0u,
     { 2u, 32u, 8192u, 5000000u, 5000000u, 100u, 100u, 100u },

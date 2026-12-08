@@ -60,12 +60,11 @@ void Qspi_Reset(void)
     update_status();
 }
 
-/* the module clock: fSOURCE / clockDiv of the MCU variant */
+/* the module clock fQSPI: fixed by the MCU variant (lab); without one, the system clock */
 static uint32_t module_hz(void)
 {
     const Vmcu_SpiBench *b = Vmcu_GetSpiBench();
-    uint32_t div = (b != NULL && b->mcu.clockDiv > 0u) ? b->mcu.clockDiv : 1u;
-    return VmcuF_SysClockHz() / div;
+    return (b != NULL && b->mcu.clockHz > 0u) ? b->mcu.clockHz : VmcuF_SysClockHz();
 }
 
 static uint32_t ns_of(uint64_t cycles, uint32_t hz) { return (uint32_t)((cycles * 1000000000ull + hz / 2u) / hz); }

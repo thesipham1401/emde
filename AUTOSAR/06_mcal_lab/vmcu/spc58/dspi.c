@@ -80,12 +80,11 @@ static uint32_t delay_ns(uint32_t ctar, unsigned preShift, unsigned scShift, uin
     return ns_of(c, hz);
 }
 
-/* the module clock the DSPI divides: fPER / clockDiv of the MCU variant */
+/* the module clock fPER the DSPI divides: fixed by the MCU variant (lab); without one, the peripheral clock */
 static uint32_t module_hz(void)
 {
     const Vmcu_SpiBench *b = Vmcu_GetSpiBench();
-    uint32_t div = (b != NULL && b->mcu.clockDiv > 0u) ? b->mcu.clockDiv : 1u;
-    return VmcuF_TimerClockHz() / div;
+    return (b != NULL && b->mcu.clockHz > 0u) ? b->mcu.clockHz : VmcuF_TimerClockHz();
 }
 
 static int can_run(void)

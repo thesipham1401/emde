@@ -1,5 +1,5 @@
 /* test_dspi_spc58.c - step 0: the DSPI_0 model with the SBC on CS0 and the EEPROM on CS1.
- * fPER after reset = 16 MHz (IRC, SC_DC0 divide by 1), clockDiv 1: one module clock = 62.5 ns. */
+ * the fixture bench fixes fPER at 16 MHz: one module clock = 62.5 ns. */
 #include "spi_test.h"
 #include <string.h>
 
@@ -12,13 +12,18 @@
 #define TO_SBC(w)    (DSPI_PUSHR_PCS(0u) | (w))
 #define TO_EE(b, c)  (DSPI_PUSHR_PCS(1u) | (1u << DSPI_PUSHR_CTAS_SHIFT) | ((c) ? DSPI_PUSHR_CONT : 0u) | (b))
 
-static void setup(void)
+static void setup_registers(void)
 {
-    SpiTest_Fresh();
     SpiTest_RoutePins();
     VMCU_WRITE32(SIUL2->IMCR[SIUL2_IMCR_DSPI0_SIN], T_MISO_SELECT);
     VMCU_WRITE32(DSPI_0->CTAR[0], CTAR_SBC);
     VMCU_WRITE32(DSPI_0->CTAR[1], CTAR_EE);
+}
+
+static void setup(void)
+{
+    SpiTest_Fresh();
+    setup_registers();
 }
 
 static void start(void)
@@ -73,6 +78,23 @@ static void frame_lasts_lead_bits_and_trail(void)
     start();
     push(TO_SBC(0u));
     Vmcu_RunFor(SBC_FRAME_NS - 100u);
+    EXPECT_EQ(rxctr(), 0u);
+    Vmcu_RunFor(200u);
+    EXPECT_EQ(rxctr(), 1u);
+}
+
+static void module_clock_comes_from_the_variant(void)
+{
+    /* the same registers with fPER = 32 MHz: every time halves */
+    static Vmcu_SpiBench fast;
+    fast = SpiTest_Bench;
+    fast.mcu.clockHz = 32000000u;
+    Vmcu_SetSpiBench(&fast);
+    Vmcu_Reset();
+    setup_registers();
+    start();
+    push(TO_SBC(0u));
+    Vmcu_RunFor(SBC_FRAME_NS / 2u - 100u);
     EXPECT_EQ(rxctr(), 0u);
     Vmcu_RunFor(200u);
     EXPECT_EQ(rxctr(), 1u);
@@ -263,6 +285,7 @@ static const Tlib_Case s_cases[] = {
     TLIB_CASE(0, mdis_loses_frames_and_halt_keeps_them_queued),
     TLIB_CASE(0, sbc_reply_through_the_fifos),
     TLIB_CASE(0, frame_lasts_lead_bits_and_trail),
+    TLIB_CASE(0, module_clock_comes_from_the_variant),
     TLIB_CASE(0, baud_follows_pbr_br_and_dbr),
     TLIB_CASE(0, eoq_stops_the_queue_until_eoqf_is_cleared),
     TLIB_CASE(0, full_tx_fifo_loses_the_entry),
