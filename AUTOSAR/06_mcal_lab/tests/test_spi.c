@@ -1,7 +1,7 @@
 /* test_spi.c - the Spi driver on the SPI bench of the default variant set (SBC-A on CS0, EE-A on CS1).
  * Step 0: the generated fixture configuration (tests/config/<flavour>/Mcal.arxml) fits the bench.
  * Step 9: Spi_Init/Spi_DeInit and the unit's registers.  Step 10: one synchronous SBC frame.
- * Step 11: channels, jobs and sequences (IB and EB, CS held across a job). */
+ * Step 11: channels, jobs and sequences (IB and EB, CS held across a job).  Step 12: asynchronous polling. */
 #include "lab_test.h"
 #include "spi_test.h"
 #include "Spi.h"
@@ -79,6 +79,29 @@ static uint8 ee_status(void)
     EXPECT_EQ(Spi_SyncTransmit(SpiConf_SpiSequence_EeStatusSeq), E_OK);
     EXPECT_EQ(Spi_ReadIB(SpiConf_SpiChannel_EeStatus, rx), E_OK);
     return (uint8)rx[1];
+}
+
+/* asynchronous polling: calls Spi_MainFunction_Handling every 2 us until the driver is idle; returns the calls */
+static uint32_t run_async(void)
+{
+    uint32_t calls = 0u;
+    while (Spi_GetStatus() == SPI_BUSY && calls < 10000u) {
+        Spi_MainFunction_Handling();
+        Vmcu_RunFor(2000u);
+        calls++;
+    }
+    return calls;
+}
+
+/* like run_async, but stops once the job's result is no longer QUEUED or PENDING */
+static void run_async_until_done(Spi_JobType job)
+{
+    uint32_t calls = 0u;
+    while ((Spi_GetJobResult(job) == SPI_JOB_QUEUED || Spi_GetJobResult(job) == SPI_JOB_PENDING) && calls < 10000u) {
+        Spi_MainFunction_Handling();
+        Vmcu_RunFor(2000u);
+        calls++;
+    }
 }
 
 /* stops the unit so that no frame ever finishes */
@@ -376,6 +399,126 @@ static void sbc_crc_frame_of_24_bits(void)
     EXPECT_EQ(DevSbc_Reg(SBC_REG_STATUS), 0u);   /* no CRCERR, no SPIERR */
 }
 
+/* ---------------------------------------------------------------- step 12: asynchronous polling */
+static void async_moves_only_in_the_main_function(void)
+{
+    Spi_DataBufferType frame = SBC_RD(SBC_REG_DEV_ID), rx = 0xFFFFu;
+    init_wired();
+    EXPECT_EQ(Spi_WriteIB(SpiConf_SpiChannel_SbcFrame, &frame), E_OK);
+    EXPECT_EQ(Spi_AsyncTransmit(SpiConf_SpiSequence_SbcSeq), E_OK);
+    EXPECT_EQ(Spi_GetStatus(), SPI_BUSY);
+    EXPECT_EQ(Spi_GetSequenceResult(SpiConf_SpiSequence_SbcSeq), SPI_SEQ_PENDING);
+    EXPECT_EQ(Spi_GetJobResult(SpiConf_SpiJob_SbcJob), SPI_JOB_QUEUED);
+    EXPECT_EQ(Spi_GetHWUnitStatus(0u), SPI_IDLE);   /* queued, not on the unit yet */
+    Vmcu_RunFor(100000u);
+    EXPECT_EQ(Spi_GetJobResult(SpiConf_SpiJob_SbcJob), SPI_JOB_QUEUED);
+    Spi_MainFunction_Handling();
+    EXPECT_EQ(Spi_GetJobResult(SpiConf_SpiJob_SbcJob), SPI_JOB_PENDING);
+    EXPECT_EQ(Spi_GetHWUnitStatus(0u), SPI_BUSY);
+    EXPECT_TRUE(run_async() > 0u);
+    EXPECT_EQ(Spi_GetJobResult(SpiConf_SpiJob_SbcJob), SPI_JOB_OK);
+    EXPECT_EQ(Spi_GetSequenceResult(SpiConf_SpiSequence_SbcSeq), SPI_SEQ_OK);
+    EXPECT_EQ(Spi_ReadIB(SpiConf_SpiChannel_SbcFrame, &rx), E_OK);
+    EXPECT_EQ(rx, 0u);
+    EXPECT_EQ(s_sbcJobEnd, 1u);
+    EXPECT_EQ(s_sbcSeqEnd, 1u);
+}
+
+static void higher_priority_job_goes_first(void)
+{
+    init_wired();
+    EXPECT_EQ(Spi_AsyncTransmit(SpiConf_SpiSequence_EeStatusSeq), E_OK);   /* priority 0, started first */
+    EXPECT_EQ(Spi_AsyncTransmit(SpiConf_SpiSequence_SbcSeq), E_OK);        /* priority 3 */
+    Spi_MainFunction_Handling();
+    EXPECT_EQ(Spi_GetJobResult(SpiConf_SpiJob_SbcJob), SPI_JOB_PENDING);
+    EXPECT_EQ(Spi_GetJobResult(SpiConf_SpiJob_EeStatusJob), SPI_JOB_QUEUED);
+    (void)run_async();
+    EXPECT_EQ(Spi_GetJobResult(SpiConf_SpiJob_EeStatusJob), SPI_JOB_OK);
+    EXPECT_EQ(Spi_GetSequenceResult(SpiConf_SpiSequence_EeStatusSeq), SPI_SEQ_OK);
+}
+
+/* EeWriteSeq is interruptible: the SBC job (priority 3) goes between its WREN and access jobs */
+static void interruptible_sequence_lets_a_higher_job_in(void)
+{
+    static const Spi_DataBufferType one = 0x77u;
+    init_wired();
+    ee_cmd(EE_WRITE, 0x0200u);
+    EXPECT_EQ(Spi_SetupEB(SpiConf_SpiChannel_EeData, &one, NULL_PTR, 1u), E_OK);
+    EXPECT_EQ(Spi_AsyncTransmit(SpiConf_SpiSequence_EeWriteSeq), E_OK);
+    Spi_MainFunction_Handling();   /* WREN on the unit */
+    EXPECT_EQ(Spi_AsyncTransmit(SpiConf_SpiSequence_SbcSeq), E_OK);
+    run_async_until_done(SpiConf_SpiJob_SbcJob);
+    EXPECT_EQ(Spi_GetJobResult(SpiConf_SpiJob_EeWrenJob), SPI_JOB_OK);
+    EXPECT_EQ(Spi_GetJobResult(SpiConf_SpiJob_EeAccessJob), SPI_JOB_PENDING);   /* started in the call that ended the SBC job */
+    (void)run_async();
+    EXPECT_EQ(Spi_GetSequenceResult(SpiConf_SpiSequence_EeWriteSeq), SPI_SEQ_OK);
+    EXPECT_EQ(s_eeSeqEnd, 1u);
+    Vmcu_RunFor(Bench_Config.eeprom.twcNs);
+    EXPECT_EQ(DevEeprom_Peek(0x0200u), 0x77u);
+}
+
+/* EeWriteLockedSeq has the same jobs but is not interruptible: the SBC job waits for both */
+static void non_interruptible_sequence_keeps_the_unit(void)
+{
+    static const Spi_DataBufferType one = 0x78u;
+    init_wired();
+    ee_cmd(EE_WRITE, 0x0200u);
+    EXPECT_EQ(Spi_SetupEB(SpiConf_SpiChannel_EeData, &one, NULL_PTR, 1u), E_OK);
+    EXPECT_EQ(Spi_AsyncTransmit(SpiConf_SpiSequence_EeWriteLockedSeq), E_OK);
+    Spi_MainFunction_Handling();
+    EXPECT_EQ(Spi_AsyncTransmit(SpiConf_SpiSequence_SbcSeq), E_OK);
+    run_async_until_done(SpiConf_SpiJob_EeWrenJob);
+    Spi_MainFunction_Handling();   /* the job after WREN gets the unit */
+    EXPECT_EQ(Spi_GetJobResult(SpiConf_SpiJob_EeAccessJob), SPI_JOB_PENDING);
+    EXPECT_EQ(Spi_GetJobResult(SpiConf_SpiJob_SbcJob), SPI_JOB_QUEUED);
+    (void)run_async();
+    EXPECT_EQ(Spi_GetSequenceResult(SpiConf_SpiSequence_EeWriteLockedSeq), SPI_SEQ_OK);
+    EXPECT_EQ(Spi_GetSequenceResult(SpiConf_SpiSequence_SbcSeq), SPI_SEQ_OK);
+}
+
+static void a_job_belongs_to_one_pending_sequence(void)
+{
+    init_wired();
+    EXPECT_EQ(Spi_AsyncTransmit(SpiConf_SpiSequence_EeWriteSeq), E_OK);
+    EXPECT_EQ(Spi_AsyncTransmit(SpiConf_SpiSequence_EeWriteSeq), E_NOT_OK);
+    EXPECT_DET(SPI_MODULE_ID, SPI_SID_ASYNC_TRANSMIT, SPI_E_SEQ_PENDING);
+    DetSpy_Reset();
+    EXPECT_EQ(Spi_AsyncTransmit(SpiConf_SpiSequence_EeReadSeq), E_NOT_OK);   /* shares EeAccessJob */
+    EXPECT_DET(SPI_MODULE_ID, SPI_SID_ASYNC_TRANSMIT, SPI_E_SEQ_PENDING);
+    EXPECT_EQ(Spi_SyncTransmit(SpiConf_SpiSequence_SbcSeq), E_NOT_OK);
+    EXPECT_DET(SPI_MODULE_ID, SPI_SID_SYNC_TRANSMIT, SPI_E_SEQ_IN_PROCESS);
+    EXPECT_EQ(Spi_SetAsyncMode(SPI_POLLING_MODE), E_NOT_OK);   /* not while a transmission runs */
+    EXPECT_EQ(Spi_DeInit(), E_NOT_OK);
+}
+
+static void cancel_a_queued_sequence(void)
+{
+    init_wired();
+    EXPECT_EQ(Spi_AsyncTransmit(SpiConf_SpiSequence_EeWriteSeq), E_OK);
+    Spi_Cancel(SpiConf_SpiSequence_EeWriteSeq);
+    EXPECT_EQ(Spi_GetSequenceResult(SpiConf_SpiSequence_EeWriteSeq), SPI_SEQ_CANCELED);
+    EXPECT_EQ(Spi_GetJobResult(SpiConf_SpiJob_EeWrenJob), SPI_JOB_OK);
+    EXPECT_EQ(Spi_GetStatus(), SPI_IDLE);
+    EXPECT_EQ(DevEeprom_Status() & EE_WEL, 0u);   /* nothing was sent */
+}
+
+/* the job on the unit finishes; the rest of the sequence is never sent and no notification comes */
+static void cancel_lets_the_running_job_finish(void)
+{
+    init_wired();
+    ee_cmd(EE_WRITE, 0x0300u);
+    EXPECT_EQ(Spi_AsyncTransmit(SpiConf_SpiSequence_EeWriteSeq), E_OK);
+    Spi_MainFunction_Handling();   /* WREN on the unit */
+    Spi_Cancel(SpiConf_SpiSequence_EeWriteSeq);
+    EXPECT_EQ(Spi_GetSequenceResult(SpiConf_SpiSequence_EeWriteSeq), SPI_SEQ_PENDING);
+    (void)run_async();
+    EXPECT_EQ(Spi_GetSequenceResult(SpiConf_SpiSequence_EeWriteSeq), SPI_SEQ_CANCELED);
+    EXPECT_EQ(Spi_GetJobResult(SpiConf_SpiJob_EeWrenJob), SPI_JOB_OK);
+    EXPECT_EQ(Spi_GetJobResult(SpiConf_SpiJob_EeAccessJob), SPI_JOB_OK);
+    EXPECT_EQ(DevEeprom_Status() & EE_WEL, EE_WEL);   /* WREN went out */
+    EXPECT_EQ(s_eeSeqEnd, 0u);
+}
+
 static const Tlib_Case s_cases[] = {
     TLIB_CASE(0, fixture_fits_the_bench),
     TLIB_CASE(0, ib_channels_get_their_own_part_of_the_pool),
@@ -395,6 +538,13 @@ static const Tlib_Case s_cases[] = {
     TLIB_CASE(11, eeprom_page_write_and_read_back),
     TLIB_CASE(11, eeprom_status_shows_the_write_cycle),
     TLIB_CASE(11, sbc_crc_frame_of_24_bits),
+    TLIB_CASE(12, async_moves_only_in_the_main_function),
+    TLIB_CASE(12, higher_priority_job_goes_first),
+    TLIB_CASE(12, interruptible_sequence_lets_a_higher_job_in),
+    TLIB_CASE(12, non_interruptible_sequence_keeps_the_unit),
+    TLIB_CASE(12, a_job_belongs_to_one_pending_sequence),
+    TLIB_CASE(12, cancel_a_queued_sequence),
+    TLIB_CASE(12, cancel_lets_the_running_job_finish),
 };
 
 const Tlib_Suite Suite_Spi = { "Spi", setup, s_cases, TLIB_COUNT(s_cases) };

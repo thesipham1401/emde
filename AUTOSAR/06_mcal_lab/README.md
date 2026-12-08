@@ -1,10 +1,10 @@
-# MCAL Lab: virtual MCU + Mcu, Port, Dio, Gpt
+# MCAL Lab: virtual MCU + Mcu, Port, Dio, Gpt, Spi
 
 Write AUTOSAR Classic MCAL drivers in C against a **virtual microcontroller** that runs on your PC. It has two switchable flavours, **AURIX TC3xx-style** and **SPC58-style**, so you can see the main idea of the MCAL: the application and the MCAL API stay the same while the registers underneath change.
 
 Tests guide you step by step. A complete reference implementation is in `mcal/reference/`. A browser dashboard shows pins, registers, interrupts and DET reports live.
 
-Design: [docs/2026-12-06-mcal-lab-design.md](docs/2026-12-06-mcal-lab-design.md).
+Design: [docs/2026-12-06-mcal-lab-design.md](docs/2026-12-06-mcal-lab-design.md). SPI lab: [docs/2026-12-08-spi-lab-design.md](docs/2026-12-08-spi-lab-design.md).
 
 ## What you need
 
@@ -41,16 +41,18 @@ RESULT (aurix): 30/31 passed
 ├── vmcu/                 the virtual MCU
 │   ├── vmcu.h, vmcu.c    time, register access hooks, interrupts, pins and board, event stream
 │   ├── aurix/            regs.h (register sheet), aurix.c (behaviour), meta.c (dashboard names)
-│   └── spc58/            regs.h, spc58.c, meta.c
+│   ├── spc58/            regs.h, spc58.c, meta.c
+│   └── spi_wire.c, dev_sbc.c, dev_eeprom.c   the SPI bus and the two chips on it
+├── devices/              SPI variants: sbc/SBC-*.json, eeprom/EE-*.json, mcu/<flavour>-*.json (board wiring)
 ├── det/                  Det_ReportError -> dashboard + test spy
 ├── mcal/
-│   ├── include/          Std_Types.h, Mcu.h, Port.h, Dio.h, Gpt.h, Mcal_Hw.h (provided)
+│   ├── include/          Std_Types.h, Mcu.h, Port.h, Dio.h, Gpt.h, Spi.h, Mcal_Hw.h (provided)
 │   ├── src/              YOUR drivers: skeletons with TODO comments
 │   └── reference/        complete drivers, for comparison
 ├── config/<flavour>/     Mcal.arxml + board.json for the door-lock app (yours to edit)
 ├── app/                  App.c, DoorLock.c, main.c: the same source for both chips
 ├── tests/                C test suites, test_gen.py, test_dashboard.mjs, fixture configs
-└── tools/                build.py, gen_config.py, dashboard.mjs, dashboard.html
+└── tools/                build.py, gen_config.py, variants.py, dashboard.mjs, dashboard.html
 ```
 
 Each driver has two parts, joined by `mcal/include/Mcal_Hw.h`:
@@ -74,6 +76,11 @@ Porting to the other chip (step 6) means rewriting only the chip parts.
 | 5 | Run the door-lock app: `python tools/build.py run` and the dashboard. Watch the debounce and the blink | – | App, app source check |
 | 6 | Port your drivers to the **other** flavour without changing `app/` or the generic parts | the other `<flavour>/*_Hw.c` | all, with the other `--flavor` |
 | 7 | Move the LED to another pin in `config/<flavour>/Mcal.arxml` and `board.json` only. Then break the configuration on purpose and read the generator's errors | `config/` | Gen |
+| 8 | Wire the SPI unit: add a `PortPin` for SCLK, MOSI, CS0 and CS1 (output, initial mode the board's ALTn) and MISO (input, DIO) of the MCU variant, and set `SpiLabMisoSelect`. The values are in `devices/mcu/<variant>.json` | `config/<flavour>/Mcal.arxml` | config check |
+| 9 | `Spi_Init`, `Spi_DeInit`, the status and result calls; the unit's set-up registers | `Spi.c`, `<flavour>/Spi_Hw.c` | Spi |
+| 10 | `Spi_WriteIB`, `Spi_ReadIB`, `Spi_SyncTransmit` of one frame: read the SBC's `DEV_ID` | `Spi.c`, `<flavour>/Spi_Hw.c` | Spi |
+| 11 | Channels and jobs: IB and EB buffers, several channels in one CS window, default data; write and read the EEPROM; 24-bit SBC frames (on SPC58 two DSPI frames) | `Spi.c`, `<flavour>/Spi_Hw.c` | Spi |
+| 12 | Asynchronous polling: `Spi_AsyncTransmit`, `Spi_MainFunction_Handling`, job priorities, interruptible sequences, `Spi_Cancel`, notifications | `Spi.c` | Spi |
 
 Background notes for each step: [MCAL in the BSW layers](../01_classic_platform/02_bsw_layers.md#4-mcal--the-hardware-floor). The SWS chapters are named at the top of each skeleton file.
 
@@ -100,6 +107,19 @@ Lab pin ID = port × 16 + pin (P00.5 = 5, P20.8 = 328). Ports P00, P02, P10, P11
 
 A compare matches once: a continuous Gpt channel must move `CMPx` forward by one period in its ISR.
 
+**QSPI0** (master only; fQSPI is fixed by the MCU variant):
+
+| Register | Meaning |
+|---|---|
+| `GLOBALCON` | `EN` 24 runs the unit, `MS` 26:25 = 0 master, `TQ` 7:0 time quantum |
+| `ECONz` | per CS line z: `Q` 5:0, `A` 7:6, `B` 9:8, `C` 11:10 (SCLK = fQSPI / ((TQ+1)(Q+1)(A+B+C+1))), `CPH` 12 = 1 latches on the leading edge (SPI CPHA 0), `CPOL` 13 |
+| `SSOC` | `AOLz` bit z = CS z active high, `OENz` bit 16+z = the unit drives CS z |
+| `PISEL.MRIS` | 2:0: which pin is MISO |
+| `BACONENTRY` | one frame's format: `LAST` 0, `IDLE` 6:4, `LEAD` 12:10, `TRAIL` 18:16 (each +1 units of (Q+1) clocks), `MSB` 21, `DL` 27:23 = bits − 1, `CS` 31:28 |
+| `DATAENTRY` | the frame's data, written after its BACON entry |
+| `RXEXIT` | the oldest reply |
+| `STATUS`, `FLAGSCLEAR` | `TXF` 9, `RXF` 10, `PT1F` 11 (end of a LAST frame), RX level 20:18, TX level 26:24; write flags to `FLAGSCLEAR` to clear them |
+
 ## Register sheet: SPC58-style
 
 Lab pin ID = MSCR index = port × 16 + pin (PA0 = 0, PB1 = 17). Ports PA..PH.
@@ -120,6 +140,17 @@ Lab pin ID = MSCR index = port × 16 + pin (PA0 = 0, PB1 = 17). Ports PA..PH.
 | `MC_ME_MCTL` | mode change: target DRUN with key 0x5AF0, then with key 0xA50F |
 | `MC_ME_GS` | `S_MTRANS` is 1 for 10 µs during the change; `S_SYSCLK` is the clock in use |
 
+**DSPI_0** (master only; fPER of the SPI is fixed by the MCU variant):
+
+| Register | Meaning |
+|---|---|
+| `MCR` | `MSTR` 31, `PCSISn` 16+n inactive CS level (1 = high), `MDIS` 14, `CLR_TXF` 11, `CLR_RXF` 10, `HALT` 0. Reset: `MDIS` and `HALT` set |
+| `CTAR0/1` | `DBR` 31, `FMSZ` 30:27 = bits − 1 (4..16 bits), `CPOL` 26, `CPHA` 25, `LSBFE` 24, `PCSSCK` 23:22, `PASC` 21:20, `PDT` 19:18, `PBR` 17:16, `CSSCK` 15:12, `ASC` 11:8, `DT` 7:4, `BR` 3:0. SCK = fPER × (1+DBR) / (PBR × BR) |
+| `PUSHR` | one frame: `CONT` 31 keeps CS asserted, `CTAS` 30:28, `PCSn` 16+n asserts CS n, `TXDATA` 15:0 |
+| `POPR` | the oldest reply |
+| `SR` | `TCF` 31, `RFDF` 17 (write 1 to clear), `TXCTR` 15:12, `RXCTR` 7:4 |
+| `SIUL2_IMCR[40]` | lab index of the DSPI_0 SIN input: `SSS` 3:0 picks the MISO pin |
+
 ## Configuration
 
 `tools/gen_config.py` reads EcuC values from `config/<flavour>/Mcal.arxml` and writes `build/<flavour>/gen/app/*.c|h`. Tests use the fixture in `tests/config/<flavour>/` instead, so editing your configuration never breaks a test.
@@ -130,10 +161,15 @@ Lab pin ID = MSCR index = port × 16 + pin (PA0 = 0, PB1 = 17). Ports PA..PH.
 | Port | `PortConfigSet/PortContainer/PortPin`: `PortPinId` (lab pin ID), `PortPinDirection`, `PortPinDirectionChangeable`, `PortPinInitialMode`, `PortPinMode` (repeatable), `PortPinModeChangeable`, `PortPinLevelValue`, lab `PortPinPull` (NONE, UP, DOWN), lab `PortPinOutputType` (PUSH_PULL, OPEN_DRAIN) |
 | Dio | `DioConfig/DioPort`: `DioPortId`, then `DioChannel` (`DioChannelId` = pin inside the port) and `DioChannelGroup` (`DioPortMask`, `DioPortOffset`) |
 | Gpt | `GptChannelConfigSet/GptChannelConfiguration`: `GptChannelId`, `GptChannelMode`, `GptChannelTickFrequency`, `GptChannelTickValueMax`, `GptNotification`, lab `GptHwChannel` (STM0_CMP0..STM1_CMP1 or PIT_CH0..PIT_CH3) |
+| Spi | `SpiGeneral`: `SpiLevelDelivered` (2), `SpiChannelBuffersAllowed` (2 = IB and EB), `SpiInterruptibleSeqAllowed`, `SpiHwStatusApi`, `SpiCancelApi`. `SpiDriver`: lab `SpiLabModuleClockHz`, lab `SpiLabMisoSelect`, then `SpiExternalDevice` (`SpiHwUnit`, `SpiCsIdentifier` CS0/CS1, `SpiBaudrate`, `SpiCsPolarity`, `SpiDataShiftEdge`, `SpiShiftClockIdleLevel`, `SpiEnableCs`, `SpiTimeClk2Cs`, lab `SpiLabTimeCs2ClkNs`, lab `SpiLabTimeCsIdleNs`), `SpiChannel` (`SpiChannelId`, `SpiChannelType` IB/EB, `SpiDataWidth`, `SpiDefaultData`, `SpiTransferStart`, `SpiIbNBuffers` or `SpiEbMaxLength`), `SpiJob` (`SpiJobId`, `SpiJobPriority` 0..3, `SpiDeviceAssignment`, `SpiChannelAssignment` repeated in order, `SpiJobEndNotification`), `SpiSequence` (`SpiSequenceId`, `SpiInterruptibleSequence`, `SpiJobAssignment` repeated in order, `SpiSeqEndNotification`) |
 
 Lab parameters use definition paths under `/Lab/EcucDefs/...`; standard ones use `/AUTOSAR/EcucDefs/...`. Modes are `PORT_PIN_MODE_DIO` and `PORT_PIN_MODE_ALT1`..`ALT15`. Lab pin capabilities: AURIX P00 and P33 pins have ALT1–ALT3, other ports ALT1–ALT7; SPC58 PA–PD have ALT1–ALT4, PE–PH ALT1–ALT2.
 
 The generator computes the PLL dividers from the target frequency and encodes each pin's pad register value (`PCx` or `MSCR`). It stops with `ERROR <ARXML path>: <message>` for: duplicate pin, Dio or Gpt IDs; a pin that does not exist; an initial mode that is not in the mode list; an alternate mode the pin does not have; an output without a level; a Dio channel without a Port pin; a channel-group mask that is not one run of bits starting at the offset; a Gpt tick frequency different from the timer clock; a Gpt maximum above 32 bits; a Gpt mode other than CONTINUOUS or ONESHOT; an unknown Gpt hardware channel; a PLL frequency that cannot be reached within 0.5 %; and an empty notification name.
+
+For Spi the generator turns `SpiBaudrate` and the CS times into the unit's prescalers (DSPI `CTAR` fields; QSPI `ECON` and `BACON` delays), choosing the fastest SCLK not above the request and the shortest delays not below it, and writes `Spi_Cfg.h` (`SpiConf_SpiChannel_<Name>`, `SpiConf_SpiJob_<Name>`, `SpiConf_SpiSequence_<Name>`) and `Spi_PBcfg.c`. It stops for: a level other than 2; channel, job or sequence IDs that are not 0..n−1; a `SpiHwUnit` other than the chip's unit; a data width the unit cannot send (DSPI 4..16 or 20..32, QSPI 2..32); default data wider than the frame; IB channels that need more than 64 buffer elements together; a job priority outside 0..3; a missing reference or one to the wrong kind of container; a job twice in one sequence; an interruptible sequence when `SpiInterruptibleSeqAllowed` is false; a notification without a function name; a baud rate that cannot be reached within 50 %; a CS time longer than the DSPI can delay; and a module clock or MISO select out of range.
+
+**SPI variants.** The SPI bus has a system basis chip (`devices/sbc/SBC-A|B|C.json`: SPI mode, 16-bit or 24-bit frames with CRC, watchdog window), an EEPROM (`devices/eeprom/EE-A|B.json`: address bytes, page size, write time) and an MCU board (`devices/mcu/<flavour>-1|2.json`: SPI pins and their ALT functions, MISO select, module clock, FIFO depth, which CS each chip is on). `--variant SBC-B,EE-A,spc58-2` builds the app for that set; the step 8 check then holds your configuration against that board. Change the variant and find what your configuration must change with it.
 
 `board.json` is the lab wiring (not AUTOSAR): LEDs (`pin`, `activeHigh`) and switches (`pin`, `pullsTo` GND or VDD, `closed` at start). An open switch on a pin without a pull leaves it **floating**: reads are random and the dashboard warns.
 
@@ -152,7 +188,8 @@ The generator computes the PLL dividers from the target frequency and encodes ea
 
 | Command | What it does |
 |---|---|
-| `python tools/build.py test --flavor F [--ref] [--step N]` | generate the fixture config, build and run the C tests, the source checks and (step 7) `tests/test_gen.py` |
+| `python tools/build.py test --flavor F [--ref] [--step N] [--variant S]` | generate the fixture config, build and run the C tests, the source checks, `tests/test_variants.py`, (step 7) `tests/test_gen.py` and (step 8) the SPI wiring check of `config/F` against the variant set S |
+| `python tools/build.py app --variant SBC-B,EE-B,aurix-2` | build the app for another SPI variant set (the MCU variant picks the flavour) |
 | `python tools/build.py run --flavor F [--ref] [--ms N]` | build the app and run N virtual ms (default 2000) without pacing; prints a summary |
 | `python tools/build.py app --flavor F [--ref]` | build `build/F/app.exe` only |
 | `python tools/build.py gen --flavor F` | run the generator only (both configurations) |
@@ -171,6 +208,7 @@ The program itself, `build/F/app.exe`, takes `--events` (JSON event stream on st
 - No multicore, low-power modes, Gpt wake-up, `Gpt_SetMode`, `Mcu_SetMode`, RAM sections or reset reasons.
 - Register addresses are not real.
 - The floating-input warning is given only for pins wired to a board switch: reading a port register samples all 16 pins, and unused pins float on real chips too.
+- SPI: one unit (QSPI0 or DSPI_0), master only, two CS lines, no DMA and no interrupts yet (milestone 3). The SPI module clock is a fixed frequency per MCU variant instead of coming from the clock tree. QSPI has no long-frame (`BACON.BYTE`) mode and `GLOBALCON.TQ` stays 0; DSPI has no EOQ queues and no continuous SCK.
 
 ### Differences from the design document
 
@@ -180,9 +218,10 @@ The program itself, `build/F/app.exe`, takes `--events` (JSON event stream on st
 - `Gpt_Init(NULL)` reports `GPT_E_INIT_FAILED` (0x0E) and `Port_Init(NULL)` reports `PORT_E_INIT_FAILED`.
 - The event stream also has `meta` (register and pin names), `clock`, `switch` and `end` events.
 - Each driver exposes `<Module>_Lab_Reset()` so the tests can start every case from an uninitialised driver.
+- Spi: `Spi_DataBufferType` is `uint32`, one element per frame (the SWS leaves frames wider than 8 bits to the implementation). A job lists its channels with repeated `SpiChannelAssignment` references. The MISO input select is the lab parameter `SpiLabMisoSelect` of `SpiDriver`, and the module clock the lab parameter `SpiLabModuleClockHz`. `Spi_SetAsyncMode(SPI_INTERRUPT_MODE)` returns `E_NOT_OK` until milestone 3. `Spi_SyncTransmit` calls no notifications and gives up on a frame after 100000 status polls (job and sequence `FAILED`). In polling mode each `Spi_MainFunction_Handling` call moves the transmission by at most one frame. `Spi_Cancel` lets the job on the unit finish, then marks the sequence `SPI_SEQ_CANCELED` without its notification.
 
 ## References (public)
 
-- AUTOSAR Classic R4.4 SWS: Port Driver, DIO Driver, GPT Driver, MCU Driver, Default Error Tracer (autosar.org).
-- Infineon AURIX TC3xx User Manual: Ports, STM and SCU/CCU chapters.
-- ST SPC58 reference manual: SIUL2, PIT, PLLDIG, MC_ME and MC_CGM chapters.
+- AUTOSAR Classic R4.4 SWS: Port Driver, DIO Driver, GPT Driver, MCU Driver, SPI Handler/Driver, Default Error Tracer (autosar.org).
+- Infineon AURIX TC3xx User Manual: Ports, STM, SCU/CCU and QSPI chapters.
+- ST SPC58 reference manual: SIUL2, PIT, PLLDIG, MC_ME, MC_CGM and DSPI chapters.

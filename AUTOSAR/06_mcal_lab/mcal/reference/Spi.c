@@ -2,7 +2,8 @@
  * transmission on one hardware unit. Registers are touched only in <flavour>/Spi_Hw.c.
  *
  * The engine moves one frame at a time: Spi_Hw_StartFrame puts it on the unit, Spi_Hw_FrameDone
- * reports when its reply is in. Spi_SyncTransmit waits for each frame. */
+ * reports when its reply is in. Spi_SyncTransmit waits for each frame; in asynchronous polling mode
+ * Spi_MainFunction_Handling advances the transmission by one frame per call. */
 #include "Mcal_Hw.h"
 #include "Det.h"
 
@@ -33,6 +34,10 @@ static Spi_DataBufferType    s_ibRx[SPI_LAB_IB_POOL];
 static Spi_EbType            s_eb[SPI_LAB_MAX_CHANNELS];
 static Spi_JobResultType     s_jobResult[SPI_LAB_MAX_JOBS];
 static Spi_SeqResultType     s_seqResult[SPI_LAB_MAX_SEQUENCES];
+static uint8                 s_seqNext[SPI_LAB_MAX_SEQUENCES];      /* next job position of a pending sequence */
+static boolean               s_seqCancel[SPI_LAB_MAX_SEQUENCES];
+static uint8                 s_queue[SPI_LAB_MAX_SEQUENCES];        /* pending sequences, in the order they were started */
+static uint8                 s_queueCount;
 static Spi_CurrentType       s_cur;
 static boolean               s_sync;                                 /* Spi_SyncTransmit is running */
 
@@ -127,6 +132,72 @@ static void begin_job(uint8 seq, Spi_JobType job)
     s_jobResult[job] = SPI_JOB_PENDING;
 }
 
+/* ---------------------------------------------------------------- asynchronous queue */
+static boolean seq_pending(uint8 seq)
+{
+    uint8 i;
+    for (i = 0u; i < s_queueCount; i++) if (s_queue[i] == seq) return TRUE;
+    return FALSE;
+}
+
+static void dequeue(uint8 seq)
+{
+    uint8 i, j = 0u;
+    for (i = 0u; i < s_queueCount; i++) if (s_queue[i] != seq) s_queue[j++] = s_queue[i];
+    s_queueCount = j;
+}
+
+/* the job that gets the unit next: a started non-interruptible sequence keeps it; otherwise the
+ * highest job priority among the next jobs of the pending sequences, the earliest started on a tie */
+static uint8 pick_sequence(uint8 last)
+{
+    uint8 i, best = NONE;
+    if (last != NONE && seq_pending(last) && !s_cfg->Sequences[last].Interruptible) return last;
+    for (i = 0u; i < s_queueCount; i++) {
+        uint8 q = s_queue[i];
+        const Spi_SequenceConfigType *sq = &s_cfg->Sequences[q];
+        if (best == NONE || s_cfg->Jobs[sq->Jobs[s_seqNext[q]]].Priority >
+                            s_cfg->Jobs[s_cfg->Sequences[best].Jobs[s_seqNext[best]]].Priority) {
+            best = q;
+        }
+    }
+    return best;
+}
+
+/* job end in asynchronous mode: results, notifications, next job of the sequence */
+static void end_async_job(void)
+{
+    uint8 seq = s_cur.seq;
+    const Spi_SequenceConfigType *sq = &s_cfg->Sequences[seq];
+    const Spi_JobConfigType *job = &s_cfg->Jobs[s_cur.job];
+    s_jobResult[s_cur.job] = SPI_JOB_OK;
+    s_cur.seq = NONE;
+    if (job->EndNotification != NULL_PTR) job->EndNotification();
+    s_seqNext[seq]++;
+    if (s_seqCancel[seq]) {
+        uint8 j;
+        for (j = s_seqNext[seq]; j < sq->JobCount; j++) s_jobResult[sq->Jobs[j]] = SPI_JOB_OK;   /* never sent */
+        s_seqResult[seq] = SPI_SEQ_CANCELED;
+        dequeue(seq);
+    } else if (s_seqNext[seq] >= sq->JobCount) {
+        s_seqResult[seq] = SPI_SEQ_OK;
+        dequeue(seq);
+        if (sq->EndNotification != NULL_PTR) sq->EndNotification();
+    }
+}
+
+/* starts the next queued job; returns once its first frame is on the unit (or the job was empty) */
+static void start_next_job(uint8 last)
+{
+    while (s_queueCount > 0u) {
+        uint8 seq = pick_sequence(last);
+        begin_job(seq, s_cfg->Sequences[seq].Jobs[s_seqNext[seq]]);
+        if (seek_frame()) { start_frame(); return; }
+        end_async_job();   /* a job whose EB channels are all empty sends nothing */
+        last = seq;
+    }
+}
+
 /* ---------------------------------------------------------------- API */
 void Spi_Lab_Reset(void)
 {
@@ -152,7 +223,11 @@ void Spi_Init(const Spi_ConfigType *ConfigPtr)
         s_eb[i].len = 0u;
     }
     for (i = 0u; i < SPI_LAB_MAX_JOBS; i++) s_jobResult[i] = SPI_JOB_OK;
-    for (i = 0u; i < SPI_LAB_MAX_SEQUENCES; i++) s_seqResult[i] = SPI_SEQ_OK;
+    for (i = 0u; i < SPI_LAB_MAX_SEQUENCES; i++) {
+        s_seqResult[i] = SPI_SEQ_OK;
+        s_seqCancel[i] = FALSE;
+    }
+    s_queueCount = 0u;
     s_cur.seq = NONE;
     s_sync = FALSE;
     s_mode = SPI_POLLING_MODE;
@@ -209,7 +284,7 @@ Std_ReturnType Spi_SyncTransmit(Spi_SequenceType Sequence)
     uint8 j;
     if (!check_init(SPI_SID_SYNC_TRANSMIT)) return E_NOT_OK;
     if (Sequence >= s_cfg->SequenceCount) { report(SPI_SID_SYNC_TRANSMIT, SPI_E_PARAM_SEQ); return E_NOT_OK; }
-    if (s_sync) { report(SPI_SID_SYNC_TRANSMIT, SPI_E_SEQ_IN_PROCESS); return E_NOT_OK; }
+    if (s_sync || s_queueCount > 0u) { report(SPI_SID_SYNC_TRANSMIT, SPI_E_SEQ_IN_PROCESS); return E_NOT_OK; }
     sq = &s_cfg->Sequences[Sequence];
     s_sync = TRUE;
     s_seqResult[Sequence] = SPI_SEQ_PENDING;
@@ -239,15 +314,32 @@ Std_ReturnType Spi_SyncTransmit(Spi_SequenceType Sequence)
 
 Std_ReturnType Spi_AsyncTransmit(Spi_SequenceType Sequence)
 {
+    const Spi_SequenceConfigType *sq;
+    uint8 i, j, k;
     if (!check_init(SPI_SID_ASYNC_TRANSMIT)) return E_NOT_OK;
-    (void)Sequence;
-    return E_NOT_OK;   /* step 12 */
+    if (Sequence >= s_cfg->SequenceCount) { report(SPI_SID_ASYNC_TRANSMIT, SPI_E_PARAM_SEQ); return E_NOT_OK; }
+    sq = &s_cfg->Sequences[Sequence];
+    if (seq_pending(Sequence)) { report(SPI_SID_ASYNC_TRANSMIT, SPI_E_SEQ_PENDING); return E_NOT_OK; }
+    for (i = 0u; i < s_queueCount; i++) {   /* a job may belong to only one pending sequence */
+        const Spi_SequenceConfigType *other = &s_cfg->Sequences[s_queue[i]];
+        for (j = 0u; j < sq->JobCount; j++) {
+            for (k = 0u; k < other->JobCount; k++) {
+                if (sq->Jobs[j] == other->Jobs[k]) { report(SPI_SID_ASYNC_TRANSMIT, SPI_E_SEQ_PENDING); return E_NOT_OK; }
+            }
+        }
+    }
+    s_seqResult[Sequence] = SPI_SEQ_PENDING;
+    s_seqNext[Sequence] = 0u;
+    s_seqCancel[Sequence] = FALSE;
+    for (j = 0u; j < sq->JobCount; j++) s_jobResult[sq->Jobs[j]] = SPI_JOB_QUEUED;
+    s_queue[s_queueCount++] = Sequence;
+    return E_OK;
 }
 
 Spi_StatusType Spi_GetStatus(void)
 {
     if (s_cfg == NULL_PTR) return SPI_UNINIT;
-    return s_sync ? SPI_BUSY : SPI_IDLE;
+    return (s_sync || s_queueCount > 0u) ? SPI_BUSY : SPI_IDLE;
 }
 
 Spi_JobResultType Spi_GetJobResult(Spi_JobType Job)
@@ -274,12 +366,23 @@ Spi_StatusType Spi_GetHWUnitStatus(Spi_HWUnitType HWUnit)
 void Spi_Cancel(Spi_SequenceType Sequence)
 {
     if (!check_init(SPI_SID_CANCEL)) return;
-    (void)Sequence;   /* step 12 */
+    if (Sequence >= s_cfg->SequenceCount) { report(SPI_SID_CANCEL, SPI_E_PARAM_SEQ); return; }
+    if (!seq_pending(Sequence)) return;
+    if (s_cur.seq == Sequence) {   /* the job on the unit finishes; the sequence stops after it */
+        s_seqCancel[Sequence] = TRUE;
+    } else {
+        const Spi_SequenceConfigType *sq = &s_cfg->Sequences[Sequence];
+        uint8 j;
+        for (j = s_seqNext[Sequence]; j < sq->JobCount; j++) s_jobResult[sq->Jobs[j]] = SPI_JOB_OK;
+        s_seqResult[Sequence] = SPI_SEQ_CANCELED;
+        dequeue(Sequence);
+    }
 }
 
 Std_ReturnType Spi_SetAsyncMode(Spi_AsyncModeType Mode)
 {
     if (!check_init(SPI_SID_SET_ASYNC_MODE)) return E_NOT_OK;
+    if (s_queueCount > 0u) return E_NOT_OK;          /* not while an asynchronous transmission runs */
     if (Mode != SPI_POLLING_MODE) return E_NOT_OK;   /* lab: interrupt mode arrives with milestone 3 */
     s_mode = Mode;
     return E_OK;
@@ -287,5 +390,17 @@ Std_ReturnType Spi_SetAsyncMode(Spi_AsyncModeType Mode)
 
 void Spi_MainFunction_Handling(void)
 {
-    /* step 12 */
+    if (s_cfg == NULL_PTR || s_mode != SPI_POLLING_MODE || s_sync) return;
+    if (s_cur.seq != NONE) {
+        Spi_DataBufferType rx = 0u;
+        if (!Spi_Hw_FrameDone(&rx)) return;   /* the frame is still on the wire */
+        if (finish_frame(rx)) { start_frame(); return; }
+        {
+            uint8 last = s_cur.seq;
+            end_async_job();
+            start_next_job(last);
+        }
+        return;
+    }
+    start_next_job(NONE);
 }
