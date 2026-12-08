@@ -5,15 +5,26 @@
 #include "Mcu.h"
 #include "Port.h"
 #include "Gpt.h"
+#include "vmcu.h"
+
+#define APP_PLL_LOCK_POLLS 100000u   /* about 1 ms of virtual time; the PLL needs about 50 us */
 
 void App_Init(void)
 {
     Mcu_Init(&Mcu_Config);
     (void)Mcu_InitClock(McuConf_McuClockSettingConfig_Main);
-    while (Mcu_GetPllStatus() == MCU_PLL_UNLOCKED) {
-        /* the PLL needs about 50 us to lock */
+    {   /* bounded wait: a PLL that never locks must not block start-up forever */
+        uint32_t polls = 0u;
+        while (Mcu_GetPllStatus() == MCU_PLL_UNLOCKED && polls < APP_PLL_LOCK_POLLS) {
+            polls++;
+        }
+        if (Mcu_GetPllStatus() == MCU_PLL_UNLOCKED) {
+            Vmcu_Warn("PLL did not lock after %u polls: Mcu_GetPllStatus() still reports MCU_PLL_UNLOCKED; "
+                      "continuing without Mcu_DistributePllClock (check Mcu_Hw_PllLocked and Mcu_Hw_InitClock)", (unsigned)polls);
+        } else {
+            (void)Mcu_DistributePllClock();
+        }
     }
-    (void)Mcu_DistributePllClock();
     Port_Init(&Port_Config);
     DoorLock_Init();
     Gpt_Init(&Gpt_Config);

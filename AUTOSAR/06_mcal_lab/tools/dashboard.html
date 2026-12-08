@@ -65,6 +65,17 @@
   #log .t { color: var(--muted); display: inline-block; width: 92px; text-align: right; margin-right: 8px; }
   .k { display: inline-block; width: 52px; font-weight: 600; }
   .k-det { color: var(--bad); } .k-warn { color: var(--warn); } .k-gpt { color: #22a553; } .k-irq { color: #7b52c7; } .k-reg { color: var(--accent); } .k-switch { color: #0f8a8a; }
+  /* scope */
+  .scope-bar { display: flex; gap: 8px 12px; flex-wrap: wrap; align-items: center; margin-bottom: 8px; font-size: 13px; }
+  .scope-bar .ch { display: inline-flex; align-items: center; gap: 4px; }
+  .scope-bar .ch b { font-family: ui-monospace, Consolas, monospace; font-size: 12px; padding: 1px 5px; border-radius: 4px; color: #10141c; }
+  .scope-bar select { padding: 2px 6px; }
+  #scopeRun.stopped { background: var(--bad); color: #fff; border-color: var(--bad); }
+  #scope { width: 100%; height: 280px; display: block; background: #10141c; border-radius: 6px; cursor: crosshair; }
+  #scopeInfo { font-family: ui-monospace, Consolas, monospace; font-size: 12px; color: var(--muted); margin-top: 6px; min-height: 1.4em; }
+  #scopeMeas { width: 100%; border-collapse: collapse; font-family: ui-monospace, Consolas, monospace; font-size: 12px; margin-top: 6px; }
+  #scopeMeas th { text-align: left; color: var(--muted); font-weight: 500; border-bottom: 1px solid var(--line); padding: 3px 6px; }
+  #scopeMeas td { border-bottom: 1px solid #eef0f4; padding: 3px 6px; font-variant-numeric: tabular-nums; }
   @media (max-width: 1100px) { main { grid-template-columns: 1fr; } }
 </style>
 </head>
@@ -81,6 +92,20 @@
 <main>
   <div class="col">
     <section><h2>Board</h2><div id="board"></div></section>
+    <section><h2>Oscilloscope</h2>
+      <div class="scope-bar" id="scopeChans"></div>
+      <div class="scope-bar">
+        <label>Time/div <select id="scopeTb"></select></label>
+        <label>Trigger <select id="scopeTrig"><option value="auto">auto (roll)</option><option value="rise">rising edge</option><option value="fall">falling edge</option></select></label>
+        <label>on <select id="scopeSrc"><option value="0">CH1</option><option value="1">CH2</option><option value="2">CH3</option><option value="3">CH4</option></select></label>
+        <button id="scopeRun">Stop</button>
+        <span id="scopeState" class="note" style="margin:0"></span>
+      </div>
+      <canvas id="scope"></canvas>
+      <div id="scopeInfo">Hover to read levels · click to set marker, then hover to measure Δt · right-click clears the marker</div>
+      <table id="scopeMeas"><thead><tr><th>ch</th><th>pin</th><th>now</th><th>frequency</th><th>period</th><th>high</th><th>duty</th><th>edges on screen</th></tr></thead><tbody></tbody></table>
+      <p class="note">Traces show the pad level at simulated time, one point per level change, so edge timing is exact. Dashed = floating.</p>
+    </section>
     <section><h2>Clock</h2><div id="clock">
       <div class="stat"><b id="sys">–</b><span>system clock</span></div>
       <div class="stat"><b id="tim">–</b><span id="timlabel">timer clock</span></div>
@@ -207,8 +232,7 @@ function drawRegs() {
   document.querySelector('#regs tbody').innerHTML = p.regs.map((r) => regRow(p.name, r)).join('');
 }
 
-function onReg(ev) {
-  regs.set(`${ev.periph}.${ev.reg}`, ev);
+function drawReg(ev) {
   if (!meta || $('periph').value !== ev.periph) return;
   const row = $(`reg-${ev.periph}-${ev.reg}`);
   const r = meta.periphs.find((x) => x.name === ev.periph).regs.find((x) => x.name === ev.reg);
@@ -230,43 +254,303 @@ function describe(ev) {
   }
 }
 
-function log(ev) {
-  if (!shown.has(ev.type)) return;
-  const d = document.createElement('div');
-  d.innerHTML = `<span class="t">${ms(ev.t)} ms</span><span class="k k-${ev.type}">${ev.type}</span>`;
-  d.append(describe(ev));
-  d.title = describe(ev);
+const LOG_LINES = 400;
+
+// adds log lines in one DOM insertion, newest on top; only the last LOG_LINES can be seen anyway
+function logMany(list) {
+  const lines = list.filter((ev) => shown.has(ev.type)).slice(-LOG_LINES);
+  if (!lines.length) return;
+  const frag = document.createDocumentFragment();
+  for (let i = lines.length - 1; i >= 0; i--) {
+    const ev = lines[i], d = document.createElement('div'), text = describe(ev);
+    d.innerHTML = `<span class="t">${ms(ev.t)} ms</span><span class="k k-${ev.type}">${ev.type}</span>`;
+    d.append(text);
+    d.title = text;
+    frag.append(d);
+  }
   const box = $('log');
-  box.prepend(d);
-  while (box.childElementCount > 400) box.lastChild.remove();
+  box.prepend(frag);
+  while (box.childElementCount > LOG_LINES) box.lastChild.remove();
 }
 const eventHistory = [];
+
+// Events are applied to the state as they arrive but drawn once per animation frame: at x100 the
+// program sends about 40 000 events a second, and drawing each one kept the page from answering clicks.
+let queue = [], frame = 0, lastTime, newLog = [];
+const dirtyPins = new Set(), dirtyRegs = new Map();
+function log(ev) { newLog.push(ev); }
+function enqueue(ev) {
+  queue.push(ev);
+  if (!frame) frame = requestAnimationFrame(flush);
+}
+function flush() {
+  frame = 0;
+  const batch = queue;
+  queue = [];
+  for (const ev of batch) handle(ev);
+  if (lastTime !== undefined) { setTime(lastTime); lastTime = undefined; }
+  for (const pin of dirtyPins) { const p = pins.get(pin); if (p) drawPin(p); }
+  dirtyPins.clear();
+  for (const ev of dirtyRegs.values()) drawReg(ev);
+  dirtyRegs.clear();
+  if (newLog.length) { logMany(newLog); newLog = []; }
+  if (scope.dirty || (scope.running && simNow !== scope.drawnAt)) { scope.drawnAt = simNow; drawScope(); }
+  if (eventHistory.length > 2000) eventHistory.splice(0, eventHistory.length - 2000);
+}
 
 function setTime(t) { $('time').textContent = `t = ${ms(t)} ms`; }
 function setStatus() { $('status').textContent = ended ? 'program ended' : paused ? 'paused' : 'running'; $('pause').textContent = paused ? 'Resume' : 'Pause'; }
 
 function handle(ev) {
-  if (ev.t !== undefined && ev.type !== 'history') setTime(ev.t);
+  if (ev.t !== undefined && ev.type !== 'history') { lastTime = ev.t; if (ev.t > simNow) simNow = ev.t; }
   switch (ev.type) {
-    case 'meta': onMeta(ev); break;
+    case 'meta': onMeta(ev); scopeOnMeta(ev); break;
     case 'clock':
       $('sys').textContent = mhz(ev.sysHz); $('tim').textContent = mhz(ev.timerHz);
       $('pll').textContent = ev.pllLocked ? 'locked' : 'unlocked'; $('pll').className = ev.pllLocked ? 'locked' : 'unlocked';
       break;
-    case 'pin': pins.set(ev.pin, ev); drawPin(ev); break;
+    case 'pin': pins.set(ev.pin, ev); dirtyPins.add(ev.pin); record(ev); break;
     case 'switch': switches.set(ev.pin, ev.closed); drawSwitch(ev.pin); if (!ev.snap) { eventHistory.push(ev); log(ev); } break;
-    case 'reg': onReg(ev); if (!ev.snap) { eventHistory.push(ev); log(ev); } break;
+    case 'reg': {
+      const key = `${ev.periph}.${ev.reg}`;
+      regs.set(key, ev);
+      dirtyRegs.set(key, ev);
+      if (!ev.snap) { eventHistory.push(ev); log(ev); }
+      break;
+    }
     case 'gpt': case 'irq': case 'det': case 'warn': eventHistory.push(ev); log(ev); break;
     case 'history': for (const h of ev.events) { eventHistory.push(h); log(h); } break;
     case 'end': case 'exit': ended = true; setStatus(); break;
     case 'restart':
       meta = null; regs = new Map(); pins = new Map(); switches = new Map(); eventHistory.length = 0;
+      dirtyPins.clear(); dirtyRegs.clear(); newLog = [];
+      traces.clear(); simNow = 0; scope.frozenNow = 0; scope.lastTrig = null; scope.markT = null; scope.dirty = true;
       $('log').innerHTML = ''; ended = false; paused = false; $('speed').value = '1'; setStatus();
       break;
     default: break;
   }
-  if (eventHistory.length > 2000) eventHistory.splice(0, eventHistory.length - 2000);
 }
+
+// ---------------------------------------------------------------- oscilloscope
+// Every pin event is a level change stamped with simulated time, so each pin's history is a list of
+// transitions and a trace is a step function drawn through them.
+const SCOPE_COLORS = ['#f2c94c', '#4fd1e8', '#e86fd1', '#6fe08a'];
+const TIMEBASES = [0.01, 0.02, 0.05, 0.1, 0.2, 0.5, 1, 2, 5, 10, 20, 50, 100, 200, 500, 1000]; // ms per division
+const DIVS = 10, HIST_MAX = 20000, PRE_TRIG = 0.2;
+const traces = new Map();                 // pin -> [{ t, level }]
+const scope = { ch: ['', '', '', ''], msDiv: 100, trig: 'auto', src: 0, running: true, frozenNow: 0,
+                lastTrig: null, triggered: false, view: null, geom: null, hoverX: null, markT: null, dirty: true };
+let simNow = 0;
+
+function fmtTime(ms) {
+  const a = Math.abs(ms);
+  if (a < 1e-9) return '0';
+  if (a >= 1000) return +(ms / 1000).toFixed(3) + ' s';
+  if (a >= 1) return +ms.toFixed(3) + ' ms';
+  return +(ms * 1000).toFixed(2) + ' µs';
+}
+function fmtHz(hz) {
+  if (hz >= 1e6) return +(hz / 1e6).toPrecision(4) + ' MHz';
+  if (hz >= 1e3) return +(hz / 1e3).toPrecision(4) + ' kHz';
+  return +hz.toPrecision(4) + ' Hz';
+}
+const levelName = (lv) => lv === 1 ? 'high' : lv === 0 ? 'low' : 'float';
+
+function record(ev) {
+  let h = traces.get(ev.pin);
+  if (!h) traces.set(ev.pin, h = []);
+  const last = h[h.length - 1];
+  if (last && (last.level === ev.level || ev.t < last.t)) return;   // direction-only change, or a replayed snapshot
+  h.push({ t: ev.t, level: ev.level });
+  if (h.length > HIST_MAX * 1.25) h.splice(0, h.length - HIST_MAX);
+  if (scope.ch.includes(ev.pin)) scope.dirty = true;
+}
+
+// index of the last transition at or before t, -1 if none
+function lastAtOrBefore(h, t) {
+  let lo = 0, hi = h.length - 1, r = -1;
+  while (lo <= hi) { const m = (lo + hi) >> 1; if (h[m].t <= t) { r = m; lo = m + 1; } else hi = m - 1; }
+  return r;
+}
+
+function isEdge(a, b, kind) { return kind === 'rise' ? a !== 1 && b === 1 : a !== 0 && b === 0; }
+
+// latest trigger edge that leaves a full screen after it (normal-mode scope behaviour)
+function findTrigger(now, span) {
+  const h = traces.get(scope.ch[scope.src]);
+  if (!h) return null;
+  for (let i = lastAtOrBefore(h, now - span * (1 - PRE_TRIG)); i > 0; i--) {
+    if (isEdge(h[i - 1].level, h[i].level, scope.trig)) return h[i].t;
+  }
+  return null;
+}
+
+function scopeWindow() {
+  const span = scope.msDiv * DIVS * 1e6, now = scope.running ? simNow : scope.frozenNow;
+  if (scope.trig !== 'auto') {
+    const te = findTrigger(now, span);
+    scope.triggered = te !== null;
+    if (te !== null) scope.lastTrig = te;
+    if (scope.lastTrig !== null) {
+      const t0 = scope.lastTrig - span * PRE_TRIG;
+      return { t0, t1: t0 + span, zero: scope.lastTrig, now, trig: true };
+    }
+  }
+  return { t0: now - span, t1: now, zero: now, now };
+}
+
+function measure(h, t0, t1) {
+  const rises = [], falls = [];
+  for (let j = Math.max(lastAtOrBefore(h, t0) + 1, 1); j < h.length && h[j].t <= t1; j++) {
+    if (isEdge(h[j - 1].level, h[j].level, 'rise')) rises.push(h[j].t);
+    else if (isEdge(h[j - 1].level, h[j].level, 'fall')) falls.push(h[j].t);
+  }
+  const m = { edges: rises.length + falls.length };
+  if (rises.length >= 2) {
+    m.period = (rises[rises.length - 1] - rises[0]) / (rises.length - 1);
+    const r0 = rises[rises.length - 2], r1 = rises[rises.length - 1], f = falls.find((t) => t > r0 && t < r1);
+    if (f !== undefined) { m.high = f - r0; m.duty = (f - r0) / (r1 - r0); }
+  } else if (falls.length >= 2) {
+    m.period = (falls[falls.length - 1] - falls[0]) / (falls.length - 1);
+  }
+  return m;
+}
+
+function drawTrace(g, h, t0, end, xOf, yOf, color) {
+  let i = lastAtOrBefore(h, t0);
+  if (i < 0) i = 0;
+  if (!h.length || h[i].t > end) return;
+  const solid = new Path2D(), dashed = new Path2D();
+  let t = Math.max(h[i].t, t0), lv = h[i].level;
+  for (let j = i + 1; ; j++) {
+    const next = j < h.length && h[j].t <= end ? h[j] : null;
+    const p = lv < 0 ? dashed : solid, y = yOf(lv);
+    p.moveTo(xOf(t), y); p.lineTo(xOf(next ? next.t : end), y);
+    if (!next) break;
+    solid.moveTo(xOf(next.t), y); solid.lineTo(xOf(next.t), yOf(next.level));
+    t = next.t; lv = next.level;
+  }
+  g.strokeStyle = color; g.lineWidth = 1.6;
+  g.stroke(solid);
+  g.setLineDash([4, 3]); g.stroke(dashed); g.setLineDash([]);
+}
+
+function drawScope() {
+  scope.dirty = false;
+  const cv = $('scope'), dpr = window.devicePixelRatio || 1, W = cv.clientWidth, H = cv.clientHeight;
+  if (!W) return;
+  if (cv.width !== Math.round(W * dpr) || cv.height !== Math.round(H * dpr)) { cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); }
+  const g = cv.getContext('2d');
+  g.setTransform(dpr, 0, 0, dpr, 0, 0);
+  g.fillStyle = '#10141c'; g.fillRect(0, 0, W, H);
+  const LEFT = 70, TOP = 6, plotW = W - LEFT - 10, plotH = H - TOP - 22;
+  const w = scopeWindow(), span = w.t1 - w.t0, end = Math.min(w.t1, w.now);
+  const xOf = (t) => LEFT + (t - w.t0) / span * plotW;
+  scope.view = w; scope.geom = { LEFT, plotW };
+  g.font = '11px ui-monospace, Consolas, monospace';
+  // grid and time axis (0 = trigger edge, or "now" when rolling)
+  g.lineWidth = 1;
+  for (let i = 0; i <= DIVS; i++) {
+    const x = Math.round(LEFT + i * plotW / DIVS) + 0.5;
+    g.strokeStyle = i === 0 || i === DIVS ? '#3a4254' : '#252c3a';
+    g.beginPath(); g.moveTo(x, TOP); g.lineTo(x, TOP + plotH); g.stroke();
+    g.fillStyle = '#7d8799'; g.textAlign = i === 0 ? 'left' : i === DIVS ? 'right' : 'center';
+    if (i % 2 === 0) g.fillText(fmtTime((w.t0 + i * span / DIVS - w.zero) / 1e6), x, H - 6);
+  }
+  const active = [];
+  scope.ch.forEach((pin, i) => { if (pin) active.push({ pin, i }); });
+  const lane = plotH / Math.max(active.length, 1), lanes = [];
+  active.forEach((c, k) => {
+    const top = TOP + k * lane, hi = top + lane * 0.22, lo = top + lane * 0.78, mid = (hi + lo) / 2;
+    const yOf = (lv) => lv === 1 ? hi : lv === 0 ? lo : mid;
+    lanes.push({ ...c, yOf });
+    if (k) { g.strokeStyle = '#3a4254'; g.beginPath(); g.moveTo(0, Math.round(top) + 0.5); g.lineTo(W, Math.round(top) + 0.5); g.stroke(); }
+    const color = SCOPE_COLORS[c.i];
+    g.textAlign = 'left';
+    g.fillStyle = color; g.fillText(`CH${c.i + 1}`, 8, mid - 3);
+    g.fillStyle = '#9aa3b5'; g.fillText(c.pin, 8, mid + 11);
+    g.fillStyle = '#4a5366'; g.fillText('H', LEFT - 12, hi + 4); g.fillText('L', LEFT - 12, lo + 4);
+    g.save(); g.beginPath(); g.rect(LEFT, top, plotW, lane); g.clip();
+    drawTrace(g, traces.get(c.pin) || [], w.t0, end, xOf, yOf, color);
+    g.restore();
+  });
+  if (!active.length) { g.fillStyle = '#7d8799'; g.textAlign = 'center'; g.fillText('pick a pin for a channel above', LEFT + plotW / 2, TOP + plotH / 2); }
+  // trigger point
+  if (w.trig) {
+    const x = xOf(w.zero);
+    g.fillStyle = SCOPE_COLORS[scope.src]; g.beginPath(); g.moveTo(x - 5, TOP); g.lineTo(x + 5, TOP); g.lineTo(x, TOP + 7); g.fill();
+  }
+  // marker and cursor
+  const vline = (x, color, dash) => { g.strokeStyle = color; g.setLineDash(dash); g.beginPath(); g.moveTo(x, TOP); g.lineTo(x, TOP + plotH); g.stroke(); g.setLineDash([]); };
+  if (scope.markT !== null && scope.markT >= w.t0 && scope.markT <= w.t1) vline(Math.round(xOf(scope.markT)) + 0.5, '#ff7a59', []);
+  let info = 'Hover to read levels · click to set marker, then hover to measure Δt · right-click clears the marker';
+  if (scope.hoverX !== null && scope.hoverX >= LEFT && scope.hoverX <= LEFT + plotW) {
+    vline(Math.round(scope.hoverX) + 0.5, '#d8dee9', [3, 3]);
+    const t = w.t0 + (scope.hoverX - LEFT) / plotW * span;
+    const lv = lanes.map((c) => {
+      const h = traces.get(c.pin) || [], i = t <= end ? lastAtOrBefore(h, t) : -1;
+      return `CH${c.i + 1} ${i < 0 ? '–' : levelName(h[i].level)}`;
+    });
+    info = `t = ${fmtTime((t - w.zero) / 1e6)}  ·  ${lv.join('  ')}`;
+    if (scope.markT !== null) {
+      const d = Math.abs(t - scope.markT);
+      info += `  ·  Δt = ${fmtTime(d / 1e6)}${d > 0 ? ` (1/Δt = ${fmtHz(1e9 / d)})` : ''}`;
+    }
+  } else if (scope.markT !== null) info = `marker at ${fmtTime((scope.markT - w.zero) / 1e6)} · hover to measure Δt`;
+  $('scopeInfo').textContent = info;
+  // state and measurements
+  $('scopeState').textContent = !scope.running ? 'stopped' : scope.trig === 'auto' ? 'rolling'
+    : scope.triggered ? 'triggered' : scope.lastTrig !== null ? 'waiting (showing last trigger)' : 'waiting for trigger';
+  $('scopeMeas').tBodies[0].innerHTML = lanes.map((c) => {
+    const h = traces.get(c.pin) || [], m = measure(h, w.t0, end), cur = h.length ? levelName(h[h.length - 1].level) : '–';
+    return `<tr><td style="color:${SCOPE_COLORS[c.i]};background:#10141c">CH${c.i + 1}</td><td>${c.pin}</td><td>${cur}</td>` +
+      `<td>${m.period ? fmtHz(1e9 / m.period) : '–'}</td><td>${m.period ? fmtTime(m.period / 1e6) : '–'}</td>` +
+      `<td>${m.high !== undefined ? fmtTime(m.high / 1e6) : '–'}</td><td>${m.duty !== undefined ? (m.duty * 100).toFixed(1) + ' %' : '–'}</td><td>${m.edges}</td></tr>`;
+  }).join('');
+}
+
+// channel pickers follow the pin list of the running flavour; empty channels default to the board's pins
+function scopeOnMeta(ev) {
+  const keep = scope.ch.map((p) => (ev.pins.includes(p) ? p : ''));
+  if (keep.every((p) => !p)) ev.board.slice(0, 4).forEach((b, i) => { keep[i] = b.pin; });
+  scope.ch = keep;
+  const opts = '<option value="">off</option>' + ev.pins.map((p) => `<option>${p}</option>`).join('');
+  scope.ch.forEach((pin, i) => { const s = $('scopeCh' + i); s.innerHTML = opts; s.value = pin; });
+  scope.dirty = true;
+}
+
+function setupScope() {
+  const box = $('scopeChans');
+  for (let i = 0; i < 4; i++) {
+    const l = document.createElement('label'); l.className = 'ch';
+    l.innerHTML = `<b style="background:${SCOPE_COLORS[i]}">CH${i + 1}</b><select id="scopeCh${i}"><option value="">off</option></select>`;
+    l.querySelector('select').onchange = (e) => { scope.ch[i] = e.target.value; if (i === scope.src) scope.lastTrig = null; scope.dirty = true; };
+    box.append(l);
+  }
+  const tb = $('scopeTb');
+  tb.innerHTML = TIMEBASES.map((v) => `<option value="${v}">${fmtTime(v)}</option>`).join('');
+  tb.value = String(scope.msDiv);
+  tb.onchange = (e) => { scope.msDiv = Number(e.target.value); scope.dirty = true; };
+  $('scopeTrig').onchange = (e) => { scope.trig = e.target.value; scope.lastTrig = null; scope.dirty = true; };
+  $('scopeSrc').onchange = (e) => { scope.src = Number(e.target.value); scope.lastTrig = null; scope.dirty = true; };
+  $('scopeRun').onclick = (e) => {
+    scope.running = !scope.running; scope.frozenNow = simNow;
+    e.target.textContent = scope.running ? 'Stop' : 'Run'; e.target.classList.toggle('stopped', !scope.running);
+    scope.dirty = true;
+  };
+  const cv = $('scope'), xOfEvent = (e) => e.clientX - cv.getBoundingClientRect().left;
+  cv.onmousemove = (e) => { scope.hoverX = xOfEvent(e); drawScope(); };
+  cv.onmouseleave = () => { scope.hoverX = null; drawScope(); };
+  cv.onclick = (e) => {
+    const { geom, view } = scope;
+    if (!geom || !view) return;
+    scope.markT = view.t0 + (xOfEvent(e) - geom.LEFT) / geom.plotW * (view.t1 - view.t0);
+    drawScope();
+  };
+  cv.oncontextmenu = (e) => { e.preventDefault(); scope.markT = null; drawScope(); };
+  window.addEventListener('resize', () => { scope.dirty = true; if (!frame) frame = requestAnimationFrame(flush); });
+}
+setupScope();
 
 // ---------------------------------------------------------------- controls
 for (const k of KINDS) {
@@ -275,7 +559,7 @@ for (const k of KINDS) {
   l.querySelector('input').onchange = (e) => {
     if (e.target.checked) shown.add(k); else shown.delete(k);
     $('log').innerHTML = '';
-    for (const h of eventHistory) log(h);
+    logMany(eventHistory);
   };
   $('filters').append(l);
 }
@@ -286,7 +570,7 @@ $('restart').onclick = () => post({ cmd: 'restart' });
 
 const es = new EventSource('/events');
 es.onopen = () => setStatus();
-es.onmessage = (m) => handle(JSON.parse(m.data));
+es.onmessage = (m) => enqueue(JSON.parse(m.data));
 es.onerror = () => { $('status').textContent = 'disconnected: is tools/dashboard.mjs still running?'; };
 </script>
 </body>

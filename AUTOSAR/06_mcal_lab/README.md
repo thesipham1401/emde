@@ -23,6 +23,8 @@ node tools/dashboard.mjs --flavor aurix --ref          # the door-lock app live 
 
 Use `--flavor spc58` for the ST flavour. `--ref` links `mcal/reference` instead of your code in `mcal/src`.
 
+The dashboard has a 4-channel **oscilloscope** that plots any pins against simulated time. CH1/CH2 start on the board's LED and switch. Set *Trigger* to *rising edge* to hold the LED blink steady. The table shows frequency, period, high time and duty. To measure any interval by hand, click the trace to set a marker, then hover. The scope records only after the page opens: earlier history is not replayed.
+
 Test output is one line per test plus a summary per step:
 
 ```

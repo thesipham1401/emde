@@ -20,7 +20,7 @@ import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 EXE = ".exe" if os.name == "nt" else ""
-TEST_TIMEOUT_S = 120
+TEST_TIMEOUT_S = 30
 
 # register fields of both flavours: drivers may only reach them through the VMCU_* macros
 REG_FIELDS = ("OUT|OMR|IOCR|IN|TIM0|CMP|CMCON|ICR|ISCR|STMSR|OSCCON|SYSPLLCON0|SYSPLLCON1|SYSPLLSTAT|CCUCON0|"
@@ -185,24 +185,33 @@ def run_checks(step, ref):
 def cmd_test(args):
     exe = build_tests(args.flavor, args.ref)
     passed = total = 0
+    why = None   # why the test program did not finish
     try:
         r = subprocess.run([exe, "--step", str(args.step)], cwd=ROOT, capture_output=True, encoding="utf-8", errors="replace", timeout=TEST_TIMEOUT_S)
-        out = r.stdout
+        out, err = r.stdout, r.stderr
+        if r.returncode not in (0, 1):
+            why = "crashed (exit code %d)" % r.returncode
     except subprocess.TimeoutExpired as e:
-        out = (e.stdout.decode() if isinstance(e.stdout, bytes) else e.stdout) or ""
-        out += "FAIL  the test program did not finish within %d s: look for a wait loop that never ends\n" % TEST_TIMEOUT_S
-        r = None
+        out = e.stdout.decode("utf-8", "replace") if isinstance(e.stdout, bytes) else (e.stdout or "")
+        err = e.stderr.decode("utf-8", "replace") if isinstance(e.stderr, bytes) else (e.stderr or "")
+        why = "did not finish within %d s (a wait loop that never ends?)" % TEST_TIMEOUT_S
+    finished = False
     for line in out.splitlines():
         m = re.match(r"RESULT: (\d+)/(\d+) passed", line)
         if m:
             passed, total = int(m.group(1)), int(m.group(2))
+            finished = True
         else:
             print(line)
-    if r is None:
-        total += 1
-    elif r.returncode not in (0, 1):
-        print("FAIL  the test program crashed (exit code %d) after the last line above" % r.returncode)
-        total += 1
+    runs = [l for l in err.splitlines() if l.startswith("RUN ")]
+    for line in err.splitlines():
+        if line.strip() and not line.startswith("RUN "):
+            print(line)
+    if not finished:
+        stuck = runs[-1][4:] if runs else "(before the first test)"
+        print("FAIL  incomplete: the test program stopped in %s - it %s; the tests after it did not run." % (stuck, why or "ended without a RESULT line"))
+        print("RESULT (%s%s): incomplete, the test program stopped in %s" % (args.flavor, ", reference" if args.ref else "", stuck))
+        return 1
     p, t = run_checks(args.step, args.ref)
     passed, total = passed + p, total + t
     if args.step >= 7:
@@ -222,9 +231,15 @@ def cmd_test(args):
 
 def cmd_run(args):
     exe = build_app(args.flavor, args.ref)
-    r = subprocess.run([exe, "--events", "--max-ms", str(args.ms)], cwd=ROOT, capture_output=True, encoding="utf-8", errors="replace")
+    try:
+        r = subprocess.run([exe, "--events", "--max-ms", str(args.ms)], cwd=ROOT, capture_output=True, encoding="utf-8", errors="replace", timeout=TEST_TIMEOUT_S)
+        out, err, code = r.stdout, r.stderr, r.returncode
+    except subprocess.TimeoutExpired as e:
+        out = e.stdout.decode("utf-8", "replace") if isinstance(e.stdout, bytes) else (e.stdout or "")
+        err = ""
+        code = None
     counts = {}
-    for line in r.stdout.splitlines():
+    for line in out.splitlines():
         try:
             ev = json.loads(line)
         except ValueError:
@@ -233,10 +248,17 @@ def cmd_run(args):
         counts[ev["type"]] = counts.get(ev["type"], 0) + 1
         if ev["type"] in ("det", "warn"):
             print("%-4s t=%.3f ms  %s" % (ev["type"], ev["t"] / 1e6, ev.get("text") or "%s %s" % (ev["api"], ev["error"])))
+    if err.strip():
+        print(err.strip())
+    if code is None:
+        print("FAIL  the application did not finish within %d s: look for a wait loop that never ends (a register that never changes, or a flag that is never set)" % TEST_TIMEOUT_S)
+        return 1
+    if code != 0:
+        print("FAIL  the application stopped early (exit code %d); the output above shows how far it got" % code)
     print("ran %d ms of virtual time: %d Gpt notifications, %d pin changes, %d DET reports, %d warnings" % (
         args.ms, counts.get("gpt", 0), counts.get("pin", 0), counts.get("det", 0), counts.get("warn", 0)))
     print("open the dashboard to see it live: node tools/dashboard.mjs --flavor %s" % args.flavor)
-    return r.returncode
+    return code
 
 
 def main():

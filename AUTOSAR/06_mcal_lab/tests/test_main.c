@@ -30,6 +30,7 @@ int main(int argc, char **argv)
     int maxStep = 99, i;
     const char *only = NULL;
     unsigned s, c, total = 0u, passed = 0u;
+    setvbuf(stdout, NULL, _IONBF, 0);   /* a hang or crash must not lose the lines already printed */
     for (i = 1; i < argc; i++) {
         if (strcmp(argv[i], "--step") == 0 && i + 1 < argc) maxStep = atoi(argv[++i]);
         else if (strcmp(argv[i], "--suite") == 0 && i + 1 < argc) only = argv[++i];
@@ -43,6 +44,7 @@ int main(int argc, char **argv)
             for (c = 0u; c < su->count; c++) {
                 const Tlib_Case *tc = &su->cases[c];
                 if (tc->step != step) continue;
+                fprintf(stderr, "RUN [%d] %s %s\n", step, su->name, tc->name);   /* names the test if it hangs or crashes */
                 Vmcu_Reset();
                 DetSpy_Reset();
                 if (su->setup != NULL) su->setup();

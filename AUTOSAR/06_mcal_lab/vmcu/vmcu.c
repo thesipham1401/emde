@@ -31,7 +31,13 @@ static uint32_t     s_warnCount;
 static char         s_lastWarn[256];
 static int          s_events;
 static double       s_pace;            /* 0 = run flat out */
+static int          s_anchored;        /* paced mode: s_rbase/s_vbase hold a real/virtual time pair */
+static uint64_t     s_rbase;           /* real ms at the anchor */
+static uint64_t     s_vbase;           /* virtual ns at the anchor */
+static uint64_t     s_lastFrame;       /* real ms of the last "time" event */
 static uint64_t     s_maxNs;           /* 0 = no limit */
+static const char  *s_lastFunc;        /* last register access: function and line */
+static int          s_lastLine;
 static int          s_running;
 static int          s_paused;
 static const Vmcu_BoardItem *s_board;
@@ -108,9 +114,24 @@ static void emit_clock(void)
                (unsigned long long)s_now, (unsigned long)sys, (unsigned long)tim, lock ? "true" : "false");
 }
 
+/* a program that never ends (a wait loop on a register that never changes) is stopped when virtual time
+ * runs past the --max-ms ceiling; the idle loop clamps to the ceiling itself, so only runaway code gets here */
+static void stop_runaway(void)
+{
+    fflush(stdout);
+    Vmcu_Warn("virtual time passed the --max-ms limit (%lu ms) while the program was still running; "
+              "last register access: %s:%d - a wait loop that never ends?",
+              (unsigned long)(s_maxNs / 1000000ull), s_lastFunc != NULL ? s_lastFunc : "(none)", s_lastLine);
+    fprintf(stderr, "STOPPED: %s\n", s_lastWarn);
+    Vmcu_Emitf("{\"type\":\"end\",\"t\":%llu,\"warnings\":%lu}", (unsigned long long)s_now, (unsigned long)s_warnCount);
+    fflush(stderr);
+    exit(3);
+}
+
 static void advance_to(uint64_t t)
 {
     uint64_t e;
+    if (s_maxNs != 0u && t > s_maxNs + 1000000ull) stop_runaway();
     while ((e = VmcuF_NextEvent()) <= t) {
         if (e > s_now) s_now = e;
         VmcuF_ProcessEvent(s_now);
@@ -199,7 +220,12 @@ uint32_t RegLog_LastValue(const volatile void *reg)
 }
 
 /* ---------------------------------------------------------------- register access */
-static void before_access(void) { advance_to(s_now + VMCU_ACCESS_NS); }
+static void before_access(const char *func, int line)
+{
+    s_lastFunc = func;
+    s_lastLine = line;
+    advance_to(s_now + VMCU_ACCESS_NS);
+}
 
 static void emit_reg(const volatile void *addr, uint32_t oldv, uint32_t newv, const char *func, int line)
 {
@@ -219,7 +245,7 @@ static void check_known(const volatile void *addr, const char *func, int line)
 uint32_t Vmcu_Read32(const volatile uint32_t *reg, const char *func, int line)
 {
     uint32_t v;
-    before_access();
+    before_access(func, line);
     check_known(reg, func, line);
     v = VmcuF_OnRead(reg, 4u);
     log_access(reg, 0u, v);
@@ -230,7 +256,7 @@ uint32_t Vmcu_Read32(const volatile uint32_t *reg, const char *func, int line)
 void Vmcu_Write32(volatile uint32_t *reg, uint32_t value, const char *func, int line)
 {
     uint32_t oldv;
-    before_access();
+    before_access(func, line);
     check_known(reg, func, line);
     oldv = *reg;
     VmcuF_OnWrite(reg, 4u, value);
@@ -244,7 +270,7 @@ void Vmcu_Write32(volatile uint32_t *reg, uint32_t value, const char *func, int 
 uint8_t Vmcu_Read8(const volatile uint8_t *reg, const char *func, int line)
 {
     uint8_t v;
-    before_access();
+    before_access(func, line);
     check_known(reg, func, line);
     v = (uint8_t)VmcuF_OnRead(reg, 1u);
     log_access(reg, 0u, v);
@@ -255,7 +281,7 @@ uint8_t Vmcu_Read8(const volatile uint8_t *reg, const char *func, int line)
 void Vmcu_Write8(volatile uint8_t *reg, uint8_t value, const char *func, int line)
 {
     uint8_t oldv;
-    before_access();
+    before_access(func, line);
     check_known(reg, func, line);
     oldv = *reg;
     VmcuF_OnWrite(reg, 1u, value);
@@ -524,28 +550,51 @@ static int apply_command(const char *line)
     return 0;
 }
 
-/* waits in real time until virtual time reaches target (UINT64_MAX = wait for a command) */
+static void reanchor(void)
+{
+    s_rbase = real_ms();
+    s_vbase = s_now;
+    s_anchored = 1;
+}
+
+/* virtual time that corresponds to real time r at the current pace */
+static uint64_t paced_now(uint64_t r)
+{
+    return s_vbase + (uint64_t)((double)(r - s_rbase) * 1e6 * s_pace);
+}
+
+/* waits in real time until virtual time reaches target (UINT64_MAX = wait for a command).
+ * The real/virtual anchor lives across calls: the clock and Sleep() on Windows tick in about 15.6 ms
+ * steps, and re-anchoring on every call would cost one step per wake-up (a 10 ms timer would then run
+ * at 0.64x whatever the pace). With a lasting anchor the steps average out and higher paces catch up. */
 static void paced_wait_until(uint64_t target)
 {
-    uint64_t rbase = real_ms(), vbase = s_now, lastFrame = 0u;
     char line[512];
+    if (!s_anchored) reanchor();
     while (s_running) {
         uint64_t r = real_ms(), v;
         while (read_command(line, sizeof line)) {
-            uint64_t vnow = s_paused ? s_now : vbase + (uint64_t)((double)(r - rbase) * 1e6 * s_pace);
+            double pace = s_pace;
+            int paused = s_paused, regain;
+            uint64_t vnow = s_paused ? s_now : paced_now(r);
             if (vnow > target) vnow = target;
             advance_to(vnow);
-            if (apply_command(line)) return;
-            rbase = real_ms();
-            vbase = s_now;
+            regain = apply_command(line);
+            if (s_pace != pace || s_paused != paused) reanchor();   /* the new pace counts from now */
+            if (regain) return;
         }
-        if (s_paused) { sleep_ms(10u); rbase = real_ms(); vbase = s_now; continue; }
-        v = vbase + (uint64_t)((double)(r - rbase) * 1e6 * s_pace);
-        if (r - lastFrame >= 100u) {
-            lastFrame = r;
+        if (s_paused) { sleep_ms(10u); reanchor(); continue; }
+        v = paced_now(r);
+        if (r - s_lastFrame >= 100u) {
+            s_lastFrame = r;
             Vmcu_Emitf("{\"type\":\"time\",\"t\":%llu}", (unsigned long long)(v < target ? v : target));
         }
-        if (v >= target) { advance_to(target); return; }
+        if (v >= target) {
+            advance_to(target);
+            /* far behind real time (a slow host, a debugger stop): drop the backlog instead of racing through it */
+            if (v - target > (uint64_t)(250e6 * s_pace)) reanchor();
+            return;
+        }
         sleep_ms(5u);
     }
 }
@@ -555,7 +604,11 @@ void Vmcu_Start(int argc, char **argv)
     int i;
     s_events = 0;
     s_pace = 0.0;
+    s_anchored = 0;
+    s_lastFrame = 0u;
     s_maxNs = 0u;
+    s_lastFunc = NULL;
+    s_lastLine = 0;
     s_paused = 0;
     for (i = 1; i < argc; i++) {
         if (strcmp(argv[i], "--events") == 0) s_events = 1;
