@@ -1,0 +1,226 @@
+/* dev_tcan2451.c - TI TCAN2451-Q1 system basis chip, the part of it an SPI driver sees (datasheet SLLSFO8C).
+ * Frame (8.3.9), MSB first: ADDRESS[6:0] R/W (1 = write), then one data byte; with BYTE_CNT = 1 two data
+ * bytes (address and address + 1); with CRC_EN = 1 one data byte (00h filler on a read) and a CRC byte.
+ * SDO: INT_GLOBAL during the command byte, then the read data or, on a write, the previous content.
+ * A window with the wrong bit count, a bad CRC, or a broken SCLK/CS limit is ignored and sets INT_3
+ * (SPIERR or CRCERR; the timing case is a model assumption, the datasheet is silent).
+ * Modes (8.4): Standby and Normal (SBC_CONFIG.SBC_MODE_SEL).
+ * Fail-safe, selective wake, high-side switches, PWM, WAKE pins and the regulators are not modelled:
+ * their registers are plain storage. */
+#include "dev_tcan2451.h"
+#include <string.h>
+
+/* reset values of the documented registers (Table 9-1, 9.1.x headers); -1 = no register */
+static const int16_t s_resetValue[128] = {
+    0x43, 0x32, 0x34, 0x35, 0x31, 0x00, 0x00, 0x00, 0x20, 0x00, 0x00, 0x00, 0x86, 0xA0, 0x01, 0x00,   /* 00 */
+    0x04, 0x00, 0x02, 0x82, 0x60, 0x00, 0x00, 0x00, 0x00, 0x20, 0x00, 0x00, 0x28, -1,   0x00, 0x00,   /* 10 */
+    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, -1,   0x40, 0x0C, 0xF0, 0x22, -1,   0x0A, 0x00, 0x3C,   /* 20 */
+    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,   /* 30 */
+    0x00, -1,   -1,   -1,   0x50, 0x00, 0x1F, 0x00, -1,   -1,   -1,   -1,   -1,   0x00, 0x00, 0x00,   /* 40 */
+    0x00, 0x00, 0x40, 0x00, 0x00, 0x00, 0xFF, 0x7F, 0xFE, 0xBF, 0x00, -1,   0x00, -1,   0x1F, -1,     /* 50 */
+    0xC7, -1,   0xFF, -1,   -1,   0x28, -1,   -1,   -1,   -1,   -1,   -1,   -1,   -1,   -1,   -1,     /* 60 */
+    -1,   -1,   -1,   -1,   -1,   -1,   -1,   -1,   0x00, 0x66, 0x66, 0x20, -1,   -1,   -1,   -1,     /* 70 */
+};
+
+static uint8_t  s_reg[128];
+static uint8_t  s_mode;
+static uint8_t  s_vcc1On, s_spiDead;
+static uint8_t  s_global;                 /* INT_GLOBAL latched at CS fall */
+static uint32_t s_in, s_inBits, s_outBits;
+static uint8_t  s_out[2];
+static uint8_t  s_badWindow;
+static SpiWire_Slave s_slave;
+
+uint8_t DevTcan_Crc8(uint8_t poly, const uint8_t *data, unsigned n)
+{
+    uint8_t c = 0xFFu, k;
+    unsigned i;
+    for (i = 0u; i < n; i++) {
+        c ^= data[i];
+        for (k = 0u; k < 8u; k++) c = (uint8_t)((c & 0x80u) ? (uint8_t)(c << 1) ^ poly : (uint8_t)(c << 1));
+    }
+    return (uint8_t)(c ^ 0xFFu);
+}
+
+static uint8_t crc_poly(void) { return (s_reg[TCAN_REG_CRC_POLY_SET] & TCAN_CRC_POLY_J1850) ? 0x1Du : 0x2Fu; }
+
+/* the CRC of a frame: two bytes, the command (or INT_GLOBAL) and the data byte (8.3.9.1) */
+static uint8_t crc2(uint8_t a, uint8_t b)
+{
+    uint8_t d[2];
+    d[0] = a;
+    d[1] = b;
+    return DevTcan_Crc8(crc_poly(), d, 2u);
+}
+static int two_byte(void) { return (s_reg[TCAN_REG_SPI_CONFIG] & TCAN_SPI_BYTE_CNT) != 0u; }
+static int crc_on(void) { return (s_reg[TCAN_REG_CRC_CNTL] & TCAN_CRC_EN) != 0u; }
+
+static uint8_t global(void)
+{
+    uint8_t g = 0u;
+    if (s_reg[TCAN_REG_INT_1]) g |= TCAN_GLOBAL_INT_1;
+    if (s_reg[TCAN_REG_INT_2]) g |= TCAN_GLOBAL_INT_2;
+    if (s_reg[TCAN_REG_INT_3]) g |= TCAN_GLOBAL_INT_3;
+    return g;
+}
+
+uint8_t DevTcan_Reg(uint8_t addr)
+{
+    addr &= 0x7Fu;
+    if (s_resetValue[addr] < 0) return 0u;
+    switch (addr) {
+    case TCAN_REG_SBC_CONFIG:
+        return (uint8_t)((s_reg[addr] & ~TCAN_MODE_SEL_MASK) | (s_mode << TCAN_MODE_SEL_SHIFT));
+    case TCAN_REG_INT_GLOBAL:    return global();
+    default:                     return s_reg[addr];
+    }
+}
+
+uint8_t DevTcan_Mode(void) { return s_mode; }
+int DevTcan_Vcc1On(void) { return s_vcc1On; }
+
+int DevTcan_Nint(void)
+{
+    uint8_t pending = (uint8_t)((s_reg[TCAN_REG_INT_1] & s_reg[TCAN_REG_INT_EN_1]) |
+                                (s_reg[TCAN_REG_INT_2] & s_reg[TCAN_REG_INT_EN_2]) |
+                                (s_reg[TCAN_REG_INT_3] & s_reg[TCAN_REG_INT_EN_3]));
+    return !((s_mode == TCAN_MODE_STANDBY || s_mode == TCAN_MODE_NORMAL) && pending != 0u);
+}
+
+/* ---------------------------------------------------------------- SPI format of the chip */
+static void apply_spi_config(void)
+{
+    uint8_t m = s_reg[TCAN_REG_SPI_CONFIG] & TCAN_SPI_MODE_MASK;
+    s_slave.cpol = (uint8_t)(m >> 1);
+    s_slave.cpha = (uint8_t)(m & 1u);
+    s_slave.sclkMaxHz = two_byte() ? 2000000u : 4000000u;   /* fSCK (6.9) */
+    if (two_byte() && crc_on()) s_spiDead = 1u;              /* 8.3.9.1 note: only a reset recovers */
+}
+
+/* ---------------------------------------------------------------- modes */
+static void enter_standby(uint64_t now)
+{
+    (void)now;
+    s_mode = TCAN_MODE_STANDBY;
+}
+
+static void request_mode(uint8_t sel, uint64_t now)
+{
+    if (sel == TCAN_MODE_SEL_NORMAL && s_mode != TCAN_MODE_NORMAL) {
+        s_mode = TCAN_MODE_NORMAL;
+    } else if (sel == TCAN_MODE_SEL_STANDBY && s_mode != TCAN_MODE_STANDBY) {
+        enter_standby(now);
+    }
+}
+
+void DevTcan_InjectWake(uint8_t source)
+{
+    if (s_mode != TCAN_MODE_SLEEP) return;
+    s_reg[TCAN_REG_INT_1] |= source == TCAN_WAKE_CAN ? TCAN_INT1_CANINT : TCAN_INT1_LWU;
+}
+
+/* ---------------------------------------------------------------- registers */
+static void write_reg(uint8_t addr, uint8_t v, uint64_t now)
+{
+    addr &= 0x7Fu;
+    if (s_resetValue[addr] < 0 || addr <= TCAN_REG_REV_ID || addr == TCAN_REG_INT_GLOBAL || addr == 0x78u) return;
+    switch (addr) {
+    case TCAN_REG_SPI_CONFIG:   s_reg[addr] = v & 0x0Fu; apply_spi_config(); return;
+    case TCAN_REG_CRC_CNTL:     s_reg[addr] = v & TCAN_CRC_EN; apply_spi_config(); return;
+    case TCAN_REG_CRC_POLY_SET: s_reg[addr] = v & TCAN_CRC_POLY_J1850; return;
+    case TCAN_REG_SBC_CONFIG:
+        s_reg[addr] = (uint8_t)((s_reg[addr] & TCAN_MODE_SEL_MASK) | (v & ~TCAN_MODE_SEL_MASK));
+        if (((v & TCAN_MODE_SEL_MASK) >> TCAN_MODE_SEL_SHIFT) != 3u) request_mode((uint8_t)((v & TCAN_MODE_SEL_MASK) >> TCAN_MODE_SEL_SHIFT), now);
+        return;
+    case TCAN_REG_INT_1: case TCAN_REG_INT_2: case TCAN_REG_INT_3:
+    case 0x54u: case 0x55u: case 0x5Au: case 0x5Cu:
+        s_reg[addr] = (uint8_t)(s_reg[addr] & ~v);   /* W1C */
+        return;
+    default:
+        s_reg[addr] = v;
+        return;
+    }
+}
+
+/* ---------------------------------------------------------------- the SPI window */
+static uint8_t frame_bits(void) { return (two_byte() || crc_on()) ? 24u : 16u; }
+
+static void spi_error(uint8_t flag) { s_reg[TCAN_REG_INT_3] |= flag; }
+
+static void frame_done(uint32_t flags)
+{
+    uint64_t now = Vmcu_Now();
+    uint8_t cmd, addr, d1;
+    if (s_spiDead) return;
+    if (s_badWindow || (flags & (SPIWIRE_VIOL_OVERCLOCK | SPIWIRE_VIOL_LEAD_SHORT | SPIWIRE_VIOL_TRAIL_SHORT)) ||
+        s_inBits != frame_bits()) {
+        spi_error(TCAN_INT3_SPIERR);
+        return;
+    }
+    cmd = (uint8_t)(s_in >> (s_inBits - 8u));
+    addr = (uint8_t)(cmd >> 1);
+    d1 = (uint8_t)(s_in >> (s_inBits - 16u));
+    if (crc_on() && crc2(cmd, d1) != (uint8_t)s_in) {
+        spi_error(TCAN_INT3_CRCERR);
+        return;
+    }
+    if (!(cmd & 1u)) return;                         /* a read changes nothing */
+    write_reg(addr, d1, now);
+    if (two_byte()) write_reg((uint8_t)(addr + 1u), (uint8_t)s_in, now);
+}
+
+static void sel(void *ctx, int selected, uint32_t flags)
+{
+    (void)ctx;
+    if (selected) {
+        s_global = global();
+        s_in = s_inBits = s_outBits = 0u;
+        memset(s_out, 0, sizeof s_out);
+        s_badWindow = (flags & SPIWIRE_SEL_IDLE_SHORT) ? 1u : 0u;
+        return;
+    }
+    frame_done(flags);
+}
+
+static void rx(void *ctx, int bit)
+{
+    (void)ctx;
+    s_in = (s_in << 1) | (uint32_t)(bit & 1);
+    s_inBits++;
+    if (s_inBits == 8u) {                            /* command byte in: prepare the answer (8.3.9.4) */
+        uint8_t addr = (uint8_t)((s_in >> 1) & 0x7Fu);
+        s_out[0] = DevTcan_Reg(addr);
+        s_out[1] = two_byte() ? DevTcan_Reg((uint8_t)(addr + 1u)) : 0u;
+        if (crc_on() && !two_byte()) s_out[1] = crc2(s_global, s_out[0]);
+    }
+}
+
+static int tx(void *ctx)
+{
+    uint32_t n = s_outBits++;
+    (void)ctx;
+    if (s_spiDead) return -1;                        /* SDO high-impedance */
+    if (n < 8u) return (s_global >> (7u - n)) & 1u;
+    if (n < 24u) return (s_out[(n - 8u) / 8u] >> (7u - (n % 8u))) & 1u;
+    return 0;
+}
+
+const SpiWire_Slave *DevTcan_Init(void)
+{
+    unsigned i;
+    for (i = 0u; i < 128u; i++) s_reg[i] = s_resetValue[i] < 0 ? 0u : (uint8_t)s_resetValue[i];
+    s_reg[TCAN_REG_SBC_CONFIG] &= (uint8_t)~TCAN_MODE_SEL_MASK;
+    s_vcc1On = 1u;
+    s_spiDead = 0u;
+    memset(&s_slave, 0, sizeof s_slave);
+    s_slave.name = "TCAN2451";
+    s_slave.leadMinNs = 100u;    /* tnCSS (6.9) */
+    s_slave.trailMinNs = 100u;   /* tnCSH */
+    s_slave.idleMinNs = 50u;     /* tnCSD */
+    s_slave.select = sel;
+    s_slave.rx = rx;
+    s_slave.tx = tx;
+    apply_spi_config();
+    enter_standby(Vmcu_Now());
+    return &s_slave;
+}

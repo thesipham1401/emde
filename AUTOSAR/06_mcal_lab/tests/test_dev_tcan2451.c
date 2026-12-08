@@ -1,0 +1,292 @@
+/* test_dev_tcan2451.c - step 0: the TCAN2451-Q1 SBC on CS0, driven straight through the wire.
+ * Section numbers are those of the TI datasheet SLLSFO8C. */
+#include "spi_test.h"
+#include "dev_tcan2451.h"
+#include <string.h>
+
+static Vmcu_SpiBench s_bench;
+static uint8_t  s_cpol, s_cpha;                     /* the master's SPI mode */
+static uint32_t s_halfNs, s_leadNs, s_trailNs;
+
+static void setup(void)
+{
+    s_bench = SpiTest_Bench;
+    Vmcu_SetBoard(NULL, 0u);
+    Vmcu_SetSpiBench(&s_bench);
+    Vmcu_Reset();
+    SpiTest_RoutePins();
+    SpiWire_Attach(0u, DevTcan_Init());
+    s_cpol = s_cpha = 0u;
+    s_halfNs = 250u;                                /* 2 MHz: inside both SCLK limits */
+    s_leadNs = s_trailNs = 300u;
+}
+
+/* one window of `bits` on CS0, then CS high for gapNs; returns MISO */
+static uint32_t xfer_gap(uint32_t word, uint8_t bits, uint32_t gapNs)
+{
+    SpiWire_Frame f;
+    uint32_t w;
+    memset(&f, 0, sizeof f);
+    f.cs = 0u;
+    f.cpol = s_cpol;
+    f.cpha = s_cpha;
+    f.bits = bits;
+    f.csDriven = 1u;
+    f.csIdleHigh = 1u;
+    f.misoRouted = 1u;
+    f.halfPeriodNs = s_halfNs;
+    f.leadNs = s_leadNs;
+    f.trailNs = s_trailNs;
+    f.startNs = Vmcu_Now();
+    f.mosi = word;
+    Vmcu_RunFor(SpiWire_Duration(&f));
+    w = SpiWire_Transfer(&f);
+    Vmcu_RunFor(gapNs);
+    return w;
+}
+
+static uint32_t xfer(uint32_t word, uint8_t bits) { return xfer_gap(word, bits, 2000u); }
+static uint32_t tcan(uint32_t word) { return xfer(word, 16u); }
+
+/* 16-bit frames: ADDRESS[6:0] R/W, data (8.3.9) */
+#define RD(a)    ((uint32_t)(a) << 9)
+#define WR(a, d) (((uint32_t)(a) << 9) | 0x100u | (uint32_t)(d))
+#define MODE(m)  (0x82u | ((m) << TCAN_MODE_SEL_SHIFT))   /* SBC_CONFIG reset bits 0x86 with another SBC_MODE_SEL */
+
+static uint32_t crc_frame(uint8_t poly, uint16_t frame16)
+{
+    uint8_t d[2];
+    d[0] = (uint8_t)(frame16 >> 8);
+    d[1] = (uint8_t)frame16;
+    return ((uint32_t)frame16 << 8) | DevTcan_Crc8(poly, d, 2u);
+}
+
+static void clear_pwron(void) { (void)tcan(WR(TCAN_REG_INT_2, TCAN_INT2_PWRON)); }
+
+/* ---------------------------------------------------------------- frame (8.3.9, 9.1.1) */
+static void device_id_reads_c2451(void)
+{
+    static const uint8_t id[5] = { 0x43u, 0x32u, 0x34u, 0x35u, 0x31u };
+    uint8_t i;
+    for (i = 0u; i < 5u; i++) EXPECT_EQ(tcan(RD(TCAN_REG_DEVICE_ID + i)) & 0xFFu, id[i]);
+    EXPECT_EQ(tcan(RD(TCAN_REG_REV_ID)) & 0xF0u, 0x20u);
+}
+
+static void reply_starts_with_int_global(void)
+{
+    EXPECT_EQ(tcan(RD(TCAN_REG_SCRATCH_PAD)), 0x2000u);   /* PWRON in INT_2: INT_GLOBAL bit 5 */
+    clear_pwron();
+    EXPECT_EQ(tcan(RD(TCAN_REG_SCRATCH_PAD)), 0x0000u);
+}
+
+static void write_returns_the_previous_content(void)
+{
+    clear_pwron();
+    EXPECT_EQ(tcan(WR(TCAN_REG_SCRATCH_PAD, 0x5Au)), 0x0000u);
+    EXPECT_EQ(tcan(WR(TCAN_REG_SCRATCH_PAD, 0xA5u)), 0x005Au);
+    EXPECT_EQ(tcan(RD(TCAN_REG_SCRATCH_PAD)), 0x00A5u);
+}
+
+static void two_byte_mode_uses_address_and_address_plus_one(void)
+{
+    clear_pwron();
+    (void)tcan(WR(TCAN_REG_SPI_CONFIG, TCAN_SPI_BYTE_CNT));
+    EXPECT_EQ(xfer((WR(TCAN_REG_SCRATCH_PAD, 0x11u) << 8) | 0x22u, 24u), 0x000004u);   /* 0Fh = 00h, 10h = 04h */
+    EXPECT_EQ(DevTcan_Reg(0x10u), 0x22u);
+    EXPECT_EQ(xfer(RD(TCAN_REG_SCRATCH_PAD) << 8, 24u), 0x001122u);
+}
+
+static void wrong_bit_count_is_ignored_and_sets_spierr(void)
+{
+    (void)xfer(WR(TCAN_REG_SCRATCH_PAD, 0x77u) >> 1, 15u);
+    (void)xfer(WR(TCAN_REG_SCRATCH_PAD, 0x77u) << 1, 17u);
+    EXPECT_EQ(DevTcan_Reg(TCAN_REG_SCRATCH_PAD), 0x00u);
+    EXPECT_EQ(DevTcan_Reg(TCAN_REG_INT_3), TCAN_INT3_SPIERR);
+}
+
+static void read_only_registers_ignore_writes(void)
+{
+    (void)tcan(WR(TCAN_REG_DEVICE_ID, 0x00u));
+    (void)tcan(WR(TCAN_REG_INT_GLOBAL, 0x00u));
+    EXPECT_EQ(DevTcan_Reg(TCAN_REG_DEVICE_ID), 0x43u);
+    EXPECT_EQ(DevTcan_Reg(TCAN_REG_INT_GLOBAL), TCAN_GLOBAL_INT_2);
+    EXPECT_EQ(tcan(RD(0x1Du)) & 0xFFu, 0x00u);          /* no register at 1Dh */
+}
+
+/* ---------------------------------------------------------------- CRC (8.3.9.1) */
+static void crc_check_values_match_the_datasheet(void)
+{
+    static const uint8_t check[9] = { '1', '2', '3', '4', '5', '6', '7', '8', '9' };
+    EXPECT_EQ(DevTcan_Crc8(0x2Fu, check, 9u), 0xDFu);   /* Table 8-5 */
+    EXPECT_EQ(DevTcan_Crc8(0x1Du, check, 9u), 0x4Bu);   /* Table 8-6 */
+}
+
+static void crc_frames_are_accepted(void)
+{
+    uint8_t d[2];
+    clear_pwron();
+    (void)tcan(WR(TCAN_REG_CRC_CNTL, TCAN_CRC_EN));
+    (void)xfer(crc_frame(0x2Fu, (uint16_t)WR(TCAN_REG_SCRATCH_PAD, 0x5Au)), 24u);
+    EXPECT_EQ(DevTcan_Reg(TCAN_REG_SCRATCH_PAD), 0x5Au);
+    d[0] = 0x00u;                                       /* INT_GLOBAL */
+    d[1] = 0x5Au;
+    EXPECT_EQ(xfer(crc_frame(0x2Fu, (uint16_t)RD(TCAN_REG_SCRATCH_PAD)), 24u), 0x005A00u | DevTcan_Crc8(0x2Fu, d, 2u));
+    EXPECT_EQ(DevTcan_Reg(TCAN_REG_INT_3), 0x00u);
+}
+
+static void bad_crc_sets_crcerr_and_writes_nothing(void)
+{
+    (void)tcan(WR(TCAN_REG_CRC_CNTL, TCAN_CRC_EN));
+    (void)xfer(crc_frame(0x2Fu, (uint16_t)WR(TCAN_REG_SCRATCH_PAD, 0x5Au)) ^ 1u, 24u);
+    EXPECT_EQ(DevTcan_Reg(TCAN_REG_SCRATCH_PAD), 0x00u);
+    EXPECT_EQ(DevTcan_Reg(TCAN_REG_INT_3), TCAN_INT3_CRCERR);
+    (void)tcan(WR(TCAN_REG_SCRATCH_PAD, 0x5Au));       /* 16 bits while CRC is on: SPIERR */
+    EXPECT_EQ(DevTcan_Reg(TCAN_REG_INT_3), TCAN_INT3_CRCERR | TCAN_INT3_SPIERR);
+}
+
+static void j1850_polynomial_is_selectable(void)
+{
+    (void)tcan(WR(TCAN_REG_CRC_POLY_SET, TCAN_CRC_POLY_J1850));
+    (void)tcan(WR(TCAN_REG_CRC_CNTL, TCAN_CRC_EN));
+    (void)xfer(crc_frame(0x2Fu, (uint16_t)WR(TCAN_REG_SCRATCH_PAD, 0x11u)), 24u);
+    EXPECT_EQ(DevTcan_Reg(TCAN_REG_INT_3), TCAN_INT3_CRCERR);
+    (void)xfer(crc_frame(0x1Du, (uint16_t)WR(TCAN_REG_SCRATCH_PAD, 0x22u)), 24u);
+    EXPECT_EQ(DevTcan_Reg(TCAN_REG_SCRATCH_PAD), 0x22u);
+}
+
+static void crc_with_two_byte_mode_stops_the_spi_until_reset(void)
+{
+    (void)tcan(WR(TCAN_REG_CRC_CNTL, TCAN_CRC_EN));
+    (void)xfer(crc_frame(0x2Fu, (uint16_t)WR(TCAN_REG_SPI_CONFIG, TCAN_SPI_BYTE_CNT)), 24u);
+    EXPECT_EQ(xfer(RD(TCAN_REG_SCRATCH_PAD) << 8, 24u), 0xFFFFFFu);   /* SDO undriven: the MISO pull-up */
+    (void)xfer((WR(TCAN_REG_SCRATCH_PAD, 0x33u) << 8) | 0x44u, 24u);
+    EXPECT_EQ(DevTcan_Reg(TCAN_REG_SCRATCH_PAD), 0x00u);
+    SpiWire_Attach(0u, DevTcan_Init());                 /* a power cycle recovers */
+    EXPECT_EQ(tcan(RD(TCAN_REG_DEVICE_ID)), 0x2043u);
+}
+
+/* ---------------------------------------------------------------- SPI modes and timing (9.1.3, 6.9) */
+static void spi_mode_follows_spi_config(void)
+{
+    uint8_t m;
+    clear_pwron();
+    (void)tcan(WR(TCAN_REG_SCRATCH_PAD, 0x96u));
+    for (m = 1u; m < 4u; m++) {
+        (void)tcan(WR(TCAN_REG_SPI_CONFIG, m));         /* sent in the old mode, applies from the next window */
+        s_cpol = (uint8_t)(m >> 1);
+        s_cpha = (uint8_t)(m & 1u);
+        EXPECT_EQ(tcan(RD(TCAN_REG_SCRATCH_PAD)), 0x0096u);
+    }
+}
+
+static void the_old_mode_no_longer_reads(void)
+{
+    clear_pwron();
+    (void)tcan(WR(TCAN_REG_SCRATCH_PAD, 0x96u));
+    (void)tcan(WR(TCAN_REG_SPI_CONFIG, 1u));            /* mode 1; the master stays in mode 0 */
+    EXPECT_TRUE(tcan(RD(TCAN_REG_SCRATCH_PAD)) != 0x0096u);
+}
+
+static void sclk_above_4_mhz_sets_spierr(void)
+{
+    s_halfNs = 100u;                                    /* 5 MHz */
+    (void)tcan(WR(TCAN_REG_SCRATCH_PAD, 0x12u));
+    EXPECT_EQ(DevTcan_Reg(TCAN_REG_SCRATCH_PAD), 0x00u);
+    EXPECT_EQ(DevTcan_Reg(TCAN_REG_INT_3), TCAN_INT3_SPIERR);
+}
+
+static void two_byte_mode_allows_2_mhz_only(void)
+{
+    (void)tcan(WR(TCAN_REG_SPI_CONFIG, TCAN_SPI_BYTE_CNT));
+    s_halfNs = 200u;                                    /* 2.5 MHz: fine in one-byte mode, too fast here */
+    (void)xfer((WR(TCAN_REG_SCRATCH_PAD, 0x11u) << 8) | 0x22u, 24u);
+    EXPECT_EQ(DevTcan_Reg(TCAN_REG_SCRATCH_PAD), 0x00u);
+    EXPECT_EQ(DevTcan_Reg(TCAN_REG_INT_3), TCAN_INT3_SPIERR);
+}
+
+static void short_cs_setup_or_hold_sets_spierr(void)
+{
+    s_leadNs = 50u;                                     /* tnCSS 100 ns */
+    (void)tcan(WR(TCAN_REG_SCRATCH_PAD, 0x12u));
+    s_leadNs = 300u;
+    s_trailNs = 50u;                                    /* tnCSH 100 ns */
+    (void)tcan(WR(TCAN_REG_SCRATCH_PAD, 0x34u));
+    EXPECT_EQ(DevTcan_Reg(TCAN_REG_SCRATCH_PAD), 0x00u);
+    EXPECT_EQ(DevTcan_Reg(TCAN_REG_INT_3), TCAN_INT3_SPIERR);
+}
+
+static void short_cs_disable_time_sets_spierr(void)
+{
+    (void)xfer_gap(RD(TCAN_REG_DEVICE_ID), 16u, 20u);  /* tnCSD 50 ns */
+    (void)tcan(WR(TCAN_REG_SCRATCH_PAD, 0x12u));
+    EXPECT_EQ(DevTcan_Reg(TCAN_REG_SCRATCH_PAD), 0x00u);
+    EXPECT_EQ(DevTcan_Reg(TCAN_REG_INT_3), TCAN_INT3_SPIERR);
+}
+
+/* ---------------------------------------------------------------- modes (8.4) */
+static void power_up_is_standby_with_pwron(void)
+{
+    EXPECT_EQ(DevTcan_Mode(), TCAN_MODE_STANDBY);
+    EXPECT_EQ(DevTcan_Reg(TCAN_REG_INT_2), TCAN_INT2_PWRON);
+    EXPECT_EQ((DevTcan_Reg(TCAN_REG_SBC_CONFIG) & TCAN_MODE_SEL_MASK) >> TCAN_MODE_SEL_SHIFT, TCAN_MODE_SEL_STANDBY);
+    EXPECT_EQ(DevTcan_Vcc1On(), 1);
+}
+
+static void standby_normal_standby(void)
+{
+    (void)tcan(WR(TCAN_REG_SBC_CONFIG, MODE(TCAN_MODE_SEL_NORMAL)));
+    EXPECT_EQ(DevTcan_Mode(), TCAN_MODE_NORMAL);
+    EXPECT_EQ(tcan(RD(TCAN_REG_SBC_CONFIG)) & 0xFFu, 0x8Au);
+    (void)tcan(WR(TCAN_REG_SBC_CONFIG, MODE(TCAN_MODE_SEL_STANDBY)));
+    EXPECT_EQ(DevTcan_Mode(), TCAN_MODE_STANDBY);
+}
+
+/* ---------------------------------------------------------------- interrupts (8.3.8, 9.1.63-) */
+static void flags_clear_by_writing_one(void)
+{
+    (void)xfer(0x1u, 15u);                              /* SPIERR */
+    (void)tcan(WR(TCAN_REG_INT_3, TCAN_INT3_CRCERR));   /* another bit: no effect */
+    EXPECT_EQ(DevTcan_Reg(TCAN_REG_INT_3), TCAN_INT3_SPIERR);
+    EXPECT_EQ(DevTcan_Reg(TCAN_REG_INT_GLOBAL), TCAN_GLOBAL_INT_2 | TCAN_GLOBAL_INT_3);
+    (void)tcan(WR(TCAN_REG_INT_3, TCAN_INT3_SPIERR));
+    EXPECT_EQ(DevTcan_Reg(TCAN_REG_INT_3), 0x00u);
+    EXPECT_EQ(DevTcan_Reg(TCAN_REG_INT_GLOBAL), TCAN_GLOBAL_INT_2);
+}
+
+static void nint_follows_the_enabled_flags(void)
+{
+    EXPECT_EQ(DevTcan_Nint(), 0);                       /* PWRON, enabled in INT_EN_2 */
+    clear_pwron();
+    EXPECT_EQ(DevTcan_Nint(), 1);
+    (void)xfer(0x1u, 15u);                              /* SPIERR, enabled in INT_EN_3 */
+    EXPECT_EQ(DevTcan_Nint(), 0);
+    (void)tcan(WR(TCAN_REG_INT_EN_3, 0x7Eu));           /* SPIERR_EN off */
+    EXPECT_EQ(DevTcan_Nint(), 1);
+    EXPECT_EQ(DevTcan_Reg(TCAN_REG_INT_3), TCAN_INT3_SPIERR);
+}
+
+static const Tlib_Case s_cases[] = {
+    TLIB_CASE(0, device_id_reads_c2451),
+    TLIB_CASE(0, reply_starts_with_int_global),
+    TLIB_CASE(0, write_returns_the_previous_content),
+    TLIB_CASE(0, two_byte_mode_uses_address_and_address_plus_one),
+    TLIB_CASE(0, wrong_bit_count_is_ignored_and_sets_spierr),
+    TLIB_CASE(0, read_only_registers_ignore_writes),
+    TLIB_CASE(0, crc_check_values_match_the_datasheet),
+    TLIB_CASE(0, crc_frames_are_accepted),
+    TLIB_CASE(0, bad_crc_sets_crcerr_and_writes_nothing),
+    TLIB_CASE(0, j1850_polynomial_is_selectable),
+    TLIB_CASE(0, crc_with_two_byte_mode_stops_the_spi_until_reset),
+    TLIB_CASE(0, spi_mode_follows_spi_config),
+    TLIB_CASE(0, the_old_mode_no_longer_reads),
+    TLIB_CASE(0, sclk_above_4_mhz_sets_spierr),
+    TLIB_CASE(0, two_byte_mode_allows_2_mhz_only),
+    TLIB_CASE(0, short_cs_setup_or_hold_sets_spierr),
+    TLIB_CASE(0, short_cs_disable_time_sets_spierr),
+    TLIB_CASE(0, power_up_is_standby_with_pwron),
+    TLIB_CASE(0, standby_normal_standby),
+    TLIB_CASE(0, flags_clear_by_writing_one),
+    TLIB_CASE(0, nint_follows_the_enabled_flags),
+};
+
+const Tlib_Suite Suite_Tcan2451 = { "Tcan2451", setup, s_cases, TLIB_COUNT(s_cases) };
