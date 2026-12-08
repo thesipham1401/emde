@@ -1,0 +1,247 @@
+/* test_dspi_spc58.c - step 0: the DSPI_0 model with the SBC on CS0 and the EEPROM on CS1.
+ * fPER after reset = 16 MHz (IRC, SC_DC0 divide by 1), clockDiv 1: one module clock = 62.5 ns. */
+#include "spi_test.h"
+#include <string.h>
+
+/* SBC: mode 1, 16 bits, SCK 16 MHz / 2 / 4 = 2 MHz, lead and trail 8 clocks = 500 ns, idle 32 clocks = 2000 ns */
+#define CTAR_SBC  ((15u << DSPI_CTAR_FMSZ_SHIFT) | DSPI_CTAR_CPHA | (1u << DSPI_CTAR_BR_SHIFT) | \
+                   (2u << DSPI_CTAR_CSSCK_SHIFT) | (2u << DSPI_CTAR_ASC_SHIFT) | (4u << DSPI_CTAR_DT_SHIFT))
+/* EEPROM: mode 0, 8 bits, 2 MHz, lead, trail and idle 2 clocks = 125 ns */
+#define CTAR_EE   ((7u << DSPI_CTAR_FMSZ_SHIFT) | (1u << DSPI_CTAR_BR_SHIFT))
+#define SBC_FRAME_NS (500u + 16u * 500u + 500u)
+#define TO_SBC(w)    (DSPI_PUSHR_PCS(0u) | (w))
+#define TO_EE(b, c)  (DSPI_PUSHR_PCS(1u) | (1u << DSPI_PUSHR_CTAS_SHIFT) | ((c) ? DSPI_PUSHR_CONT : 0u) | (b))
+
+static void setup(void)
+{
+    SpiTest_Fresh();
+    SpiTest_RoutePins();
+    VMCU_WRITE32(SIUL2->IMCR[SIUL2_IMCR_DSPI0_SIN], T_MISO_SELECT);
+    VMCU_WRITE32(DSPI_0->CTAR[0], CTAR_SBC);
+    VMCU_WRITE32(DSPI_0->CTAR[1], CTAR_EE);
+}
+
+static void start(void)
+{
+    VMCU_WRITE32(DSPI_0->MCR, DSPI_MCR_MSTR | DSPI_MCR_PCSIS(0u) | DSPI_MCR_PCSIS(1u));
+}
+
+static uint32_t sr(void) { return VMCU_READ32(DSPI_0->SR); }
+static uint32_t rxctr(void) { return (sr() >> DSPI_SR_RXCTR_SHIFT) & DSPI_SR_CTR_MASK; }
+static uint32_t txctr(void) { return (sr() >> DSPI_SR_TXCTR_SHIFT) & DSPI_SR_CTR_MASK; }
+static uint32_t pop(void) { return VMCU_READ32(DSPI_0->POPR); }
+static void push(uint32_t v) { VMCU_WRITE32(DSPI_0->PUSHR, v); }
+
+static void reset_values(void)
+{
+    EXPECT_EQ(VMCU_READ32(DSPI_0->MCR), DSPI_MCR_MDIS | DSPI_MCR_HALT);
+    EXPECT_EQ(sr(), DSPI_SR_TFFF);
+    SpiTest_Fresh();
+    EXPECT_EQ(VMCU_READ32(DSPI_0->CTAR[0]), 0x78000000u);
+}
+
+static void halted_unit_keeps_frames_queued(void)
+{
+    push(TO_SBC(0u));
+    Vmcu_RunFor(100000u);
+    EXPECT_EQ(txctr(), 0u);              /* MDIS = 1: lost */
+    EXPECT_EQ(Vmcu_WarnCount(), 1u);
+    VMCU_WRITE32(DSPI_0->MCR, DSPI_MCR_MSTR | DSPI_MCR_PCSIS(0u) | DSPI_MCR_HALT);
+    push(TO_SBC(0u));
+    Vmcu_RunFor(100000u);
+    EXPECT_EQ(txctr(), 1u);
+    EXPECT_EQ(rxctr(), 0u);
+    EXPECT_EQ(sr() & DSPI_SR_TXRXS, 0u);
+}
+
+static void sbc_reply_through_the_fifos(void)
+{
+    start();
+    push(TO_SBC(SBC_REG_DEV_ID << 8));
+    push(TO_SBC(SBC_REG_DEV_ID << 8));
+    Vmcu_RunFor(30000u);
+    EXPECT_EQ(rxctr(), 2u);
+    EXPECT_TRUE(sr() & DSPI_SR_TCF);
+    EXPECT_TRUE(sr() & DSPI_SR_RFDF);
+    EXPECT_EQ(pop(), 0x0000u);
+    EXPECT_EQ(pop(), 0x00A1u);
+    EXPECT_EQ(sr() & DSPI_SR_RFDF, 0u);
+}
+
+static void frame_lasts_lead_bits_and_trail(void)
+{
+    start();
+    push(TO_SBC(0u));
+    Vmcu_RunFor(SBC_FRAME_NS - 100u);
+    EXPECT_EQ(rxctr(), 0u);
+    Vmcu_RunFor(200u);
+    EXPECT_EQ(rxctr(), 1u);
+}
+
+static void baud_follows_pbr_br_and_dbr(void)
+{
+    /* PBR = 5, BR = 8: SCK = 16 MHz / 40 = 400 kHz, 8 bits = 20 us, + 125 + 125 */
+    uint32_t ctar = (7u << DSPI_CTAR_FMSZ_SHIFT) | (2u << DSPI_CTAR_PBR_SHIFT) | (3u << DSPI_CTAR_BR_SHIFT);
+    VMCU_WRITE32(DSPI_0->CTAR[1], ctar);
+    start();
+    push(TO_EE(0u, 0));
+    Vmcu_RunFor(20150u);
+    EXPECT_EQ(rxctr(), 0u);
+    Vmcu_RunFor(200u);
+    EXPECT_EQ(rxctr(), 1u);
+    (void)pop();
+    VMCU_WRITE32(DSPI_0->CTAR[1], ctar | DSPI_CTAR_DBR);   /* double: 800 kHz, 10 us */
+    push(TO_EE(0u, 0));
+    Vmcu_RunFor(10150u);
+    EXPECT_EQ(rxctr(), 0u);
+    Vmcu_RunFor(200u);
+    EXPECT_EQ(rxctr(), 1u);
+}
+
+static void eoq_stops_the_queue_until_eoqf_is_cleared(void)
+{
+    start();
+    push(TO_SBC(0u) | DSPI_PUSHR_EOQ);
+    push(TO_SBC(0u));
+    Vmcu_RunFor(30000u);
+    EXPECT_EQ(rxctr(), 1u);
+    EXPECT_EQ(txctr(), 1u);
+    EXPECT_TRUE(sr() & DSPI_SR_EOQF);
+    EXPECT_EQ(sr() & DSPI_SR_TXRXS, 0u);
+    VMCU_WRITE32(DSPI_0->SR, DSPI_SR_EOQF);
+    Vmcu_RunFor(30000u);
+    EXPECT_EQ(rxctr(), 2u);
+}
+
+static void full_tx_fifo_loses_the_entry(void)
+{
+    uint8_t i;
+    VMCU_WRITE32(DSPI_0->MCR, DSPI_MCR_MSTR | DSPI_MCR_HALT);
+    for (i = 0u; i < 5u; i++) push(TO_SBC(0u));
+    EXPECT_EQ(txctr(), 4u);
+    EXPECT_EQ(sr() & DSPI_SR_TFFF, 0u);
+    EXPECT_EQ(Vmcu_WarnCount(), 1u);
+}
+
+static void full_rx_fifo_sets_rfof_and_drops_the_frame(void)
+{
+    uint8_t i;
+    start();
+    for (i = 0u; i < 4u; i++) push(TO_SBC(SBC_REG_DEV_ID << 8));
+    Vmcu_RunFor(100000u);
+    push(TO_SBC(SBC_REG_DEV_ID << 8));
+    Vmcu_RunFor(30000u);
+    EXPECT_EQ(rxctr(), 4u);
+    EXPECT_TRUE(sr() & DSPI_SR_RFOF);
+    EXPECT_EQ(pop(), 0x0000u);           /* the oldest frame is kept */
+}
+
+static void popr_on_empty_fifo_warns(void)
+{
+    (void)pop();
+    EXPECT_EQ(Vmcu_WarnCount(), 1u);
+}
+
+static void clr_rxf_flushes_the_rx_fifo(void)
+{
+    start();
+    push(TO_SBC(0u));
+    Vmcu_RunFor(30000u);
+    EXPECT_EQ(rxctr(), 1u);
+    VMCU_WRITE32(DSPI_0->MCR, VMCU_READ32(DSPI_0->MCR) | DSPI_MCR_CLR_RXF);
+    EXPECT_EQ(rxctr(), 0u);
+    EXPECT_EQ(VMCU_READ32(DSPI_0->MCR) & DSPI_MCR_CLR_RXF, 0u);   /* self-clearing */
+}
+
+static void eeprom_read_with_cont_frames(void)
+{
+    DevEeprom_Poke(0x0123u, 0x6Bu);
+    start();
+    push(TO_EE(EE_CMD_READ, 1));
+    push(TO_EE(0x01u, 1));
+    push(TO_EE(0x23u, 1));
+    push(TO_EE(0x00u, 0));
+    Vmcu_RunFor(100000u);
+    EXPECT_EQ(rxctr(), 4u);
+    (void)pop();
+    (void)pop();
+    (void)pop();
+    EXPECT_EQ(pop(), 0x6Bu);
+}
+
+static void imcr_not_selecting_miso_reads_zero(void)
+{
+    DevEeprom_Poke(0x0000u, 0x6Bu);
+    VMCU_WRITE32(SIUL2->IMCR[SIUL2_IMCR_DSPI0_SIN], 0u);
+    start();
+    push(TO_EE(EE_CMD_READ, 1));
+    push(TO_EE(0x00u, 1));
+    push(TO_EE(0x00u, 1));
+    push(TO_EE(0x00u, 0));
+    Vmcu_RunFor(100000u);
+    (void)pop();
+    (void)pop();
+    (void)pop();
+    EXPECT_EQ(pop(), 0x00u);
+}
+
+static void pcsis_zero_never_selects_the_chip(void)
+{
+    VMCU_WRITE32(DSPI_0->MCR, DSPI_MCR_MSTR);
+    push(TO_SBC(0x8000u | (SBC_REG_MODE << 8) | SBC_MODE_NORMAL));
+    Vmcu_RunFor(30000u);
+    EXPECT_EQ(DevSbc_Reg(SBC_REG_MODE), SBC_MODE_INIT);
+}
+
+static void mstr_zero_sends_nothing(void)
+{
+    VMCU_WRITE32(DSPI_0->MCR, DSPI_MCR_PCSIS(0u));
+    push(TO_SBC(0u));
+    Vmcu_RunFor(30000u);
+    EXPECT_EQ(txctr(), 1u);
+    EXPECT_EQ(Vmcu_WarnCount(), 1u);
+}
+
+static void mode0_against_the_sbc_shifts_the_reply(void)
+{
+    VMCU_WRITE32(DSPI_0->CTAR[0], CTAR_SBC & ~DSPI_CTAR_CPHA);
+    start();
+    push(TO_SBC(SBC_REG_DEV_ID << 8));
+    push(TO_SBC(SBC_REG_DEV_ID << 8));
+    Vmcu_RunFor(30000u);
+    (void)pop();
+    EXPECT_EQ(pop(), 0x8050u);           /* 0x00A1 one bit late, the pull-up in front */
+}
+
+static void too_short_dt_makes_the_sbc_drop_frames(void)
+{
+    VMCU_WRITE32(DSPI_0->CTAR[0], CTAR_SBC & ~(DSPI_CTAR_S_MASK << DSPI_CTAR_DT_SHIFT));   /* 125 ns, the SBC needs 1000 */
+    start();
+    push(TO_SBC(SBC_REG_DEV_ID << 8));
+    push(TO_SBC(0x8000u | (SBC_REG_MODE << 8) | SBC_MODE_NORMAL));
+    Vmcu_RunFor(30000u);
+    EXPECT_EQ(DevSbc_Reg(SBC_REG_MODE), SBC_MODE_INIT);
+    EXPECT_EQ(DevSbc_Reg(SBC_REG_STATUS), SBC_ST_SPIERR);
+    EXPECT_EQ(Vmcu_WarnCount(), 1u);
+}
+
+static const Tlib_Case s_cases[] = {
+    TLIB_CASE(0, reset_values),
+    TLIB_CASE(0, halted_unit_keeps_frames_queued),
+    TLIB_CASE(0, sbc_reply_through_the_fifos),
+    TLIB_CASE(0, frame_lasts_lead_bits_and_trail),
+    TLIB_CASE(0, baud_follows_pbr_br_and_dbr),
+    TLIB_CASE(0, eoq_stops_the_queue_until_eoqf_is_cleared),
+    TLIB_CASE(0, full_tx_fifo_loses_the_entry),
+    TLIB_CASE(0, full_rx_fifo_sets_rfof_and_drops_the_frame),
+    TLIB_CASE(0, popr_on_empty_fifo_warns),
+    TLIB_CASE(0, clr_rxf_flushes_the_rx_fifo),
+    TLIB_CASE(0, eeprom_read_with_cont_frames),
+    TLIB_CASE(0, imcr_not_selecting_miso_reads_zero),
+    TLIB_CASE(0, pcsis_zero_never_selects_the_chip),
+    TLIB_CASE(0, mstr_zero_sends_nothing),
+    TLIB_CASE(0, mode0_against_the_sbc_shifts_the_reply),
+    TLIB_CASE(0, too_short_dt_makes_the_sbc_drop_frames),
+};
+
+const Tlib_Suite Suite_Dspi = { "Dspi", setup, s_cases, TLIB_COUNT(s_cases) };
