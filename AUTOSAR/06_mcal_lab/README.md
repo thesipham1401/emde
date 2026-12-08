@@ -19,6 +19,7 @@ cd AUTOSAR/06_mcal_lab
 python tools/build.py test --flavor aurix --ref        # the reference drivers: everything passes
 python tools/build.py test --flavor aurix --step 1     # your drivers, tests of steps 0..1
 node tools/dashboard.mjs --flavor aurix --ref          # the door-lock app live in the browser
+python tools/build.py sheets --flavor aurix            # the datasheets of the SPI chips and board
 ```
 
 Use `--flavor spc58` for the ST flavour. `--ref` links `mcal/reference` instead of your code in `mcal/src`.
@@ -51,8 +52,8 @@ RESULT (aurix): 30/31 passed
 │   └── reference/        complete drivers, for comparison
 ├── config/<flavour>/     Mcal.arxml + board.json for the door-lock app (yours to edit)
 ├── app/                  App.c, DoorLock.c, main.c: the same source for both chips
-├── tests/                C test suites, test_gen.py, test_dashboard.mjs, fixture configs
-└── tools/                build.py, gen_config.py, variants.py, dashboard.mjs, dashboard.html
+├── tests/                C test suites, test_gen.py, test_variants.py, test_datasheet.py, test_dashboard.mjs, fixture configs
+└── tools/                build.py, gen_config.py, variants.py, refcfg.py, datasheet.py, dashboard.mjs, dashboard.html
 ```
 
 Each driver has two parts, joined by `mcal/include/Mcal_Hw.h`:
@@ -76,7 +77,7 @@ Porting to the other chip (step 6) means rewriting only the chip parts.
 | 5 | Run the door-lock app: `python tools/build.py run` and the dashboard. Watch the debounce and the blink | – | App, app source check |
 | 6 | Port your drivers to the **other** flavour without changing `app/` or the generic parts | the other `<flavour>/*_Hw.c` | all, with the other `--flavor` |
 | 7 | Move the LED to another pin in `config/<flavour>/Mcal.arxml` and `board.json` only. Then break the configuration on purpose and read the generator's errors | `config/` | Gen |
-| 8 | Wire the SPI unit: add a `PortPin` for SCLK, MOSI, CS0 and CS1 (output, initial mode the board's ALTn) and MISO (input, DIO) of the MCU variant, and set `SpiLabMisoSelect` and `SpiLabModuleClockHz`. The values are in `devices/mcu/<variant>.json` | `config/<flavour>/Mcal.arxml` | config check |
+| 8 | Wire the SPI unit: add a `PortPin` for SCLK, MOSI, CS0 and CS1 (output, initial mode the board's ALTn) and MISO (input, DIO) of the MCU variant, and set `SpiLabMisoSelect` and `SpiLabModuleClockHz`. The values are on the MCU and Board datasheets (`python tools/build.py sheets`) | `config/<flavour>/Mcal.arxml` | config check |
 | 9 | `Spi_Init`, `Spi_DeInit`, the status and result calls; the unit's set-up registers | `Spi.c`, `<flavour>/Spi_Hw.c` | Spi |
 | 10 | `Spi_WriteIB`, `Spi_ReadIB`, `Spi_SyncTransmit` of one frame: read the SBC's `DEV_ID` | `Spi.c`, `<flavour>/Spi_Hw.c` | Spi |
 | 11 | Channels and jobs: IB and EB buffers, several channels in one CS window, default data; write and read the EEPROM; 24-bit SBC frames (on SPC58 two DSPI frames) | `Spi.c`, `<flavour>/Spi_Hw.c` | Spi |
@@ -171,11 +172,15 @@ For Spi the generator turns `SpiBaudrate` and the CS times into the unit's presc
 
 **SPI variants.** The SPI bus has a system basis chip (`devices/sbc/SBC-A|B|C.json`: SPI mode, 16-bit or 24-bit frames with CRC, watchdog window), an EEPROM (`devices/eeprom/EE-A|B.json`: address bytes, page size, write time) and an MCU board (`devices/mcu/<flavour>-1|2.json`: SPI pins and their ALT functions, MISO select, module clock, FIFO depth, which CS each chip is on). `--variant SBC-B,EE-A,spc58-2` builds the app for that set; the step 8 check then holds your configuration against that board. Change the variant and find what your configuration must change with it.
 
+**Random sets.** `--seed N` (with `--flavor`) draws a whole set, `seed:N:<flavour>`, from the ranges of the shipped files: SPI mode, frame size and CRC, maximum SCLK and CS times of both chips, the module clock, the SPI pins and their ALT functions, the MISO select and the board wiring. The same N always gives the same set. Every set is proven solvable before you see it: `tools/refcfg.py` writes the configuration the datasheets ask for into a copy of the test fixture and runs the generator and the step 8 check on it (`python tools/refcfg.py seed:7:aurix` shows that proof for one set).
+
+**Datasheets.** `python tools/build.py sheets --flavor F [--variant S | --seed N]` writes six printable pages for a set to `build/F/datasheet/`: `index.html`, LSBC, LEE25, MCU (clocks, SPI unit registers and formulas, pin mux), Board (schematic and nets) and Requirements (traffic and budgets). `build.py app` writes them too, and the dashboard serves them at `/datasheet/`. Section numbers are the same for every variant, so a hint can say "LSBC §4.2". Configure from these pages: the JSON files are the lab's source, not something a real project would have.
+
 `board.json` is the lab wiring (not AUTOSAR): LEDs (`pin`, `activeHigh`) and switches (`pin`, `pullsTo` GND or VDD, `closed` at start). An open switch on a pin without a pull leaves it **floating**: reads are random and the dashboard warns.
 
 ## Dashboard
 
-`node tools/dashboard.mjs --flavor aurix [--ref] [--port 8090]` builds the app, runs it in real time and serves the page at `http://127.0.0.1:8090/` (local only).
+`node tools/dashboard.mjs --flavor aurix [--variant S | --seed N] [--ref] [--port 8090]` builds the app, runs it in real time and serves the page at `http://127.0.0.1:8090/` (local only). The **Datasheets** link in the header opens the datasheets of the variant set.
 
 - **Board**: the LEDs light up; click a switch to close or open it.
 - **Pins**: every pin's level (high, low, floating), direction and alternate function.
@@ -188,12 +193,14 @@ For Spi the generator turns `SpiBaudrate` and the CS times into the unit's presc
 
 | Command | What it does |
 |---|---|
-| `python tools/build.py test --flavor F [--ref] [--step N] [--variant S]` | generate the fixture config, build and run the C tests, the source checks, `tests/test_variants.py`, (step 7) `tests/test_gen.py` and (step 8) the SPI wiring check of `config/F` against the variant set S |
-| `python tools/build.py app --variant SBC-B,EE-B,aurix-2` | build the app for another SPI variant set (the MCU variant picks the flavour) |
+| `python tools/build.py test --flavor F [--ref] [--step N] [--variant S \| --seed N]` | generate the fixture config, build and run the C tests, the source checks, `tests/test_variants.py`, `tests/test_datasheet.py`, (step 7) `tests/test_gen.py` and (step 8) the SPI wiring check of `config/F` against the variant set |
+| `python tools/build.py app --variant SBC-B,EE-B,aurix-2` | build the app for another SPI variant set (the MCU variant picks the flavour); `--seed N --flavor F` for a random set |
+| `python tools/build.py sheets --flavor F [--variant S \| --seed N]` | write the datasheets of the set to `build/F/datasheet/` |
+| `python tools/refcfg.py S [--out FILE]` | prove a set solvable; `--out` writes its reference ARXML (the answer: only for checking) |
 | `python tools/build.py run --flavor F [--ref] [--ms N]` | build the app and run N virtual ms (default 2000) without pacing; prints a summary |
 | `python tools/build.py app --flavor F [--ref]` | build `build/F/app.exe` only |
 | `python tools/build.py gen --flavor F` | run the generator only (both configurations) |
-| `node tools/dashboard.mjs --flavor F [--ref]` | the live dashboard |
+| `node tools/dashboard.mjs --flavor F [--variant S \| --seed N] [--ref]` | the live dashboard, with the datasheets at `/datasheet/` |
 | `node tests/test_dashboard.mjs --flavor F` | smoke test of the dashboard bridge (builds with `--ref`) |
 | `python tests/test_gen.py` | generator tests only |
 
@@ -219,6 +226,7 @@ The program itself, `build/F/app.exe`, takes `--events` (JSON event stream on st
 - The event stream also has `meta` (register and pin names), `clock`, `switch` and `end` events.
 - Each driver exposes `<Module>_Lab_Reset()` so the tests can start every case from an uninitialised driver.
 - Spi: `Spi_DataBufferType` is `uint32`, one element per frame (the SWS leaves frames wider than 8 bits to the implementation). A job lists its channels with repeated `SpiChannelAssignment` references. The MISO input select is the lab parameter `SpiLabMisoSelect` of `SpiDriver`, and the module clock the lab parameter `SpiLabModuleClockHz`. `Spi_SetAsyncMode(SPI_INTERRUPT_MODE)` returns `E_NOT_OK` until milestone 3. `Spi_SyncTransmit` calls no notifications and gives up on a frame after 100000 status polls (job and sequence `FAILED`). In polling mode each `Spi_MainFunction_Handling` call moves the transmission by at most one frame. `Spi_Cancel` lets the job on the unit finish, then marks the sequence `SPI_SEQ_CANCELED` without its notification. `SPI_E_SEQ_PENDING` and `SPI_E_SEQ_IN_PROCESS` are reported as development errors here (R4.4 classifies them as runtime errors).
+- Datasheets: the variant files hold parameters only; the page text is written by `tools/datasheet.py`. MCU §4 (DMA) and §5 (interrupt sources) are reserved until milestone 3, and the Requirements traffic is sent by the application only from milestone 3 on. The MISO select table lists values 0..7, so random sets draw the select from 0..7. A random set is named `seed:N:<flavour>` and its parts `SBC-sN`, `EE-sN` and `<flavour>-sN`.
 
 ## References (public)
 
