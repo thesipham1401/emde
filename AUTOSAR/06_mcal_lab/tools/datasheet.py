@@ -167,8 +167,9 @@ def lsbc(vs):
         fmt = [["23", "R/W", fmt[0][2]], ["22:16", "ADDR", fmt[1][2]], ["15:8", "DATA", fmt[2][2]],
                ["7:0", "CRC", "CRC-8 over bits 23:8 (§4.4)"]]
     frame = ("<p>A frame is exactly <b>%d bits</b>, sent MSB first while CSN is low. A frame of any other length, a frame "
-             "with a wrong CRC, and a frame that starts less than t<sub>IDLE</sub> after the previous one are ignored, and "
-             "STATUS.SPIERR or STATUS.CRCERR is set.</p>\n" % bits) + table(["Bits", "Field", "Meaning"], fmt)
+             "with a wrong CRC, a frame that starts less than t<sub>IDLE</sub> after the previous one, a frame clocked faster than "
+             "f<sub>SCLK</sub> max and a frame with a CS lead or trail time shorter than its minimum are ignored, and "
+             "STATUS.SPIERR or STATUS.CRCERR is set. An ignored frame also makes the data byte of the next reply 0.</p>\n" % bits) + table(["Bits", "Field", "Meaning"], fmt)
     reply = ("<p>SDO in frame N carries the global status byte (bits %s) and the DATA byte requested by frame N−1 (bits %s)%s. "
              "To read a register, send the read frame, then any frame (for example the next command) to receive the answer.</p>\n") % (
         "23:16" if crc else "15:8", "15:8" if crc else "7:0", ", followed by a CRC-8 over those 16 bits" if crc else "")
@@ -180,16 +181,20 @@ def lsbc(vs):
         crc_text = "<p>This variant has no CRC: frames are 16 bits.</p>\n"
     regs = table(["Address", "Name", "Access", "Description"], [
         ["0x00", "DEV_ID", "R", "device identification: <code>0x%02X</code>" % number(s["devId"])],
-        ["0x01", "MODE", "R/W", "0 INIT (after reset), 1 NORMAL, 2 STANDBY, 3 SLEEP; other values set SPIERR"],
+        ["0x01", "MODE", "R/W", "0 INIT (the reset state only), 1 NORMAL, 2 STANDBY, 3 SLEEP; "
+         "writable values are 1 to 3, writing 0 or any other value is refused and sets SPIERR"],
         ["0x02", "WD_CFG", "R/W", "bit 0 EN: watchdog enabled (1 after reset); writable only in INIT"],
         ["0x03", "WD_TRIG", "W", "any write triggers the watchdog (§6)"],
         ["0x04", "STATUS", "R, clears on read", "bit 0 SPIERR (frame length, timing, or a bad register access), "
-         "bit 1 CRCERR, bit 2 WDFAIL, bit 3 WAKE"],
+         "bit 1 CRCERR, bit 2 WDFAIL, bit 3 WAKE (reserved in the lab part, always reads 0)"],
         ["0x05", "RST_CNT", "R", "number of watchdog resets since power-up"]])
     wd = ("<p>The watchdog starts when MODE goes from INIT to NORMAL with WD_CFG.EN = 1. Each write to WD_TRIG must come "
           "<b>between %s and %s</b> after the previous one (the first one after the switch to NORMAL). A trigger before the "
           "window opens, or no trigger before it closes, counts as a fail and sets STATUS.WDFAIL; a missed window starts the "
-          "next one where it closed. After <b>%d</b> fail%s the SBC pulls RSTN low and resets the MCU.</p>\n") % (
+          "next one where it closed. After <b>%d</b> fail%s the SBC pulls RSTN low and resets the MCU. Fails add up over the "
+          "run: a good trigger does not clear the count, only the reset does. Writing STANDBY or SLEEP to MODE stops the "
+          "watchdog, and a later return to NORMAL does not restart it; only a reset (which puts MODE back to INIT) arms it "
+          "again.</p>\n") % (
         ms(s["wdOpenUs"]), ms(s["wdCloseUs"]), s["wdFailLimit"], "" if s["wdFailLimit"] == 1 else "s")
     return page(vs, "lsbc", "Lab datasheet · system basis chip", "LSBC system basis chip", s["name"], source_of(vs, "sbc"), [
         section(1, "Features", "<ul>%s</ul>\n" % "".join("<li>%s</li>" % f for f in feats)),
@@ -225,12 +230,15 @@ def lee25(vs):
         ["t<sub>CSD</sub>", "CS high between two commands (idle)", "%d ns" % d["csIdleMinNs"], ""],
         ["t<sub>WC</sub>", "write cycle time", "", ms(d["twcUs"])]], num=(2, 3))
     proto = ("<p>The command byte, the %d address bytes and the data bytes of one command are sent in <b>one CS-low period</b>. "
-             "If CS rises in the middle of a command, the command is aborted; a WRITE aborted before its last data byte writes "
-             "nothing. The chip select must therefore stay low across the whole command, including every data byte.</p>\n") % ab
+             "A command takes effect only when CS rises on a byte boundary, after a whole number of bytes; if CS rises in the "
+             "middle of a byte, the command is aborted and does nothing. A WRITE ended on a byte boundary programs the data "
+             "bytes received so far (within the page). The chip select must therefore stay low across the whole command, "
+             "including every data byte.</p>\n") % ab
     modes = ("<p>Modes 0 (CPOL = 0, CPHA = 0) and 3 (CPOL = 1, CPHA = 1) are both accepted: SI is sampled on the rising edge "
              "of SCK and SO changes on the falling edge.</p>\n")
     addr = ("<p>Addresses are %d bytes, MSB first. A WRITE that runs past the end of a %d-byte page wraps to the start of the "
-            "same page. A READ continues to the next address until CS rises.</p>\n") % (ab, d["pageSize"])
+            "same page. A READ continues to the next address until CS rises and wraps to address 0 after the last byte of the "
+            "array.</p>\n") % (ab, d["pageSize"])
     status = table(["Bit", "Name", "Meaning"], [
         ["0", "WIP", "write in progress: 1 for t<sub>WC</sub> after a WRITE or WRSR; every command except RDSR is ignored meanwhile"],
         ["1", "WEL", "write enable latch: set by WREN; cleared by WRDI and after every WRITE or WRSR"],
@@ -238,13 +246,13 @@ def lee25(vs):
          "area are ignored silently"],
         ["7:4", "—", "read as 0"]])
     cmds = table(["Opcode", "Name", "Then", "Description"], [
-        ["0x06", "WREN", "—", "set WEL"],
-        ["0x04", "WRDI", "—", "clear WEL"],
+        ["0x06", "WREN", "—", "set WEL when CS rises on a byte boundary"],
+        ["0x04", "WRDI", "—", "clear WEL when CS rises on a byte boundary"],
         ["0x05", "RDSR", "status byte out", "read the status register (§5)"],
-        ["0x01", "WRSR", "status byte in", "write BP1:BP0; needs WEL"],
-        ["0x03", "READ", "%d address bytes, data out" % ab, "read from the address on"],
-        ["0x02", "WRITE", "%d address bytes, 1..%d data bytes" % (ab, d["pageSize"]), "write within one page; needs WEL; "
-         "WIP is 1 for t<sub>WC</sub> afterwards"]])
+        ["0x01", "WRSR", "status byte in", "write BP1:BP0 when CS rises after exactly one status byte; needs WEL"],
+        ["0x03", "READ", "%d address bytes, data out" % ab, "read from the address on; wraps to address 0 after the last byte"],
+        ["0x02", "WRITE", "%d address bytes, 1..%d data bytes" % (ab, d["pageSize"]), "write within one page when CS rises on a "
+         "byte boundary; needs WEL; WIP is 1 for t<sub>WC</sub> afterwards"]])
     return page(vs, "lee25", "Lab datasheet · SPI EEPROM", "LEE25 SPI EEPROM", d["name"], source_of(vs, "eeprom"), [
         section(1, "Features", "<ul>%s</ul>\n" % "".join("<li>%s</li>" % f for f in feats)),
         section(2, "Pinout", pins),

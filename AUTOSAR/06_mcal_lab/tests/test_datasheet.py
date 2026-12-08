@@ -74,6 +74,25 @@ class Lsbc(unittest.TestCase):
         page = datasheet.lsbc(variants.load_set("SBC-B,EE-A,aurix-1"))
         self.assertEqual(re.findall(r">bit (\d+)<", page), ["23", "22", "21", "20"])
 
+    def test_ignored_frames_include_timing_violations_and_zero_the_next_reply(self):
+        t = text(datasheet.lsbc(variants.load_set("SBC-A,EE-A,aurix-1")))
+        for want in ("clocked faster than f SCLK max", "CS lead or trail time shorter than its minimum",
+                     "An ignored frame also makes the data byte of the next reply 0"):
+            self.assertIn(want, t)
+
+    def test_mode_register_and_status_wake_bit(self):
+        t = text(datasheet.lsbc(variants.load_set("SBC-A,EE-A,aurix-1")))
+        self.assertIn("0 INIT (the reset state only), 1 NORMAL, 2 STANDBY, 3 SLEEP; writable values are 1 to 3, "
+                      "writing 0 or any other value is refused and sets SPIERR", t)
+        self.assertNotIn("other values set SPIERR", t)
+        self.assertIn("bit 3 WAKE (reserved in the lab part, always reads 0)", t)
+
+    def test_watchdog_stops_in_standby_and_fails_accumulate(self):
+        t = text(datasheet.lsbc(variants.load_set("SBC-A,EE-A,aurix-1")))
+        self.assertIn("Fails add up over the run: a good trigger does not clear the count, only the reset does", t)
+        self.assertIn("Writing STANDBY or SLEEP to MODE stops the watchdog, and a later return to NORMAL does not restart it; "
+                      "only a reset (which puts MODE back to INIT) arms it again", t)
+
 
 class Lee25(unittest.TestCase):
     def test_values(self):
@@ -82,6 +101,23 @@ class Lee25(unittest.TestCase):
                      "f SCK SCK frequency 10 MHz", "one CS-low period", "Modes 0 (CPOL = 0, CPHA = 0) and 3", "0x02 WRITE 3 address bytes, 1..64 data bytes"):
             self.assertIn(want, t)
         self.assertEqual(re.findall(r">bit (\d+)<", datasheet.lee25(variants.load_set("SBC-A,EE-B,aurix-1"))), ["7", "6", "5", "4"])
+
+    def test_commands_take_effect_when_cs_rises_on_a_byte_boundary(self):
+        t = text(datasheet.lee25(variants.load_set("SBC-A,EE-A,aurix-1")))
+        self.assertIn("A command takes effect only when CS rises on a byte boundary", t)
+        self.assertIn("if CS rises in the middle of a byte, the command is aborted and does nothing", t)
+        self.assertIn("A WRITE ended on a byte boundary programs the data bytes received so far (within the page)", t)
+        self.assertIn("must therefore stay low across the whole command", t)
+        self.assertNotIn("aborted before its last data byte writes nothing", t)
+        for want in ("set WEL when CS rises on a byte boundary", "clear WEL when CS rises on a byte boundary",
+                     "when CS rises after exactly one status byte; needs WEL",
+                     "write within one page when CS rises on a byte boundary"):
+            self.assertIn(want, t)
+
+    def test_read_wraps_at_the_end_of_the_array(self):
+        t = text(datasheet.lee25(variants.load_set("SBC-A,EE-A,aurix-1")))
+        self.assertIn("wraps to address 0 after the last byte of the array", t)
+        self.assertIn("read from the address on; wraps to address 0 after the last byte", t)
 
 
 class Output(unittest.TestCase):
