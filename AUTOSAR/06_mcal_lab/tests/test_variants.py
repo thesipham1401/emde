@@ -184,6 +184,12 @@ class SpiWiring(unittest.TestCase):
         self.assertEqual(len(p), 1)
         self.assertIn("SpiCs1: PortPinInitialMode is PORT_PIN_MODE_ALT1, CS1 pin PB6 (PortPinId 22) needs PORT_PIN_MODE_ALT2", p[0])
 
+    def test_non_numeric_port_pin_id_is_a_problem_not_a_traceback(self):
+        m = fixture("aurix")
+        port_pin(m, "SpiMiso").params["PortPinId"] = ["abc"]
+        p = gen_config.spi_wiring_problems(m, variants.load_set("SBC-A,EE-A,aurix-1"))
+        self.assertIn("/SpiMiso/PortPinId: 'abc' is not a number", " ".join(p))
+
     def test_miso_must_be_an_input(self):
         m = fixture("aurix")
         port_pin(m, "SpiMiso").params["PortPinDirection"] = ["PORT_PIN_OUT"]

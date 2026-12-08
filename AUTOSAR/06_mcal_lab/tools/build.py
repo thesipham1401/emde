@@ -21,6 +21,7 @@ import os
 import re
 import subprocess
 import sys
+import xml.etree.ElementTree as ET
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from gen_config import read_arxml, spi_wiring_problems  # noqa: E402
@@ -177,7 +178,11 @@ def check_spi_wiring(flavor, variant, ref):
         arxml, vs = os.path.join(ROOT, "tests", "config", flavor, "Mcal.arxml"), load_set(default_set(flavor))
     else:
         arxml, vs = os.path.join(ROOT, "config", flavor, "Mcal.arxml"), load_set(variant)
-    return ["%s (variant set %s): %s" % (rel(arxml), vs["name"], p) for p in spi_wiring_problems(read_arxml(arxml), vs)]
+    try:
+        modules = read_arxml(arxml)
+    except (OSError, ET.ParseError, AttributeError) as e:
+        return ["%s: cannot read: %s" % (rel(arxml), e)]
+    return ["%s (variant set %s): %s" % (rel(arxml), vs["name"], p) for p in spi_wiring_problems(modules, vs)]
 
 
 def run_checks(step, ref, flavor, variant):
