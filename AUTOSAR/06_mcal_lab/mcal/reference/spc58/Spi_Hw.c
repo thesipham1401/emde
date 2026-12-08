@@ -6,6 +6,15 @@
 #include "Mcal_Hw.h"
 #include "vmcu.h"
 
+static uint8   s_parts;      /* frames the data in flight was split into: 1 or 2 */
+static boolean s_lsbFirst;   /* its bit order: which part came first */
+
+static uint32 ctar(const Spi_ExternalDeviceConfigType *dev, const Spi_ChannelConfigType *ch, uint32 bits)
+{
+    return dev->HwTiming | ((bits - 1u) << DSPI_CTAR_FMSZ_SHIFT) | (dev->Cpol != 0u ? DSPI_CTAR_CPOL : 0u) |
+           (dev->Cpha != 0u ? DSPI_CTAR_CPHA : 0u) | (ch->LsbFirst ? DSPI_CTAR_LSBFE : 0u);
+}
+
 void Spi_Hw_Init(const Spi_ConfigType *cfg)
 {
     uint32 mcr = DSPI_MCR_MSTR | DSPI_MCR_CLR_TXF | DSPI_MCR_CLR_RXF;   /* MDIS = 0, HALT = 0: running */
@@ -26,14 +35,40 @@ void Spi_Hw_DeInit(void)
 void Spi_Hw_StartFrame(const Spi_ExternalDeviceConfigType *dev, const Spi_ChannelConfigType *ch,
                        Spi_DataBufferType data, boolean last)
 {
-    (void)dev;   /* step 10 */
-    (void)ch;
-    (void)data;
-    (void)last;
+    uint32 pcs = dev->CsEnabled ? DSPI_PUSHR_PCS(dev->CsId) : 0u;
+    uint32 cont = last ? 0u : DSPI_PUSHR_CONT;
+    s_lsbFirst = ch->LsbFirst;
+    if (ch->DataWidth <= 16u) {
+        s_parts = 1u;
+        VMCU_WRITE32(DSPI_0->CTAR[0], ctar(dev, ch, ch->DataWidth));
+        VMCU_WRITE32(DSPI_0->PUSHR, cont | pcs | (data & DSPI_PUSHR_TXDATA_MASK));
+    } else {
+        uint32 hiBits = ch->DataWidth - 16u;
+        uint32 hi = (data >> 16) & ((1u << hiBits) - 1u), lo = data & 0xFFFFu;
+        s_parts = 2u;
+        VMCU_WRITE32(DSPI_0->CTAR[0], ctar(dev, ch, 16u));
+        VMCU_WRITE32(DSPI_0->CTAR[1], ctar(dev, ch, hiBits));
+        if (ch->LsbFirst) {
+            VMCU_WRITE32(DSPI_0->PUSHR, DSPI_PUSHR_CONT | pcs | lo);
+            VMCU_WRITE32(DSPI_0->PUSHR, cont | pcs | (1u << DSPI_PUSHR_CTAS_SHIFT) | hi);
+        } else {
+            VMCU_WRITE32(DSPI_0->PUSHR, DSPI_PUSHR_CONT | pcs | (1u << DSPI_PUSHR_CTAS_SHIFT) | hi);
+            VMCU_WRITE32(DSPI_0->PUSHR, cont | pcs | lo);
+        }
+    }
 }
 
 boolean Spi_Hw_FrameDone(Spi_DataBufferType *rx)
 {
-    (void)rx;   /* step 10 */
-    return FALSE;
+    uint32 sr = VMCU_READ32(DSPI_0->SR), first, second;
+    if (((sr >> DSPI_SR_RXCTR_SHIFT) & DSPI_SR_CTR_MASK) < s_parts) return FALSE;
+    first = VMCU_READ32(DSPI_0->POPR);
+    if (s_parts == 1u) {
+        *rx = first;
+    } else {
+        second = VMCU_READ32(DSPI_0->POPR);
+        *rx = s_lsbFirst ? ((second << 16) | first) : ((first << 16) | second);
+    }
+    VMCU_WRITE32(DSPI_0->SR, DSPI_SR_TCF | DSPI_SR_RFDF);
+    return TRUE;
 }

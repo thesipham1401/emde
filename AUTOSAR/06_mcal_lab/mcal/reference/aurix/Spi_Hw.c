@@ -30,14 +30,18 @@ void Spi_Hw_DeInit(void)
 void Spi_Hw_StartFrame(const Spi_ExternalDeviceConfigType *dev, const Spi_ChannelConfigType *ch,
                        Spi_DataBufferType data, boolean last)
 {
-    (void)dev;   /* step 10 */
-    (void)ch;
-    (void)data;
-    (void)last;
+    uint32 bacon = dev->HwDelays | ((uint32)(ch->DataWidth - 1u) << QSPI_BACON_DL_SHIFT) |
+                   ((uint32)dev->CsId << QSPI_BACON_CS_SHIFT) | (ch->LsbFirst ? 0u : QSPI_BACON_MSB) |
+                   (last ? QSPI_BACON_LAST : 0u);
+    VMCU_WRITE32(QSPI0->BACONENTRY, bacon);
+    VMCU_WRITE32(QSPI0->DATAENTRY, data);
 }
 
 boolean Spi_Hw_FrameDone(Spi_DataBufferType *rx)
 {
-    (void)rx;   /* step 10 */
-    return FALSE;
+    uint32 status = VMCU_READ32(QSPI0->STATUS);
+    if (((status >> QSPI_STATUS_RXFIFOLEVEL_SHIFT) & QSPI_STATUS_LEVEL_MASK) == 0u) return FALSE;
+    *rx = VMCU_READ32(QSPI0->RXEXIT);
+    VMCU_WRITE32(QSPI0->FLAGSCLEAR, QSPI_STATUS_TXF | QSPI_STATUS_RXF | QSPI_STATUS_PT1F);
+    return TRUE;
 }

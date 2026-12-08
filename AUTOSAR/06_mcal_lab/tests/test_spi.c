@@ -1,6 +1,7 @@
 /* test_spi.c - the Spi driver on the SPI bench of the default variant set (SBC-A on CS0, EE-A on CS1).
  * Step 0: the generated fixture configuration (tests/config/<flavour>/Mcal.arxml) fits the bench.
- * Step 9: Spi_Init/Spi_DeInit and the unit's registers. */
+ * Step 9: Spi_Init/Spi_DeInit and the unit's registers.  Step 10: one synchronous SBC frame.
+ * Step 11: channels, jobs and sequences (IB and EB, CS held across a job). */
 #include "lab_test.h"
 #include "spi_test.h"
 #include "Spi.h"
@@ -8,6 +9,13 @@
 
 #define SBC_DEV SpiConf_SpiExternalDevice_Sbc
 #define EE_DEV  SpiConf_SpiExternalDevice_Eeprom
+#define SBC_RD(a) ((Spi_DataBufferType)(a) << 8)
+#define SBC_WR(a, d) (0x8000u | ((Spi_DataBufferType)(a) << 8) | (d))
+#define EE_WRITE 0x02u
+#define EE_READ  0x03u
+#define EE_RDSR  0x05u
+#define EE_WIP   0x01u
+#define EE_WEL   0x02u
 
 static uint32_t s_sbcJobEnd, s_sbcSeqEnd, s_eeSeqEnd;
 
@@ -22,6 +30,65 @@ static void setup(void)
     Vmcu_SetSpiBench(&Bench_Config);
     Vmcu_Reset();
     s_sbcJobEnd = s_sbcSeqEnd = s_eeSeqEnd = 0u;
+}
+
+/* the SPI pins of the variant in their function (the Port driver's job in the application), MISO an input */
+static void route_pins(void)
+{
+    const Vmcu_SpiBenchMcu *m = &Bench_Config.mcu;
+    SpiTest_PinFunction(m->sclk, m->sclkAlt);
+    SpiTest_PinFunction(m->mosi, m->mosiAlt);
+    SpiTest_PinFunction(m->cs[0], m->csAlt[0]);
+    SpiTest_PinFunction(m->cs[1], m->csAlt[1]);
+    SpiTest_PinInput(m->miso);
+}
+
+/* the fixture configuration, initialised on wired pins */
+static void init_wired(void)
+{
+    route_pins();
+    Spi_Init(&Spi_Config);
+}
+
+/* one synchronous SBC frame: returns the reply (the answer to the previous frame) */
+static Spi_DataBufferType sbc_sync(Spi_DataBufferType frame)
+{
+    Spi_DataBufferType rx = 0xFFFFu;
+    EXPECT_EQ(Spi_WriteIB(SpiConf_SpiChannel_SbcFrame, &frame), E_OK);
+    EXPECT_EQ(Spi_SyncTransmit(SpiConf_SpiSequence_SbcSeq), E_OK);
+    EXPECT_EQ(Spi_ReadIB(SpiConf_SpiChannel_SbcFrame, &rx), E_OK);
+    Vmcu_RunFor(2000u);   /* CS high time before the next frame */
+    return rx;
+}
+
+/* the command bytes of an EEPROM access: instruction and a 2-byte address (EE-A) */
+static void ee_cmd(uint8 instruction, uint16 addr)
+{
+    Spi_DataBufferType cmd[3];
+    cmd[0] = instruction;
+    cmd[1] = (Spi_DataBufferType)(addr >> 8);
+    cmd[2] = (Spi_DataBufferType)(addr & 0xFFu);
+    EXPECT_EQ(Spi_WriteIB(SpiConf_SpiChannel_EeCmd, cmd), E_OK);
+}
+
+/* the EEPROM status register, read with RDSR through the EeStatus IB channel */
+static uint8 ee_status(void)
+{
+    Spi_DataBufferType tx[2] = { EE_RDSR, 0x00u }, rx[2] = { 0u, 0u };
+    EXPECT_EQ(Spi_WriteIB(SpiConf_SpiChannel_EeStatus, tx), E_OK);
+    EXPECT_EQ(Spi_SyncTransmit(SpiConf_SpiSequence_EeStatusSeq), E_OK);
+    EXPECT_EQ(Spi_ReadIB(SpiConf_SpiChannel_EeStatus, rx), E_OK);
+    return (uint8)rx[1];
+}
+
+/* stops the unit so that no frame ever finishes */
+static void halt_unit(void)
+{
+#if defined(VMCU_AURIX)
+    VMCU_WRITE32(QSPI0->GLOBALCON, 0u);
+#else
+    VMCU_MODIFY32(DSPI_0->MCR, DSPI_MCR_HALT, DSPI_MCR_HALT);
+#endif
 }
 
 static void fixture_fits_the_bench(void)
@@ -150,6 +217,165 @@ static void deinit_returns_the_unit_to_reset(void)
     EXPECT_EQ(Spi_GetStatus(), SPI_IDLE);
 }
 
+/* ---------------------------------------------------------------- step 10: one synchronous frame */
+static void sync_reads_the_sbc_device_id(void)
+{
+    init_wired();
+    EXPECT_EQ(sbc_sync(SBC_RD(SBC_REG_DEV_ID)), 0x0000u);   /* the SBC answers one frame late */
+    EXPECT_EQ(sbc_sync(SBC_RD(SBC_REG_DEV_ID)), Bench_Config.sbc.devId);
+    EXPECT_EQ(Spi_GetJobResult(SpiConf_SpiJob_SbcJob), SPI_JOB_OK);
+    EXPECT_EQ(Spi_GetSequenceResult(SpiConf_SpiSequence_SbcSeq), SPI_SEQ_OK);
+    EXPECT_EQ(Spi_GetStatus(), SPI_IDLE);
+    EXPECT_NO_DET();
+}
+
+static void sync_frame_meets_the_sbc_timing(void)
+{
+    init_wired();
+    (void)sbc_sync(SBC_WR(SBC_REG_MODE, SBC_MODE_NORMAL));
+    EXPECT_EQ(DevSbc_Reg(SBC_REG_MODE), SBC_MODE_NORMAL);
+    EXPECT_EQ(DevSbc_Reg(SBC_REG_STATUS), 0u);   /* no SPIERR: mode, SCLK, lead and trail all fit */
+    EXPECT_EQ(Vmcu_WarnCount(), 0u);
+}
+
+static void sync_transmit_calls_no_notification(void)
+{
+    init_wired();
+    (void)sbc_sync(SBC_RD(SBC_REG_DEV_ID));
+    EXPECT_EQ(s_sbcJobEnd, 0u);
+    EXPECT_EQ(s_sbcSeqEnd, 0u);
+}
+
+static void sync_wait_gives_up_on_a_stopped_unit(void)
+{
+    Spi_DataBufferType frame = SBC_RD(SBC_REG_DEV_ID);
+    init_wired();
+    halt_unit();
+    EXPECT_EQ(Spi_WriteIB(SpiConf_SpiChannel_SbcFrame, &frame), E_OK);
+    EXPECT_EQ(Spi_SyncTransmit(SpiConf_SpiSequence_SbcSeq), E_NOT_OK);
+    EXPECT_EQ(Spi_GetJobResult(SpiConf_SpiJob_SbcJob), SPI_JOB_FAILED);
+    EXPECT_EQ(Spi_GetSequenceResult(SpiConf_SpiSequence_SbcSeq), SPI_SEQ_FAILED);
+    EXPECT_EQ(Spi_GetStatus(), SPI_IDLE);   /* the driver is free again */
+}
+
+static void sync_transmit_checks_the_sequence(void)
+{
+    init_wired();
+    EXPECT_EQ(Spi_SyncTransmit(SpiConf_SpiSequence_EeWriteLockedSeq + 1u), E_NOT_OK);
+    EXPECT_DET(SPI_MODULE_ID, SPI_SID_SYNC_TRANSMIT, SPI_E_PARAM_SEQ);
+}
+
+/* ---------------------------------------------------------------- step 11: channels, jobs, sequences */
+static void buffer_calls_check_their_channel(void)
+{
+    Spi_DataBufferType d[32] = { 0u };
+    init_wired();
+    EXPECT_EQ(Spi_WriteIB(SpiConf_SpiChannel_EeData, d), E_NOT_OK);   /* EeData is an EB channel */
+    EXPECT_DET(SPI_MODULE_ID, SPI_SID_WRITE_IB, SPI_E_PARAM_CHANNEL);
+    EXPECT_EQ(Spi_SetupEB(SpiConf_SpiChannel_SbcFrame, d, d, 1u), E_NOT_OK);   /* SbcFrame is an IB channel */
+    EXPECT_DET(SPI_MODULE_ID, SPI_SID_SETUP_EB, SPI_E_PARAM_CHANNEL);
+    EXPECT_EQ(Spi_ReadIB(SpiConf_SpiChannel_EeWren + 1u, d), E_NOT_OK);
+    EXPECT_DET(SPI_MODULE_ID, SPI_SID_READ_IB, SPI_E_PARAM_CHANNEL);
+    EXPECT_EQ(Spi_ReadIB(SpiConf_SpiChannel_SbcFrame, NULL_PTR), E_NOT_OK);
+    EXPECT_DET(SPI_MODULE_ID, SPI_SID_READ_IB, SPI_E_PARAM_POINTER);
+    EXPECT_EQ(Spi_SetupEB(SpiConf_SpiChannel_EeData, d, d, 0u), E_NOT_OK);
+    EXPECT_DET(SPI_MODULE_ID, SPI_SID_SETUP_EB, SPI_E_PARAM_LENGTH);
+    EXPECT_EQ(Spi_SetupEB(SpiConf_SpiChannel_EeData, d, d, 33u), E_NOT_OK);   /* SpiEbMaxLength 32 */
+    EXPECT_DET(SPI_MODULE_ID, SPI_SID_SETUP_EB, SPI_E_PARAM_LENGTH);
+}
+
+static void write_ib_without_data_sends_the_default_data(void)
+{
+    Spi_DataBufferType junk = SBC_WR(SBC_REG_MODE, 7u);   /* an invalid mode: would set SPIERR */
+    init_wired();
+    EXPECT_EQ(Spi_WriteIB(SpiConf_SpiChannel_SbcFrame, &junk), E_OK);
+    EXPECT_EQ(Spi_WriteIB(SpiConf_SpiChannel_SbcFrame, NULL_PTR), E_OK);   /* back to SpiDefaultData 0: read DEV_ID */
+    EXPECT_EQ(Spi_SyncTransmit(SpiConf_SpiSequence_SbcSeq), E_OK);
+    EXPECT_EQ(DevSbc_Reg(SBC_REG_STATUS), 0u);
+}
+
+/* EeWriteSeq = WREN job (EeWren from its default data 0x06) + access job (EeCmd IB + EeData EB in one CS window) */
+static void eeprom_page_write_and_read_back(void)
+{
+    static const Spi_DataBufferType data[4] = { 0x11u, 0x22u, 0x33u, 0x44u };
+    Spi_DataBufferType got[4] = { 0u, 0u, 0u, 0u };
+    uint8 i;
+    init_wired();
+    ee_cmd(EE_WRITE, 0x0040u);
+    EXPECT_EQ(Spi_SetupEB(SpiConf_SpiChannel_EeData, data, NULL_PTR, 4u), E_OK);
+    EXPECT_EQ(Spi_SyncTransmit(SpiConf_SpiSequence_EeWriteSeq), E_OK);
+    EXPECT_EQ(Spi_GetJobResult(SpiConf_SpiJob_EeWrenJob), SPI_JOB_OK);
+    EXPECT_EQ(Spi_GetJobResult(SpiConf_SpiJob_EeAccessJob), SPI_JOB_OK);
+    Vmcu_RunFor(Bench_Config.eeprom.twcNs);
+    for (i = 0u; i < 4u; i++) EXPECT_EQ(DevEeprom_Peek(0x0040u + i), data[i]);
+    ee_cmd(EE_READ, 0x0040u);
+    EXPECT_EQ(Spi_SetupEB(SpiConf_SpiChannel_EeData, NULL_PTR, got, 4u), E_OK);   /* no source: sends 0xFF */
+    EXPECT_EQ(Spi_SyncTransmit(SpiConf_SpiSequence_EeReadSeq), E_OK);
+    for (i = 0u; i < 4u; i++) EXPECT_EQ(got[i], data[i]);
+    EXPECT_EQ(Vmcu_WarnCount(), 0u);
+}
+
+static void eeprom_status_shows_the_write_cycle(void)
+{
+    static const Spi_DataBufferType one = 0x5Au;
+    init_wired();
+    EXPECT_EQ(ee_status(), 0u);
+    ee_cmd(EE_WRITE, 0x0100u);
+    EXPECT_EQ(Spi_SetupEB(SpiConf_SpiChannel_EeData, &one, NULL_PTR, 1u), E_OK);
+    EXPECT_EQ(Spi_SyncTransmit(SpiConf_SpiSequence_EeWriteSeq), E_OK);
+    EXPECT_EQ(ee_status() & EE_WIP, EE_WIP);   /* busy writing */
+    Vmcu_RunFor(Bench_Config.eeprom.twcNs);
+    EXPECT_EQ(ee_status(), 0u);                /* done, WEL cleared by the write */
+    EXPECT_EQ(DevEeprom_Peek(0x0100u), 0x5Au);
+}
+
+/* SBC-B style frames: 24 bits with a CRC-8, one buffer element per frame (DSPI sends them as 8 + 16 bits) */
+static void sbc_crc_frame_of_24_bits(void)
+{
+    static Vmcu_SpiBench crcBench;
+    static const Spi_ChannelType chans[1] = { 0u };
+    static const Spi_JobType jobs[1] = { 0u };
+    static Spi_ChannelConfigType ch;
+    static Spi_JobConfigType job;
+    static Spi_SequenceConfigType seq;
+    static Spi_ConfigType cfg;
+    Spi_DataBufferType tx, rx = 0u;
+    crcBench = Bench_Config;
+    crcBench.sbc.crc = 1u;
+    crcBench.sbc.frameBits = 24u;
+    crcBench.sbc.crcPoly = 0x1Du;
+    crcBench.sbc.crcInit = 0xFFu;
+    Vmcu_SetSpiBench(&crcBench);
+    Vmcu_Reset();
+    ch = Spi_Config.Channels[SpiConf_SpiChannel_SbcFrame];
+    ch.DataWidth = 24u;
+    job = Spi_Config.Jobs[SpiConf_SpiJob_SbcJob];
+    job.Channels = chans;
+    job.ChannelCount = 1u;
+    job.EndNotification = NULL_PTR;
+    seq = Spi_Config.Sequences[SpiConf_SpiSequence_SbcSeq];
+    seq.Jobs = jobs;
+    seq.JobCount = 1u;
+    seq.EndNotification = NULL_PTR;
+    cfg = Spi_Config;
+    cfg.Channels = &ch;
+    cfg.ChannelCount = 1u;
+    cfg.Jobs = &job;
+    cfg.JobCount = 1u;
+    cfg.Sequences = &seq;
+    cfg.SequenceCount = 1u;
+    route_pins();
+    Spi_Init(&cfg);
+    tx = (SBC_RD(SBC_REG_DEV_ID) << 8) | DevSbc_Crc8(0x00u, 0x00u);
+    EXPECT_EQ(Spi_WriteIB(0u, &tx), E_OK);
+    EXPECT_EQ(Spi_SyncTransmit(0u), E_OK);
+    Vmcu_RunFor(2000u);
+    EXPECT_EQ(Spi_SyncTransmit(0u), E_OK);
+    EXPECT_EQ(Spi_ReadIB(0u, &rx), E_OK);
+    EXPECT_EQ(rx, ((Spi_DataBufferType)Bench_Config.sbc.devId << 8) | DevSbc_Crc8(0x00u, Bench_Config.sbc.devId));
+    EXPECT_EQ(DevSbc_Reg(SBC_REG_STATUS), 0u);   /* no CRCERR, no SPIERR */
+}
+
 static const Tlib_Case s_cases[] = {
     TLIB_CASE(0, fixture_fits_the_bench),
     TLIB_CASE(0, ib_channels_get_their_own_part_of_the_pool),
@@ -159,6 +385,16 @@ static const Tlib_Case s_cases[] = {
     TLIB_CASE(9, results_start_ok_and_polling_is_the_only_async_mode),
     TLIB_CASE(9, init_sets_up_the_unit),
     TLIB_CASE(9, deinit_returns_the_unit_to_reset),
+    TLIB_CASE(10, sync_reads_the_sbc_device_id),
+    TLIB_CASE(10, sync_frame_meets_the_sbc_timing),
+    TLIB_CASE(10, sync_transmit_calls_no_notification),
+    TLIB_CASE(10, sync_wait_gives_up_on_a_stopped_unit),
+    TLIB_CASE(10, sync_transmit_checks_the_sequence),
+    TLIB_CASE(11, buffer_calls_check_their_channel),
+    TLIB_CASE(11, write_ib_without_data_sends_the_default_data),
+    TLIB_CASE(11, eeprom_page_write_and_read_back),
+    TLIB_CASE(11, eeprom_status_shows_the_write_cycle),
+    TLIB_CASE(11, sbc_crc_frame_of_24_bits),
 };
 
 const Tlib_Suite Suite_Spi = { "Spi", setup, s_cases, TLIB_COUNT(s_cases) };
