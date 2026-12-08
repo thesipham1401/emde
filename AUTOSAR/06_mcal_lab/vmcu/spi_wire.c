@@ -21,6 +21,7 @@ static uint8_t  s_cpolS[VMCU_SPI_CS_LINES], s_cphaS[VMCU_SPI_CS_LINES];   /* chi
 static int      s_misoLine[VMCU_SPI_CS_LINES];   /* bit the chip drives on MISO, -1 = not driving */
 static uint8_t  s_dropFirst[VMCU_SPI_CS_LINES];  /* lead too short: the chip misses its first sample */
 static uint8_t  s_warned[VMCU_SPI_CS_LINES];
+static uint32_t s_viol[VMCU_SPI_CS_LINES];       /* SPIWIRE_VIOL_* seen in this window */
 static uint32_t s_rng;
 
 static uint32_t rnd(void)
@@ -37,6 +38,7 @@ void SpiWire_Reset(void)
     memset(s_unitOpen, 0, sizeof s_unitOpen);
     memset(s_dropFirst, 0, sizeof s_dropFirst);
     memset(s_warned, 0, sizeof s_warned);
+    memset(s_viol, 0, sizeof s_viol);
     for (i = 0u; i < VMCU_SPI_CS_LINES; i++) {
         s_releasedAt[i] = NEVER;
         s_misoLine[i] = -1;
@@ -138,6 +140,15 @@ uint32_t SpiWire_Transfer(const SpiWire_Frame *f)
     uint8_t cs = f->cs, cpolS = 0u, cphaS = 0u;
 
     if (b == NULL) return 0u;
+    for (e = 0u; e < VMCU_SPI_CS_LINES; e++) {         /* one unit drives every CS line: a new line releases the old one */
+        if (e == cs || !s_unitOpen[e]) continue;
+        if (s_slave[e] != NULL && s_inWindow[e]) {
+            s_slave[e]->select(s_slave[e]->ctx, 0, s_viol[e]);
+            s_inWindow[e] = 0u;
+        }
+        s_unitOpen[e] = 0u;
+        s_releasedAt[e] = f->startNs;
+    }
     if (cs < VMCU_SPI_CS_LINES) {
         sl = s_slave[cs];
         if (pin_in_function(b->mcu.cs[cs], b->mcu.csAlt[cs])) {
@@ -151,7 +162,7 @@ uint32_t SpiWire_Transfer(const SpiWire_Frame *f)
     }
     if (sl != NULL) {
         if (s_inWindow[cs] && !lowDuring) {                /* CS went high between frames */
-            sl->select(sl->ctx, 0, 0u);
+            sl->select(sl->ctx, 0, s_viol[cs]);
             s_inWindow[cs] = 0u;
             s_releasedAt[cs] = f->startNs;
         }
@@ -165,8 +176,10 @@ uint32_t SpiWire_Transfer(const SpiWire_Frame *f)
             s_cpolS[cs] = sl->autoMode ? f->cpol : sl->cpol;
             s_cphaS[cs] = sl->autoMode ? f->cpol : sl->cpha;
             s_dropFirst[cs] = 0u;
+            s_viol[cs] = 0u;
             if (f->leadNs < sl->leadMinNs) {
                 s_dropFirst[cs] = 1u;
+                s_viol[cs] |= SPIWIRE_VIOL_LEAD_SHORT;
                 warn_once(cs, W_LEAD, "SPI CS%u (%s): CS lead time %lu ns is below the chip's minimum %lu ns (datasheet section 3): its first bit is lost",
                           (unsigned long)f->leadNs, (unsigned long)sl->leadMinNs);
             }
@@ -180,11 +193,13 @@ uint32_t SpiWire_Transfer(const SpiWire_Frame *f)
         cphaS = s_cphaS[cs];
         if (active && f->halfPeriodNs > 0u && 1000000000ull > (uint64_t)sl->sclkMaxHz * 2u * f->halfPeriodNs) {
             fast = 1;
+            s_viol[cs] |= SPIWIRE_VIOL_OVERCLOCK;
             warn_once(cs, W_FAST, "SPI CS%u (%s): SCLK %lu Hz is above the chip's maximum %lu Hz (datasheet section 3): bits are corrupted",
                       (unsigned long)(1000000000ull / (2ull * f->halfPeriodNs)), (unsigned long)sl->sclkMaxHz);
         }
         if (active && !lowAfter && f->trailNs < sl->trailMinNs) {
             trailShort = 1;
+            s_viol[cs] |= SPIWIRE_VIOL_TRAIL_SHORT;
             warn_once(cs, W_TRAIL, "SPI CS%u (%s): CS trail time %lu ns is below the chip's minimum %lu ns (datasheet section 3): its last bit is lost",
                       (unsigned long)f->trailNs, (unsigned long)sl->trailMinNs);
         }
@@ -238,7 +253,7 @@ uint32_t SpiWire_Transfer(const SpiWire_Frame *f)
     if (cs < VMCU_SPI_CS_LINES) {
         s_unitOpen[cs] = f->cont;
         if (sl != NULL && s_inWindow[cs] && !lowAfter) {
-            sl->select(sl->ctx, 0, 0u);
+            sl->select(sl->ctx, 0, s_viol[cs]);
             s_inWindow[cs] = 0u;
             s_releasedAt[cs] = end;
         } else if (sl == NULL && !lowAfter) {

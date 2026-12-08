@@ -18,6 +18,12 @@
 
 static void setup(void) { Lab_Fresh(); }
 
+/* the SPI suites run before this one and leave their bench registered: Lab_Fresh must clear it */
+static void no_spi_bench_is_left_over_from_other_suites(void)
+{
+    EXPECT_TRUE(Vmcu_GetSpiBench() == NULL);
+}
+
 static void lock(void)
 {
     Vmcu_RunFor(60000u);   /* the PLL locks 50 us after it is programmed */
@@ -107,6 +113,7 @@ static void second_setting_gives_its_own_frequency(void)
 }
 
 static const Tlib_Case s_cases[] = {
+    TLIB_CASE(0, no_spi_bench_is_left_over_from_other_suites),
     TLIB_CASE(3, init_null_reports_param_config),
     TLIB_CASE(3, apis_before_init_report_uninit),
     TLIB_CASE(3, unknown_clock_setting_reports_param_clock),

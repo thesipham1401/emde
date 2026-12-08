@@ -13,6 +13,7 @@
 static inline void Lab_Fresh(void)
 {
     Vmcu_SetBoard(Board_Items, Board_Count);
+    Vmcu_SetSpiBench(NULL);   /* no SPI bench unless a test registers one */
     Vmcu_Reset();
     Port_Lab_Reset();
     Mcu_Lab_Reset();

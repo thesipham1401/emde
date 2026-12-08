@@ -1,12 +1,14 @@
-/* test_sbc.c - step 0: the LSBC system basis chip on CS0, driven straight through the wire */
+/* test_dev_sbc.c - step 0: the LSBC system basis chip on CS0, driven straight through the wire */
 #include "spi_test.h"
 #include <string.h>
 
 static Vmcu_SpiBench s_bench;
+static uint32_t s_halfNs;   /* half an SCLK period for frame_bits */
 
 static void setup(void)
 {
     s_bench = SpiTest_Bench;
+    s_halfNs = 500u;
     Vmcu_SetBoard(NULL, 0u);
     Vmcu_SetSpiBench(&s_bench);
     Vmcu_Reset();
@@ -36,7 +38,7 @@ static uint32_t frame_bits(uint32_t word, uint8_t bits, uint32_t gapNs)
     f.csDriven = 1u;
     f.csIdleHigh = 1u;
     f.misoRouted = 1u;
-    f.halfPeriodNs = 500u;
+    f.halfPeriodNs = s_halfNs;
     f.leadNs = 300u;
     f.trailNs = 300u;
     f.startNs = Vmcu_Now();
@@ -103,6 +105,34 @@ static void too_short_cs_high_time_is_ignored(void)
     EXPECT_EQ(Vmcu_WarnCount(), 1u);
 }
 
+static void overclocked_frame_sets_spierr(void)
+{
+    s_halfNs = 100u;                             /* 5 MHz, the SBC allows 4 MHz */
+    (void)sbc(RD(SBC_REG_DEV_ID));               /* a harmless read: only the timing is wrong */
+    EXPECT_EQ(DevSbc_Reg(SBC_REG_STATUS), SBC_ST_SPIERR);
+}
+
+static void short_trail_sets_spierr(void)
+{
+    SpiWire_Frame f;
+    memset(&f, 0, sizeof f);
+    f.cs = 0u;
+    f.cpha = 1u;
+    f.bits = 16u;
+    f.csDriven = 1u;
+    f.csIdleHigh = 1u;
+    f.misoRouted = 1u;
+    f.halfPeriodNs = 500u;
+    f.leadNs = 300u;
+    f.trailNs = 100u;                            /* the SBC needs 250 ns */
+    f.startNs = Vmcu_Now();
+    f.mosi = WR(SBC_REG_MODE, SBC_MODE_NORMAL);
+    Vmcu_RunFor(SpiWire_Duration(&f));
+    (void)SpiWire_Transfer(&f);
+    EXPECT_EQ(DevSbc_Reg(SBC_REG_MODE), SBC_MODE_INIT);
+    EXPECT_EQ(DevSbc_Reg(SBC_REG_STATUS), SBC_ST_SPIERR);
+}
+
 static void trigger_inside_the_window_is_good(void)
 {
     (void)sbc(WR(SBC_REG_MODE, SBC_MODE_NORMAL));
@@ -133,6 +163,34 @@ static void missed_windows_reset_the_ecu(void)
     EXPECT_EQ(Vmcu_ResetCount(), 1u);
     EXPECT_EQ(DevSbc_Reg(SBC_REG_RST_CNT), 1u);
     EXPECT_EQ(DevSbc_Reg(SBC_REG_MODE), SBC_MODE_INIT);
+}
+
+static void one_late_trigger_is_one_fail(void)
+{
+    (void)sbc(WR(SBC_REG_MODE, SBC_MODE_NORMAL));
+    Vmcu_RunFor(35000000u);                      /* the window closed at 30 ms: fail 1 */
+    EXPECT_EQ(Vmcu_WarnCount(), 1u);
+    (void)sbc(WR(SBC_REG_WD_TRIG, 0u));          /* the late trigger itself is not a second fail */
+    EXPECT_EQ(Vmcu_WarnCount(), 1u);
+    Vmcu_RunFor(35000000u);                      /* late again: fail 2 of 3, no reset yet */
+    (void)sbc(WR(SBC_REG_WD_TRIG, 0u));
+    EXPECT_EQ(Vmcu_WarnCount(), 2u);
+    EXPECT_EQ(Vmcu_ResetCount(), 0u);
+    Vmcu_RunFor(20000000u);                      /* now a trigger inside the window: good */
+    (void)sbc(WR(SBC_REG_WD_TRIG, 0u));
+    EXPECT_EQ(Vmcu_WarnCount(), 2u);
+}
+
+static void invalid_chip_parameters_are_clamped_with_warnings(void)
+{
+    s_bench.sbc.wdCloseUs = 0u;                  /* 0 would hang the event loop */
+    s_bench.sbc.frameBits = 20u;                 /* only 16 and 24 exist */
+    Vmcu_Reset();
+    SpiTest_RoutePins();
+    EXPECT_EQ(Vmcu_WarnCount(), 2u);
+    (void)sbc(WR(SBC_REG_MODE, SBC_MODE_NORMAL));    /* 16-bit frames work */
+    EXPECT_EQ(DevSbc_Reg(SBC_REG_MODE), SBC_MODE_NORMAL);
+    Vmcu_RunFor(10000000u);                      /* time advances: no hang */
 }
 
 static void watchdog_disabled_in_init_never_fails(void)
@@ -182,9 +240,13 @@ static const Tlib_Case s_cases[] = {
     TLIB_CASE(0, reading_status_clears_it),
     TLIB_CASE(0, wrong_length_frame_is_ignored),
     TLIB_CASE(0, too_short_cs_high_time_is_ignored),
+    TLIB_CASE(0, overclocked_frame_sets_spierr),
+    TLIB_CASE(0, short_trail_sets_spierr),
     TLIB_CASE(0, trigger_inside_the_window_is_good),
     TLIB_CASE(0, early_trigger_fails),
     TLIB_CASE(0, missed_windows_reset_the_ecu),
+    TLIB_CASE(0, one_late_trigger_is_one_fail),
+    TLIB_CASE(0, invalid_chip_parameters_are_clamped_with_warnings),
     TLIB_CASE(0, watchdog_disabled_in_init_never_fails),
     TLIB_CASE(0, crc_variant_accepts_good_crc),
     TLIB_CASE(0, crc_variant_rejects_bad_crc),

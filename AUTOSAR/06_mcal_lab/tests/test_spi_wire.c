@@ -143,7 +143,7 @@ static void miso_not_routed_reads_zero(void)
     EXPECT_EQ(s_probe.rx, 0xB4u);
 }
 
-static void cs_inactive_level_low_keeps_the_chip_selected(void)
+static void cs_idle_level_low_never_selects_the_chip(void)
 {
     SpiWire_Frame f = frame(0xB4u);
     f.csIdleHigh = 0u;        /* SPC58 MCR.PCSIS left 0: the line idles low */
@@ -231,7 +231,7 @@ static const Tlib_Case s_cases[] = {
     TLIB_CASE(0, cs_held_low_by_gpio_selects_the_chip),
     TLIB_CASE(0, sclk_not_in_function_clocks_nothing),
     TLIB_CASE(0, miso_not_routed_reads_zero),
-    TLIB_CASE(0, cs_inactive_level_low_keeps_the_chip_selected),
+    TLIB_CASE(0, cs_idle_level_low_never_selects_the_chip),
     TLIB_CASE(0, continuous_frames_share_one_window),
     TLIB_CASE(0, duration_counts_lead_bits_and_trail),
     TLIB_CASE(0, short_lead_loses_the_first_bit),

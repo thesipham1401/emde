@@ -40,7 +40,7 @@ static void reset_values(void)
     EXPECT_EQ(VMCU_READ32(DSPI_0->CTAR[0]), 0x78000000u);
 }
 
-static void halted_unit_keeps_frames_queued(void)
+static void mdis_loses_frames_and_halt_keeps_them_queued(void)
 {
     push(TO_SBC(0u));
     Vmcu_RunFor(100000u);
@@ -227,7 +227,7 @@ static void too_short_dt_makes_the_sbc_drop_frames(void)
 
 static const Tlib_Case s_cases[] = {
     TLIB_CASE(0, reset_values),
-    TLIB_CASE(0, halted_unit_keeps_frames_queued),
+    TLIB_CASE(0, mdis_loses_frames_and_halt_keeps_them_queued),
     TLIB_CASE(0, sbc_reply_through_the_fifos),
     TLIB_CASE(0, frame_lasts_lead_bits_and_trail),
     TLIB_CASE(0, baud_follows_pbr_br_and_dbr),

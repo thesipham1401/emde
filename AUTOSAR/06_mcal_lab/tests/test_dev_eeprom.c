@@ -1,8 +1,8 @@
-/* test_eeprom.c - step 0: the LEE25 EEPROM on CS1, driven straight through the wire */
+/* test_dev_eeprom.c - step 0: the LEE25 EEPROM on CS1, driven straight through the wire */
 #include "spi_test.h"
 #include <string.h>
 
-static uint8_t s_cpol, s_cpha;
+static uint8_t s_cpol, s_cpha, s_holdCs;   /* s_holdCs: the last frame of xfer keeps CS asserted */
 
 static void setup(void)
 {
@@ -10,6 +10,7 @@ static void setup(void)
     SpiTest_RoutePins();
     s_cpol = 0u;
     s_cpha = 0u;
+    s_holdCs = 0u;
 }
 
 /* one CS window on CS1: n bytes at 1 MHz, CS held between them; rx gets MISO as the master read it */
@@ -24,7 +25,7 @@ static void xfer(const uint8_t *tx, uint8_t *rx, uint32_t n)
         f.cpol = s_cpol;
         f.cpha = s_cpha;
         f.bits = 8u;
-        f.cont = (i + 1u < n) ? 1u : 0u;
+        f.cont = (i + 1u < n || s_holdCs) ? 1u : 0u;
         f.csDriven = 1u;
         f.csIdleHigh = 1u;
         f.misoRouted = 1u;
@@ -175,6 +176,52 @@ static void block_protect_all_blocks_every_write(void)
     EXPECT_EQ(DevEeprom_Peek(0x0000u), 0xFFu);
 }
 
+static void switching_chip_select_closes_the_open_window(void)
+{
+    uint8_t tx[4] = { EE_CMD_WRITE, 0x00u, 0x20u, 0x66u };
+    SpiWire_Frame f;
+    cmd(EE_CMD_WREN);
+    s_holdCs = 1u;
+    xfer(tx, NULL, 4u);                      /* CONT on the last frame: CS1 stays low */
+    s_holdCs = 0u;
+    EXPECT_EQ(SpiWire_Selected(1u), 1);
+    memset(&f, 0, sizeof f);                 /* the unit now talks to CS0: it drives CS1 high */
+    f.cs = 0u;
+    f.bits = 8u;
+    f.csDriven = 1u;
+    f.csIdleHigh = 1u;
+    f.misoRouted = 1u;
+    f.halfPeriodNs = 500u;
+    f.leadNs = 200u;
+    f.trailNs = 200u;
+    f.startNs = Vmcu_Now();
+    Vmcu_RunFor(SpiWire_Duration(&f));
+    (void)SpiWire_Transfer(&f);
+    EXPECT_EQ(SpiWire_Selected(1u), 0);
+    EXPECT_EQ(SpiWire_Selected(0u), 0);
+    EXPECT_EQ(DevEeprom_Peek(0x0020u), 0x66u);   /* the write committed when CS1 rose */
+}
+
+static void zero_chip_parameters_are_clamped_with_warnings(void)
+{
+    static Vmcu_SpiBench bad;
+    uint8_t got;
+    bad = SpiTest_Bench;
+    bad.eeprom.sizeBytes = 0u;
+    bad.eeprom.pageSize = 0u;
+    bad.eeprom.addrBytes = 0u;
+    Vmcu_SetSpiBench(&bad);
+    Vmcu_Reset();
+    SpiTest_RoutePins();
+    EXPECT_EQ(Vmcu_WarnCount(), 3u);             /* one warning per parameter, no crash, no hang */
+    read_bytes(0x0010u, &got, 1u);
+    EXPECT_EQ(got, 0xFFu);
+    cmd(EE_CMD_WREN);
+    got = 0x77u;
+    write_bytes(0x0010u, &got, 1u);
+    EXPECT_EQ(DevEeprom_Peek(0x0010u), 0x77u);
+}
+
 static void mode3_works_too(void)
 {
     uint8_t got;
@@ -195,6 +242,8 @@ static const Tlib_Case s_cases[] = {
     TLIB_CASE(0, write_wraps_inside_the_page),
     TLIB_CASE(0, write_ending_off_a_byte_boundary_is_aborted),
     TLIB_CASE(0, block_protect_all_blocks_every_write),
+    TLIB_CASE(0, switching_chip_select_closes_the_open_window),
+    TLIB_CASE(0, zero_chip_parameters_are_clamped_with_warnings),
     TLIB_CASE(0, mode3_works_too),
 };
 

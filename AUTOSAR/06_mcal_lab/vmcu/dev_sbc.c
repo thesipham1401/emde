@@ -1,7 +1,8 @@
 /* dev_sbc.c - LSBC: a lab system basis chip.
  * Frame (MSB first): R/W (1 = write) | 7-bit address | 8-bit data, plus a CRC-8 byte in CRC variants.
  * The reply is ONE FRAME LATE: MISO in frame N carries the status byte and the data of frame N-1.
- * A frame with the wrong length, a bad CRC or too short a CS-high time before it is ignored and flagged.
+ * A frame with the wrong length, a bad CRC, too short a CS-high time before it or any SCLK/CS timing
+ * violation (overclocking, short lead or trail) is ignored and flagged SPIERR (frame length or timing).
  * Window watchdog: from INIT -> NORMAL on, WD_TRIG writes must land inside [open, close] after the
  * previous trigger; after wdFailLimit fails the SBC resets the ECU. */
 #include "spi_wire.h"
@@ -16,8 +17,10 @@ static uint32_t s_reply;          /* word shifted out in this window */
 static uint32_t s_in;             /* bits shifted in */
 static uint32_t s_inBits, s_outBits;
 static uint8_t  s_badWindow;      /* CS idle too short: ignore this window */
+static uint8_t  s_timingBad;      /* the window broke the chip's SCLK or CS timing */
 static uint64_t s_lastTrig;       /* start of the current watchdog window */
 static uint8_t  s_wdRunning;
+static uint8_t  s_wdMissed;       /* the window closed untriggered: the next trigger starts a fresh window */
 static SpiWire_Slave s_slave;
 
 uint8_t DevSbc_Crc8(uint8_t hi, uint8_t lo)
@@ -65,9 +68,12 @@ static void write_reg(uint8_t addr, uint8_t v)
     uint64_t now = Vmcu_Now();
     switch (addr) {
     case SBC_REG_MODE:
+        /* The watchdog starts only on INIT -> NORMAL. Going to STANDBY or SLEEP stops it, and a later
+         * return to NORMAL does NOT restart it (a simplification of the real part: only a reset re-arms it). */
         if (v < SBC_MODE_NORMAL || v > SBC_MODE_SLEEP) { s_status |= SBC_ST_SPIERR; return; }
         if (s_mode == SBC_MODE_INIT && v == SBC_MODE_NORMAL && (s_wdCfg & SBC_WD_CFG_EN)) {
             s_wdRunning = 1u;
+            s_wdMissed = 0u;
             s_lastTrig = now;
         }
         if (v != SBC_MODE_NORMAL) s_wdRunning = 0u;
@@ -79,7 +85,8 @@ static void write_reg(uint8_t addr, uint8_t v)
         return;
     case SBC_REG_WD_TRIG:
         if (!s_wdRunning) return;
-        if (now - s_lastTrig < (uint64_t)s_p.wdOpenUs * 1000u) wd_fail("triggered too early");
+        if (!s_wdMissed && now - s_lastTrig < (uint64_t)s_p.wdOpenUs * 1000u) wd_fail("triggered too early");
+        s_wdMissed = 0u;                /* a late trigger was already counted when its window closed */
         s_lastTrig = now;
         return;
     default:
@@ -92,7 +99,7 @@ static void frame_done(void)
 {
     uint32_t payload;
     uint8_t addr, data;
-    if (s_badWindow || s_inBits != s_p.frameBits) {
+    if (s_badWindow || s_timingBad || s_inBits != s_p.frameBits) {
         s_status |= SBC_ST_SPIERR;
         s_lastData = 0u;
         return;
@@ -123,8 +130,10 @@ static void sel(void *ctx, int selected, uint32_t flags)
         s_in = 0u;
         s_inBits = s_outBits = 0u;
         s_badWindow = (flags & SPIWIRE_SEL_IDLE_SHORT) ? 1u : 0u;
+        s_timingBad = 0u;
         return;
     }
+    s_timingBad = (flags & (SPIWIRE_VIOL_OVERCLOCK | SPIWIRE_VIOL_LEAD_SHORT | SPIWIRE_VIOL_TRAIL_SHORT)) ? 1u : 0u;
     frame_done();
 }
 
@@ -153,12 +162,21 @@ static void process_event(void *ctx, uint64_t t)
 {
     (void)ctx;
     s_lastTrig = t;                 /* the next window starts where the missed one closed */
+    s_wdMissed = 1u;
     wd_fail("not triggered before the window closed");
 }
 
 const SpiWire_Slave *DevSbc_Init(const Vmcu_SbcParams *p)
 {
     s_p = *p;
+    if (s_p.wdCloseUs == 0u) {
+        s_p.wdCloseUs = s_p.wdOpenUs + 1000u;
+        Vmcu_Warn("LSBC: wdCloseUs 0 is invalid, using %u", (unsigned)s_p.wdCloseUs);
+    }
+    if (s_p.frameBits != 16u && s_p.frameBits != 24u) {
+        s_p.frameBits = s_p.crc ? 24u : 16u;
+        Vmcu_Warn("LSBC: frameBits must be 16 or 24, using %u", (unsigned)s_p.frameBits);
+    }
     s_mode = SBC_MODE_INIT;
     s_wdCfg = SBC_WD_CFG_EN;
     s_status = 0u;
@@ -166,6 +184,7 @@ const SpiWire_Slave *DevSbc_Init(const Vmcu_SbcParams *p)
     s_lastData = 0u;
     s_fails = 0u;
     s_wdRunning = 0u;
+    s_wdMissed = 0u;
     memset(&s_slave, 0, sizeof s_slave);
     s_slave.name = "SBC";
     s_slave.cpol = p->cpol;

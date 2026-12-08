@@ -168,6 +168,7 @@ static void oen_zero_never_selects_the_chip(void)
     start();
     sbc(0x8000u | (SBC_REG_MODE << 8) | SBC_MODE_NORMAL);
     Vmcu_RunFor(30000u);
+    EXPECT_EQ(rxlevel(), 1u);                    /* the frame did run: only its CS never reached the chip */
     EXPECT_EQ(DevSbc_Reg(SBC_REG_MODE), SBC_MODE_INIT);
 }
 
@@ -177,6 +178,7 @@ static void active_high_cs_never_selects_the_chip(void)
     start();
     sbc(0x8000u | (SBC_REG_MODE << 8) | SBC_MODE_NORMAL);
     Vmcu_RunFor(30000u);
+    EXPECT_EQ(rxlevel(), 1u);                    /* the frame did run: only its CS never reached the chip */
     EXPECT_EQ(DevSbc_Reg(SBC_REG_MODE), SBC_MODE_INIT);
 }
 
@@ -197,7 +199,7 @@ static void cph_set_against_the_sbc_shifts_the_reply(void)
     sbc(SBC_REG_DEV_ID << 8);
     Vmcu_RunFor(30000u);
     (void)pop();
-    EXPECT_EQ(pop(), 0x8050u);
+    EXPECT_EQ(pop(), 0x8050u);   /* 0x00A1 one bit late: the first bit is undriven (pull-up, 1) = 0x8000, then 0x00A1 >> 1 = 0x0050 */
 }
 
 static void too_short_idle_makes_the_sbc_drop_frames(void)

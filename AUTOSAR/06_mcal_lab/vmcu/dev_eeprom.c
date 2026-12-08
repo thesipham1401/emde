@@ -138,6 +138,9 @@ static int tx(void *ctx)
 const SpiWire_Slave *DevEeprom_Init(const Vmcu_EepromParams *p)
 {
     s_p = *p;
+    if (s_p.sizeBytes == 0u) { Vmcu_Warn("LEE25: sizeBytes 0 is invalid, using 8192"); s_p.sizeBytes = 8192u; }
+    if (s_p.pageSize == 0u) { Vmcu_Warn("LEE25: pageSize 0 is invalid, using 32"); s_p.pageSize = 32u; }
+    if (s_p.addrBytes == 0u) { Vmcu_Warn("LEE25: addrBytes 0 is invalid, using 2"); s_p.addrBytes = 2u; }
     if (s_p.sizeBytes > EE_MAX_SIZE) s_p.sizeBytes = EE_MAX_SIZE;
     if (s_p.pageSize > EE_MAX_PAGE) s_p.pageSize = EE_MAX_PAGE;
     memset(s_mem, 0xFF, sizeof s_mem);    /* erased */

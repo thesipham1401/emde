@@ -7,7 +7,11 @@
 #include "vmcu.h"
 
 /* ---------- a chip on the bus ---------- */
-#define SPIWIRE_SEL_IDLE_SHORT 1u   /* CS was high for less than the chip's minimum before this window */
+#define SPIWIRE_SEL_IDLE_SHORT 1u   /* select: CS was high for less than the chip's minimum before this window */
+/* timing violations seen in the window, passed with the deselect call (a chip that checks its frames drops them) */
+#define SPIWIRE_VIOL_OVERCLOCK   2u   /* a frame ran SCLK above the chip's maximum */
+#define SPIWIRE_VIOL_LEAD_SHORT  4u   /* CS-to-first-edge was below the chip's minimum */
+#define SPIWIRE_VIOL_TRAIL_SHORT 8u   /* last-edge-to-CS was below the chip's minimum */
 
 typedef struct {
     const char *name;
