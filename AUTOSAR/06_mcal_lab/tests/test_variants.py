@@ -215,6 +215,9 @@ class BoardVariants(unittest.TestCase):
     def test_port_the_lab_does_not_model(self):
         self.expect(lambda b: b["pins"].update(l9966Sync="P32.0"), "board.pins.l9966Sync: P32.0: port P32 is not modelled by the lab yet")
 
+    def test_a_chip_entry_must_be_an_object(self):
+        self.expect(lambda b: b["l9966"].__setitem__(1, "HIGH"), "board.l9966[1]: must be an object")
+
     def test_the_bench_needs_slso0_and_slso1(self):
         self.expect(lambda b: b["cs"].update(l9966Pair="P20.13", l9966C="P20.9"),
                     "board.cs: the LSBC/LEE25 bench stays on CS0 and CS1 until the switch-over: cs.tcan and cs.l9966Pair must be "

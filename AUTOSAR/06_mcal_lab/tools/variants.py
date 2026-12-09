@@ -276,6 +276,9 @@ def check_board_mcu(d, c):
         c.bad("board.l9966", "must list the 3 L9966")
     else:
         for i, x in enumerate(chips):
+            if not isinstance(x, dict):
+                c.bad("board.l9966[%d]" % i, "must be an object")
+                continue
             c.need(x, "ctrlCfg", str, choices=CTRL_CFG, prefix="board.l9966[%d]." % i)
         if all(isinstance(x, dict) for x in chips[:2]) and (chips[0].get("ctrlCfg") == "LOW") == (chips[1].get("ctrlCfg") == "LOW"):
             c.bad("board.l9966", "L9966 0 and 1 share a chip select: one needs CTRL_CFG LOW (address 10), the other HIGH or OPEN (address 11)")
