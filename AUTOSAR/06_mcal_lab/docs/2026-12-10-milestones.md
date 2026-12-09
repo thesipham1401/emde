@@ -16,7 +16,7 @@ Status on 2026-12-10, branch `feat/mcal-lab`. Each milestone has a design (spec)
 | R3a-0 | Real board: walking skeleton | TC36x pin table from the data sheet, variant format 2, `aurix-1` on real QSPI0 pins, port model on real pins, L9966 RST/SYNC/INT nets and a switch sensor, Board page, step 8 checks one RST/INT pair | `2026-12-09-real-board-design.md`, `-real-board-r3a0-plan.md` | ref 447/447, 438/438 |
 | R3a-1 slice 1 | QSPI array, sensor kinds, chips panel | QSPI0..QSPI3 and `SpiLabModule`, test boards on QSPI1–3 and `build.py test --test-mcu`, NTC and pot sensors (`aurix-1`: CoolantTemp, PedalPos), `chips`/`chip`/`sensor` events, the `sensor` command, the dashboard chips panel | `2026-12-09-r3a1-qspi-sensors-panel-design.md`, `-plan.md` | ref 473/473, 454/454; dashboard 29/29, 24/24 |
 
-Learner builds keep 69 failing cases in each flavour: the step 8 check and the Spi cases of steps 9–12, which the learner's own code makes pass.
+Learner builds keep 69 failing cases in each flavour: the starter code in `mcal/src` fails the tests of steps 1–5 and 8–12 until the learner writes the drivers and the step 8 configuration.
 
 ## In progress
 
