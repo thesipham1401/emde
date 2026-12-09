@@ -5,7 +5,9 @@ Usage:
     python tools/gen_config.py --flavor aurix --arxml config/aurix/Mcal.arxml \
         --board config/aurix/board.json --out build/aurix/gen/app [--variant SBC-A,EE-A,aurix-1]
 
---variant also writes Bench_Cfg.c|h: the SPI chips and board wiring of that variant set (devices/*.json).
+--variant also writes Bench_Cfg.c|h: the SPI chips and board wiring of that variant set (devices/*.json), and
+on AURIX Chip_Cfg.c: the pins and alternate functions of the MCU on the board. With a real MCU (an MCU
+variant with a chip), the Port configuration is checked against the chip's pin table.
 
 Every configuration error is printed as `ERROR <ARXML path>: <message>`; the exit code is then 1
 and no file is written. Standard library only.
@@ -16,6 +18,7 @@ import os
 import sys
 import xml.etree.ElementTree as ET
 
+import pintable  # noqa: E402
 from variants import AURIX_PORTS, VariantError, bench_c, bench_h, load_set, max_alt, pin_by_name
 
 # ----------------------------------------------------------------------------- flavour data
@@ -337,6 +340,11 @@ class Gen:
             if not pin_valid(self.flavor, pid):
                 self.error(c.path + "/PortPinId", "pin %d does not exist on this %s (lab pin ID = port * 16 + pin)" % (pid, self.flavor))
                 continue
+            if self.chip and pintable.row(self.chip, pin_name(self.flavor, pid)) is None:
+                t = pintable.load(self.chip)
+                self.error(c.path + "/PortPinId", "%s (PortPinId %d) does not exist on the %s %s (devices/mcu/pins/%s.json)" % (
+                    pin_name(self.flavor, pid), pid, t["doc"].split()[0], t["package"], self.chip))
+                continue
             if direction not in ("PORT_PIN_IN", "PORT_PIN_OUT"):
                 self.error(c.path + "/PortPinDirection", "must be PORT_PIN_IN or PORT_PIN_OUT, got '%s'" % direction)
                 continue
@@ -346,7 +354,15 @@ class Gen:
                 if v is None:
                     ok = False
                     continue
-                if v > max_alt(self.flavor, pid):
+                if self.chip:
+                    name = pin_name(self.flavor, pid)
+                    funcs = pintable.alts(self.chip, name)
+                    if v and v not in funcs:
+                        self.error(c.path + "/PortPinMode", "%s has no ALT%d (%s: %s)" % (
+                            name, v, pintable.cite(self.chip, name),
+                            ", ".join("O%d %s" % (n, f) for n, f in sorted(funcs.items())) or "no output functions"))
+                        ok = False
+                elif v > max_alt(self.flavor, pid):
                     self.error(c.path + "/PortPinMode", "%s does not support %s (lab pin capabilities: up to ALT%d)" % (
                         pin_name(self.flavor, pid), m, max_alt(self.flavor, pid)))
                     ok = False
@@ -895,6 +911,13 @@ class Gen:
             self.error(self.arxml, "cannot read the ARXML: %s" % e)
             return
         self.mcu, self.port_pins = [], {}
+        self.chip, self.vs = None, None
+        if self.variant is not None:
+            try:
+                self.vs = load_set(self.variant)
+                self.chip = self.vs["mcu"].get("chip") if self.vs["flavor"] == self.flavor else None
+            except VariantError:
+                pass   # gen_bench reports it
         for name in ("Mcu", "Port", "Dio", "Gpt", "Spi"):
             if name not in modules:
                 self.error(self.arxml, "no ECUC-MODULE-CONFIGURATION-VALUES with SHORT-NAME %s" % name)
@@ -912,7 +935,7 @@ class Gen:
     # ---------------------------------------------------------------- SPI bench (variant set)
     def gen_bench(self):
         try:
-            vs = load_set(self.variant)
+            vs = self.vs or load_set(self.variant)
         except VariantError as e:
             for line in str(e).splitlines():
                 self.error("variant " + self.variant, line)
@@ -922,6 +945,31 @@ class Gen:
             return
         self.files["Bench_Cfg.h"] = bench_h(vs)
         self.files["Bench_Cfg.c"] = bench_c(vs)
+        if self.flavor == "aurix":
+            self.files["Chip_Cfg.c"] = chip_c(vs["mcu"])
+
+
+def chip_c(mcu):
+    """Chip_Cfg.c: the Vmcu_AurixChip of an AURIX MCU variant: its chip's pins and ALT functions from the pin
+    table, or (variant without a chip) every pin of the lab's ports with the lab's ALT limits."""
+    chip = mcu.get("chip")
+    rows = []
+    for port in AURIX_PORTS:
+        if chip:
+            idx = pintable.load(chip)["ports"].get("P%02d" % port, [])
+            alts = [sum(1 << n for n in pintable.alts(chip, "P%02d.%d" % (port, i))) if i in idx else 0 for i in range(16)]
+        else:
+            idx = list(range(16))
+            alts = [sum(1 << n for n in range(1, max_alt("aurix", port * 16 + i) + 1)) for i in range(16)]
+        rows.append((port, sum(1 << i for i in idx), alts))
+    src = "devices/mcu/pins/%s.json" % chip if chip else "the lab's pin limits (MCU variant %s has no chip)" % mcu["name"]
+    c = "/* Chip_Cfg.c - generated by tools/gen_config.py from %s. Do not edit. */\n" % src
+    c += '#include "vmcu.h"\n\nconst Vmcu_AurixChip Vmcu_AurixChipPins = {\n    "%s",\n' % (chip or "lab")
+    c += "    { %s },   /* pins of %s */\n" % (", ".join("0x%04Xu" % m for _, m, _ in rows), ", ".join("P%02d" % p for p, _, _ in rows))
+    c += "    {   /* ALTn bits of each pin */\n"
+    c += "".join("        { %s },   /* P%02d */\n" % (", ".join("0x%02Xu" % a for a in alts), p) for p, _, alts in rows)
+    c += "    },\n};\n"
+    return c
 
 
 def main(argv=None):

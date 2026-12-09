@@ -89,6 +89,37 @@ static void unsupported_pc_code_warns(void)
     EXPECT_TRUE(Vmcu_WarnCount() > 0u);
 }
 
+/* the test build's chip is the TC36x of aurix-1: P20 has no pin 4, P20.14 has only ALT1 and ALT3 */
+static void a_pin_the_package_lacks_reads_0_and_ignores_writes(void)
+{
+    Vmcu_PinCfg c;
+    EXPECT_EQ(VmcuF_PinInfo(VMCU_PIN_ID(20u, 4u), &c), 0);
+    EXPECT_EQ(VmcuF_PinByName("P20.4"), -1);
+    EXPECT_EQ(VmcuF_PinByName("P20.3"), (int)VMCU_PIN_ID(20u, 3u));
+    set_pc(P20, 4u, PORT_PC_OUTPUT);
+    EXPECT_EQ(Vmcu_WarnCount(), 1u);
+    EXPECT_EQ(P20->IOCR[1], 0u);                    /* the bits stay 0 */
+    VMCU_WRITE32(P20->OMR, PORT_OMR_PS(4u) | PORT_OMR_PS(3u));
+    EXPECT_EQ(P20->OUT, 1u << 3);
+    set_pc(P20, 4u, PORT_PC_OUTPUT);
+    EXPECT_EQ(Vmcu_WarnCount(), 1u);                /* once per pin */
+}
+
+static void an_alt_the_pin_lacks_drives_nothing(void)
+{
+    Vmcu_PinCfg c;
+    set_pc(P20, 14u, PORT_PC_OUTPUT | 5u);
+    EXPECT_EQ(Vmcu_WarnCount(), 1u);
+    EXPECT_EQ(VmcuF_PinInfo(VMCU_PIN_ID(20u, 14u), &c), 1);
+    EXPECT_EQ(c.isOutput, 0u);
+    EXPECT_EQ(c.mode, 5u);
+    set_pc(P20, 14u, PORT_PC_OUTPUT | 3u);
+    EXPECT_EQ(VmcuF_PinInfo(VMCU_PIN_ID(20u, 14u), &c), 1);
+    EXPECT_EQ(c.isOutput, 1u);
+    EXPECT_EQ(c.mode, 3u);
+    EXPECT_EQ(Vmcu_WarnCount(), 1u);
+}
+
 static void read_only_writes_are_ignored(void)
 {
     VMCU_WRITE32(P00->IN, 0xFFFFu);
@@ -217,6 +248,8 @@ static const Tlib_Case s_cases[] = {
     TLIB_CASE(0, open_drain_drives_low_or_releases),
     TLIB_CASE(0, contention_warns_and_output_wins),
     TLIB_CASE(0, unsupported_pc_code_warns),
+    TLIB_CASE(0, a_pin_the_package_lacks_reads_0_and_ignores_writes),
+    TLIB_CASE(0, an_alt_the_pin_lacks_drives_nothing),
     TLIB_CASE(0, read_only_writes_are_ignored),
     TLIB_CASE(0, unknown_address_warns),
     TLIB_CASE(0, each_access_costs_10ns),

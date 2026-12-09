@@ -21,6 +21,16 @@ extern Vmcu_PortRegs Vmcu_AurixPorts[VMCU_NUM_PORTS];
 extern const uint8_t Vmcu_AurixPortNumbers[VMCU_NUM_PORTS];
 Vmcu_PortRegs *Vmcu_AurixPort(uint8_t portNumber);   /* NULL if the port is not modelled */
 
+/* The pins and alternate functions of the chip on the board (generated Chip_Cfg.c, from the MCU variant:
+ * the chip's pin table, or the lab's own limits for a variant without a chip). A pin the package does not
+ * have reads 0 and ignores writes; an output function ALTn the pin does not have drives nothing. */
+typedef struct {
+    const char *name;                        /* "tc36x", or "lab" */
+    uint16_t    pins[VMCU_NUM_PORTS];        /* bit i: pin i of the port exists */
+    uint8_t     alts[VMCU_NUM_PORTS][16];    /* bit n: the pin has the output function ALTn (n = 1..7) */
+} Vmcu_AurixChip;
+extern const Vmcu_AurixChip Vmcu_AurixChipPins;
+
 #define P00 (&Vmcu_AurixPorts[0])
 #define P02 (&Vmcu_AurixPorts[1])
 #define P10 (&Vmcu_AurixPorts[2])

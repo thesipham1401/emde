@@ -33,8 +33,8 @@ def board(flavor):
 class Arxml:
     """A fixture ARXML that a test can change before running the generator."""
 
-    def __init__(self, flavor="aurix"):
-        self.flavor = flavor
+    def __init__(self, flavor="aurix", variant=None):
+        self.flavor, self.variant = flavor, variant
         self.tree = ET.parse(fixture(flavor))
 
     def _values(self, name, param):
@@ -102,7 +102,7 @@ class Arxml:
             out = io.StringIO()
             with contextlib.redirect_stdout(out):
                 rc = gen_config.main(["--flavor", self.flavor, "--arxml", path, "--board", board(self.flavor),
-                                      "--out", os.path.join(tmp, "gen")])
+                                      "--out", os.path.join(tmp, "gen")] + (["--variant", self.variant] if self.variant else []))
             files = os.listdir(os.path.join(tmp, "gen")) if os.path.isdir(os.path.join(tmp, "gen")) else []
             if read is not None:
                 with open(os.path.join(tmp, "gen", read), encoding="utf-8") as f:
@@ -146,6 +146,28 @@ class ValidConfigurations(unittest.TestCase):
         self.assertIn("2857143 Hz (asked 3000000)", c)
 
 
+class ChipFile(unittest.TestCase):
+    """Chip_Cfg.c: the pins and ALT functions of the AURIX on the board."""
+
+    def test_real_chip_from_its_pin_table(self):
+        rc, _, files, c = Arxml(variant="SBC-A,EE-A,aurix-1").generate("Chip_Cfg.c")
+        self.assertEqual(rc, 0)
+        self.assertIn('"tc36x",', c)
+        self.assertIn("0x7FCFu", c)   # P20: pins 0..3 and 6..14
+        self.assertIn("{ 0xAEu, 0xC6u, 0xF6u, 0xD6u, 0xDEu, 0xFEu, 0xE6u, 0xE6u, 0xEEu, 0xFEu, 0xC6u, 0x16u, 0x82u, 0x00u, 0x00u, 0x00u },   /* P00 */", c)
+
+    def test_variant_without_a_chip_keeps_the_lab_limits(self):
+        rc, _, files, c = Arxml(variant="SBC-A,EE-A,aurix-2").generate("Chip_Cfg.c")
+        self.assertEqual(rc, 0)
+        self.assertIn('"lab",', c)
+        self.assertIn("{ 0x0Eu, 0x0Eu, 0x0Eu,", c)   # P00: ALT1..3 on every pin
+
+    def test_only_aurix_has_one(self):
+        rc, _, files = Arxml("spc58", variant="SBC-A,EE-A,spc58-1").generate()
+        self.assertEqual(rc, 0)
+        self.assertNotIn("Chip_Cfg.c", files)
+
+
 class InvalidConfigurations(unittest.TestCase):
     def expect_error(self, arxml, path_end, message):
         rc, lines, files = arxml.generate()
@@ -168,6 +190,15 @@ class InvalidConfigurations(unittest.TestCase):
     def test_alternate_mode_the_pin_does_not_have(self):
         self.expect_error(Arxml().add("LockLed", "PortPinMode", "PORT_PIN_MODE_ALT5"),
                           "/LockLed/PortPinMode", "does not support PORT_PIN_MODE_ALT5")
+
+    def test_alternate_mode_the_real_pin_does_not_have(self):
+        a = Arxml(variant="SBC-A,EE-A,aurix-1").set("SpiSclk", "PortPinMode", "PORT_PIN_MODE_ALT5")
+        self.expect_error(a.set("SpiSclk", "PortPinInitialMode", "PORT_PIN_MODE_ALT5"), "/SpiSclk/PortPinMode",
+                          "P20.11 has no ALT5 (TC36x Table 2-9, page 63: O1 GTM_TOUT67, O3 QSPI0_SCLK, O7 CCU61_COUT60)")
+
+    def test_pin_the_real_package_does_not_have(self):
+        self.expect_error(Arxml(variant="SBC-A,EE-A,aurix-1").set("LockLed", "PortPinId", 324), "/LockLed/PortPinId",
+                          "P20.4 (PortPinId 324) does not exist on the TC36x LFBGA-292")
 
     def test_output_without_level(self):
         self.expect_error(Arxml().remove("LockLed", "PortPinLevelValue"), "/LockLed/PortPinLevelValue", "needs PortPinLevelValue")

@@ -21,6 +21,11 @@ static StmState s_stm[2];
 static uint64_t s_lockAt;        /* PLL lock time, UINT64_MAX if not locking */
 static uint32_t s_sysHz;         /* effective fSOURCE */
 static uint32_t s_stmHz;         /* effective fSTM */
+static uint16_t s_warnedPin[VMCU_NUM_PORTS];   /* a write to a missing pin was reported */
+static uint16_t s_warnedAlt[VMCU_NUM_PORTS];   /* an ALT the pin lacks was reported */
+
+static int pin_exists(int pi, unsigned idx) { return (Vmcu_AurixChipPins.pins[pi] >> idx) & 1u; }
+static int pin_has_alt(int pi, unsigned idx, unsigned alt) { return alt == 0u || ((Vmcu_AurixChipPins.alts[pi][idx] >> alt) & 1u); }
 
 Vmcu_PortRegs *Vmcu_AurixPort(uint8_t portNumber)
 {
@@ -126,6 +131,8 @@ void VmcuF_Reset(void)
     memset(&Vmcu_AurixSrc, 0, sizeof Vmcu_AurixSrc);
     memset(&Vmcu_AurixScu, 0, sizeof Vmcu_AurixScu);
     memset(s_stm, 0, sizeof s_stm);
+    memset(s_warnedPin, 0, sizeof s_warnedPin);
+    memset(s_warnedAlt, 0, sizeof s_warnedAlt);
     SCU->OSCCON = VMCU_FOSC_HZ / 1000000u;     /* shows 20 (MHz) */
     SCU->CCUCON0 = 1u << SCU_CCUCON0_STMDIV_SHIFT;
     s_lockAt = UINT64_MAX;
@@ -142,14 +149,14 @@ int VmcuF_PinInfo(uint16_t pin, Vmcu_PinCfg *cfg)
     Vmcu_PortRegs *p = Vmcu_AurixPort(VMCU_PIN_PORT(pin));
     uint8_t idx = VMCU_PIN_INDEX(pin);
     uint32_t pc;
-    if (p == NULL) return 0;
+    if (p == NULL || !pin_exists((int)(p - Vmcu_AurixPorts), idx)) return 0;
     pc = (p->IOCR[PORT_IOCR_INDEX(idx)] >> PORT_IOCR_PC_SHIFT(idx)) & 0x1Fu;
     memset(cfg, 0, sizeof *cfg);
     cfg->inputEnabled = 1u;
     if (pc & PORT_PC_OUTPUT) {
-        cfg->isOutput = 1u;
-        cfg->openDrain = (pc & PORT_PC_OPENDRAIN) ? 1u : 0u;
         cfg->mode = (uint8_t)(pc & PORT_PC_ALT_MASK);
+        cfg->isOutput = pin_has_alt((int)(p - Vmcu_AurixPorts), idx, cfg->mode) ? 1u : 0u;   /* no such ALTn: the driver stays off */
+        cfg->openDrain = (pc & PORT_PC_OPENDRAIN) ? 1u : 0u;
         cfg->outLevel = cfg->mode == 0u ? (uint8_t)((p->OUT >> idx) & 1u) : 0u;
     } else {
         cfg->pull = pc == PORT_PC_INPUT_PULLUP ? VMCU_PULL_UP : pc == PORT_PC_INPUT_PULLDOWN ? VMCU_PULL_DOWN : VMCU_PULL_NONE;
@@ -166,6 +173,7 @@ int VmcuF_PinByName(const char *name)
 {
     unsigned port, idx;
     if (sscanf(name, "P%u.%u", &port, &idx) != 2 || idx > 15u || port > 255u || Vmcu_AurixPort((uint8_t)port) == NULL) return -1;
+    if (!pin_exists((int)(Vmcu_AurixPort((uint8_t)port) - Vmcu_AurixPorts), idx)) return -1;
     return (int)VMCU_PIN_ID(port, idx);
 }
 
@@ -203,7 +211,7 @@ uint32_t VmcuF_OnRead(const volatile void *addr, unsigned size)
             uint32_t v = 0u;
             unsigned i;
             for (i = 0u; i < 16u; i++)
-                if (Vmcu_PinLevel(VMCU_PIN_ID(Vmcu_AurixPortNumbers[pi], i))) v |= 1u << i;
+                if (pin_exists(pi, i) && Vmcu_PinLevel(VMCU_PIN_ID(Vmcu_AurixPortNumbers[pi], i))) v |= 1u << i;
             p->IN = v;
         }
         if (off == offsetof(Vmcu_PortRegs, OMR)) return 0u;
@@ -216,15 +224,32 @@ uint32_t VmcuF_OnRead(const volatile void *addr, unsigned size)
 }
 
 /* ---------------------------------------------------------------- register writes */
-static void check_pc_codes(uint32_t iocr, int pi, unsigned reg)
+/* the IOCR value as the port keeps it: the bits of a pin the package does not have stay 0 */
+static uint32_t check_pc_codes(uint32_t iocr, int pi, unsigned reg)
 {
     unsigned k;
     for (k = 0u; k < 4u; k++) {
+        unsigned idx = reg * 4u + k;
         uint32_t pc = (iocr >> (3u + 8u * k)) & 0x1Fu;
+        if (!pin_exists(pi, idx)) {
+            if (pc != 0u && !(s_warnedPin[pi] & (1u << idx))) {
+                s_warnedPin[pi] |= (uint16_t)(1u << idx);
+                Vmcu_Warn("P%02u.%u does not exist on the %s: its IOCR bits are ignored", (unsigned)Vmcu_AurixPortNumbers[pi], idx,
+                          Vmcu_AurixChipPins.name);
+            }
+            iocr &= ~(0xFFu << (8u * k));
+            continue;
+        }
         if (pc > PORT_PC_INPUT_PULLUP && pc < PORT_PC_OUTPUT)
             Vmcu_Warn("P%02u.%u: PCx code 0x%02X is not modelled (input codes 0x00-0x02, output codes 0x10-0x1F): treated as input, no pull",
-                      (unsigned)Vmcu_AurixPortNumbers[pi], reg * 4u + k, (unsigned)pc);
+                      (unsigned)Vmcu_AurixPortNumbers[pi], idx, (unsigned)pc);
+        if ((pc & PORT_PC_OUTPUT) && !pin_has_alt(pi, idx, pc & PORT_PC_ALT_MASK) && !(s_warnedAlt[pi] & (1u << idx))) {
+            s_warnedAlt[pi] |= (uint16_t)(1u << idx);
+            Vmcu_Warn("P%02u.%u has no ALT%u on the %s (see its pin table): the pin drives nothing", (unsigned)Vmcu_AurixPortNumbers[pi],
+                      idx, (unsigned)(pc & PORT_PC_ALT_MASK), Vmcu_AurixChipPins.name);
+        }
     }
+    return iocr;
 }
 
 static void pll_restart(void)
@@ -251,15 +276,14 @@ void VmcuF_OnWrite(volatile void *addr, unsigned size, uint32_t v)
         Vmcu_PortRegs *p = &Vmcu_AurixPorts[pi];
         if (off == offsetof(Vmcu_PortRegs, OMR)) {
             uint32_t set = v & 0xFFFFu, clr = v >> 16, tog = set & clr;
-            p->OUT = ((p->OUT | (set & ~tog)) & ~(clr & ~tog)) ^ tog;
+            p->OUT = (((p->OUT | (set & ~tog)) & ~(clr & ~tog)) ^ tog) & Vmcu_AurixChipPins.pins[pi];
             p->OMR = 0u;
         } else if (off == offsetof(Vmcu_PortRegs, IN)) {
             Vmcu_Warn("write to read-only P%02u_IN ignored", (unsigned)Vmcu_AurixPortNumbers[pi]);
         } else if (off == offsetof(Vmcu_PortRegs, OUT)) {
-            p->OUT = v & 0xFFFFu;
+            p->OUT = v & Vmcu_AurixChipPins.pins[pi];
         } else {
-            *(volatile uint32_t *)addr = v;
-            check_pc_codes(v, pi, (unsigned)((off - offsetof(Vmcu_PortRegs, IOCR)) / 4u));
+            *(volatile uint32_t *)addr = check_pc_codes(v, pi, (unsigned)((off - offsetof(Vmcu_PortRegs, IOCR)) / 4u));
         }
         return;
     }
