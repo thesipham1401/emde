@@ -97,6 +97,10 @@ def reference_arxml(vs):
     # the fixture's Dio test bus is not part of an application configuration: its pins are free for SPI
     _remove(port, "PortContainer_Bus")
     _remove(_module(root, "Dio"), "BusPort")
+    if fl == "aurix" and "chip" not in mcu:
+        # the fixture's L9966 pins belong to the real board of aurix-1; a lab board has no L9966
+        _remove(port, "PortContainer_L9966")
+        _remove(_module(root, "Dio"), "L9966Port")
     for sig, cname in PIN_CONTAINERS.items():
         c = _container(port, cname)
         _set(c, "PortPinId", pin_by_name(fl, mcu["pins"][sig]["pin"]))

@@ -19,7 +19,7 @@ import sys
 import xml.etree.ElementTree as ET
 
 import pintable  # noqa: E402
-from variants import AURIX_PORTS, VariantError, bench_c, bench_h, load_set, max_alt, pin_by_name
+from variants import AURIX_PORTS, VariantError, bench_c, bench_h, chip_nets, load_set, max_alt, pin_by_name
 
 # ----------------------------------------------------------------------------- flavour data
 GPT_HW = {
@@ -223,6 +223,44 @@ def spi_wiring_problems(modules, vs):
         got = first(drv, param)
         if got != str(want):
             problems.append("%s/%s: %s, %s needs %d" % (drv.path, param, got, mcu["name"], want))
+    if "chip" in mcu:
+        problems += side_pin_problems(modules, port_pins, mcu)
+    return problems
+
+
+def side_pin_problems(modules, port_pins, mcu):
+    """Step 8 on a real board: the first L9966 RST net is a Dio output that starts low (the chips stay in reset
+    until a driver releases them), the first INT net a Dio input without a pull (the board has the pull-up)."""
+    fl, problems = mcu["flavor"], []
+    channels = set()
+    if "Dio" in modules:
+        for pc in walk(modules["Dio"], "DioPort"):
+            for cc in pc.children("DioChannel"):
+                try:
+                    channels.add(int(pc.value("DioPortId"), 0) * 16 + int(cc.value("DioChannelId"), 0))
+                except (ValueError, AttributeError, KeyError):
+                    pass   # the generator reports these
+    nets = chip_nets(mcu)
+    for name, pin, kind, _ in [next(n for n in nets if n[2] == "RST"), next(n for n in nets if n[2] == "INT")]:
+        pid = pin_by_name(fl, pin)
+        what = "%s pin %s (PortPinId %d)" % (name, pin, pid)
+        c = port_pins.get(pid)
+        if c is None:
+            problems.append("%s: no PortPin configures it (Board §4, Other chips)" % what)
+            continue
+        out = kind == "RST"
+        want = [("PortPinDirection", "PORT_PIN_OUT" if out else "PORT_PIN_IN", "PORT_PIN_IN"),
+                ("PortPinInitialMode", "PORT_PIN_MODE_DIO", "(not set)")]
+        want.append(("PortPinLevelValue", "PORT_PIN_LEVEL_LOW", "(not set)") if out else ("PortPinPull", "NONE", "NONE"))
+        for param, need, default in want:
+            got = (c.values(param) or [default])[0]
+            if got != need:
+                problems.append("%s: %s is %s, %s needs %s%s" % (c.path, param, got, what, need, {
+                    "PortPinLevelValue": " (the chips stay in reset until a driver releases them)",
+                    "PortPinPull": " (the board has a 10 kOhm pull-up)"}.get(param, "")))
+        if pid not in channels:
+            problems.append("%s: no DioChannel %s it (DioPortId %d, DioChannelId %d)" % (
+                what, "drives" if out else "reads", pid // 16, pid % 16))
     return problems
 
 

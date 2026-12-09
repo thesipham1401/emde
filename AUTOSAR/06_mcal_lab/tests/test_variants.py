@@ -271,6 +271,46 @@ class SpiWiring(unittest.TestCase):
         self.assertIn("SpiMiso: PortPinDirection is PORT_PIN_OUT, the board needs PORT_PIN_IN", p[0])
 
 
+def dio_channel(modules, name):
+    return [c for c in gen_config.walk(modules["Dio"], "DioChannel") if c.name == name][0]
+
+
+class SidePinWiring(unittest.TestCase):
+    """Step 8 on the real board of aurix-1: L9966_RST_AB (P33.0) and L9966_INT_A (P33.3)."""
+
+    def check(self, change):
+        m = fixture("aurix")
+        change(m)
+        return gen_config.spi_wiring_problems(m, variants.load_set("SBC-A,EE-A,aurix-1"))
+
+    def test_rst_must_start_low(self):
+        p = self.check(lambda m: port_pin(m, "L9966RstAB").params.update(PortPinLevelValue=["PORT_PIN_LEVEL_HIGH"]))
+        self.assertEqual(p, ["/EcucConfig/Port/PortConfigSet/PortContainer_L9966/L9966RstAB: PortPinLevelValue is "
+                             "PORT_PIN_LEVEL_HIGH, L9966_RST_AB pin P33.0 (PortPinId 528) needs PORT_PIN_LEVEL_LOW "
+                             "(the chips stay in reset until a driver releases them)"])
+
+    def test_int_must_have_no_pull(self):
+        p = self.check(lambda m: port_pin(m, "L9966IntA").params.update(PortPinPull=["UP"]))
+        self.assertEqual(len(p), 1)
+        self.assertIn("PortPinPull is UP, L9966_INT_A pin P33.3 (PortPinId 531) needs NONE (the board has a 10 kOhm pull-up)", p[0])
+
+    def test_int_must_be_an_input(self):
+        p = self.check(lambda m: port_pin(m, "L9966IntA").params.update(PortPinDirection=["PORT_PIN_OUT"]))
+        self.assertIn("PortPinDirection is PORT_PIN_OUT, L9966_INT_A pin P33.3 (PortPinId 531) needs PORT_PIN_IN", " ".join(p))
+
+    def test_missing_port_pin_points_to_the_board_page(self):
+        p = self.check(lambda m: port_pin(m, "L9966RstAB").params.update(PortPinId=["527"]))
+        self.assertIn("L9966_RST_AB pin P33.0 (PortPinId 528): no PortPin configures it (Board §4, Other chips)", p)
+
+    def test_missing_dio_channel(self):
+        p = self.check(lambda m: dio_channel(m, "L9966IntA").params.update(DioChannelId=["4"]))
+        self.assertEqual(p, ["L9966_INT_A pin P33.3 (PortPinId 531): no DioChannel reads it (DioPortId 33, DioChannelId 3)"])
+
+    def test_lab_board_needs_no_side_pins(self):
+        p = gen_config.spi_wiring_problems(fixture("aurix"), variants.load_set("SBC-A,EE-A,aurix-2"))
+        self.assertFalse([x for x in p if "L9966" in x])
+
+
 def reference(spec):
     """The reference configuration of a set, read back as gen_config containers."""
     with tempfile.TemporaryDirectory() as tmp:
