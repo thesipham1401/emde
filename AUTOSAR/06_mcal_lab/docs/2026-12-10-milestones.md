@@ -1,0 +1,37 @@
+# MCAL lab — milestones
+
+Status on 2026-12-10, branch `feat/mcal-lab`. Each milestone has a design (spec) and one or more plans in this folder; "done" means the plan was executed, reviewed and its final checks passed.
+
+## Done
+
+| # | Milestone | What it gives the learner | Spec / plan | Final state |
+|---|---|---|---|---|
+| S1 | Virtual MCU and Mcu/Port/Dio/Gpt | AURIX TC3xx-style and SPC58-style register models, the door-lock app, dashboard (pins, registers, scope), exercise steps 0–7 | `2026-12-06-mcal-lab-design.md`, `-plan.md` | done |
+| M1a | SPI wire and peripherals | `spi_wire.c`, QSPI and DSPI models, LSBC (SBC) and LEE25 (EEPROM) device models | `2026-12-08-spi-lab-design.md`, `-m1a-plan.md` | ref 151/151, 152/152 |
+| M1b | Spi driver | variants with module clock, step 8 (wire the SPI pins, checked), steps 9–12: Init, IB/EB, channels and jobs, async polling | `-m1b-plan.md` | ref 236/236, 237/237 |
+| M2a | Random boards and data sheets | `--seed` variant sets, reference configurations, six generated data-sheet pages, `/datasheet/` on the dashboard | `-m2a-plan.md` | ref 280/280, 281/281 |
+| R1 | TCAN2451 model | SPI and registers, Sleep/Restart/wake, watchdog | `2026-12-08-tcan2451-model-design.md`, `2026-12-09-tcan2451-model-plan.md` | ref 320/320, 321/321 |
+| R2a | L9966 model, part 1 | several chips per CS (wired-AND), SPI layer, modes, registers, IO pins, DIG_IN | `2026-12-09-l9966-model-design.md`, `-l9966-r2a-plan.md` | ref 363/363, 364/364 |
+| R2b | L9966 model, part 2 | ADCs, single conversion, INT pin, sequencer, SYNC | `-l9966-r2b-plan.md` | L9966 72/72; ref 397/397, 398/398 |
+| R3a-0 | Real board: walking skeleton | TC36x pin table from the data sheet, variant format 2, `aurix-1` on real QSPI0 pins, port model on real pins, L9966 RST/SYNC/INT nets and a switch sensor, Board page, step 8 checks one RST/INT pair | `2026-12-09-real-board-design.md`, `-real-board-r3a0-plan.md` | ref 447/447, 438/438 |
+
+Learner builds keep 69 failing cases in each flavour: the step 8 check and the Spi cases of steps 9–12, which the learner's own code makes pass.
+
+## In progress
+
+| # | Milestone | Scope | State |
+|---|---|---|---|
+| R3a-1 slice 1 | QSPI array, sensor kinds, chips panel | QSPI0..QSPI3 and `SpiLabModule`; test boards on QSPI1–3 and `build.py test --test-mcu`; NTC and pot sensors (`aurix-1` gets one of each); `chips`/`chip`/`sensor` events, the `sensor` command and the dashboard chips panel | spec `2026-12-09-r3a1-qspi-sensors-panel-design.md` approved; plan `2026-12-09-r3a1-qspi-sensors-panel-plan.md` written (7 tasks), being replayed; not executed yet |
+
+## Next
+
+| # | Milestone | Scope |
+|---|---|---|
+| R3a-1, later slices | Real board fill-in | TC33x pin table and `aurix-2` on it; seeded real boards; the full step 8 check of every side pin; the Requirements page and the MCU pin-option extract; variant format 1 retired for AURIX; the MCU page refactor; input-only pin flag; ports P12 and P32 |
+| R3b | Switch-over | TCAN2451 and the three L9966 on the SPI wire; TCAN2451 nINT and nRST (ESR0) nets; steps 9–12 retargeted to the new chips; step 13 board bring-up; LSBC and LEE25 retired |
+| R4 | CAN wake path | a TJA1463 on a partner ECU wakes the TCAN2451 over CAN (wake-up pattern only) |
+| R5 | Checker (former M2b) | `image.py`, `--snapshot`, `check_config.py`, the checker exercise step |
+| M3 | Interrupts, DMA, bus load | priority dispatch, interrupt mode, eDMA/DMAMUX and AURIX DMA, `load.c`, the SPI dashboard tab, `app/Comms.c`; open items: DSPI CTAR per frame, an async hang timeout |
+| M4 | Scenarios | the scenario format and commands, the 21 scenarios and their tests |
+
+Flavours: S1 and M1–M2 cover AURIX and SPC58; the real-board track (R1–R4) is AURIX only. From the R3b switch-over, SPC58 keeps steps 1–7 and has no SPI steps.
