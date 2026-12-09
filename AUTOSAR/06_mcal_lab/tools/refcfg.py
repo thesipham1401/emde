@@ -3,6 +3,9 @@
 
     python tools/refcfg.py SBC-B,EE-A,spc58-2 [--out FILE]     check the set; --out also writes its ARXML
 
+fixture_arxml(vs) is the test fixture moved onto the board of vs (its SPI module, pins, MISO select and
+module clock), everything else kept: build.py test --test-mcu runs the whole suite on a fixture board with it.
+
 The reference configuration is the test fixture tests/config/<flavor>/Mcal.arxml with what the set's
 datasheets decide written into it: the SPI pins and their alternate functions, the MISO select, the
 SPI module clock, the chip select of each chip, its SPI mode, the fastest SCLK it allows, its shortest
@@ -16,7 +19,7 @@ import xml.etree.ElementTree as ET
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from gen_config import Gen, read_arxml, spi_wiring_problems, strip_ns  # noqa: E402
-from variants import VariantError, load_set, pin_by_name  # noqa: E402
+from variants import VariantError, load_set, pin_by_name, spi_module  # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 NS = "http://autosar.org/schema/r4.0"
@@ -87,6 +90,38 @@ def device_values(chip, cs):
     }
 
 
+def _fit_mcu(root, vs):
+    """Moves the fixture configuration root onto the MCU board of vs: the SPI pins and their alternate functions,
+    the SPI module (SpiLabModule and each device's SpiHwUnit), the MISO select and the module clock."""
+    mcu, fl = vs["mcu"], vs["flavor"]
+    port = _module(root, "Port")
+    for sig, cname in PIN_CONTAINERS.items():
+        c = _container(port, cname)
+        _set(c, "PortPinId", pin_by_name(fl, mcu["pins"][sig]["pin"]))
+        if sig != "miso":
+            for param in ("PortPinMode", "PortPinInitialMode"):
+                _set(c, param, "PORT_PIN_MODE_ALT%d" % mcu["pins"][sig]["alt"])
+    spi = _module(root, "Spi")
+    drv = _container(spi, "SpiDriver")
+    _set(drv, "SpiLabModule", spi_module(mcu))
+    _set(drv, "SpiLabMisoSelect", mcu["pins"]["miso"]["select"])
+    _set(drv, "SpiLabModuleClockHz", mcu["spiClockHz"])
+    for cname in ("Sbc", "Eeprom"):
+        _set(_container(spi, cname), "SpiHwUnit", mcu["spiUnit"])
+
+
+def _xml(root):
+    return '<?xml version="1.0" encoding="UTF-8"?>\n' + ET.tostring(root, encoding="unicode") + "\n"
+
+
+def fixture_arxml(vs):
+    """ARXML text of the test fixture moved onto the MCU board of vs; the chips stay those of the fixture."""
+    ET.register_namespace("", NS)
+    root = ET.parse(os.path.join(fixture_dir(vs["flavor"]), "Mcal.arxml")).getroot()
+    _fit_mcu(root, vs)
+    return _xml(root)
+
+
 def reference_arxml(vs):
     """ARXML text of the reference configuration of variant set vs (from variants.load_set)."""
     ET.register_namespace("", NS)
@@ -101,22 +136,14 @@ def reference_arxml(vs):
         # the fixture's L9966 pins belong to the real board of aurix-1; a lab board has no L9966
         _remove(port, "PortContainer_L9966")
         _remove(_module(root, "Dio"), "L9966Port")
-    for sig, cname in PIN_CONTAINERS.items():
-        c = _container(port, cname)
-        _set(c, "PortPinId", pin_by_name(fl, mcu["pins"][sig]["pin"]))
-        if sig != "miso":
-            for param in ("PortPinMode", "PortPinInitialMode"):
-                _set(c, param, "PORT_PIN_MODE_ALT%d" % mcu["pins"][sig]["alt"])
+    _fit_mcu(root, vs)
     spi = _module(root, "Spi")
-    drv = _container(spi, "SpiDriver")
-    _set(drv, "SpiLabMisoSelect", mcu["pins"]["miso"]["select"])
-    _set(drv, "SpiLabModuleClockHz", mcu["spiClockHz"])
     for cname, chip, cs in (("Sbc", vs["sbc"], mcu["board"]["sbcCs"]), ("Eeprom", vs["eeprom"], mcu["board"]["eepromCs"])):
         c = _container(spi, cname)
         for param, value in device_values(chip, cs).items():
             _set(c, param, value)
     _set(_container(spi, "SbcFrame"), "SpiDataWidth", vs["sbc"]["frameBits"])
-    return '<?xml version="1.0" encoding="UTF-8"?>\n' + ET.tostring(root, encoding="unicode") + "\n"
+    return _xml(root)
 
 
 def solve(vs):

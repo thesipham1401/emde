@@ -230,17 +230,66 @@ class BoardVariants(unittest.TestCase):
         self.expect(lambda b: b["pins"]["l9966Int"].__setitem__(1, "P33.3"),
                     "board.pins.l9966Int[1]: P33.3 is already used by board.pins.l9966Int[0]")
 
-    def test_one_qspi_module_in_this_version(self):
-        self.expect(lambda b: b.update(qspi="QSPI2"), "board.qspi: 'QSPI2' is not one of QSPI0")
+    def test_qspi_modules_0_to_3(self):
+        self.expect(lambda b: b.update(qspi="QSPI4"), "board.qspi: 'QSPI4' is not one of QSPI0, QSPI1, QSPI2, QSPI3")
+
+    def test_pins_of_another_module(self):
+        # aurix-1's pins are QSPI0 pins: on QSPI2 the table has none of these functions for them
+        self.expect(lambda b: b.update(qspi="QSPI2"), "board.sclk: P20.11 has no QSPI2_SCLK output (TC36x Table 2-9, page 63)")
 
     def test_sensor_kinds_of_this_version(self):
         self.expect(lambda b: b["sensors"][0].update(kind="ntc"), "board.sensors[0].kind: 'ntc' is not one of switch")
+
+
+class FixtureBoards(unittest.TestCase):
+    """The test-only boards in tests/devices/mcu: one on each of QSPI1..QSPI3, real TC36x pin options."""
+    WANT = {   # module, pins (sclk, mosi, miso, cs0, cs1), ALTs (sclk, mosi, cs0, cs1), MRST letter as the MISO select
+        "aurix-fx-q1": ("QSPI1", ("P10.2", "P10.3", "P10.1", "P20.8", "P20.9"), (3, 3, 4, 4), 0),   # MRSTA
+        "aurix-fx-q2": ("QSPI2", ("P15.3", "P15.5", "P15.7", "P15.2", "P14.2"), (3, 3, 3, 3), 1),   # MRSTB
+        "aurix-fx-q3": ("QSPI3", ("P02.7", "P02.6", "P22.1", "P02.4", "P02.0"), (3, 3, 3, 3), 3),   # MRSTD
+    }
+
+    def test_each_fixture_board_loads_with_its_module(self):
+        for name, (q, pins, alts, select) in self.WANT.items():
+            m = variants.load("mcu", name)
+            self.assertEqual(m["spiUnit"], q, name)
+            self.assertEqual(tuple(m["pins"][s]["pin"] for s in ("sclk", "mosi", "miso", "cs0", "cs1")), pins, name)
+            self.assertEqual(tuple(m["pins"][s]["alt"] for s in ("sclk", "mosi", "cs0", "cs1")), alts, name)
+            self.assertEqual(m["pins"]["miso"]["select"], select, name)
+            self.assertEqual(variants.spi_module(m), int(q[-1]), name)
+
+    def test_fixture_boards_are_not_listed(self):
+        with self.assertRaises(variants.VariantError) as e:
+            variants.load("mcu", "no-such-board")
+        self.assertNotIn("aurix-fx", str(e.exception))
+
+    def test_bench_names_the_module(self):
+        c = variants.bench_c(variants.load_set("SBC-A,EE-A,aurix-fx-q2"))
+        self.assertIn("{ 243u, 245u, 247u, { 242u, 226u }, 3u, 3u, { 3u, 3u }, 1u, VMCU_PULL_UP, 100000000u, 4u, 2u },", c)
+
+    def test_each_fixture_board_is_solvable(self):
+        for name in self.WANT:
+            self.assertEqual(refcfg.solve(variants.load_set("SBC-A,EE-A," + name)), [], name)
+
+    def test_the_moved_fixture_fits_its_board(self):
+        vs = variants.load_set("SBC-A,EE-A,aurix-fx-q3")
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "Mcal.arxml")
+            with open(path, "w", encoding="utf-8") as f:
+                f.write(refcfg.fixture_arxml(vs))
+            m = gen_config.read_arxml(path)
+        self.assertEqual(gen_config.spi_wiring_problems(m, vs), [])
+        self.assertEqual(port_pin(m, "Bus0").value("PortPinId"), "368")   # the Dio test bus stays, on P23.0
 
 
 class SpiWiring(unittest.TestCase):
     def test_fixture_fits_the_default_set(self):
         for fl in ("aurix", "spc58"):
             self.assertEqual(gen_config.spi_wiring_problems(fixture(fl), variants.load_set(variants.default_set(fl))), [])
+
+    def test_board_on_another_module_needs_spi_lab_module(self):
+        p = gen_config.spi_wiring_problems(fixture("aurix"), variants.load_set("SBC-A,EE-A,aurix-fx-q2"))
+        self.assertIn("/EcucConfig/Spi/SpiDriver/SpiLabModule: 0, aurix-fx-q2 needs 2", p)
 
     def test_other_board_needs_other_pins_select_and_clock(self):
         p = gen_config.spi_wiring_problems(fixture("aurix"), variants.load_set("SBC-A,EE-A,aurix-2"))

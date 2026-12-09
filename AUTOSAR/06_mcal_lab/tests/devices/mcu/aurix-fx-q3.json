@@ -1,0 +1,53 @@
+{
+  "name": "aurix-fx-q3",
+  "flavor": "aurix",
+  "chip": "tc36x",
+  "spiClockHz": 100000000,
+  "fifoDepth": 4,
+  "board": {
+    "qspi": "QSPI3",
+    "sclk": "P02.7",
+    "mtsr": "P02.6",
+    "mrst": "P22.1",
+    "cs": {
+      "tcan": "P02.4",
+      "l9966Pair": "P02.0",
+      "l9966C": "P02.1"
+    },
+    "pins": {
+      "l9966Rst": [
+        "P33.0",
+        "P33.0",
+        "P33.1"
+      ],
+      "l9966Sync": "P33.2",
+      "l9966Int": [
+        "P33.3",
+        "P33.5",
+        "P33.6"
+      ]
+    },
+    "l9966": [
+      {
+        "ctrlCfg": "LOW"
+      },
+      {
+        "ctrlCfg": "HIGH"
+      },
+      {
+        "ctrlCfg": "OPEN"
+      }
+    ],
+    "sensors": [
+      {
+        "chip": 0,
+        "io": 3,
+        "kind": "switch",
+        "to": "BAT",
+        "name": "BrakeSw",
+        "closed": false
+      }
+    ],
+    "misoPull": "UP"
+  }
+}

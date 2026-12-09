@@ -10,7 +10,9 @@ generated Bench_Cfg.c), the datasheets and the checker all read it. An MCU varia
 (devices/mcu/pins/<chip>.json), and load() adds the format-1 keys (spiUnit, pins, board.sbcCs and
 board.eepromCs) the rest of the tools read, with the ALT numbers and the MISO select looked up there. A random set `seed:N:<flavor>`
 draws every parameter from the ranges of the shipped files with a generator seeded by N, then proves
-the set solvable (refcfg.solve); a set that is not is drawn again. Standard library only.
+the set solvable (refcfg.solve); a set that is not is drawn again. Test-only boards (fixtures, such as
+aurix-fx-q2 on QSPI2) live in tests/devices/<kind>/: load() finds them by name, the listings leave them out.
+Standard library only.
 """
 import json
 import os
@@ -23,6 +25,7 @@ import pintable  # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DEVICES = os.path.join(ROOT, "devices")
+FIXTURE_DEVICES = os.path.join(ROOT, "tests", "devices")   # test-only variants, found by name only
 KINDS = ("sbc", "eeprom", "mcu")
 
 AURIX_PORTS = [0, 2, 10, 11, 13, 14, 15, 20, 21, 22, 23, 33]
@@ -190,7 +193,7 @@ def check_mcu(d, c):
 
 
 # ----------------------------------------------------------------------------- format 2: a board of real parts
-QSPI_MODULES = ["QSPI0"]                           # the model has one QSPI unit; QSPI1-3 come with the QSPI array
+QSPI_MODULES = ["QSPI0", "QSPI1", "QSPI2", "QSPI3"]
 CTRL_CFG = ["LOW", "HIGH", "OPEN"]                 # L9966 CTRL_CFG strap: LOW = chip address 10b, else 11b
 SENSOR_KINDS = ["switch"]                          # this version; ntc and pot follow
 L9966_IO_MAX = 12                                  # sensors on IO1..IO12
@@ -340,6 +343,9 @@ def validate(kind, d, where):
 def load(kind, name):
     path = os.path.join(DEVICES, kind, name + ".json")
     rel = "devices/%s/%s.json" % (kind, name)
+    if not os.path.isfile(path) and os.path.isfile(os.path.join(FIXTURE_DEVICES, kind, name + ".json")):
+        path = os.path.join(FIXTURE_DEVICES, kind, name + ".json")
+        rel = "tests/devices/%s/%s.json" % (kind, name)
     if not os.path.isfile(path):
         have = sorted(f[:-5] for f in os.listdir(os.path.join(DEVICES, kind)) if f.endswith(".json"))
         raise VariantError("%s: no such %s variant (have %s)" % (rel, kind, ", ".join(have)))

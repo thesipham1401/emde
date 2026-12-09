@@ -13,7 +13,9 @@
 fixes the flavour, so --flavor may be left out. Default: SBC-A,EE-A,<flavor>-1. --seed N picks the random
 set seed:N:<flavor> instead. The tests always use the default set of their flavour; the step 8 check holds
 config/<flavor>/Mcal.arxml against --variant or --seed (with --ref: the fixture configuration against the
-default set). 'app' and 'sheets' write the set's datasheets to build/<flavor>/datasheet/ (open index.html); 'sheets --out DIR' writes them to DIR instead.
+default set). 'test --test-mcu NAME' runs the tests on MCU variant NAME instead of the default one (a test-only
+board such as aurix-fx-q2 in tests/devices/mcu/), with the fixture configuration moved onto its pins
+(tools/refcfg.py fixture_arxml); with --ref the step 8 check then holds that configuration against that board. 'app' and 'sheets' write the set's datasheets to build/<flavor>/datasheet/ (open index.html); 'sheets --out DIR' writes them to DIR instead.
 Needs clang and Python 3 (standard library only).
 """
 import argparse
@@ -28,6 +30,7 @@ import xml.etree.ElementTree as ET
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import datasheet  # noqa: E402
 from gen_config import read_arxml, spi_wiring_problems  # noqa: E402
+from refcfg import fixture_arxml  # noqa: E402
 from variants import VariantError, default_set, load_set  # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -49,16 +52,33 @@ def rel(p):
         return p
 
 
-def gen(flavor, kind, variant):
-    """kind 'app' uses config/<flavor>, kind 'test' uses the fixture in tests/config/<flavor>."""
+def gen(flavor, kind, variant, arxml=None):
+    """kind 'app' uses config/<flavor>, kind 'test' uses the fixture in tests/config/<flavor> (or arxml)."""
     src = os.path.join(ROOT, "config" if kind == "app" else os.path.join("tests", "config"), flavor)
+    arxml = arxml or os.path.join(src, "Mcal.arxml")
     out = os.path.join(ROOT, "build", flavor, "gen", kind)
     r = subprocess.run([sys.executable, os.path.join(ROOT, "tools", "gen_config.py"), "--flavor", flavor,
-                        "--arxml", os.path.join(src, "Mcal.arxml"), "--board", os.path.join(src, "board.json"),
+                        "--arxml", arxml, "--board", os.path.join(src, "board.json"),
                         "--out", out, "--variant", variant])
     if r.returncode != 0:
-        sys.exit("configuration generator failed (%s)" % rel(os.path.join(src, "Mcal.arxml")))
+        sys.exit("configuration generator failed (%s)" % rel(arxml))
     return out
+
+
+def test_set(flavor, test_mcu):
+    """The variant set of the tests: the default one, or its SBC and EEPROM with MCU variant test_mcu."""
+    return default_set(flavor) if test_mcu is None else ",".join(default_set(flavor).split(",")[:2] + [test_mcu])
+
+
+def test_arxml(flavor, test_mcu):
+    """The configuration of the tests: the fixture, or (test_mcu) the fixture moved onto that board."""
+    if test_mcu is None:
+        return os.path.join(ROOT, "tests", "config", flavor, "Mcal.arxml")
+    path = os.path.join(ROOT, "build", flavor, "test-mcu", "Mcal.arxml")
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", encoding="utf-8", newline="\n") as f:
+        f.write(fixture_arxml(load_set(test_set(flavor, test_mcu))))
+    return path
 
 
 def driver_sources(flavor, ref):
@@ -128,8 +148,8 @@ def write_suites(flavor, test_files):
     return out
 
 
-def build_tests(flavor, ref):
-    gendir = gen(flavor, "test", default_set(flavor))
+def build_tests(flavor, ref, test_mcu=None):
+    gendir = gen(flavor, "test", test_set(flavor, test_mcu), test_arxml(flavor, test_mcu))
     sources, includes = common(flavor, ref, gendir)
     other = "spc58" if flavor == "aurix" else "aurix"
     tests = [f for f in sorted(glob.glob(os.path.join(ROOT, "tests", "test_*.c")))
@@ -188,10 +208,10 @@ def check_app():
     return problems
 
 
-def check_spi_wiring(flavor, variant, ref):
+def check_spi_wiring(flavor, variant, ref, test_mcu=None):
     """Step 8: the configuration routes the SPI pins of the board and selects its MISO pin."""
     if ref:
-        arxml, vs = os.path.join(ROOT, "tests", "config", flavor, "Mcal.arxml"), load_set(default_set(flavor))
+        arxml, vs = test_arxml(flavor, test_mcu), load_set(test_set(flavor, test_mcu))
     else:
         arxml, vs = os.path.join(ROOT, "config", flavor, "Mcal.arxml"), load_set(variant)
     try:
@@ -201,7 +221,7 @@ def check_spi_wiring(flavor, variant, ref):
     return ["%s (variant set %s): %s" % (rel(arxml), vs["name"], p) for p in spi_wiring_problems(modules, vs)]
 
 
-def run_checks(step, ref, flavor, variant):
+def run_checks(step, ref, flavor, variant, test_mcu=None):
     """Prints PASS/FAIL lines in the test runner's format; returns (passed, total)."""
     checks = []
     if step >= 1:
@@ -209,7 +229,7 @@ def run_checks(step, ref, flavor, variant):
     if step >= 5:
         checks.append((5, "app_has_no_chip_specific_symbols", check_app()))
     if step >= 8:
-        checks.append((8, "config_routes_the_spi_pins_of_the_variant", check_spi_wiring(flavor, variant, ref)))
+        checks.append((8, "config_routes_the_spi_pins_of_the_variant", check_spi_wiring(flavor, variant, ref, test_mcu)))
     passed = 0
     for s, name, problems in checks:
         if problems:
@@ -245,7 +265,7 @@ def run_py_tests(step, name, script):
 
 # ----------------------------------------------------------------------------- commands
 def cmd_test(args):
-    exe = build_tests(args.flavor, args.ref)
+    exe = build_tests(args.flavor, args.ref, args.test_mcu)
     passed = total = 0
     why = None   # why the test program did not finish
     try:
@@ -274,7 +294,7 @@ def cmd_test(args):
         print("FAIL  incomplete: the test program stopped in %s - it %s; the tests after it did not run." % (stuck, why or "ended without a RESULT line"))
         print("RESULT (%s%s): incomplete, the test program stopped in %s" % (args.flavor, ", reference" if args.ref else "", stuck))
         return 1
-    p, t = run_checks(args.step, args.ref, args.flavor, args.variant)
+    p, t = run_checks(args.step, args.ref, args.flavor, args.variant, args.test_mcu)
     passed, total = passed + p, total + t
     for step, name, script in PY_TESTS:
         if args.step >= step:
@@ -328,7 +348,18 @@ def main():
     ap.add_argument("--ref", action="store_true", help="link mcal/reference instead of mcal/src")
     ap.add_argument("--step", type=int, default=99, help="run tests of exercise steps 0..N only")
     ap.add_argument("--ms", type=int, default=2000, help="virtual milliseconds for 'run'")
+    ap.add_argument("--test-mcu", help="'test' only: run the tests on this MCU variant, e.g. aurix-fx-q2")
     args = ap.parse_args()
+    if args.test_mcu is not None:
+        if args.command != "test":
+            sys.exit("ERROR --test-mcu belongs to the 'test' command")
+        try:
+            vs = load_set(test_set(args.flavor or "aurix", args.test_mcu))
+        except VariantError as e:
+            sys.exit("ERROR " + str(e).replace("\n", "\nERROR "))
+        if args.flavor is not None and args.flavor != vs["flavor"]:
+            sys.exit("ERROR --flavor %s disagrees with the MCU variant %s (%s)" % (args.flavor, args.test_mcu, vs["flavor"]))
+        args.flavor = vs["flavor"]
     if args.seed is not None:
         if args.variant is not None:
             sys.exit("ERROR give --variant or --seed, not both")
