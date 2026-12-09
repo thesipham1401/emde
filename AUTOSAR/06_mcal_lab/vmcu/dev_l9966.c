@@ -226,14 +226,22 @@ static void check_floating(Chip *c)
 }
 
 /* ---------------------------------------------------------------- the ADCs (8, 9.1) */
+/* the IO number 1..15 an ADC_MUX code selects, 0 for an internal channel or an invalid code */
+static uint8_t mux_io(uint8_t chan)
+{
+    if (chan >= 1u && chan <= 12u) return chan;
+    if (chan >= L9966_MUX_IO13 && chan <= L9966_MUX_IO13 + 2u) return (uint8_t)(chan - 3u);
+    return 0u;
+}
+
 /* ADC1 code of an ADC_MUX channel: IO pins through PUP_DIV's full scale, internal channels through their divider
  * onto 1.25 V (Table 29) */
 static uint16_t adc1_code(Chip *c, uint8_t chan, uint8_t pup)
 {
     static const uint32_t fs[4] = { 5000u, 20000u, 40000u, 1250u };
     uint64_t code;
-    if ((chan >= 1u && chan <= 12u) || (chan >= L9966_MUX_IO13 && chan <= L9966_MUX_IO13 + 2u)) {
-        uint8_t io = chan <= 12u ? chan : (uint8_t)(chan - 3u);
+    uint8_t io = mux_io(chan);
+    if (io) {
         uint32_t full = io >= 13u && pup == 0u ? 1250u : fs[pup];
         int fl;
         if (io >= 13u) {
@@ -285,8 +293,7 @@ static uint64_t conv_ns(const Chip *c, uint8_t volt, uint8_t chan, uint8_t pup)
     static const uint8_t ctPu[4] = { 0u, L9966_CT_PU1_SHIFT, L9966_CT_PU2_SHIFT, L9966_CT_PU3_SHIFT };
     uint16_t t = c->reg[L9966_REG_ADC_TIMING];
     if (volt) {
-        int io = (chan >= 1u && chan <= 12u) || (chan >= L9966_MUX_IO13 && chan <= L9966_MUX_IO13 + 2u);
-        uint32_t s = !io ? 1500u : chan >= L9966_MUX_IO13 && pup == 0u ? 4000u : settle[pup];
+        uint32_t s = !mux_io(chan) ? 1500u : chan >= L9966_MUX_IO13 && pup == 0u ? 4000u : settle[pup];
         return (uint64_t)((t >> L9966_CT_AD_SHIFT) & 7u) * 8u * US + s + 40u * US;
     }
     return (pup ? (uint64_t)((t >> ctPu[pup]) & 0xFu) * 200u * US : 0u) + 40u * US;
@@ -321,6 +328,8 @@ static uint8_t eu_adc(const Chip *c, uint8_t x)
 static void schedule(Chip *c)
 {
     uint8_t a, k;
+    /* eu1Yield is cleared on every call on purpose: the yield lasts one clock cycle (9.2.3), and Figure 22 has the
+     * SC take the ADC at EU1's loop end while EU2 waits for the next loop end. Do not keep it across calls. */
     for (a = 0u; a < 2u; a++) {
         if (c->adc[a].owner != U_NONE) continue;
         if (c->scPending) {
@@ -477,7 +486,7 @@ static void write_reg(Chip *c, uint8_t a, uint16_t d)
     if (r == NULL) return;
     c->reg[a] = (uint16_t)((old & ~r->wr) | (d & r->wr));
     if (a == L9966_REG_SC_CONF) {                     /* ADC_RUN: written to 1 only, cleared by the end (9.1) */
-        if (old & L9966_SC_ADC_RUN) c->reg[a] |= L9966_SC_ADC_RUN;
+        if (old & L9966_SC_ADC_RUN) c->reg[a] = old;  /* model: the register is frozen while a conversion is pending or running */
         else if (c->reg[a] & L9966_SC_ADC_RUN) { c->scPending = 1u; schedule(c); }
     }
     if (a == L9966_REG_SQNCR_CTRL) {
@@ -488,7 +497,10 @@ static void write_reg(Chip *c, uint8_t a, uint16_t d)
         }
         for (x = 0u; x < 2u; x++) {
             uint16_t en = s_euEn[x];
-            if ((old & en) && !(c->reg[a] & en) && c->euState[x] != EU_CONV) c->euState[x] = EU_IDLE;
+            if ((old & en) && !(c->reg[a] & en)) {    /* stopped: no restart after the last conversion either */
+                c->euRestart[x] = 0u;
+                if (c->euState[x] != EU_CONV) c->euState[x] = EU_IDLE;
+            }
             if (!(old & en) && (c->reg[a] & en)) up |= (uint8_t)(1u << x);
         }
         if (up) eu_start(c, up);

@@ -756,6 +756,8 @@ static void copy_command_follows_table_25(void)
     EXPECT_EQ(res0(1u), 819u);
     copy0();
     EXPECT_EQ(res0(1u), 819u);                       /* readout, no new measurement: no flag */
+    copy0();
+    EXPECT_EQ(res0(1u), 819u);                       /* read once, copied twice: still no flag (model, Table 25) */
     ctrl0(EU1(1u));
     Vmcu_RunFor(100u * US);
     copy0();
@@ -852,6 +854,114 @@ static void stopping_finishes_the_conversion_without_an_interrupt(void)
     EXPECT_EQ(DevL9966_Int(0u), 1);
     copy0();
     EXPECT_EQ(res0(1u), L9966_NEW_RESULT | 819u);
+}
+
+static void stop_start_stop_leaves_the_unit_stopped(void)
+{
+    inputs0();
+    cmd0(1u, 1u, 0u, 1u);                            /* closed loop on line 1 */
+    ctrl0(EU1(1u));
+    Vmcu_RunFor(10u * US);
+    ctrl0(0u);                                       /* stop, start, stop during the first conversion */
+    ctrl0(EU1(1u));
+    ctrl0(0u);
+    Vmcu_RunFor(15u * US);                           /* the first conversion has ended, a stale restart would run another */
+    EXPECT_EQ(ctrlNow() & L9966_EU1_EN, 0u);
+    copy0();
+    (void)x0(RD(A10, L9966_REG_SQNCR_RESULT(1)));
+    Vmcu_RunFor(200u * US);
+    copy0();
+    EXPECT_EQ(res0(1u), 819u);                       /* no new measurement followed the stop */
+}
+
+static void stop_then_start_starts_over_and_keeps_running(void)
+{
+    inputs0();
+    cmd0(1u, 1u, 0u, 1u);
+    ctrl0(EU1(1u));
+    Vmcu_RunFor(10u * US);
+    ctrl0(0u);                                       /* stop, then start before the conversion ends */
+    ctrl0(EU1(1u));
+    Vmcu_RunFor(200u * US);
+    EXPECT_EQ(ctrlNow() & L9966_EU1_EN, L9966_EU1_EN);
+    copy0();
+    (void)x0(RD(A10, L9966_REG_SQNCR_RESULT(1)));
+    Vmcu_RunFor(200u * US);
+    copy0();
+    EXPECT_EQ(res0(1u), L9966_NEW_RESULT | 819u);    /* new results keep arriving */
+}
+
+static void sc_conf_is_frozen_while_adc_run_is_one(void)
+{
+    inputs0();
+    cmd0(1u, 1u, 0u, 1u);                            /* EU1 holds ADC1 */
+    ctrl0(EU1(1u));
+    Vmcu_RunFor(10u * US);
+    sc0(3u, 0u, 1u);                                 /* pending behind the conversion in progress */
+    sc0(2u, 0u, 1u);                                 /* ignored: ADC_RUN = 1 */
+    EXPECT_EQ(DevL9966_Reg(0u, L9966_REG_SC_CONF) >> L9966_SC_MUX_SHIFT & 0x1Fu, 3u);
+    Vmcu_RunFor(100u * US);
+    EXPECT_EQ(DevL9966_Reg(0u, L9966_REG_SC_RESULT), L9966_NEW_RESULT | 2457u);   /* IO3, not IO2 */
+    EXPECT_EQ(DevL9966_Reg(0u, L9966_REG_SC_CONF) & L9966_SC_ADC_RUN, 0u);
+    EXPECT_EQ(flags0() & L9966_INT_SC, L9966_INT_SC);
+}
+
+/* an EU2 closed loop with INT_EU2_CONF = 0011b: did INT go low within 300 us? */
+static int eu2_loop_pulses(uint16_t mskFlg)
+{
+    unsigned i;
+    int low = 0;
+    inputs0();
+    cmd0(3u, 4u, 0u, 1u);
+    cmd0(4u, 3u, 0u, 1u);
+    (void)x0(WR(A10, L9966_REG_SQNCR_INT_MSK_FLG, (uint16_t)(mskFlg | (3u << L9966_INT_EU2_CONF_SHIFT))));
+    ctrl0(EU2(3u));
+    for (i = 0u; i < 300u; i++) {
+        Vmcu_RunFor(1u * US);
+        if (DevL9966_Int(0u) == 0) low = 1;
+    }
+    return low;
+}
+
+static void eu2_closed_loop_raises_int_eu2(void)
+{
+    EXPECT_EQ(eu2_loop_pulses(0u), 1);
+    EXPECT_EQ(flags0() & L9966_INT_EU2, L9966_INT_EU2);
+}
+
+static void masked_int_eu2_sets_only_the_flag(void)
+{
+    EXPECT_EQ(eu2_loop_pulses(L9966_CFG_EU2), 0);
+    EXPECT_EQ(flags0() & L9966_INT_EU2, L9966_INT_EU2);
+}
+
+static void soft_reset_drops_a_conversion(void)
+{
+    normal();
+    sc0(1u, 0u, 1u);
+    (void)x0(WR(A10, L9966_REG_SOFT_RST_CMD, 0x9u));
+    (void)x0(WR(A10, L9966_REG_SOFT_RST_CMD, 0x6u));
+    (void)x0(WR(A10, L9966_REG_SOFT_RST_CMD, 0x3u));
+    Vmcu_RunFor(100u * US);
+    EXPECT_EQ(DevL9966_Reg(0u, L9966_REG_SC_CONF) & L9966_SC_ADC_RUN, 0u);
+    EXPECT_EQ(DevL9966_Reg(0u, L9966_REG_SC_RESULT), 0u);
+    EXPECT_EQ(flags0() & L9966_INT_SC, 0u);
+}
+
+static void a_second_interrupt_during_a_pulse_changes_nothing(void)
+{
+    inputs0();
+    DevL9966_SetIo(0u, 4u, L9966_IO_RESISTOR, 4700u);
+    cmd0(1u, 0u, 0u, 1u);                            /* EU1: ADC1, ends 1.5 us after EU2 */
+    cmd0(4u, 0u, 1u, 0u);                            /* EU2: ADC2 */
+    ctrl0(EU1(1u) | EU2(4u));
+    Vmcu_RunFor(38u * US);
+    EXPECT_EQ(DevL9966_Int(0u), 1);
+    Vmcu_RunFor(7u * US);                            /* first interrupt at about 39 us */
+    EXPECT_EQ(DevL9966_Int(0u), 0);
+    EXPECT_EQ(flags0() & (L9966_INT_EU1 | L9966_INT_EU2), L9966_INT_EU1 | L9966_INT_EU2);
+    Vmcu_RunFor(10800u);                             /* 55.8 us: 16 us after the first, before an extended pulse ends */
+    EXPECT_EQ(DevL9966_Int(0u), 1);
 }
 
 /* ---------------------------------------------------------------- SYNC (9.2.2, Table 26) */
@@ -989,6 +1099,13 @@ static const Tlib_Case s_cases[] = {
     TLIB_CASE(0, eu1_keeps_adc1_until_its_loop_end),
     TLIB_CASE(0, eus_on_different_adcs_run_together),
     TLIB_CASE(0, stopping_finishes_the_conversion_without_an_interrupt),
+    TLIB_CASE(0, stop_start_stop_leaves_the_unit_stopped),
+    TLIB_CASE(0, stop_then_start_starts_over_and_keeps_running),
+    TLIB_CASE(0, sc_conf_is_frozen_while_adc_run_is_one),
+    TLIB_CASE(0, eu2_closed_loop_raises_int_eu2),
+    TLIB_CASE(0, masked_int_eu2_sets_only_the_flag),
+    TLIB_CASE(0, soft_reset_drops_a_conversion),
+    TLIB_CASE(0, a_second_interrupt_during_a_pulse_changes_nothing),
     TLIB_CASE(0, sync_starts_a_unit_after_the_glitch_filter),
     TLIB_CASE(0, a_short_sync_pulse_is_filtered),
     TLIB_CASE(0, sync_copies_the_results_when_enabled),
