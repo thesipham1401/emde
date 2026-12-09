@@ -47,7 +47,10 @@ int      SpiWire_Selected(uint8_t cs);               /* CS line currently inside
 
 /* ---------- bench lifecycle (vmcu.c) ---------- */
 void     SpiWire_Reset(void);
-void     SpiWire_Attach(uint8_t cs, const SpiWire_Slave *slave);   /* NULL detaches */
+#define SPIWIRE_MAX_PER_CS 4u                        /* chips that can share one CS line */
+void     SpiWire_Attach(uint8_t cs, const SpiWire_Slave *slave);   /* the line's only chip; NULL empties the line */
+void     SpiWire_Add(uint8_t cs, const SpiWire_Slave *slave);      /* one more chip on the line */
+void     SpiWire_Detach(uint8_t cs, const SpiWire_Slave *slave);   /* removes one chip */
 uint64_t SpiWire_NextEvent(void);
 void     SpiWire_ProcessEvent(uint64_t t);
 void     SpiBench_Reset(void);                       /* wire + chips from the bench set with Vmcu_SetSpiBench */

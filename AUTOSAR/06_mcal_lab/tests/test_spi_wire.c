@@ -248,6 +248,82 @@ static void overclocking_corrupts_bits_the_same_way_each_run(void)
     EXPECT_EQ(s_probe.rx, first);
 }
 
+/* ---------------------------------------------------------------- several chips on one line */
+/* a second chip, mode 0: records what it samples, drives `byte` (or nothing when drives = 0) */
+static struct { uint32_t rx, rxBits, selects, n; uint8_t byte, drives; } s_two;
+
+static void two_select(void *ctx, int selected, uint32_t flags) { (void)ctx; (void)flags; if (selected) { s_two.selects++; s_two.n = 0u; } }
+static void two_rx(void *ctx, int bit) { (void)ctx; s_two.rx = (s_two.rx << 1) | (uint32_t)bit; s_two.rxBits++; }
+static int two_tx(void *ctx)
+{
+    uint32_t n = s_two.n++;
+    (void)ctx;
+    if (!s_two.drives || n >= 8u) return -1;
+    return (s_two.byte >> (7u - n)) & 1u;
+}
+
+static SpiWire_Slave s_twoSlave = {
+    "second", 0u, 0u, 0u, 10000000u, 50u, 50u, 100u, two_select, two_rx, two_tx, NULL, NULL, NULL
+};
+
+static void add_second(uint8_t byte, uint8_t drives)
+{
+    memset(&s_two, 0, sizeof s_two);
+    s_two.byte = byte;
+    s_two.drives = drives;
+    s_twoSlave.leadMinNs = 50u;
+    SpiWire_Add(0u, &s_twoSlave);
+}
+
+static void two_chips_on_one_line_both_receive(void)
+{
+    SpiWire_Frame f = frame(0xB4u);
+    add_second(0x00u, 0u);                      /* the second chip listens only */
+    EXPECT_EQ(run(&f), 0x2Du);                  /* the probe alone drives MISO */
+    EXPECT_EQ(s_probe.rx, 0xB4u);
+    EXPECT_EQ(s_two.rx, 0xB4u);
+    EXPECT_EQ(s_two.selects, 1u);
+    EXPECT_EQ(Vmcu_WarnCount(), 0u);
+}
+
+static void two_drivers_read_as_wired_and_with_a_warning(void)
+{
+    SpiWire_Frame f = frame(0xB4u);
+    add_second(0xF0u, 1u);
+    EXPECT_EQ(run(&f), 0x2Du & 0xF0u);
+    EXPECT_EQ(Vmcu_WarnCount(), 1u);            /* once per window, not once per bit */
+}
+
+static void detach_leaves_the_other_chip(void)
+{
+    SpiWire_Frame f = frame(0xB4u);
+    add_second(0xF0u, 1u);
+    SpiWire_Detach(0u, &s_probeSlave);
+    EXPECT_EQ(run(&f), 0xF0u);
+    EXPECT_EQ(s_probe.selects, 0u);
+    EXPECT_EQ(Vmcu_WarnCount(), 0u);
+}
+
+static void attach_replaces_every_chip_on_the_line(void)
+{
+    SpiWire_Frame f = frame(0xB4u);
+    add_second(0xF0u, 1u);
+    SpiWire_Attach(0u, &s_probeSlave);
+    EXPECT_EQ(run(&f), 0x2Du);
+    EXPECT_EQ(s_two.selects, 0u);
+}
+
+static void each_chip_checks_its_own_limits(void)
+{
+    SpiWire_Frame f = frame(0xB4u);
+    add_second(0x00u, 0u);
+    s_twoSlave.leadMinNs = 200u;                /* the frame's 100 ns lead suits the probe only */
+    (void)run(&f);
+    EXPECT_EQ(s_probe.rxBits, 8u);
+    EXPECT_EQ(s_two.rxBits, 7u);
+    EXPECT_EQ(Vmcu_WarnCount(), 1u);
+}
+
 static const Tlib_Case s_cases[] = {
     TLIB_CASE(0, matching_modes_carry_both_directions),
     TLIB_CASE(0, all_sixteen_mode_pairs),
@@ -265,6 +341,11 @@ static const Tlib_Case s_cases[] = {
     TLIB_CASE(0, short_trail_loses_the_last_bit),
     TLIB_CASE(0, short_idle_is_flagged_to_the_chip),
     TLIB_CASE(0, overclocking_corrupts_bits_the_same_way_each_run),
+    TLIB_CASE(0, two_chips_on_one_line_both_receive),
+    TLIB_CASE(0, two_drivers_read_as_wired_and_with_a_warning),
+    TLIB_CASE(0, detach_leaves_the_other_chip),
+    TLIB_CASE(0, attach_replaces_every_chip_on_the_line),
+    TLIB_CASE(0, each_chip_checks_its_own_limits),
 };
 
 const Tlib_Suite Suite_SpiWire = { "SpiWire", setup, s_cases, TLIB_COUNT(s_cases) };

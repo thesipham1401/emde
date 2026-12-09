@@ -7,21 +7,26 @@
 
 #define NEVER UINT64_MAX
 
-/* warnings, once per line and kind until the next reset */
+/* warnings, once per chip and kind until the next reset */
 #define W_IDLE  1u
 #define W_LEAD  2u
 #define W_TRAIL 4u
 #define W_FAST  8u
+#define W_BUS   16u   /* per line: MISO contention, once per window */
 
-static const SpiWire_Slave *s_slave[VMCU_SPI_CS_LINES];
-static uint8_t  s_inWindow[VMCU_SPI_CS_LINES];   /* chip was told it is selected */
-static uint8_t  s_unitOpen[VMCU_SPI_CS_LINES];   /* the unit's last frame on this line kept CS asserted */
-static uint64_t s_releasedAt[VMCU_SPI_CS_LINES]; /* when CS last rose, NEVER since reset */
-static uint8_t  s_cpolS[VMCU_SPI_CS_LINES], s_cphaS[VMCU_SPI_CS_LINES];   /* chip mode in this window */
-static int      s_misoLine[VMCU_SPI_CS_LINES];   /* bit the chip drives on MISO, -1 = not driving */
-static uint8_t  s_dropFirst[VMCU_SPI_CS_LINES];  /* lead too short: the chip misses its first sample */
-static uint8_t  s_warned[VMCU_SPI_CS_LINES];
-static uint32_t s_viol[VMCU_SPI_CS_LINES];       /* SPIWIRE_VIOL_* seen in this window */
+#define L VMCU_SPI_CS_LINES
+#define K SPIWIRE_MAX_PER_CS
+
+static const SpiWire_Slave *s_slave[L][K];   /* the chips on each line, NULL = free slot */
+static uint8_t  s_inWindow[L];               /* the line's chips were told they are selected */
+static uint8_t  s_unitOpen[L];               /* the unit's last frame on this line kept CS asserted */
+static uint64_t s_releasedAt[L];             /* when CS last rose, NEVER since reset */
+static uint8_t  s_cpolS[L][K], s_cphaS[L][K];   /* each chip's mode in this window */
+static int      s_misoBit[L][K];             /* bit each chip drives on MISO, -1 = not driving */
+static uint8_t  s_dropFirst[L][K];           /* lead too short: the chip misses its first sample */
+static uint8_t  s_warned[L][K];
+static uint8_t  s_busWarned[L];
+static uint32_t s_viol[L][K];                /* SPIWIRE_VIOL_* seen in this window */
 static uint32_t s_rng;
 
 static uint32_t rnd(void)
@@ -32,48 +37,79 @@ static uint32_t rnd(void)
 
 void SpiWire_Reset(void)
 {
-    uint8_t i;
+    uint8_t i, k;
     memset(s_slave, 0, sizeof s_slave);
     memset(s_inWindow, 0, sizeof s_inWindow);
     memset(s_unitOpen, 0, sizeof s_unitOpen);
     memset(s_dropFirst, 0, sizeof s_dropFirst);
     memset(s_warned, 0, sizeof s_warned);
+    memset(s_busWarned, 0, sizeof s_busWarned);
     memset(s_viol, 0, sizeof s_viol);
-    for (i = 0u; i < VMCU_SPI_CS_LINES; i++) {
+    for (i = 0u; i < L; i++) {
         s_releasedAt[i] = NEVER;
-        s_misoLine[i] = -1;
+        for (k = 0u; k < K; k++) s_misoBit[i][k] = -1;
     }
     s_rng = 0xC0FFEEu;
 }
 
 void SpiWire_Attach(uint8_t cs, const SpiWire_Slave *slave)
 {
-    if (cs < VMCU_SPI_CS_LINES) s_slave[cs] = slave;
+    if (cs >= L) return;
+    memset(s_slave[cs], 0, sizeof s_slave[cs]);
+    s_slave[cs][0] = slave;
+}
+
+void SpiWire_Add(uint8_t cs, const SpiWire_Slave *slave)
+{
+    uint8_t k;
+    if (cs >= L || slave == NULL) return;
+    for (k = 0u; k < K; k++) if (s_slave[cs][k] == slave) return;
+    for (k = 0u; k < K; k++) {
+        if (s_slave[cs][k] == NULL) {
+            s_slave[cs][k] = slave;
+            s_misoBit[cs][k] = -1;
+            s_warned[cs][k] = 0u;
+            return;
+        }
+    }
+}
+
+void SpiWire_Detach(uint8_t cs, const SpiWire_Slave *slave)
+{
+    uint8_t k;
+    if (cs >= L) return;
+    for (k = 0u; k < K; k++) if (s_slave[cs][k] == slave) s_slave[cs][k] = NULL;
 }
 
 int SpiWire_Selected(uint8_t cs)
 {
-    return cs < VMCU_SPI_CS_LINES && s_inWindow[cs];
+    return cs < L && s_inWindow[cs];
 }
 
 uint64_t SpiWire_NextEvent(void)
 {
     uint64_t e = NEVER, x;
-    uint8_t i;
-    for (i = 0u; i < VMCU_SPI_CS_LINES; i++) {
-        if (s_slave[i] == NULL || s_slave[i]->nextEvent == NULL) continue;
-        x = s_slave[i]->nextEvent(s_slave[i]->ctx);
-        if (x < e) e = x;
+    uint8_t i, k;
+    for (i = 0u; i < L; i++) {
+        for (k = 0u; k < K; k++) {
+            const SpiWire_Slave *sl = s_slave[i][k];
+            if (sl == NULL || sl->nextEvent == NULL) continue;
+            x = sl->nextEvent(sl->ctx);
+            if (x < e) e = x;
+        }
     }
     return e;
 }
 
 void SpiWire_ProcessEvent(uint64_t t)
 {
-    uint8_t i;
-    for (i = 0u; i < VMCU_SPI_CS_LINES; i++) {
-        if (s_slave[i] == NULL || s_slave[i]->nextEvent == NULL) continue;
-        if (s_slave[i]->nextEvent(s_slave[i]->ctx) <= t) s_slave[i]->processEvent(s_slave[i]->ctx, t);
+    uint8_t i, k;
+    for (i = 0u; i < L; i++) {
+        for (k = 0u; k < K; k++) {
+            const SpiWire_Slave *sl = s_slave[i][k];
+            if (sl == NULL || sl->nextEvent == NULL) continue;
+            if (sl->nextEvent(sl->ctx) <= t) sl->processEvent(sl->ctx, t);
+        }
     }
 }
 
@@ -120,37 +156,63 @@ static int miso_sample(const Vmcu_SpiBench *b, const SpiWire_Frame *f, int drive
     return driven >= 0 ? driven : miso_undriven_level(b);
 }
 
-static void warn_once(uint8_t cs, uint8_t kind, const char *fmt, unsigned long a, unsigned long b2)
+static void warn_once(uint8_t cs, uint8_t k, uint8_t kind, const char *fmt, unsigned long a, unsigned long b2)
 {
-    if (s_warned[cs] & kind) return;
-    s_warned[cs] |= kind;
-    Vmcu_Warn(fmt, (unsigned)cs, s_slave[cs]->name, a, b2);
+    if (s_warned[cs][k] & kind) return;
+    s_warned[cs][k] |= kind;
+    Vmcu_Warn(fmt, (unsigned)cs, s_slave[cs][k]->name, a, b2);
+}
+
+/* the chips' names on a line for the event log, "none" if there is none */
+static const char *line_names(uint8_t cs, char *buf, size_t n)
+{
+    uint8_t k;
+    size_t len = 0u;
+    buf[0] = '\0';
+    if (cs < L) {
+        for (k = 0u; k < K; k++) {
+            const char *nm = s_slave[cs][k] != NULL ? s_slave[cs][k]->name : NULL;
+            if (nm == NULL) continue;
+            if (len > 0u && len + 1u < n) buf[len++] = '+';
+            while (*nm != '\0' && len + 1u < n) buf[len++] = *nm++;
+            buf[len] = '\0';
+        }
+    }
+    return len > 0u ? buf : "none";
 }
 
 /* ---------------------------------------------------------------- one frame */
 uint32_t SpiWire_Transfer(const SpiWire_Frame *f)
 {
     const Vmcu_SpiBench *b = Vmcu_GetSpiBench();
-    const SpiWire_Slave *sl = NULL;
+    const SpiWire_Slave *const *sl = NULL;            /* the chips on the frame's line */
     uint64_t end = f->startNs + SpiWire_Duration(f);
     uint32_t w = 0u, mask = f->bits >= 32u ? 0xFFFFFFFFu : ((1u << f->bits) - 1u), slaveRx = 0u;
-    unsigned slaveRxBits = 0u, slaveSamples = 0u, slaveSeen = 0u, e, nEdges;
-    int lowDuring = 0, lowAfter = 0, active = 0, fast = 0, mosiFn, trailShort = 0;
-    int mIdx, clk;
-    uint8_t cs = f->cs, cpolS = 0u, cphaS = 0u;
+    unsigned slaveRxBits = 0u, e, nEdges, maxDrivers = 0u;
+    unsigned slaveSamples[K], slaveSeen[K];
+    int lowDuring = 0, lowAfter = 0, active = 0, fast = 0, mosiFn;
+    int fastK[K], trailShort[K];
+    int mIdx, clk, firstK = -1;
+    uint8_t cs = f->cs, k;
+    char names[64];
 
     if (b == NULL) return 0u;
-    for (e = 0u; e < VMCU_SPI_CS_LINES; e++) {         /* one unit drives every CS line: a new line releases the old one */
+    memset(slaveSamples, 0, sizeof slaveSamples);
+    memset(slaveSeen, 0, sizeof slaveSeen);
+    memset(fastK, 0, sizeof fastK);
+    memset(trailShort, 0, sizeof trailShort);
+    for (e = 0u; e < L; e++) {                        /* one unit drives every CS line: a new line releases the old one */
         if (e == cs || !s_unitOpen[e] || !pin_in_function(b->mcu.cs[e], b->mcu.csAlt[e])) continue;   /* only a line the unit drives */
-        if (s_slave[e] != NULL && s_inWindow[e]) {
-            s_slave[e]->select(s_slave[e]->ctx, 0, s_viol[e]);
+        if (s_inWindow[e]) {
+            for (k = 0u; k < K; k++) if (s_slave[e][k] != NULL) s_slave[e][k]->select(s_slave[e][k]->ctx, 0, s_viol[e][k]);
             s_inWindow[e] = 0u;
         }
         s_unitOpen[e] = 0u;
         s_releasedAt[e] = f->startNs;
     }
-    if (cs < VMCU_SPI_CS_LINES) {
+    if (cs < L) {
         sl = s_slave[cs];
+        for (k = 0u; k < K; k++) if (sl[k] != NULL && firstK < 0) firstK = (int)k;
         if (pin_in_function(b->mcu.cs[cs], b->mcu.csAlt[cs])) {
             if (f->csDriven) {
                 lowDuring = f->csIdleHigh ? 1 : 0;         /* chips are active low */
@@ -160,84 +222,112 @@ uint32_t SpiWire_Transfer(const SpiWire_Frame *f)
             lowDuring = lowAfter = Vmcu_PinLevel(b->mcu.cs[cs]) == 0;   /* GPIO level, pull or floating */
         }
     }
-    if (sl != NULL) {
+    if (firstK >= 0) {
         if (s_inWindow[cs] && !lowDuring) {                /* CS went high between frames */
-            sl->select(sl->ctx, 0, s_viol[cs]);
+            for (k = 0u; k < K; k++) if (sl[k] != NULL) sl[k]->select(sl[k]->ctx, 0, s_viol[cs][k]);
             s_inWindow[cs] = 0u;
             s_releasedAt[cs] = f->startNs;
         }
-        if (lowDuring && !s_inWindow[cs]) {                /* CS falls: a new window */
-            uint32_t flags = 0u;
-            if (s_releasedAt[cs] != NEVER && f->startNs - s_releasedAt[cs] < sl->idleMinNs) {
-                flags |= SPIWIRE_SEL_IDLE_SHORT;
-                warn_once(cs, W_IDLE, "SPI CS%u (%s): CS high for %lu ns before this frame, the chip needs %lu ns (datasheet section 3)",
-                          (unsigned long)(f->startNs - s_releasedAt[cs]), (unsigned long)sl->idleMinNs);
+        if (lowDuring && !s_inWindow[cs]) {                /* CS falls: a new window for every chip on the line */
+            s_busWarned[cs] = 0u;
+            for (k = 0u; k < K; k++) {
+                uint32_t flags = 0u;
+                if (sl[k] == NULL) continue;
+                if (s_releasedAt[cs] != NEVER && f->startNs - s_releasedAt[cs] < sl[k]->idleMinNs) {
+                    flags |= SPIWIRE_SEL_IDLE_SHORT;
+                    warn_once(cs, k, W_IDLE, "SPI CS%u (%s): CS high for %lu ns before this frame, the chip needs %lu ns (datasheet section 3)",
+                              (unsigned long)(f->startNs - s_releasedAt[cs]), (unsigned long)sl[k]->idleMinNs);
+                }
+                s_cpolS[cs][k] = sl[k]->autoMode ? f->cpol : sl[k]->cpol;
+                s_cphaS[cs][k] = sl[k]->autoMode ? f->cpol : sl[k]->cpha;
+                s_dropFirst[cs][k] = 0u;
+                s_viol[cs][k] = 0u;
+                if (f->leadNs < sl[k]->leadMinNs) {
+                    s_dropFirst[cs][k] = 1u;
+                    s_viol[cs][k] |= SPIWIRE_VIOL_LEAD_SHORT;
+                    warn_once(cs, k, W_LEAD, "SPI CS%u (%s): CS lead time %lu ns is below the chip's minimum %lu ns (datasheet section 3): its first bit is lost",
+                              (unsigned long)f->leadNs, (unsigned long)sl[k]->leadMinNs);
+                }
+                sl[k]->select(sl[k]->ctx, 1, flags);
+                s_misoBit[cs][k] = -1;
+                if (s_cphaS[cs][k] == 0u) s_misoBit[cs][k] = sl[k]->tx(sl[k]->ctx);   /* CPHA 0: first bit valid at CS fall */
             }
-            s_cpolS[cs] = sl->autoMode ? f->cpol : sl->cpol;
-            s_cphaS[cs] = sl->autoMode ? f->cpol : sl->cpha;
-            s_dropFirst[cs] = 0u;
-            s_viol[cs] = 0u;
-            if (f->leadNs < sl->leadMinNs) {
-                s_dropFirst[cs] = 1u;
-                s_viol[cs] |= SPIWIRE_VIOL_LEAD_SHORT;
-                warn_once(cs, W_LEAD, "SPI CS%u (%s): CS lead time %lu ns is below the chip's minimum %lu ns (datasheet section 3): its first bit is lost",
-                          (unsigned long)f->leadNs, (unsigned long)sl->leadMinNs);
-            }
-            sl->select(sl->ctx, 1, flags);
             s_inWindow[cs] = 1u;
-            s_misoLine[cs] = -1;
-            if (s_cphaS[cs] == 0u) s_misoLine[cs] = sl->tx(sl->ctx);   /* CPHA 0: first bit valid at CS fall */
         }
         active = s_inWindow[cs];
-        cpolS = s_cpolS[cs];
-        cphaS = s_cphaS[cs];
-        if (active && f->halfPeriodNs > 0u && 1000000000ull > (uint64_t)sl->sclkMaxHz * 2u * f->halfPeriodNs) {
-            fast = 1;
-            s_viol[cs] |= SPIWIRE_VIOL_OVERCLOCK;
-            warn_once(cs, W_FAST, "SPI CS%u (%s): SCLK %lu Hz is above the chip's maximum %lu Hz (datasheet section 3): bits are corrupted",
-                      (unsigned long)(1000000000ull / (2ull * f->halfPeriodNs)), (unsigned long)sl->sclkMaxHz);
-        }
-        if (active && !lowAfter && f->trailNs < sl->trailMinNs) {
-            trailShort = 1;
-            s_viol[cs] |= SPIWIRE_VIOL_TRAIL_SHORT;
-            warn_once(cs, W_TRAIL, "SPI CS%u (%s): CS trail time %lu ns is below the chip's minimum %lu ns (datasheet section 3): its last bit is lost",
-                      (unsigned long)f->trailNs, (unsigned long)sl->trailMinNs);
+        for (k = 0u; active && k < K; k++) {
+            if (sl[k] == NULL) continue;
+            if (f->halfPeriodNs > 0u && 1000000000ull > (uint64_t)sl[k]->sclkMaxHz * 2u * f->halfPeriodNs) {
+                fastK[k] = fast = 1;
+                s_viol[cs][k] |= SPIWIRE_VIOL_OVERCLOCK;
+                warn_once(cs, k, W_FAST, "SPI CS%u (%s): SCLK %lu Hz is above the chip's maximum %lu Hz (datasheet section 3): bits are corrupted",
+                          (unsigned long)(1000000000ull / (2ull * f->halfPeriodNs)), (unsigned long)sl[k]->sclkMaxHz);
+            }
+            if (!lowAfter && f->trailNs < sl[k]->trailMinNs) {
+                trailShort[k] = 1;
+                s_viol[cs][k] |= SPIWIRE_VIOL_TRAIL_SHORT;
+                warn_once(cs, k, W_TRAIL, "SPI CS%u (%s): CS trail time %lu ns is below the chip's minimum %lu ns (datasheet section 3): its last bit is lost",
+                          (unsigned long)f->trailNs, (unsigned long)sl[k]->trailMinNs);
+            }
         }
     }
 
     nEdges = pin_in_function(b->mcu.sclk, b->mcu.sclkAlt) ? 2u * f->bits : 0u;
     mosiFn = pin_in_function(b->mcu.mosi, b->mcu.mosiAlt);
-    if (active && trailShort) {                          /* count the chip's samples to know which is last */
+    for (k = 0u; active && k < K; k++) {               /* count each chip's samples to know which is its last */
         int c = f->cpol;
+        if (sl[k] == NULL || !trailShort[k]) continue;
         for (e = 0u; e < nEdges; e++) {
             c ^= 1;
-            if ((cphaS == 0u) == ((uint8_t)c != cpolS)) slaveSamples++;
+            if ((s_cphaS[cs][k] == 0u) == ((uint8_t)c != s_cpolS[cs][k])) slaveSamples[k]++;
         }
     }
 
     mIdx = f->cpha == 0u ? 0 : -1;                       /* CPHA 0: the master presents bit 0 before the first edge */
     clk = f->cpol;
     for (e = 0u; e < nEdges; e++) {
-        int mosiNow, misoNow, mLead, sLead;
+        int mosiNow, misoNow, mLead, driven = -1;
+        unsigned drivers = 0u;
         clk ^= 1;
         mLead = (uint8_t)clk != f->cpol;                 /* edge away from the master's idle level */
-        sLead = (uint8_t)clk != cpolS;
         if (!mosiFn) mosiNow = Vmcu_PinLevel(b->mcu.mosi);
         else if (mIdx < 0) mosiNow = 0;
         else {
-            unsigned k = (unsigned)mIdx < f->bits ? (unsigned)mIdx : f->bits - 1u;
-            mosiNow = (int)((f->lsbFirst ? f->mosi >> k : f->mosi >> (f->bits - 1u - k)) & 1u);
+            unsigned j = (unsigned)mIdx < f->bits ? (unsigned)mIdx : f->bits - 1u;
+            mosiNow = (int)((f->lsbFirst ? f->mosi >> j : f->mosi >> (f->bits - 1u - j)) & 1u);
         }
-        misoNow = miso_sample(b, f, active ? s_misoLine[cs] : -1);
+        for (k = 0u; active && k < K; k++) {             /* the MISO net: wired-AND of the chips that drive it */
+            if (sl[k] == NULL || s_misoBit[cs][k] < 0) continue;
+            driven = drivers == 0u ? s_misoBit[cs][k] : (driven & s_misoBit[cs][k]);
+            drivers++;
+        }
+        if (drivers > maxDrivers) maxDrivers = drivers;
+        if (drivers > 1u && !(s_busWarned[cs] & W_BUS)) {
+            uint8_t a = 0xFFu, c2 = 0xFFu;
+            for (k = 0u; k < K; k++) {
+                if (sl[k] == NULL || s_misoBit[cs][k] < 0) continue;
+                if (a == 0xFFu) a = k; else if (c2 == 0xFFu) c2 = k;
+            }
+            s_busWarned[cs] |= W_BUS;
+            Vmcu_Warn("SPI CS%u: MISO contention: %s and %s drive the line at the same time", (unsigned)cs, sl[a]->name, sl[c2]->name);
+        }
+        misoNow = miso_sample(b, f, driven);
         /* sample first (the value before this edge's shift), then shift */
-        if (active && ((cphaS == 0u) == sLead)) {
-            int bit = mosiNow ^ (fast && (rnd() & 7u) == 0u);
-            slaveSeen++;
-            if (s_dropFirst[cs]) s_dropFirst[cs] = 0u;
-            else if (!(trailShort && slaveSeen == slaveSamples)) {
-                sl->rx(sl->ctx, bit);
-                slaveRx = (slaveRx << 1) | (uint32_t)bit;
-                slaveRxBits++;
+        for (k = 0u; active && k < K; k++) {
+            int sLead;
+            if (sl[k] == NULL) continue;
+            sLead = (uint8_t)clk != s_cpolS[cs][k];
+            if ((s_cphaS[cs][k] == 0u) == sLead) {
+                int bit = mosiNow ^ (fastK[k] && (rnd() & 7u) == 0u);
+                slaveSeen[k]++;
+                if (s_dropFirst[cs][k]) s_dropFirst[cs][k] = 0u;
+                else if (!(trailShort[k] && slaveSeen[k] == slaveSamples[k])) {
+                    sl[k]->rx(sl[k]->ctx, bit);
+                    if ((int)k == firstK) {
+                        slaveRx = (slaveRx << 1) | (uint32_t)bit;
+                        slaveRxBits++;
+                    }
+                }
             }
         }
         if ((f->cpha == 0u) == mLead) {
@@ -246,25 +336,29 @@ uint32_t SpiWire_Transfer(const SpiWire_Frame *f)
             else w = (w << 1) | (uint32_t)bit;
         }
         if ((f->cpha == 0u) != mLead) mIdx++;            /* the master shifts on its other edge */
-        if (active && ((cphaS == 0u) != sLead)) s_misoLine[cs] = sl->tx(sl->ctx);
+        for (k = 0u; active && k < K; k++) {
+            if (sl[k] == NULL) continue;
+            if ((s_cphaS[cs][k] == 0u) != ((uint8_t)clk != s_cpolS[cs][k])) s_misoBit[cs][k] = sl[k]->tx(sl[k]->ctx);
+        }
     }
     w &= mask;
 
-    if (cs < VMCU_SPI_CS_LINES) {
+    if (cs < L) {
         s_unitOpen[cs] = f->cont;
-        if (sl != NULL && s_inWindow[cs] && !lowAfter) {
-            sl->select(sl->ctx, 0, s_viol[cs]);
+        if (firstK >= 0 && s_inWindow[cs] && !lowAfter) {
+            for (k = 0u; k < K; k++) if (sl[k] != NULL) sl[k]->select(sl[k]->ctx, 0, s_viol[cs][k]);
             s_inWindow[cs] = 0u;
             s_releasedAt[cs] = end;
-        } else if (sl == NULL && !lowAfter) {
+        } else if (firstK < 0 && !lowAfter) {
             s_releasedAt[cs] = end;
         }
     }
     Vmcu_Emitf("{\"type\":\"spi\",\"t\":%llu,\"t0\":%llu,\"cs\":%d,\"slave\":\"%s\",\"bits\":%u,\"cpol\":%u,\"cpha\":%u,\"lsb\":%u,"
-               "\"halfPeriodNs\":%lu,\"tLeadNs\":%lu,\"tTrailNs\":%lu,\"cont\":%u,\"mosi\":%lu,\"miso\":%lu,\"slaveRx\":%lu,\"slaveRxBits\":%u}",
-               (unsigned long long)end, (unsigned long long)f->startNs, cs < VMCU_SPI_CS_LINES ? (int)cs : -1,
-               sl != NULL ? sl->name : "none", (unsigned)f->bits, (unsigned)f->cpol, (unsigned)f->cpha, (unsigned)f->lsbFirst,
+               "\"halfPeriodNs\":%lu,\"tLeadNs\":%lu,\"tTrailNs\":%lu,\"cont\":%u,\"mosi\":%lu,\"miso\":%lu,\"slaveRx\":%lu,\"slaveRxBits\":%u,"
+               "\"misoDrivers\":%u}",
+               (unsigned long long)end, (unsigned long long)f->startNs, cs < L ? (int)cs : -1,
+               line_names(cs, names, sizeof names), (unsigned)f->bits, (unsigned)f->cpol, (unsigned)f->cpha, (unsigned)f->lsbFirst,
                (unsigned long)f->halfPeriodNs, (unsigned long)f->leadNs, (unsigned long)f->trailNs, (unsigned)f->cont,
-               (unsigned long)(f->mosi & mask), (unsigned long)w, (unsigned long)slaveRx, slaveRxBits);
+               (unsigned long)(f->mosi & mask), (unsigned long)w, (unsigned long)slaveRx, slaveRxBits, maxDrivers);
     return w;
 }
