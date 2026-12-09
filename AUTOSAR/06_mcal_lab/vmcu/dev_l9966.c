@@ -4,7 +4,9 @@
  * previous transfer, burst mode (CLK_MON = 0). Modes (5.6): WAKE -> RST rising -> INIT -> PB -> NORMAL;
  * RST low -> RST_ACTIVE (configuration lost). Soft reset (5.6.1). Not modelled: SLEEP, POLLING, FAULT.
  * Inputs (6, 12): each IO's pin voltage follows what is connected and the current source CURR_SRC_CTRL_x selects;
- * DIG_IN_STAT is the output of the comparator CTR selects, with the typical thresholds and their hysteresis. */
+ * DIG_IN_STAT is the output of the comparator CTR selects, with the typical thresholds and their hysteresis.
+ * ADC (8, 9.1): ADC1 measures voltages, ADC2 resistances; a single conversion (SC) starts with ADC_RUN and ends with
+ * SC_RESULT, the INT_SC flag and, unless masked, a 16 us low pulse on INT (14.3). */
 #include "dev_l9966.h"
 #include <string.h>
 
@@ -15,6 +17,12 @@
 #define MV_UBSW  12000u
 #define MV_VPRE  11800u
 #define MV_5VREF  5000u
+
+/* reference resistors of ADC2 (Table 23), indexed by PUP_DIV; 00b has no pull-up */
+static const uint32_t s_rrOhm[4] = { 0u, 470u, 9000u, 50000u };
+
+enum { U_NONE, U_SC, U_EU1, U_EU2 };                  /* who owns an ADC */
+typedef struct { uint8_t owner, chan, pup, volt; uint64_t end; } Job;   /* a conversion in progress */
 
 /* register map (16): PORn reset value, the bits reset by RSTn (RST_ACTIVE, soft reset), the writable bits */
 typedef struct { uint8_t lo, hi; uint16_t por, rst, wr; } RegInfo;
@@ -63,6 +71,11 @@ typedef struct {
     uint32_t ioValue[16];
     uint16_t wired, floatWarned;     /* bit io-1: something was connected with DevL9966_SetIo; floating already reported */
     uint16_t dig;                    /* comparator outputs, bit io-1 */
+    /* the ADCs */
+    Job      adc[2];                 /* 0: ADC1 (voltage), 1: ADC2 (resistance) */
+    uint8_t  scPending, scVolt;      /* ADC_RUN written, waiting for its ADC; type of the result in SC_RESULT */
+    uint8_t  intLow;                 /* INT pulse running */
+    uint64_t intEnd;
 } Chip;
 
 static Chip s_chip[DEVL9966_COUNT];
@@ -176,20 +189,144 @@ static void update_inputs(Chip *c)
     }
 }
 
-/* a driver reads DIG_IN_STAT: report wired pins that float, once each */
+/* a driver reads or converts a pin: report it once if it is wired and floats */
+static void check_float(Chip *c, uint8_t io)
+{
+    int fl;
+    uint16_t bit = (uint16_t)(1u << (io - 1u));
+    (void)io_mv(c, io, &fl);
+    if (!fl) { c->floatWarned &= (uint16_t)~bit; return; }
+    if (!(c->wired & bit) || (c->floatWarned & bit)) return;
+    c->floatWarned |= bit;
+    Vmcu_Warn("%s IO%u floats: nothing drives it and its current source is off (CURR_SRC_CTRL_%u, datasheet 6.3): it reads 0 V",
+              c->name, (unsigned)io, (unsigned)io);
+}
+
+/* a driver reads DIG_IN_STAT */
 static void check_floating(Chip *c)
 {
     uint8_t io;
-    for (io = 1u; io <= 15u; io++) {
+    for (io = 1u; io <= 15u; io++) check_float(c, io);
+}
+
+/* ---------------------------------------------------------------- the ADCs (8, 9.1) */
+/* ADC1 code of an ADC_MUX channel: IO pins through PUP_DIV's full scale, internal channels through their divider
+ * onto 1.25 V (Table 29) */
+static uint16_t adc1_code(Chip *c, uint8_t chan, uint8_t pup)
+{
+    static const uint32_t fs[4] = { 5000u, 20000u, 40000u, 1250u };
+    uint64_t code;
+    if ((chan >= 1u && chan <= 12u) || (chan >= L9966_MUX_IO13 && chan <= L9966_MUX_IO13 + 2u)) {
+        uint8_t io = chan <= 12u ? chan : (uint8_t)(chan - 3u);
+        uint32_t full = io >= 13u && pup == 0u ? 1250u : fs[pup];
         int fl;
-        uint16_t bit = (uint16_t)(1u << (io - 1u));
-        (void)io_mv(c, io, &fl);
-        if (!fl) { c->floatWarned &= (uint16_t)~bit; continue; }
-        if (!(c->wired & bit) || (c->floatWarned & bit)) continue;
-        c->floatWarned |= bit;
-        Vmcu_Warn("%s IO%u floats: nothing drives it and its current source is off (CURR_SRC_CTRL_%u, datasheet 6.3): DIG_IN reads 0",
-                  c->name, (unsigned)io, (unsigned)io);
+        if (io >= 13u) {
+            uint8_t ctr = (uint8_t)((c->reg[L9966_REG_CURR_SRC_CTRL(io)] >> L9966_CS_CTR_SHIFT) & 3u);
+            if (ctr != L9966_CTR_UTH2 && ctr != L9966_CTR_RATIO)
+                Vmcu_Warn("%s IO%u converted on ADC1 with CTR = %u: IO13-15 need UTh2 or the ratiometric threshold "
+                          "for a voltage measurement (datasheet 8.1)", c->name, (unsigned)io, (unsigned)ctr);
+        }
+        check_float(c, io);
+        code = (uint64_t)io_mv(c, io, &fl) * 4096u / full;
+    } else switch (chan) {
+    case L9966_MUX_DEBUG: code = 990ull * 4096u / 1250u; break;                       /* 3V3 / 3.344 */
+    case L9966_MUX_UBSW:  code = (uint64_t)MV_UBSW * 4096u / (33u * 1250u); break;     /* UBSW / 33 */
+    case L9966_MUX_VI5V:  code = 5000ull * 4096u * 10u / (41u * 1250u); break;         /* VI5V / 4.1 */
+    case L9966_MUX_BG:    code = 1240ull * 4096u * 1000u / (1975u * 1250u); break;     /* BG / 1.975 */
+    case L9966_MUX_TJ:    code = 2151u; break;                                         /* 25 C */
+    default:              code = 0u; break;                                            /* VIX = 0 V; invalid codes */
     }
+    return (uint16_t)(code > 4095u ? 4095u : code);
+}
+
+/* ADC2 code: R / RRx x 2048, IO1-12 only */
+static uint16_t adc2_code(Chip *c, uint8_t chan, uint8_t pup)
+{
+    uint64_t code;
+    if (chan < 1u || chan > 12u) return 0u;
+    if (pup == 0u) {
+        Vmcu_Warn("%s ADC2 on IO%u with PUP_DIV = 00b: no pull-up resistor is selected, the result is 0 (datasheet 8.2)",
+                  c->name, (unsigned)chan);
+        return 0u;
+    }
+    switch (c->ioKind[chan]) {
+    case L9966_IO_VOLTAGE:
+        Vmcu_Warn("%s ADC2 on IO%u: a voltage source drives the pin, its resistance cannot be measured (result 7FFFh)",
+                  c->name, (unsigned)chan);
+        return 0x7FFFu;
+    case L9966_IO_RESISTOR:
+        code = (uint64_t)c->ioValue[chan] * 2048u / s_rrOhm[pup];
+        return (uint16_t)(code > 0x7FFFu ? 0x7FFFu : code);
+    default:
+        return 0x7FFFu;                               /* open: no current returns */
+    }
+}
+
+/* conversion time: ADC1 CT_AD x 8 us + settling (Table 22) + 40 us; ADC2 CT_PUx x 200 us + 40 us (model) */
+static uint64_t conv_ns(const Chip *c, uint8_t volt, uint8_t chan, uint8_t pup)
+{
+    static const uint32_t settle[4] = { 1500u, 15000u, 10000u, 4000u };
+    static const uint8_t ctPu[4] = { 0u, L9966_CT_PU1_SHIFT, L9966_CT_PU2_SHIFT, L9966_CT_PU3_SHIFT };
+    uint16_t t = c->reg[L9966_REG_ADC_TIMING];
+    if (volt) {
+        int io = (chan >= 1u && chan <= 12u) || (chan >= L9966_MUX_IO13 && chan <= L9966_MUX_IO13 + 2u);
+        uint32_t s = !io ? 1500u : chan >= L9966_MUX_IO13 && pup == 0u ? 4000u : settle[pup];
+        return (uint64_t)((t >> L9966_CT_AD_SHIFT) & 7u) * 8u * US + s + 40u * US;
+    }
+    return (pup ? (uint64_t)((t >> ctPu[pup]) & 0xFu) * 200u * US : 0u) + 40u * US;
+}
+
+/* an interrupt condition (9.3): the flag always, a pulse on INT unless masked or already pulsing */
+static void raise_int(Chip *c, uint16_t flag, uint16_t mask)
+{
+    c->reg[L9966_REG_SQNCR_INT_MSK_FLG] |= flag;
+    if ((c->reg[L9966_REG_SQNCR_INT_MSK_FLG] & mask) || c->intLow) return;
+    c->intLow = 1u;
+    c->intEnd = Vmcu_Now() + 16u * US;                /* INTtoggle (14.3) */
+}
+
+static void start(Chip *c, uint8_t a, uint8_t owner, uint8_t chan, uint8_t pup, uint8_t volt)
+{
+    Job *j = &c->adc[a];
+    j->owner = owner;
+    j->chan = chan;
+    j->pup = pup;
+    j->volt = volt;
+    j->end = Vmcu_Now() + conv_ns(c, volt, chan, pup);
+}
+
+/* give each free ADC to the highest requester (9.2.3) */
+static void schedule(Chip *c)
+{
+    if (c->scPending) {
+        uint16_t f = c->reg[L9966_REG_SC_CONF];
+        uint8_t volt = (uint8_t)(f & L9966_R_VOLT), a = volt ? 0u : 1u;
+        if (c->adc[a].owner == U_NONE) {
+            c->scPending = 0u;
+            start(c, a, U_SC, (uint8_t)((f >> L9966_SC_MUX_SHIFT) & 0x1Fu), (uint8_t)((f >> L9966_PUP_DIV_SHIFT) & 3u), volt);
+        }
+    }
+}
+
+/* the end of a conversion: the pin is sampled now */
+static void finish(Chip *c, uint8_t a)
+{
+    Job j = c->adc[a];
+    uint16_t code = j.volt ? adc1_code(c, j.chan, j.pup) : adc2_code(c, j.chan, j.pup);
+    c->adc[a].owner = U_NONE;
+    if (j.owner == U_SC) {
+        c->reg[L9966_REG_SC_RESULT] = j.volt ? (uint16_t)(L9966_NEW_RESULT | code) : code;
+        c->scVolt = j.volt;
+        c->reg[L9966_REG_SC_CONF] &= (uint16_t)~L9966_SC_ADC_RUN;
+        raise_int(c, L9966_INT_SC, L9966_CFG_SC);
+    }
+}
+
+/* RST low or soft reset: conversions and pulses stop */
+static void reset_adc(Chip *c)
+{
+    memset(c->adc, 0, sizeof c->adc);
+    c->scPending = c->scVolt = c->intLow = 0u;
 }
 
 /* ---------------------------------------------------------------- registers */
@@ -200,17 +337,30 @@ static uint16_t read_value(Chip *c, uint8_t a)
     return c->reg[a] & 0x7FFFu;
 }
 
+/* a read of an ADC result: an ADC1 result loses NEW_RESULT_FLAG, an ADC2 result is cleared (16.23, 16.28) */
+static void consume_result(Chip *c, uint8_t a, int volt)
+{
+    if (volt) c->reg[a] &= (uint16_t)~L9966_NEW_RESULT;
+    else c->reg[a] = 0u;
+}
+
 /* the side effects of an SPI read: clear-on-read bits */
 static void consume(Chip *c, uint8_t a)
 {
     if (a == L9966_REG_GEN_STATUS || a == L9966_REG_SQNCR_INT_MSK_FLG) c->reg[a] &= (uint16_t)~0x0007u;
+    else if (a == L9966_REG_SC_RESULT) consume_result(c, a, c->scVolt);
 }
 
 static void write_reg(Chip *c, uint8_t a, uint16_t d)
 {
     const RegInfo *r = reg_info(a);
+    uint16_t old = c->reg[a];
     if (r == NULL) return;
-    c->reg[a] = (uint16_t)((c->reg[a] & ~r->wr) | (d & r->wr));
+    c->reg[a] = (uint16_t)((old & ~r->wr) | (d & r->wr));
+    if (a == L9966_REG_SC_CONF) {                     /* ADC_RUN: written to 1 only, cleared by the end (9.1) */
+        if (old & L9966_SC_ADC_RUN) c->reg[a] |= L9966_SC_ADC_RUN;
+        else if (c->reg[a] & L9966_SC_ADC_RUN) { c->scPending = 1u; schedule(c); }
+    }
     update_inputs(c);
 }
 
@@ -233,6 +383,7 @@ void DevL9966_SetRst(uint8_t idx, int level)
         if (c->mode == L9966_MODE_INIT || c->mode == L9966_MODE_NORMAL) {
             c->mode = L9966_MODE_RST_ACTIVE;          /* the configuration is lost */
             reset_fields(c, 0);
+            reset_adc(c);
             c->softStep = 0u;
             update_inputs(c);
         }
@@ -249,14 +400,21 @@ void DevL9966_SetRst(uint8_t idx, int level)
 static uint64_t next_event(void *ctx)
 {
     const Chip *c = (const Chip *)ctx;
-    return c->mode == L9966_MODE_INIT ? c->initEnd : NEVER;
+    uint64_t e = c->mode == L9966_MODE_INIT ? c->initEnd : NEVER;
+    uint8_t a;
+    for (a = 0u; a < 2u; a++) if (c->adc[a].owner != U_NONE && c->adc[a].end < e) e = c->adc[a].end;
+    if (c->intLow && c->intEnd < e) e = c->intEnd;
+    return e;
 }
 
 static void process_event(void *ctx, uint64_t t)
 {
     Chip *c = (Chip *)ctx;
-    (void)t;
-    if (c->mode == L9966_MODE_INIT) c->mode = L9966_MODE_NORMAL;
+    uint8_t a;
+    if (c->mode == L9966_MODE_INIT && c->initEnd <= t) c->mode = L9966_MODE_NORMAL;
+    if (c->intLow && c->intEnd <= t) c->intLow = 0u;
+    for (a = 0u; a < 2u; a++) if (c->adc[a].owner != U_NONE && c->adc[a].end <= t) finish(c, a);
+    schedule(c);
 }
 
 /* ---------------------------------------------------------------- the SPI window */
@@ -273,6 +431,7 @@ static void soft_reset_step(Chip *c, int valid)
     if (code != s_softCode[c->softStep]) { c->softStep = code == s_softCode[0] ? 1u : 0u; return; }
     if (++c->softStep == 3u) {
         reset_fields(c, 0);
+        reset_adc(c);
         update_inputs(c);
         c->softStep = 0u;
     }
@@ -388,6 +547,8 @@ uint16_t DevL9966_IoMv(uint8_t idx, uint8_t io)
     if (idx >= DEVL9966_COUNT || io < 1u || io > 15u) return 0u;
     return io_mv(&s_chip[idx], io, &fl);
 }
+
+int DevL9966_Int(uint8_t idx) { return idx < DEVL9966_COUNT ? !s_chip[idx].intLow : 1; }
 
 uint8_t DevL9966_Mode(uint8_t idx) { return idx < DEVL9966_COUNT ? s_chip[idx].mode : L9966_MODE_WAKE; }
 

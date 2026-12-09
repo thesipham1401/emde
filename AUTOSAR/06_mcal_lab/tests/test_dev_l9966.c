@@ -510,6 +510,160 @@ static void vvar_follows_var_v(void)
     EXPECT_EQ(DevL9966_IoMv(0u, 5u), 1000u);
 }
 
+/* ---------------------------------------------------------------- single conversion (9.1) */
+/* start a single conversion on chip 0: ADC_MUX code, PUP_DIV, 1 = voltage (ADC1) / 0 = resistance (ADC2) */
+static void sc0(uint8_t mux, uint8_t pup, uint8_t volt)
+{
+    (void)x0(WR(A10, L9966_REG_SC_CONF, (uint16_t)(L9966_SC_ADC_RUN | ((uint16_t)mux << L9966_SC_MUX_SHIFT) |
+                                                    ((uint16_t)pup << L9966_PUP_DIV_SHIFT) | volt)));
+}
+/* a conversion run to its end; the result as DevL9966_Reg shows it */
+static uint16_t conv0(uint8_t mux, uint8_t pup, uint8_t volt)
+{
+    sc0(mux, pup, volt);
+    Vmcu_RunFor(500u * US);
+    return DevL9966_Reg(0u, L9966_REG_SC_RESULT);
+}
+
+static void adc1_code_follows_the_full_scale(void)
+{
+    normal();
+    DevL9966_SetIo(0u, 1u, L9966_IO_VOLTAGE, 2500u);
+    EXPECT_EQ(conv0(1u, 0u, 1u), L9966_NEW_RESULT | 2048u);   /* 5 V */
+    EXPECT_EQ(conv0(1u, 1u, 1u), L9966_NEW_RESULT | 512u);    /* 20 V */
+    EXPECT_EQ(conv0(1u, 2u, 1u), L9966_NEW_RESULT | 256u);    /* 40 V */
+    EXPECT_EQ(conv0(1u, 3u, 1u), L9966_NEW_RESULT | 4095u);   /* 1.25 V: clamped */
+}
+
+static void adc_run_reads_one_until_the_end_of_the_conversion(void)
+{
+    normal();
+    (void)x0(WR(A10, L9966_REG_ADC_TIMING, 2u << L9966_CT_AD_SHIFT));   /* 16 us */
+    sc0(1u, 1u, 1u);                                 /* 16 + 15 (settling at 20 V) + 40 = 71 us; 1 us gone */
+    Vmcu_RunFor(68u * US);
+    EXPECT_EQ(DevL9966_Reg(0u, L9966_REG_SC_CONF) & L9966_SC_ADC_RUN, L9966_SC_ADC_RUN);
+    EXPECT_EQ(DevL9966_Reg(0u, L9966_REG_SC_RESULT), 0u);
+    Vmcu_RunFor(3u * US);
+    EXPECT_EQ(DevL9966_Reg(0u, L9966_REG_SC_CONF) & L9966_SC_ADC_RUN, 0u);
+    EXPECT_EQ(DevL9966_Reg(0u, L9966_REG_SC_RESULT), L9966_NEW_RESULT | 0u);
+}
+
+static void internal_channels_ignore_pup_div(void)
+{
+    normal();
+    EXPECT_EQ(conv0(L9966_MUX_UBSW, 1u, 1u) & 0xFFFu, 1191u);   /* 12 V / 33 on 1.25 V (Table 29) */
+    EXPECT_EQ(conv0(L9966_MUX_VI5V, 2u, 1u) & 0xFFFu, 3996u);   /* 5 V / 4.1 */
+    EXPECT_EQ(conv0(L9966_MUX_VIX, 0u, 1u) & 0xFFFu, 0u);
+    EXPECT_EQ(conv0(L9966_MUX_DEBUG, 1u, 1u) & 0xFFFu, 3244u);  /* 0.99 V */
+    EXPECT_EQ(conv0(L9966_MUX_BG, 1u, 1u) & 0xFFFu, 2057u);     /* 1.24 V / 1.975 */
+    EXPECT_EQ(conv0(L9966_MUX_TJ, 1u, 1u) & 0xFFFu, 2151u);     /* 25 C */
+    EXPECT_EQ(conv0(21u, 0u, 1u) & 0xFFFu, 0u);                 /* invalid code */
+    EXPECT_EQ(Vmcu_WarnCount(), 0u);
+}
+
+static void new_result_flag_clears_on_read(void)
+{
+    normal();
+    DevL9966_SetIo(0u, 1u, L9966_IO_VOLTAGE, 2500u);
+    (void)conv0(1u, 0u, 1u);
+    EXPECT_EQ(x0(RD(A10, L9966_REG_SC_RESULT)), reply(0u, L9966_REG_SC_RESULT, L9966_NEW_RESULT | 2048u));
+    EXPECT_EQ(x0(RD(A10, L9966_REG_SC_RESULT)), reply(0u, L9966_REG_SC_RESULT, 2048u));   /* the result stays */
+}
+
+static void adc2_measures_a_resistance(void)
+{
+    normal();
+    DevL9966_SetIo(0u, 2u, L9966_IO_RESISTOR, 4700u);
+    EXPECT_EQ(conv0(2u, 1u, 0u), 0x5000u);           /* 4700 / 470 (RR1) x 2048 */
+    EXPECT_EQ(x0(RD(A10, L9966_REG_SC_RESULT)), reply(0u, L9966_REG_SC_RESULT, 0x5000u));
+    EXPECT_EQ(DevL9966_Reg(0u, L9966_REG_SC_RESULT), 0u);   /* the whole register clears on read */
+    EXPECT_EQ(conv0(2u, 2u, 0u), 1069u);             /* RR2 9 kohm */
+    DevL9966_SetIo(0u, 2u, L9966_IO_OPEN, 0u);
+    EXPECT_EQ(conv0(2u, 3u, 0u), 0x7FFFu);           /* open: full scale */
+    EXPECT_EQ(conv0(L9966_MUX_UBSW, 1u, 0u), 0u);    /* ADC2 measures IO1-12 only */
+    EXPECT_EQ(Vmcu_WarnCount(), 0u);
+}
+
+static void adc2_time_follows_ct_pu(void)
+{
+    normal();
+    DevL9966_SetIo(0u, 2u, L9966_IO_RESISTOR, 4700u);
+    (void)x0(WR(A10, L9966_REG_ADC_TIMING, 1u << L9966_CT_PU1_SHIFT));   /* 200 us for RR1 */
+    sc0(2u, 1u, 0u);                                 /* 200 + 40 us; 1 us gone */
+    Vmcu_RunFor(236u * US);
+    EXPECT_EQ(DevL9966_Reg(0u, L9966_REG_SC_RESULT), 0u);
+    Vmcu_RunFor(5u * US);
+    EXPECT_EQ(DevL9966_Reg(0u, L9966_REG_SC_RESULT), 0x5000u);
+}
+
+static void adc2_warns_without_pull_up_or_on_a_voltage(void)
+{
+    normal();
+    DevL9966_SetIo(0u, 2u, L9966_IO_RESISTOR, 4700u);
+    EXPECT_EQ(conv0(2u, 0u, 0u), 0u);                /* PUP_DIV 00b: no pull-up */
+    EXPECT_EQ(Vmcu_WarnCount(), 1u);
+    DevL9966_SetIo(0u, 2u, L9966_IO_VOLTAGE, 3000u);
+    EXPECT_EQ(conv0(2u, 1u, 0u), 0x7FFFu);
+    EXPECT_EQ(Vmcu_WarnCount(), 2u);
+}
+
+static void io13_on_adc1_needs_uth2_or_ratiometric(void)
+{
+    normal();
+    DevL9966_SetIo(0u, 13u, L9966_IO_VOLTAGE, 1000u);
+    EXPECT_EQ(conv0(L9966_MUX_IO13, 0u, 1u) & 0xFFFu, 3276u);   /* 1.25 V full scale; CTR = UTh1 */
+    EXPECT_EQ(Vmcu_WarnCount(), 1u);
+    src0(13u, CSRC(0u, L9966_CTR_UTH2, 0u, L9966_SEL_HIGHZ, 0u));
+    EXPECT_EQ(conv0(L9966_MUX_IO13, 0u, 1u) & 0xFFFu, 3276u);
+    EXPECT_EQ(Vmcu_WarnCount(), 1u);
+}
+
+static void converting_a_floating_pin_warns_once(void)
+{
+    normal();
+    DevL9966_SetIo(0u, 6u, L9966_IO_OPEN, 0u);
+    EXPECT_EQ(conv0(6u, 0u, 1u) & 0xFFFu, 0u);
+    EXPECT_EQ(Vmcu_WarnCount(), 1u);
+    (void)conv0(6u, 0u, 1u);
+    EXPECT_EQ(Vmcu_WarnCount(), 1u);
+}
+
+static void int_sc_sets_the_flag_and_pulses_int(void)
+{
+    normal();
+    EXPECT_EQ(DevL9966_Int(0u), 1);
+    sc0(1u, 0u, 1u);                                 /* 41.5 us; 1 us gone */
+    Vmcu_RunFor(45u * US);
+    EXPECT_EQ(DevL9966_Int(0u), 0);                  /* 16 us pulse (14.3) */
+    EXPECT_EQ(DevL9966_Int(1u), 1);
+    Vmcu_RunFor(15u * US);
+    EXPECT_EQ(DevL9966_Int(0u), 1);
+    EXPECT_EQ(x0(RD(A10, L9966_REG_SQNCR_INT_MSK_FLG)), reply(0u, L9966_REG_SQNCR_INT_MSK_FLG, L9966_INT_SC));
+    EXPECT_EQ(DevL9966_Reg(0u, L9966_REG_SQNCR_INT_MSK_FLG), 0u);   /* clear on read */
+}
+
+static void masked_int_sc_sets_only_the_flag(void)
+{
+    normal();
+    (void)x0(WR(A10, L9966_REG_SQNCR_INT_MSK_FLG, L9966_CFG_SC));
+    sc0(1u, 0u, 1u);
+    Vmcu_RunFor(45u * US);
+    EXPECT_EQ(DevL9966_Int(0u), 1);
+    EXPECT_EQ(DevL9966_Reg(0u, L9966_REG_SQNCR_INT_MSK_FLG), L9966_CFG_SC | L9966_INT_SC);
+}
+
+static void rst_low_drops_a_conversion(void)
+{
+    normal();
+    sc0(1u, 0u, 1u);
+    DevL9966_SetRst(0u, 0);
+    Vmcu_RunFor(100u * US);
+    EXPECT_EQ(DevL9966_Reg(0u, L9966_REG_SC_CONF), 0u);
+    EXPECT_EQ(DevL9966_Reg(0u, L9966_REG_SC_RESULT), 0u);
+    EXPECT_EQ(DevL9966_Reg(0u, L9966_REG_SQNCR_INT_MSK_FLG), 0u);
+    EXPECT_EQ(DevL9966_Int(0u), 1);
+}
+
 static const Tlib_Case s_cases[] = {
     TLIB_CASE(0, no_answer_before_rst_rises),
     TLIB_CASE(0, rst_rising_goes_through_init_to_normal),
@@ -549,6 +703,18 @@ static const Tlib_Case s_cases[] = {
     TLIB_CASE(0, cis_on_its_own_channel_takes_ctrl_cfg),
     TLIB_CASE(0, io13_to_15_pull_up_to_vpre_only),
     TLIB_CASE(0, vvar_follows_var_v),
+    TLIB_CASE(0, adc1_code_follows_the_full_scale),
+    TLIB_CASE(0, adc_run_reads_one_until_the_end_of_the_conversion),
+    TLIB_CASE(0, internal_channels_ignore_pup_div),
+    TLIB_CASE(0, new_result_flag_clears_on_read),
+    TLIB_CASE(0, adc2_measures_a_resistance),
+    TLIB_CASE(0, adc2_time_follows_ct_pu),
+    TLIB_CASE(0, adc2_warns_without_pull_up_or_on_a_voltage),
+    TLIB_CASE(0, io13_on_adc1_needs_uth2_or_ratiometric),
+    TLIB_CASE(0, converting_a_floating_pin_warns_once),
+    TLIB_CASE(0, int_sc_sets_the_flag_and_pulses_int),
+    TLIB_CASE(0, masked_int_sc_sets_only_the_flag),
+    TLIB_CASE(0, rst_low_drops_a_conversion),
 };
 
 const Tlib_Suite Suite_L9966 = { "L9966", setup, s_cases, TLIB_COUNT(s_cases) };

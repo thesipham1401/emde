@@ -56,6 +56,43 @@
 #define L9966_SR_AUX_ODDCH          0x1000u
 /* WAK_CONFIG (16.17) */
 #define L9966_WAK_PB_SHIFT          6u
+/* SQNCR_INT_MSK_FLG (16.20) */
+#define L9966_INT_SC                0x0001u /* flags, clear on read */
+#define L9966_INT_EU1               0x0002u
+#define L9966_INT_EU2               0x0004u
+#define L9966_CFG_SC                0x0008u /* masks: 1 = no pulse on INT */
+#define L9966_CFG_EU1               0x0010u
+#define L9966_CFG_EU2               0x0020u
+#define L9966_INT_EU1_CONF_SHIFT    6u      /* write-only */
+#define L9966_INT_EU2_CONF_SHIFT    10u
+/* SC_CONF (16.21); PUP_DIV and R_VOLT_MEAS_SELECT sit at the same place in SQNCR_CMD_x (16.24) */
+#define L9966_SC_ADC_RUN            0x0100u
+#define L9966_SC_MUX_SHIFT          3u
+#define L9966_PUP_DIV_SHIFT         1u
+#define L9966_R_VOLT                0x0001u /* 1: voltage (ADC1), 0: resistance (ADC2) */
+#define L9966_NXT_PC_SHIFT          3u
+#define L9966_MUX_DEBUG             0u      /* ADC_MUX codes; IO1..IO12 are 1..12 */
+#define L9966_MUX_UBSW              13u
+#define L9966_MUX_VI5V              14u
+#define L9966_MUX_VIX               15u
+#define L9966_MUX_IO13              16u     /* IO14 17, IO15 18 */
+#define L9966_MUX_BG                19u
+#define L9966_MUX_TJ                20u
+/* ADC_TIMING (16.22) */
+#define L9966_CT_AD_SHIFT           12u     /* 8 us steps */
+#define L9966_CT_PU1_SHIFT          0u      /* 200 us steps */
+#define L9966_CT_PU2_SHIFT          4u
+#define L9966_CT_PU3_SHIFT          8u
+/* SC_RESULT, SQNCR_RESULT_x (16.23, 16.28): ADC1 results */
+#define L9966_NEW_RESULT            0x4000u
+/* SQNCR_CTRL (16.25) */
+#define L9966_EU1_EN                0x0001u
+#define L9966_INIT_PC_EU1_SHIFT     1u
+#define L9966_EU1_SYNC_EN           0x0040u
+#define L9966_SYNC_COPY_EN          0x0080u
+#define L9966_EU2_EN                0x0100u
+#define L9966_INIT_PC_EU2_SHIFT     9u
+#define L9966_EU2_SYNC_EN           0x4000u
 
 /* operating modes (5.6); FAULT, SLEEP and POLLING are not modelled */
 #define L9966_MODE_WAKE             0u
@@ -78,5 +115,7 @@ uint8_t  DevL9966_Mode(uint8_t idx);                /* L9966_MODE_... */
 void     DevL9966_SetRst(uint8_t idx, int level);   /* RST pin */
 void     DevL9966_SetIo(uint8_t idx, uint8_t io, uint8_t kind, uint32_t value);   /* io 1..15 */
 uint16_t DevL9966_IoMv(uint8_t idx, uint8_t io);    /* pin voltage the model computes, mV */
+void     DevL9966_SetSync(uint8_t idx, int level);  /* SYNC pin */
+int      DevL9966_Int(uint8_t idx);                 /* INT pin: 1 idle, 0 during a 16 us pulse */
 
 #endif /* DEV_L9966_H */
