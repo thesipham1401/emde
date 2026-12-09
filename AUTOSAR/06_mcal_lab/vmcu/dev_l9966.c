@@ -2,12 +2,19 @@
  * Three instances; two may share a CS line, told apart by the chip address latched from CTRL_CFG.
  * SPI (13): 32-bit in-frame protocol, mode CPOL 0 / CPHA 1, odd parity on every 16-bit word, TRANS_F for the
  * previous transfer, burst mode (CLK_MON = 0). Modes (5.6): WAKE -> RST rising -> INIT -> PB -> NORMAL;
- * RST low -> RST_ACTIVE (configuration lost). Soft reset (5.6.1). Not modelled: SLEEP, POLLING, FAULT. */
+ * RST low -> RST_ACTIVE (configuration lost). Soft reset (5.6.1). Not modelled: SLEEP, POLLING, FAULT.
+ * Inputs (6, 12): each IO's pin voltage follows what is connected and the current source CURR_SRC_CTRL_x selects;
+ * DIG_IN_STAT is the output of the comparator CTR selects, with the typical thresholds and their hysteresis. */
 #include "dev_l9966.h"
 #include <string.h>
 
 #define NEVER UINT64_MAX
 #define US    1000ull
+
+/* fixed supplies of the model, mV (Table 12: VPRE = UBSW - 0.2 V below 20 V) */
+#define MV_UBSW  12000u
+#define MV_VPRE  11800u
+#define MV_5VREF  5000u
 
 /* register map (16): PORn reset value, the bits reset by RSTn (RST_ACTIVE, soft reset), the writable bits */
 typedef struct { uint8_t lo, hi; uint16_t por, rst, wr; } RegInfo;
@@ -51,6 +58,11 @@ typedef struct {
     uint8_t  err, stop, write, clkMon, addr, startAddr;
     uint32_t rxBits, txBits, rxWord;
     uint16_t outWord, lastData;
+    /* the pins */
+    uint8_t  ioKind[16];
+    uint32_t ioValue[16];
+    uint16_t wired, floatWarned;     /* bit io-1: something was connected with DevL9966_SetIo; floating already reported */
+    uint16_t dig;                    /* comparator outputs, bit io-1 */
 } Chip;
 
 static Chip s_chip[DEVL9966_COUNT];
@@ -89,10 +101,102 @@ static void reset_fields(Chip *c, int por)
     }
 }
 
+/* ---------------------------------------------------------------- the pins (6, 12) */
+enum { SRC_NONE, SRC_PU_VPRE, SRC_PU_5V, SRC_PU_VVAR, SRC_PD };
+
+/* CV[2:0] pull-up current in 0.1 uA (Table 56; 1 uA instead of 7.5 uA to VVAR at 000b).
+ * A pull-down takes an open pin or a resistor to GND to 0 V whatever its current, so its values are not needed. */
+static const uint32_t s_puTenthUa[8] = { 75u, 200u, 2500u, 5000u, 10000u, 50000u, 100000u, 200000u };
+
+static uint16_t vvar_mv(const Chip *c)
+{
+    uint32_t v = 800u + 50u * (c->reg[L9966_REG_DWT_VOLT_SRC] & 0x1Fu);   /* VAR_V (16.10) */
+    return (uint16_t)(v > 1900u ? 1900u : v);
+}
+
+/* the control signal that switches the current source (Table 56: CIS, MODE_INV) */
+static int control_signal(const Chip *c, uint8_t io)
+{
+    uint16_t r = c->reg[L9966_REG_CURR_SRC_CTRL(io)];
+    uint8_t cis = (uint8_t)((r >> L9966_CS_CIS_SHIFT) & 0xFu);
+    int s = 0;
+    if (cis == io) {                                  /* the channel itself: VRS or CTRL_CFG (16.9) */
+        uint16_t aux = (io & 1u) ? L9966_SR_AUX_ODDCH : L9966_SR_AUX_EVENCH;
+        s = (c->reg[L9966_REG_SWITCH_ROUTE] & aux) ? c->ctrlCfgHigh : 0;   /* VRS is not modelled: 0 */
+    } else if (cis != 0u) {
+        s = (c->dig >> (cis - 1u)) & 1u;              /* another channel's comparator */
+    }
+    return s ^ (int)(r & L9966_CS_MODE_INV);
+}
+
+static uint8_t source(const Chip *c, uint8_t io)
+{
+    static const uint8_t on[8] = { SRC_NONE, SRC_PU_VPRE, SRC_PU_5V, SRC_PU_VVAR, SRC_PD, SRC_PU_VPRE, SRC_PU_5V, SRC_PU_VVAR };
+    static const uint8_t off[8] = { SRC_NONE, SRC_NONE, SRC_NONE, SRC_NONE, SRC_NONE, SRC_PD, SRC_PD, SRC_PD };
+    uint8_t sel = (uint8_t)((c->reg[L9966_REG_CURR_SRC_CTRL(io)] >> L9966_CS_SEL_SHIFT) & 7u);
+    uint8_t src = control_signal(c, io) ? on[sel] : off[sel];
+    if (io >= 13u && (src == SRC_PU_5V || src == SRC_PU_VVAR)) src = SRC_PU_VPRE;   /* IO13-15 pull up to VPRE only */
+    return src;
+}
+
+/* the pin voltage in mV; *floating set when nothing defines it */
+static uint16_t io_mv(const Chip *c, uint8_t io, int *floating)
+{
+    uint8_t src = source(c, io), cv = (uint8_t)((c->reg[L9966_REG_CURR_SRC_CTRL(io)] >> L9966_CS_CV_SHIFT) & 7u);
+    uint32_t rail = src == SRC_PU_VPRE ? MV_VPRE : src == SRC_PU_5V ? MV_5VREF : src == SRC_PU_VVAR ? vvar_mv(c) : 0u;
+    uint32_t tenthUa = src == SRC_PU_VVAR && cv == 0u ? 10u : s_puTenthUa[cv];
+    *floating = 0;
+    switch (c->ioKind[io]) {
+    case L9966_IO_VOLTAGE:
+        return (uint16_t)c->ioValue[io];
+    case L9966_IO_RESISTOR: {
+        uint64_t mv;
+        if (src == SRC_NONE || src == SRC_PD) return 0u;
+        mv = (uint64_t)tenthUa * c->ioValue[io] / 10000u;   /* 0.1 uA x ohm = 0.1 uV */
+        return (uint16_t)(mv > rail ? rail : mv);
+    }
+    default:                                          /* open */
+        if (src == SRC_NONE) { *floating = 1; return 0u; }
+        return (uint16_t)rail;
+    }
+}
+
+/* the comparators (Tables 30, 31): typical L->H and H->L thresholds */
+static void update_inputs(Chip *c)
+{
+    static const uint16_t l2h[4] = { 3150u, 1864u, 5330u, (uint16_t)(MV_VPRE * 66u / 100u) };
+    static const uint16_t h2l[4] = { 2640u, 1162u, 4620u, (uint16_t)(MV_VPRE * 33u / 100u) };
+    uint8_t io;
+    for (io = 1u; io <= 15u; io++) {
+        int fl;
+        uint16_t mv = io_mv(c, io, &fl), bit = (uint16_t)(1u << (io - 1u));
+        uint8_t ctr = (uint8_t)((c->reg[L9966_REG_CURR_SRC_CTRL(io)] >> L9966_CS_CTR_SHIFT) & 3u);
+        if (c->dig & bit) { if (mv < h2l[ctr]) c->dig &= (uint16_t)~bit; }
+        else if (mv >= l2h[ctr]) c->dig |= bit;
+    }
+}
+
+/* a driver reads DIG_IN_STAT: report wired pins that float, once each */
+static void check_floating(Chip *c)
+{
+    uint8_t io;
+    for (io = 1u; io <= 15u; io++) {
+        int fl;
+        uint16_t bit = (uint16_t)(1u << (io - 1u));
+        (void)io_mv(c, io, &fl);
+        if (!fl) { c->floatWarned &= (uint16_t)~bit; continue; }
+        if (!(c->wired & bit) || (c->floatWarned & bit)) continue;
+        c->floatWarned |= bit;
+        Vmcu_Warn("%s IO%u floats: nothing drives it and its current source is off (CURR_SRC_CTRL_%u, datasheet 6.3): DIG_IN reads 0",
+                  c->name, (unsigned)io, (unsigned)io);
+    }
+}
+
 /* ---------------------------------------------------------------- registers */
 static uint16_t read_value(Chip *c, uint8_t a)
 {
     if (a == L9966_REG_SQNCR_INT_MSK_FLG) return c->reg[a] & 0x003Fu;   /* INT_EUx_CONF are write-only (16.20) */
+    if (a == L9966_REG_DIG_IN_STAT) { update_inputs(c); return c->dig & 0x7FFFu; }
     return c->reg[a] & 0x7FFFu;
 }
 
@@ -107,6 +211,7 @@ static void write_reg(Chip *c, uint8_t a, uint16_t d)
     const RegInfo *r = reg_info(a);
     if (r == NULL) return;
     c->reg[a] = (uint16_t)((c->reg[a] & ~r->wr) | (d & r->wr));
+    update_inputs(c);
 }
 
 /* ---------------------------------------------------------------- modes */
@@ -129,6 +234,7 @@ void DevL9966_SetRst(uint8_t idx, int level)
             c->mode = L9966_MODE_RST_ACTIVE;          /* the configuration is lost */
             reset_fields(c, 0);
             c->softStep = 0u;
+            update_inputs(c);
         }
         return;
     }
@@ -156,6 +262,7 @@ static void process_event(void *ctx, uint64_t t)
 /* ---------------------------------------------------------------- the SPI window */
 static uint16_t reply_for(Chip *c, uint8_t a)
 {
+    if (a == L9966_REG_DIG_IN_STAT) check_floating(c);
     return reg_info(a) != NULL ? with_parity(read_value(c, a)) : 0xFFFFu;   /* 0xFFFF: unknown instruction code (13.4) */
 }
 
@@ -166,6 +273,7 @@ static void soft_reset_step(Chip *c, int valid)
     if (code != s_softCode[c->softStep]) { c->softStep = code == s_softCode[0] ? 1u : 0u; return; }
     if (++c->softStep == 3u) {
         reset_fields(c, 0);
+        update_inputs(c);
         c->softStep = 0u;
     }
 }
@@ -261,6 +369,24 @@ uint16_t DevL9966_Reg(uint8_t idx, uint8_t addr)
 {
     if (idx >= DEVL9966_COUNT || reg_info(addr) == NULL) return 0x7FFFu;
     return read_value(&s_chip[idx], addr);
+}
+
+void DevL9966_SetIo(uint8_t idx, uint8_t io, uint8_t kind, uint32_t value)
+{
+    Chip *c;
+    if (idx >= DEVL9966_COUNT || io < 1u || io > 15u) return;
+    c = &s_chip[idx];
+    c->ioKind[io] = kind;
+    c->ioValue[io] = value;
+    c->wired |= (uint16_t)(1u << (io - 1u));
+    update_inputs(c);
+}
+
+uint16_t DevL9966_IoMv(uint8_t idx, uint8_t io)
+{
+    int fl;
+    if (idx >= DEVL9966_COUNT || io < 1u || io > 15u) return 0u;
+    return io_mv(&s_chip[idx], io, &fl);
 }
 
 uint8_t DevL9966_Mode(uint8_t idx) { return idx < DEVL9966_COUNT ? s_chip[idx].mode : L9966_MODE_WAKE; }

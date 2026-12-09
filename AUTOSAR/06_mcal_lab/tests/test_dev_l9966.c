@@ -371,6 +371,145 @@ static void an_access_between_the_codes_restarts_the_sequence(void)
     EXPECT_EQ(DevL9966_Reg(0u, L9966_REG_CURR_SRC_CTRL(1)), 0x1234u);
 }
 
+/* ---------------------------------------------------------------- inputs (6, 12) */
+/* CURR_SRC_CTRL_x value: CIS, CTR, CV, SEL, MODE_INV; CV_DW keeps its reset 11b */
+static uint16_t CSRC(uint8_t cis, uint8_t ctr, uint8_t cv, uint8_t sel, uint8_t inv)
+{
+    return (uint16_t)(((uint16_t)cis << L9966_CS_CIS_SHIFT) | ((uint16_t)ctr << L9966_CS_CTR_SHIFT) | ((uint16_t)cv << L9966_CS_CV_SHIFT) |
+                      (3u << L9966_CS_CV_DW_SHIFT) | ((uint16_t)sel << L9966_CS_SEL_SHIFT) | inv);
+}
+static void src0(uint8_t io, uint16_t v) { (void)x0(WR(A10, L9966_REG_CURR_SRC_CTRL(io), v)); }
+static uint16_t dig0(void) { return (uint16_t)(x0(RD(A10, L9966_REG_DIG_IN_STAT)) & 0x7FFFu); }
+
+static void pull_up_and_a_switch_to_ground(void)
+{
+    normal();
+    src0(1u, CSRC(0u, L9966_CTR_UTH2, 2u, L9966_SEL_PU_5V, 1u));   /* 250 uA to 5V_REF, always on */
+    DevL9966_SetIo(0u, 1u, L9966_IO_RESISTOR, 0u);                /* switch closed */
+    EXPECT_EQ(DevL9966_IoMv(0u, 1u), 0u);
+    EXPECT_EQ(dig0() & 1u, 0u);
+    DevL9966_SetIo(0u, 1u, L9966_IO_OPEN, 0u);                    /* switch open */
+    EXPECT_EQ(DevL9966_IoMv(0u, 1u), 5000u);
+    EXPECT_EQ(x0(RD(A10, L9966_REG_DIG_IN_STAT)), reply(0u, L9966_REG_DIG_IN_STAT, 0x0001u));
+    EXPECT_EQ(Vmcu_WarnCount(), 0u);
+}
+
+static void current_source_stays_off_until_mode_inv(void)
+{
+    normal();
+    src0(1u, CSRC(0u, L9966_CTR_UTH2, 2u, L9966_SEL_PU_5V, 0u));   /* CIS 0000b: control signal 0 = high-Z */
+    DevL9966_SetIo(0u, 1u, L9966_IO_OPEN, 0u);
+    EXPECT_EQ(dig0() & 1u, 0u);
+    EXPECT_EQ(Vmcu_WarnCount(), 1u);                              /* IO1 floats */
+    (void)dig0();
+    EXPECT_EQ(Vmcu_WarnCount(), 1u);                              /* once */
+    src0(1u, CSRC(0u, L9966_CTR_UTH2, 2u, L9966_SEL_PU_5V, 1u));
+    EXPECT_EQ(dig0() & 1u, 1u);
+}
+
+static void unwired_pins_do_not_warn(void)
+{
+    normal();
+    EXPECT_EQ(dig0(), 0u);                                        /* every pin floats, none is connected */
+    EXPECT_EQ(Vmcu_WarnCount(), 0u);
+}
+
+static void pull_up_current_into_a_resistor(void)
+{
+    normal();
+    DevL9966_SetIo(0u, 2u, L9966_IO_RESISTOR, 10000u);
+    src0(2u, CSRC(0u, L9966_CTR_UTH1, 1u, L9966_SEL_PU_VPRE, 1u));   /* 20 uA */
+    EXPECT_EQ(DevL9966_IoMv(0u, 2u), 200u);
+    src0(2u, CSRC(0u, L9966_CTR_UTH1, 2u, L9966_SEL_PU_VPRE, 1u));   /* 250 uA */
+    EXPECT_EQ(DevL9966_IoMv(0u, 2u), 2500u);
+    src0(2u, CSRC(0u, L9966_CTR_UTH1, 5u, L9966_SEL_PU_VPRE, 1u));   /* 5 mA: limited by VPRE */
+    EXPECT_EQ(DevL9966_IoMv(0u, 2u), 11800u);
+}
+
+static void absolute_thresholds_have_hysteresis(void)
+{
+    normal();
+    src0(3u, CSRC(0u, L9966_CTR_UTH1, 0u, L9966_SEL_HIGHZ, 0u));
+    DevL9966_SetIo(0u, 3u, L9966_IO_VOLTAGE, 3100u);
+    EXPECT_EQ(dig0() >> 2 & 1u, 0u);
+    DevL9966_SetIo(0u, 3u, L9966_IO_VOLTAGE, 3150u);              /* Vth1_L2H */
+    EXPECT_EQ(dig0() >> 2 & 1u, 1u);
+    DevL9966_SetIo(0u, 3u, L9966_IO_VOLTAGE, 2700u);              /* above Vth1_H2L: stays high */
+    EXPECT_EQ(dig0() >> 2 & 1u, 1u);
+    DevL9966_SetIo(0u, 3u, L9966_IO_VOLTAGE, 2600u);
+    EXPECT_EQ(dig0() >> 2 & 1u, 0u);
+    src0(3u, CSRC(0u, L9966_CTR_UTH3, 0u, L9966_SEL_HIGHZ, 0u));
+    DevL9966_SetIo(0u, 3u, L9966_IO_VOLTAGE, 5329u);
+    EXPECT_EQ(dig0() >> 2 & 1u, 0u);
+    DevL9966_SetIo(0u, 3u, L9966_IO_VOLTAGE, 5330u);              /* Vth3_L2H */
+    EXPECT_EQ(dig0() >> 2 & 1u, 1u);
+}
+
+static void ratiometric_threshold_follows_vpre(void)
+{
+    normal();
+    src0(3u, CSRC(0u, L9966_CTR_RATIO, 0u, L9966_SEL_HIGHZ, 0u));
+    DevL9966_SetIo(0u, 3u, L9966_IO_VOLTAGE, 7787u);              /* 66 % of 11.8 V = 7788 mV */
+    EXPECT_EQ(dig0() >> 2 & 1u, 0u);
+    DevL9966_SetIo(0u, 3u, L9966_IO_VOLTAGE, 7788u);
+    EXPECT_EQ(dig0() >> 2 & 1u, 1u);
+    DevL9966_SetIo(0u, 3u, L9966_IO_VOLTAGE, 3894u);              /* 33 %: still high */
+    EXPECT_EQ(dig0() >> 2 & 1u, 1u);
+    DevL9966_SetIo(0u, 3u, L9966_IO_VOLTAGE, 3893u);
+    EXPECT_EQ(dig0() >> 2 & 1u, 0u);
+}
+
+static void pull_down_when_the_control_signal_is_low(void)
+{
+    normal();
+    DevL9966_SetIo(0u, 4u, L9966_IO_OPEN, 0u);
+    src0(4u, CSRC(0u, L9966_CTR_UTH2, 0u, L9966_SEL_PU_VPRE_PD, 0u));   /* control 0: pull-down */
+    EXPECT_EQ(DevL9966_IoMv(0u, 4u), 0u);
+    EXPECT_EQ(dig0() >> 3 & 1u, 0u);
+    EXPECT_EQ(Vmcu_WarnCount(), 0u);                              /* defined, not floating */
+    src0(4u, CSRC(0u, L9966_CTR_UTH2, 0u, L9966_SEL_PU_VPRE_PD, 1u));   /* control 1: pull-up to VPRE */
+    EXPECT_EQ(DevL9966_IoMv(0u, 4u), 11800u);
+}
+
+static void cis_takes_another_channels_comparator(void)
+{
+    normal();
+    src0(1u, CSRC(0u, L9966_CTR_UTH2, 0u, L9966_SEL_HIGHZ, 0u));
+    src0(4u, CSRC(1u, L9966_CTR_UTH2, 2u, L9966_SEL_PU_5V, 0u));      /* IO4's source follows IO1 */
+    DevL9966_SetIo(0u, 1u, L9966_IO_VOLTAGE, 5000u);
+    EXPECT_EQ(DevL9966_IoMv(0u, 4u), 5000u);
+    DevL9966_SetIo(0u, 1u, L9966_IO_VOLTAGE, 0u);
+    EXPECT_EQ(DevL9966_IoMv(0u, 4u), 0u);
+}
+
+static void cis_on_its_own_channel_takes_ctrl_cfg(void)
+{
+    normal();
+    (void)x0(WR(A10, L9966_REG_CURR_SRC_CTRL(2), CSRC(2u, L9966_CTR_UTH2, 2u, L9966_SEL_PU_5V, 0u)));
+    (void)x0(WR(A11, L9966_REG_CURR_SRC_CTRL(2), CSRC(2u, L9966_CTR_UTH2, 2u, L9966_SEL_PU_5V, 0u)));
+    EXPECT_EQ(DevL9966_IoMv(0u, 2u), 0u);                         /* chip 0: CTRL_CFG low */
+    EXPECT_EQ(DevL9966_IoMv(1u, 2u), 5000u);                      /* chip 1: CTRL_CFG high (AUX_EVENCH = 1) */
+}
+
+static void io13_to_15_pull_up_to_vpre_only(void)
+{
+    normal();
+    src0(13u, CSRC(0u, L9966_CTR_UTH2, 2u, L9966_SEL_PU_5V, 1u));
+    EXPECT_EQ(DevL9966_IoMv(0u, 13u), 11800u);
+}
+
+static void vvar_follows_var_v(void)
+{
+    normal();
+    src0(5u, CSRC(0u, L9966_CTR_UTH2, 1u, L9966_SEL_PU_VVAR, 1u));
+    EXPECT_EQ(DevL9966_IoMv(0u, 5u), 800u);                       /* VAR_V reset 00000b */
+    (void)x0(WR(A10, L9966_REG_DWT_VOLT_SRC, 10u));
+    EXPECT_EQ(DevL9966_IoMv(0u, 5u), 1300u);
+    src0(5u, CSRC(0u, L9966_CTR_UTH2, 0u, L9966_SEL_PU_VVAR, 1u));   /* 1 uA to VVAR */
+    DevL9966_SetIo(0u, 5u, L9966_IO_RESISTOR, 1000000u);
+    EXPECT_EQ(DevL9966_IoMv(0u, 5u), 1000u);
+}
+
 static const Tlib_Case s_cases[] = {
     TLIB_CASE(0, no_answer_before_rst_rises),
     TLIB_CASE(0, rst_rising_goes_through_init_to_normal),
@@ -399,6 +538,17 @@ static const Tlib_Case s_cases[] = {
     TLIB_CASE(0, clk_mon_write_of_64_bits_uses_the_last_word),
     TLIB_CASE(0, soft_reset_takes_three_codes),
     TLIB_CASE(0, an_access_between_the_codes_restarts_the_sequence),
+    TLIB_CASE(0, pull_up_and_a_switch_to_ground),
+    TLIB_CASE(0, current_source_stays_off_until_mode_inv),
+    TLIB_CASE(0, unwired_pins_do_not_warn),
+    TLIB_CASE(0, pull_up_current_into_a_resistor),
+    TLIB_CASE(0, absolute_thresholds_have_hysteresis),
+    TLIB_CASE(0, ratiometric_threshold_follows_vpre),
+    TLIB_CASE(0, pull_down_when_the_control_signal_is_low),
+    TLIB_CASE(0, cis_takes_another_channels_comparator),
+    TLIB_CASE(0, cis_on_its_own_channel_takes_ctrl_cfg),
+    TLIB_CASE(0, io13_to_15_pull_up_to_vpre_only),
+    TLIB_CASE(0, vvar_follows_var_v),
 };
 
 const Tlib_Suite Suite_L9966 = { "L9966", setup, s_cases, TLIB_COUNT(s_cases) };
