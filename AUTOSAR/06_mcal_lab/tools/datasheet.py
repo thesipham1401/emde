@@ -392,7 +392,7 @@ def chip_mcu(vs):
     outs = table(["Signal", "Pin", "Function", "Direction", "Data sheet"],
                  [[sig, m["pins"][k]["pin"], "ALT%d: %s %s" % (m["pins"][k]["alt"], q, sig), d, e(pintable.cite(chip, m["pins"][k]["pin"]))]
                   for k, sig, d in SIGNALS if k != "miso"])
-    outs += "<p>%s. The %s data sheet names the functions O1..O7: On is ALTn.</p>\n" % (u["outputs"], e(name))
+    outs += "<p>%s. The %s data sheet names the functions O1..O7: On is ALTn. CSn is %s_SLSOn in the data sheet.</p>\n" % (u["outputs"], e(name), q)
     miso = ("<p>The MISO input of %s (MRST in the data sheet) can come from the pins below; %s picks one: input MRSTA is value 0, "
             "MRSTB 1, and on. The pin itself is configured as a plain input (GPIO input function).</p>\n" % (q, u["miso"])
             + table(["Value", "MISO from pin", "Data sheet"],
@@ -486,7 +486,7 @@ def chip_board(vs):
             "pull-up makes a released line read 1.</p>\n")
     body += table(["Net", "MCU pin", "Direction", "Chip pins", "Board resistor"], [list(n) for n in side_nets(vs)])
     cs = [b["cs"]["l9966Pair"], b["cs"]["l9966Pair"], b["cs"]["l9966C"]]
-    straps = [["L9966 %s" % L9966_NAMES[i], x["ctrlCfg"], "10" if x["ctrlCfg"] == "LOW" else "11",
+    straps = [["L9966 %s" % L9966_NAMES[i], x["ctrlCfg"], "10b" if x["ctrlCfg"] == "LOW" else "11b",
                cs[i] + (", shared with L9966 %s" % L9966_NAMES[1 - i] if i < 2 else "")]
               for i, x in enumerate(b["l9966"])]
     body += ("<p>CTRL_CFG straps (an open pin reads high), the chip addresses they give (L9966 Table 32) and the chip-select "

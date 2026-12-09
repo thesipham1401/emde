@@ -145,7 +145,7 @@ class Mcu(unittest.TestCase):
         t = text(datasheet.mcu(variants.load_set("SBC-A,EE-A,aurix-1")))
         for want in ("TC36x (lab model)", "The TC36x has several QSPI modules; this board wires QSPI0",
                      "SCLK P20.11 ALT3: QSPI0 SCLK clock out TC36x Table 2-9, page 63", "CS1 P20.9 ALT3: QSPI0 CS1 chip select 1 out",
-                     "input MRSTA is value 0", "0 P20.12 TC36x Table 2-9, page 63", "On is ALTn",
+                     "input MRSTA is value 0", "0 P20.12 TC36x Table 2-9, page 63", "On is ALTn. CSn is QSPI0_SLSOn in the data sheet.",
                      "Pin rows from the TC36x AA-Step Data Sheet V1.1, 2021-03, package LFBGA-292"):
             self.assertIn(want, t)
         self.assertNotIn("A made-up lab part", t)
@@ -187,8 +187,8 @@ class Board(unittest.TestCase):
         t = text(datasheet.board(variants.load_set("SBC-A,EE-A,aurix-1")))
         for want in ("L9966_RST_AB P33.0 out L9966 A RST, L9966 B RST 10 kΩ to GND", "L9966_SYNC P33.2 out",
                      "L9966_INT_C P33.6 in L9966 C INT 10 kΩ to VDD", "the TCAN2451's nINT and nRST are wired at the switch-over",
-                     "L9966 A LOW 10 P20.9, shared with L9966 B",
-                     "L9966 C OPEN 11 P20.13", "BrakeSw L9966 A IO3 switch to battery (12 V) open",
+                     "L9966 A LOW 10b P20.9, shared with L9966 B",
+                     "L9966 C OPEN 11b P20.13", "BrakeSw L9966 A IO3 switch to battery (12 V) open",
                      "the MCU, TCAN2451 and L9966 are real parts"):
             self.assertIn(want, t)
         self.assertIn("This board has no other chips.", text(datasheet.board(variants.load_set("SBC-A,EE-A,aurix-2"))))

@@ -191,7 +191,7 @@ def check_mcu(d, c):
 
 # ----------------------------------------------------------------------------- format 2: a board of real parts
 QSPI_MODULES = ["QSPI0"]                           # the model has one QSPI unit; QSPI1-3 come with the QSPI array
-CTRL_CFG = ["LOW", "HIGH", "OPEN"]                 # L9966 CTRL_CFG strap: LOW = chip address 10, else 11
+CTRL_CFG = ["LOW", "HIGH", "OPEN"]                 # L9966 CTRL_CFG strap: LOW = chip address 10b, else 11b
 SENSOR_KINDS = ["switch"]                          # this version; ntc and pot follow
 L9966_IO_MAX = 12                                  # sensors on IO1..IO12
 L9966_NAMES = "ABC"                                # the board's names of L9966 0, 1, 2
@@ -281,7 +281,7 @@ def check_board_mcu(d, c):
                 continue
             c.need(x, "ctrlCfg", str, choices=CTRL_CFG, prefix="board.l9966[%d]." % i)
         if all(isinstance(x, dict) for x in chips[:2]) and (chips[0].get("ctrlCfg") == "LOW") == (chips[1].get("ctrlCfg") == "LOW"):
-            c.bad("board.l9966", "L9966 0 and 1 share a chip select: one needs CTRL_CFG LOW (address 10), the other HIGH or OPEN (address 11)")
+            c.bad("board.l9966", "L9966 0 and 1 share a chip select: one needs CTRL_CFG LOW (address 10b), the other HIGH or OPEN (address 11b)")
     sensors = b.get("sensors")
     if not isinstance(sensors, list):
         c.bad("board.sensors", "missing")
