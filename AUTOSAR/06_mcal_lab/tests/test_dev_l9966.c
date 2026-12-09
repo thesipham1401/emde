@@ -877,18 +877,23 @@ static void stop_start_stop_leaves_the_unit_stopped(void)
 static void stop_then_start_starts_over_and_keeps_running(void)
 {
     inputs0();
-    cmd0(1u, 1u, 0u, 1u);
+    cmd0(1u, 2u, 0u, 1u);                            /* loop 1 -> 2 -> 1; NXT_PC of line 1 is 2, INIT_PC_EU1 is 1 */
+    cmd0(2u, 1u, 0u, 1u);
     ctrl0(EU1(1u));
     Vmcu_RunFor(10u * US);
-    ctrl0(0u);                                       /* stop, then start before the conversion ends */
+    ctrl0(0u);                                       /* stop, then start before the first conversion ends */
     ctrl0(EU1(1u));
-    Vmcu_RunFor(200u * US);
-    EXPECT_EQ(ctrlNow() & L9966_EU1_EN, L9966_EU1_EN);
+    Vmcu_RunFor(15u * US);                           /* line 1 has ended */
     copy0();
     (void)x0(RD(A10, L9966_REG_SQNCR_RESULT(1)));
-    Vmcu_RunFor(200u * US);
+    Vmcu_RunFor(40u * US);                           /* the next conversion has ended, the one after has not */
+    EXPECT_EQ(ctrlNow() & L9966_EU1_EN, L9966_EU1_EN);
     copy0();
-    EXPECT_EQ(res0(1u), L9966_NEW_RESULT | 819u);    /* new results keep arriving */
+    EXPECT_EQ(res0(1u), L9966_NEW_RESULT | 819u);    /* back at INIT_PC_EU1 (line 1), not on at NXT_PC */
+    EXPECT_EQ(res0(2u), 0u);
+    Vmcu_RunFor(100u * US);
+    copy0();
+    EXPECT_EQ(res0(2u), L9966_NEW_RESULT | 1638u);   /* and it keeps running */
 }
 
 static void sc_conf_is_frozen_while_adc_run_is_one(void)
