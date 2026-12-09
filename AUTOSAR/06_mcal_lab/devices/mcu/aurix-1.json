@@ -25,7 +25,9 @@
       { "ctrlCfg": "OPEN" }
     ],
     "sensors": [
-      { "chip": 0, "io": 3, "kind": "switch", "to": "BAT", "name": "BrakeSw", "closed": false }
+      { "chip": 0, "io": 3, "kind": "switch", "to": "BAT", "name": "BrakeSw", "closed": false },
+      { "chip": 1, "io": 4, "kind": "ntc", "name": "CoolantTemp", "r25": 10000, "beta": 3435, "celsius": 25 },
+      { "chip": 2, "io": 5, "kind": "pot", "name": "PedalPos", "mv": 2500 }
     ],
     "misoPull": "UP"
   }

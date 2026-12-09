@@ -709,6 +709,16 @@ uint16_t DevL9966_IoMv(uint8_t idx, uint8_t io)
     return io_mv(&s_chip[idx], io, &fl);
 }
 
+uint32_t DevL9966_IoLoad(uint8_t idx, uint8_t io, uint8_t *kind)
+{
+    if (idx >= DEVL9966_COUNT || io < 1u || io > 15u) {
+        *kind = L9966_IO_OPEN;
+        return 0u;
+    }
+    *kind = s_chip[idx].ioKind[io];
+    return s_chip[idx].ioValue[io];
+}
+
 int DevL9966_Int(uint8_t idx) { return idx < DEVL9966_COUNT ? !s_chip[idx].intLow : 1; }
 
 uint8_t DevL9966_Mode(uint8_t idx) { return idx < DEVL9966_COUNT ? s_chip[idx].mode : L9966_MODE_WAKE; }

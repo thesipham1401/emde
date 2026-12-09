@@ -93,8 +93,11 @@ class BenchFile(unittest.TestCase):
                      '{ 530u, VMCU_NET_L9966_SYNC, 0x7u, "L9966_SYNC" },   /* P33.2 */',
                      '{ 531u, VMCU_NET_L9966_INT, 0x1u, "L9966_INT_A" },   /* P33.3 */',
                      '{ 534u, VMCU_NET_L9966_INT, 0x4u, "L9966_INT_C" },   /* P33.6 */',
-                     '{ "BrakeSw", 0u, 3u, VMCU_SENSOR_SWITCH, 1u, 0 },   /* L9966 A IO3, switch to BAT, open at reset */',
-                     "static const Vmcu_ChipBoard s_chips = { 3u, { 0u, 1u, 1u }, s_nets, 6u, s_sensors, 1u };   /* CTRL_CFG LOW, HIGH, OPEN */",
+                     '{ "BrakeSw", 0u, 3u, VMCU_SENSOR_SWITCH, 1u, 0, 0u, 0u },   /* L9966 A IO3, switch to BAT, open at reset */',
+                     '{ "CoolantTemp", 1u, 4u, VMCU_SENSOR_NTC, 0u, 25, 10000u, 3435u },   '
+                     '/* L9966 B IO4, NTC to GND, R25 10000 ohm, beta 3435 K, 25 deg C at reset */',
+                     '{ "PedalPos", 2u, 5u, VMCU_SENSOR_POT, 0u, 2500, 0u, 0u },   /* L9966 C IO5, pot, 2500 mV at reset */',
+                     "static const Vmcu_ChipBoard s_chips = { 3u, { 0u, 1u, 1u }, s_nets, 6u, s_sensors, 3u };   /* CTRL_CFG LOW, HIGH, OPEN */",
                      "    &s_chips,\n};"):
             self.assertIn(want, c)
 
@@ -237,8 +240,22 @@ class BoardVariants(unittest.TestCase):
         # aurix-1's pins are QSPI0 pins: on QSPI2 the table has none of these functions for them
         self.expect(lambda b: b.update(qspi="QSPI2"), "board.sclk: P20.11 has no QSPI2_SCLK output (TC36x Table 2-9, page 63)")
 
-    def test_sensor_kinds_of_this_version(self):
-        self.expect(lambda b: b["sensors"][0].update(kind="ntc"), "board.sensors[0].kind: 'ntc' is not one of switch")
+    def test_sensor_kinds(self):
+        self.expect(lambda b: b["sensors"][0].update(kind="lamp"), "board.sensors[0].kind: 'lamp' is not one of switch, ntc, pot")
+
+    def test_ntc_fields(self):
+        self.expect(lambda b: b["sensors"][1].pop("beta"), "board.sensors[1].beta: missing")
+        self.expect(lambda b: b["sensors"][1].update(r25=0), "board.sensors[1].r25: 0 is outside 1..10000000")
+        self.expect(lambda b: b["sensors"][1].update(beta=70000), "board.sensors[1].beta: 70000 is outside 1..65535")
+        self.expect(lambda b: b["sensors"][1].update(celsius=151), "board.sensors[1].celsius: 151 is outside -40..150")
+
+    def test_pot_fields(self):
+        self.expect(lambda b: b["sensors"][2].pop("mv"), "board.sensors[2].mv: missing")
+        self.expect(lambda b: b["sensors"][2].update(mv=5001), "board.sensors[2].mv: 5001 is outside 0..5000")
+
+    def test_a_field_of_another_kind(self):
+        self.expect(lambda b: b["sensors"][1].update(mv=100), "board.sensors[1].mv: is not a field of a sensor of kind ntc")
+        self.expect(lambda b: b["sensors"][0].update(celsius=20), "board.sensors[0].celsius: is not a field of a sensor of kind switch")
 
 
 class FixtureBoards(unittest.TestCase):

@@ -1,6 +1,7 @@
 /* test_board_aurix.c - step 0: the chips beside the SPI bench (vmcu/board.c). Three L9966 wired to P33 pins:
  * RST_AB on P33.0 (L9966 0 and 1), RST_C on P33.1, SYNC on P33.2 (all three), INT on P33.3, P33.5, P33.6;
- * a switch to BAT on L9966 0 IO3. The chips are not on the SPI wire unless a test puts one there. */
+ * a switch to BAT on L9966 0 IO3, an NTC (10 kOhm, B 3435 K) on L9966 1 IO4, a pot on L9966 2 IO5.
+ * The chips are not on the SPI wire unless a test puts one there. */
 #include "spi_test.h"
 #include "board.h"
 #include "dev_l9966.h"
@@ -22,9 +23,11 @@ static const Vmcu_BoardNet s_nets[] = {
     { VMCU_PIN_ID(33u, 6u), VMCU_NET_L9966_INT, 0x4u, "L9966_INT_C" },
 };
 static const Vmcu_BoardSensor s_sensors[] = {
-    { "BrakeSw", 0u, 3u, VMCU_SENSOR_SWITCH, 1u, 0 },
+    { "BrakeSw", 0u, 3u, VMCU_SENSOR_SWITCH, 1u, 0, 0u, 0u },
+    { "CoolantTemp", 1u, 4u, VMCU_SENSOR_NTC, 0u, 25, 10000u, 3435u },
+    { "PedalPos", 2u, 5u, VMCU_SENSOR_POT, 0u, 2500, 0u, 0u },
 };
-static const Vmcu_ChipBoard s_chips = { 3u, { 0u, 1u, 1u }, s_nets, 6u, s_sensors, 1u };
+static const Vmcu_ChipBoard s_chips = { 3u, { 0u, 1u, 1u }, s_nets, 6u, s_sensors, 3u };
 static Vmcu_SpiBench s_bench;
 
 static void setup(void)
@@ -145,6 +148,44 @@ static void a_switch_sensor_drives_its_io_pin(void)
     EXPECT_EQ(Board_SetSensor("NoSuchSensor", 1), 0);
 }
 
+/* what the board wired to an L9966 IO pin: the hook kind and its value */
+static uint32_t load(uint8_t chip, uint8_t io, uint8_t *kind) { return DevL9966_IoLoad(chip, io, kind); }
+
+static void an_ntc_is_a_resistor_that_follows_the_temperature(void)
+{
+    uint8_t kind;
+    /* R = 10000 * exp(3435 * (1/T - 1/298.15 K)), worked out by hand: 25 C -> 10000, 85 C -> 1451.35, -40 C -> 248276.5 */
+    EXPECT_EQ(load(1u, 4u, &kind), 10000u);
+    EXPECT_EQ(kind, L9966_IO_RESISTOR);
+    EXPECT_EQ(Board_SetSensor("CoolantTemp", 85), 1);
+    EXPECT_EQ(load(1u, 4u, &kind), 1451u);
+    EXPECT_EQ(Board_SetSensor("CoolantTemp", -40), 1);
+    EXPECT_EQ(load(1u, 4u, &kind), 248277u);
+}
+
+static void a_pot_drives_its_wiper_voltage(void)
+{
+    uint8_t kind;
+    EXPECT_EQ(DevL9966_IoMv(2u, 5u), 2500u);
+    EXPECT_EQ(Board_SetSensor("PedalPos", 4100), 1);
+    EXPECT_EQ(DevL9966_IoMv(2u, 5u), 4100u);
+    EXPECT_EQ(load(2u, 5u, &kind), 4100u);
+    EXPECT_EQ(kind, L9966_IO_VOLTAGE);
+}
+
+static void values_outside_the_range_change_nothing(void)
+{
+    uint8_t kind;
+    EXPECT_EQ(Board_SetSensor("CoolantTemp", 151), 0);
+    EXPECT_EQ(Board_SetSensor("CoolantTemp", -41), 0);
+    EXPECT_EQ(load(1u, 4u, &kind), 10000u);
+    EXPECT_EQ(Board_SetSensor("PedalPos", 5001), 0);
+    EXPECT_EQ(Board_SetSensor("PedalPos", -1), 0);
+    EXPECT_EQ(DevL9966_IoMv(2u, 5u), 2500u);
+    EXPECT_EQ(Board_SetSensor("BrakeSw", 2), 0);
+    EXPECT_TRUE(DevL9966_IoMv(0u, 3u) != 12000u);
+}
+
 static void a_bench_without_chips_has_no_board(void)
 {
     Vmcu_SetSpiBench(&SpiTest_Bench);
@@ -162,6 +203,9 @@ static const Tlib_Case s_cases[] = {
     TLIB_CASE(0, an_int_pulse_shows_on_the_mcu_pin_while_it_lasts),
     TLIB_CASE(0, sync_reaches_every_chip),
     TLIB_CASE(0, a_switch_sensor_drives_its_io_pin),
+    TLIB_CASE(0, an_ntc_is_a_resistor_that_follows_the_temperature),
+    TLIB_CASE(0, a_pot_drives_its_wiper_voltage),
+    TLIB_CASE(0, values_outside_the_range_change_nothing),
     TLIB_CASE(0, a_bench_without_chips_has_no_board),
 };
 

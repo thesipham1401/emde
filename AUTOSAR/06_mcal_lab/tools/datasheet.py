@@ -475,6 +475,20 @@ def side_nets(vs):
              "10 kΩ to VDD" if kind == "INT" else "10 kΩ to GND") for name, p, kind, chips in chip_nets(vs["mcu"])]
 
 
+def sensor_cells(s):
+    """Kind, part values, range and power-up value of one sensor, for the board page."""
+    if s["kind"] == "switch":
+        return ["switch to %s" % ("battery (12 V)" if s["to"] == "BAT" else "GND"), "–", "open, closed",
+                "closed" if s["closed"] else "open"]
+    if s["kind"] == "ntc":
+        return ["NTC thermistor to GND", "R25 %s, β %d K" % (ohms(s["r25"]), s["beta"]), "−40 to 150 °C", "%d °C" % s["celsius"]]
+    return ["potentiometer (wiper voltage)", "–", "0 to 5000 mV", "%d mV" % s["mv"]]
+
+
+def ohms(r):
+    return "%g kΩ" % (r / 1000.0) if r >= 1000 else "%d Ω" % r
+
+
 def chip_board(vs):
     """§4 of the board page: the chips beside the SPI bench, their side nets, straps and sensors."""
     b = vs["mcu"].get("board", {})
@@ -492,10 +506,10 @@ def chip_board(vs):
     body += ("<p>CTRL_CFG straps (an open pin reads high), the chip addresses they give (L9966 Table 32) and the chip-select "
              "pins the chips use from the switch-over:</p>\n")
     body += table(["Chip", "CTRL_CFG", "Address", "Chip select"], straps)
-    sensors = [[e(s["name"]), "L9966 %s IO%d" % (L9966_NAMES[s["chip"]], s["io"]),
-                "switch to %s" % ("battery (12 V)" if s["to"] == "BAT" else "GND"), "closed" if s["closed"] else "open"]
-               for s in b["sensors"]]
-    body += "<p>Sensors on the L9966 inputs:</p>\n" + table(["Name", "Pin", "Kind", "At power-up"], sensors)
+    sensors = [[e(s["name"]), "L9966 %s IO%d" % (L9966_NAMES[s["chip"]], s["io"])] + sensor_cells(s) for s in b["sensors"]]
+    body += ("<p>Sensors on the L9966 inputs. An NTC is a resistor to GND, R = R25 · e<sup>β (1/T − 1/298.15 K)</sup>; "
+             "a pot's wiper is a voltage source. The dashboard changes each one within its range.</p>\n")
+    body += table(["Name", "Pin", "Kind", "Part", "Range", "At power-up"], sensors)
     return body
 
 

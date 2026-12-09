@@ -195,7 +195,10 @@ def check_mcu(d, c):
 # ----------------------------------------------------------------------------- format 2: a board of real parts
 QSPI_MODULES = ["QSPI0", "QSPI1", "QSPI2", "QSPI3"]
 CTRL_CFG = ["LOW", "HIGH", "OPEN"]                 # L9966 CTRL_CFG strap: LOW = chip address 10b, else 11b
-SENSOR_KINDS = ["switch"]                          # this version; ntc and pot follow
+SENSOR_KINDS = ["switch", "ntc", "pot"]
+SENSOR_FIELDS = {"switch": ("to", "closed"), "ntc": ("r25", "beta", "celsius"), "pot": ("mv",)}
+SENSOR_RANGE = {"switch": (0, 1), "ntc": (-40, 150), "pot": (0, 5000)}   # Board_SetSensor's ranges (vmcu/board.c)
+SENSOR_CODE = {"switch": "VMCU_SENSOR_SWITCH", "ntc": "VMCU_SENSOR_NTC", "pot": "VMCU_SENSOR_POT"}
 L9966_IO_MAX = 12                                  # sensors on IO1..IO12
 L9966_NAMES = "ABC"                                # the board's names of L9966 0, 1, 2
 
@@ -297,9 +300,20 @@ def check_board_mcu(d, c):
                 continue
             c.need(s, "chip", lo=0, hi=2, prefix=pre)
             c.need(s, "io", lo=1, hi=L9966_IO_MAX, prefix=pre)
-            c.need(s, "kind", str, choices=SENSOR_KINDS, prefix=pre)
-            c.need(s, "to", str, choices=["BAT", "GND"], prefix=pre)
-            c.need(s, "closed", bool, prefix=pre)
+            kind = c.need(s, "kind", str, choices=SENSOR_KINDS, prefix=pre)
+            if kind == "switch":
+                c.need(s, "to", str, choices=["BAT", "GND"], prefix=pre)
+                c.need(s, "closed", bool, prefix=pre)
+            elif kind == "ntc":
+                c.need(s, "r25", lo=1, hi=10000000, prefix=pre)
+                c.need(s, "beta", lo=1, hi=65535, prefix=pre)
+                c.need(s, "celsius", lo=SENSOR_RANGE["ntc"][0], hi=SENSOR_RANGE["ntc"][1], prefix=pre)
+            elif kind == "pot":
+                c.need(s, "mv", lo=SENSOR_RANGE["pot"][0], hi=SENSOR_RANGE["pot"][1], prefix=pre)
+            if kind is not None:
+                for k in sorted(f for fs in SENSOR_FIELDS.values() for f in fs):
+                    if k in s and k not in SENSOR_FIELDS[kind]:
+                        c.bad(pre + k, "is not a field of a sensor of kind %s" % kind)
             name = c.need(s, "name", str, prefix=pre)
             if name in names:
                 c.bad(pre + "name", "%r is used twice" % name)
@@ -500,6 +514,27 @@ def chip_nets(mcu):
     return nets
 
 
+def sensor_value(s):
+    """The sensor's value at reset as Board_SetSensor takes it: 0/1 for a switch, deg C for an NTC, mV for a pot."""
+    return {"switch": lambda: 1 if s["closed"] else 0, "ntc": lambda: s["celsius"], "pot": lambda: s["mv"]}[s["kind"]]()
+
+
+def sensor_row(s):
+    """One Vmcu_BoardSensor initializer: name, chip, io, kind, arg, value, r25Ohm, betaK, and a comment."""
+    where = "L9966 %s IO%d" % (L9966_NAMES[s["chip"]], s["io"])
+    if s["kind"] == "switch":
+        arg, r25, beta = 1 if s["to"] == "BAT" else 0, 0, 0
+        what = "switch to %s, %s at reset" % (s["to"], "closed" if s["closed"] else "open")
+    elif s["kind"] == "ntc":
+        arg, r25, beta = 0, s["r25"], s["beta"]
+        what = "NTC to GND, R25 %d ohm, beta %d K, %d deg C at reset" % (s["r25"], s["beta"], s["celsius"])
+    else:
+        arg, r25, beta = 0, 0, 0
+        what = "pot, %d mV at reset" % s["mv"]
+    return '    { "%s", %du, %du, %s, %du, %d, %du, %du },   /* %s, %s */' % (
+        s["name"], s["chip"], s["io"], SENSOR_CODE[s["kind"]], arg, sensor_value(s), r25, beta, where, what)
+
+
 def chip_board_c(mcu):
     """The C lines of the Vmcu_ChipBoard of a format-2 board (s_chips), before Bench_Config."""
     fl, b = mcu["flavor"], mcu["board"]
@@ -512,9 +547,7 @@ def chip_board_c(mcu):
     sensors = b["sensors"]
     if sensors:
         lines.append("static const Vmcu_BoardSensor s_sensors[] = {")
-        lines += ['    { "%s", %du, %du, VMCU_SENSOR_SWITCH, %du, %d },   /* L9966 %s IO%d, switch to %s, %s at reset */' % (
-            s["name"], s["chip"], s["io"], 1 if s["to"] == "BAT" else 0, 1 if s["closed"] else 0,
-            L9966_NAMES[s["chip"]], s["io"], s["to"], "closed" if s["closed"] else "open") for s in sensors]
+        lines += [sensor_row(s) for s in sensors]
         lines.append("};")
     lines.append("static const Vmcu_ChipBoard s_chips = { 3u, { %s }, s_nets, %du, %s, %du };   /* CTRL_CFG %s */" % (
         ", ".join("%du" % (0 if x["ctrlCfg"] == "LOW" else 1) for x in b["l9966"]), len(nets),

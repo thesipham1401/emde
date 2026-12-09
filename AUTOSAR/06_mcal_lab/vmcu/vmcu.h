@@ -104,13 +104,17 @@ typedef struct {
     const char *name;                    /* e.g. "L9966_RST_AB" */
 } Vmcu_BoardNet;
 
-#define VMCU_SENSOR_SWITCH 0u   /* arg: 1 = closes to BAT, 0 = closes to GND; value: 1 = closed */
+#define VMCU_SENSOR_SWITCH 0u   /* arg: 1 = closes to BAT, 0 = closes to GND; value: 1 = closed, 0 = open */
+#define VMCU_SENSOR_NTC    1u   /* thermistor to GND: r25Ohm, betaK; value: deg C, -40..150 */
+#define VMCU_SENSOR_POT    2u   /* potentiometer wiper: value: mV, 0..5000 */
 typedef struct {
     const char *name;
     uint8_t     chip, io;                /* L9966 0..2, IO 1..15 */
     uint8_t     kind;                    /* VMCU_SENSOR_* */
     uint8_t     arg;
     int32_t     value;                   /* at reset */
+    uint32_t    r25Ohm;                  /* NTC: resistance at 25 deg C; 0 for other kinds */
+    uint16_t    betaK;                   /* NTC: B constant in K; 0 for other kinds */
 } Vmcu_BoardSensor;
 
 #define VMCU_L9966_MAX 3u
@@ -123,7 +127,8 @@ typedef struct {
     uint8_t                 sensorCount;
 } Vmcu_ChipBoard;
 
-int Board_SetSensor(const char *name, int32_t value);   /* changes a sensor at run time; 0 if there is no such sensor */
+int Board_SetSensor(const char *name, int32_t value);   /* changes a sensor at run time; 0 (no change) if there is no
+                                                          such sensor or the value is outside its kind's range */
 
 typedef struct {
     const char        *name;             /* variant set, e.g. "SBC-A,EE-A,aurix-1" */

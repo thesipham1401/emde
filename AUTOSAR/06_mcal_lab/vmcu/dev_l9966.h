@@ -115,6 +115,7 @@ uint8_t  DevL9966_Mode(uint8_t idx);                /* L9966_MODE_... */
 void     DevL9966_SetRst(uint8_t idx, int level);   /* RST pin */
 void     DevL9966_SetIo(uint8_t idx, uint8_t io, uint8_t kind, uint32_t value);   /* io 1..15 */
 uint16_t DevL9966_IoMv(uint8_t idx, uint8_t io);    /* pin voltage the model computes, mV */
+uint32_t DevL9966_IoLoad(uint8_t idx, uint8_t io, uint8_t *kind);   /* tests: what DevL9966_SetIo wired to io (kind, value) */
 void     DevL9966_SetSync(uint8_t idx, int level);  /* SYNC pin */
 int      DevL9966_Int(uint8_t idx);                 /* INT pin: 1 idle, 0 during a 16 us pulse */
 
