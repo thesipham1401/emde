@@ -21,7 +21,7 @@ Learner builds keep 69 failing cases in each flavour: the step 8 check and the S
 
 | # | Milestone | Scope | State |
 |---|---|---|---|
-| R3a-1 slice 1 | QSPI array, sensor kinds, chips panel | QSPI0..QSPI3 and `SpiLabModule`; test boards on QSPI1–3 and `build.py test --test-mcu`; NTC and pot sensors (`aurix-1` gets one of each); `chips`/`chip`/`sensor` events, the `sensor` command and the dashboard chips panel | spec `2026-12-09-r3a1-qspi-sensors-panel-design.md` approved; plan `2026-12-09-r3a1-qspi-sensors-panel-plan.md` written (7 tasks), being replayed; not executed yet |
+| R3a-1 slice 1 | QSPI array, sensor kinds, chips panel | QSPI0..QSPI3 and `SpiLabModule`; test boards on QSPI1–3 and `build.py test --test-mcu`; NTC and pot sensors (`aurix-1` gets one of each); `chips`/`chip`/`sensor` events, the `sensor` command and the dashboard chips panel | spec `2026-12-09-r3a1-qspi-sensors-panel-design.md` approved; plan `2026-12-09-r3a1-qspi-sensors-panel-plan.md` written and checked by a clean replay (7 tasks, commit c5f19e9); not executed yet |
 
 ## Next
 
