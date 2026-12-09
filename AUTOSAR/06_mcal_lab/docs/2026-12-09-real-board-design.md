@@ -91,7 +91,7 @@ The AURIX port registers follow the pin table's `ports` (generated `aurix/ports_
 
 - SCLK and MTSR pins not in the module's ALT: no clock or data reaches the wire.
 - An SLSOn pin not in its ALT: that CS line never falls.
-- PISEL.MRIS not equal to the board's MRST letter: MISO reads the pull level.
+- PISEL.MRIS not equal to the board's MRST letter: MISO reads 0 (the input is not connected to the unit).
 
 This replaces today's `misoRouted` and `csDriven` checks with the same failure behaviour.
 
