@@ -664,6 +664,196 @@ static void rst_low_drops_a_conversion(void)
     EXPECT_EQ(DevL9966_Int(0u), 1);
 }
 
+/* ---------------------------------------------------------------- sequencer (9.2) */
+/* SQNCR_CMD_line on chip 0: next line, PUP_DIV, 1 = voltage / 0 = resistance */
+static void cmd0(uint8_t line, uint8_t nxt, uint8_t pup, uint8_t volt)
+{
+    (void)x0(WR(A10, L9966_REG_SQNCR_CMD(line), (uint16_t)(((uint16_t)nxt << L9966_NXT_PC_SHIFT) | ((uint16_t)pup << L9966_PUP_DIV_SHIFT) | volt)));
+}
+static void ctrl0(uint16_t v) { (void)x0(WR(A10, L9966_REG_SQNCR_CTRL, v)); }
+static uint16_t ctrlNow(void) { return DevL9966_Reg(0u, L9966_REG_SQNCR_CTRL); }
+static void copy0(void) { (void)x0(RD(A10, L9966_REG_SQNCR_RSLT_COPY)); }
+static uint16_t res0(uint8_t line) { return DevL9966_Reg(0u, L9966_REG_SQNCR_RESULT(line)); }
+static uint16_t flags0(void) { return DevL9966_Reg(0u, L9966_REG_SQNCR_INT_MSK_FLG); }
+#define EU1(pc) ((uint16_t)(((uint16_t)(pc) << L9966_INIT_PC_EU1_SHIFT) | L9966_EU1_EN))
+#define EU2(pc) ((uint16_t)(((uint16_t)(pc) << L9966_INIT_PC_EU2_SHIFT) | L9966_EU2_EN))
+
+/* IO1 1.0 V, IO2 2.0 V, IO3 3.0 V on chip 0 */
+static void inputs0(void)
+{
+    normal();
+    DevL9966_SetIo(0u, 1u, L9966_IO_VOLTAGE, 1000u);
+    DevL9966_SetIo(0u, 2u, L9966_IO_VOLTAGE, 2000u);
+    DevL9966_SetIo(0u, 3u, L9966_IO_VOLTAGE, 3000u);
+}
+
+static void open_loop_runs_once_and_clears_eu_en(void)
+{
+    inputs0();
+    cmd0(1u, 2u, 0u, 1u);
+    cmd0(2u, 0u, 0u, 1u);                            /* ENDLOOP */
+    ctrl0(EU1(1u));
+    Vmcu_RunFor(200u * US);
+    EXPECT_EQ(ctrlNow() & L9966_EU1_EN, 0u);
+    EXPECT_EQ(flags0() & L9966_INT_EU1, L9966_INT_EU1);
+    EXPECT_EQ(res0(1u), 0u);                         /* in the internal buffer until a copy */
+    copy0();
+    EXPECT_EQ(res0(1u), L9966_NEW_RESULT | 819u);
+    EXPECT_EQ(res0(2u), L9966_NEW_RESULT | 1638u);
+}
+
+static void closed_loop_runs_until_stopped(void)
+{
+    inputs0();
+    cmd0(1u, 2u, 0u, 1u);
+    cmd0(2u, 1u, 0u, 1u);                            /* back to line 1 */
+    ctrl0(EU1(1u));
+    Vmcu_RunFor(500u * US);
+    EXPECT_EQ(ctrlNow() & L9966_EU1_EN, L9966_EU1_EN);
+    EXPECT_EQ(flags0() & L9966_INT_EU1, 0u);         /* INT_EU1_CONF = 0000b: no interrupt in a closed loop */
+    (void)x0(WR(A10, L9966_REG_SQNCR_INT_MSK_FLG, 1u << L9966_INT_EU1_CONF_SHIFT));
+    Vmcu_RunFor(100u * US);
+    EXPECT_EQ(flags0() & L9966_INT_EU1, L9966_INT_EU1);   /* line 2 points back to line 1 */
+    ctrl0(0u);
+    EXPECT_EQ(ctrlNow(), 1u << L9966_INIT_PC_EU1_SHIFT);   /* a write while running only clears EUx_EN, EUx_SYNC_EN */
+    Vmcu_RunFor(100u * US);
+    copy0();
+    (void)x0(RD(A10, L9966_REG_SQNCR_RESULT(1)));
+    Vmcu_RunFor(200u * US);
+    copy0();
+    EXPECT_EQ(res0(1u), 819u);                       /* nothing new since the stop */
+}
+
+static void init_pc_zero_blocks_and_writes_are_ignored_while_running(void)
+{
+    inputs0();
+    cmd0(1u, 0u, 0u, 1u);
+    ctrl0(L9966_EU1_EN);                             /* INIT_PC_EU1 = 0000b */
+    Vmcu_RunFor(200u * US);
+    EXPECT_EQ(ctrlNow(), L9966_EU1_EN);              /* blocked: EU1_EN stays 1, nothing runs */
+    EXPECT_EQ(flags0(), 0u);
+    ctrl0(EU1(1u) | L9966_EU1_SYNC_EN);              /* ignored while EU1_EN = 1 (9.2.1) */
+    EXPECT_EQ(ctrlNow(), L9966_EU1_EN);
+    ctrl0(0u);                                       /* stopping is allowed */
+    EXPECT_EQ(ctrlNow(), 0u);
+    ctrl0(EU1(1u));
+    Vmcu_RunFor(100u * US);
+    EXPECT_EQ(ctrlNow() & L9966_EU1_EN, 0u);
+    EXPECT_EQ(flags0() & L9966_INT_EU1, L9966_INT_EU1);
+}
+
+static void copy_command_follows_table_25(void)
+{
+    inputs0();
+    cmd0(1u, 0u, 0u, 1u);
+    ctrl0(EU1(1u));
+    Vmcu_RunFor(100u * US);
+    copy0();
+    EXPECT_EQ(res0(1u), L9966_NEW_RESULT | 819u);    /* new measurement */
+    copy0();
+    EXPECT_EQ(res0(1u), L9966_NEW_RESULT | 819u);    /* no readout, no new measurement: flag stays */
+    EXPECT_EQ(x0(RD(A10, L9966_REG_SQNCR_RESULT(1))), reply(0u, L9966_REG_SQNCR_RESULT(1), L9966_NEW_RESULT | 819u));
+    EXPECT_EQ(res0(1u), 819u);
+    copy0();
+    EXPECT_EQ(res0(1u), 819u);                       /* readout, no new measurement: no flag */
+    ctrl0(EU1(1u));
+    Vmcu_RunFor(100u * US);
+    copy0();
+    EXPECT_EQ(res0(1u), L9966_NEW_RESULT | 819u);    /* readout, new measurement */
+}
+
+static void adc2_sequencer_result_clears_on_read(void)
+{
+    normal();
+    DevL9966_SetIo(0u, 2u, L9966_IO_RESISTOR, 4700u);
+    cmd0(2u, 0u, 1u, 0u);                            /* RR1, resistance */
+    ctrl0(EU1(2u));
+    Vmcu_RunFor(100u * US);
+    copy0();
+    EXPECT_EQ(x0(RD(A10, L9966_REG_SQNCR_RESULT(2))), reply(0u, L9966_REG_SQNCR_RESULT(2), 0x5000u));
+    EXPECT_EQ(res0(2u), 0u);
+    copy0();
+    EXPECT_EQ(res0(2u), 0u);                         /* already read, nothing new */
+}
+
+static void eu_interrupt_pulses_unless_masked(void)
+{
+    inputs0();
+    cmd0(1u, 0u, 0u, 1u);
+    ctrl0(EU1(1u));                                  /* 41.5 us; 1 us gone */
+    Vmcu_RunFor(45u * US);
+    EXPECT_EQ(DevL9966_Int(0u), 0);
+    Vmcu_RunFor(20u * US);
+    (void)x0(WR(A10, L9966_REG_SQNCR_INT_MSK_FLG, L9966_CFG_EU1));
+    ctrl0(EU1(1u));
+    Vmcu_RunFor(45u * US);
+    EXPECT_EQ(DevL9966_Int(0u), 1);
+    EXPECT_EQ(flags0(), L9966_CFG_EU1 | L9966_INT_EU1);
+}
+
+static void single_conversion_goes_before_eu1(void)
+{
+    inputs0();
+    cmd0(1u, 1u, 0u, 1u);                            /* EU1: line 1 forever on ADC1 */
+    ctrl0(EU1(1u));
+    Vmcu_RunFor(10u * US);
+    sc0(3u, 0u, 1u);                                 /* waits for the conversion in progress only */
+    Vmcu_RunFor(80u * US);
+    EXPECT_EQ(DevL9966_Reg(0u, L9966_REG_SC_RESULT), L9966_NEW_RESULT | 2457u);
+    EXPECT_EQ(ctrlNow() & L9966_EU1_EN, L9966_EU1_EN);
+}
+
+static void eu1_keeps_adc1_until_its_loop_end(void)
+{
+    inputs0();
+    DevL9966_SetIo(0u, 4u, L9966_IO_VOLTAGE, 4000u);
+    cmd0(1u, 2u, 0u, 1u);
+    cmd0(2u, 1u, 0u, 1u);                            /* EU1: lines 1, 2 forever */
+    cmd0(3u, 4u, 0u, 1u);
+    cmd0(4u, 3u, 0u, 1u);                            /* EU2: lines 3, 4 forever; all on ADC1 */
+    ctrl0(EU1(1u) | EU2(3u));                        /* a conflict on the first lines: EU2 first (Figure 23) */
+    Vmcu_RunFor(45u * US);
+    copy0();
+    EXPECT_EQ(res0(3u), L9966_NEW_RESULT | 2457u);
+    EXPECT_EQ(res0(1u), 0u);
+    Vmcu_RunFor(500u * US);
+    copy0();
+    EXPECT_EQ(res0(4u), 0u);                         /* EU1 goes first and never ends a loop (INT_EU1_CONF = 0000b) */
+    (void)x0(WR(A10, L9966_REG_SQNCR_INT_MSK_FLG, 1u << L9966_INT_EU1_CONF_SHIFT));
+    Vmcu_RunFor(200u * US);
+    copy0();
+    EXPECT_EQ(res0(4u), L9966_NEW_RESULT | 3276u);   /* EU1 yields once per loop (9.2.3) */
+}
+
+static void eus_on_different_adcs_run_together(void)
+{
+    inputs0();
+    DevL9966_SetIo(0u, 4u, L9966_IO_RESISTOR, 4700u);
+    cmd0(1u, 0u, 0u, 1u);                            /* EU1: ADC1, 41.5 us */
+    cmd0(4u, 0u, 1u, 0u);                            /* EU2: ADC2, 40 us */
+    ctrl0(EU1(1u) | EU2(4u));
+    Vmcu_RunFor(45u * US);
+    EXPECT_EQ(ctrlNow() & (L9966_EU1_EN | L9966_EU2_EN), 0u);
+    copy0();
+    EXPECT_EQ(res0(1u), L9966_NEW_RESULT | 819u);
+    EXPECT_EQ(res0(4u), 0x5000u);
+}
+
+static void stopping_finishes_the_conversion_without_an_interrupt(void)
+{
+    inputs0();
+    cmd0(1u, 1u, 0u, 1u);
+    (void)x0(WR(A10, L9966_REG_SQNCR_INT_MSK_FLG, 1u << L9966_INT_EU1_CONF_SHIFT));
+    ctrl0(EU1(1u));
+    Vmcu_RunFor(10u * US);
+    ctrl0(0u);                                       /* during the first conversion */
+    Vmcu_RunFor(100u * US);
+    EXPECT_EQ(flags0() & L9966_INT_EU1, 0u);
+    EXPECT_EQ(DevL9966_Int(0u), 1);
+    copy0();
+    EXPECT_EQ(res0(1u), L9966_NEW_RESULT | 819u);
+}
+
 static const Tlib_Case s_cases[] = {
     TLIB_CASE(0, no_answer_before_rst_rises),
     TLIB_CASE(0, rst_rising_goes_through_init_to_normal),
@@ -715,6 +905,16 @@ static const Tlib_Case s_cases[] = {
     TLIB_CASE(0, int_sc_sets_the_flag_and_pulses_int),
     TLIB_CASE(0, masked_int_sc_sets_only_the_flag),
     TLIB_CASE(0, rst_low_drops_a_conversion),
+    TLIB_CASE(0, open_loop_runs_once_and_clears_eu_en),
+    TLIB_CASE(0, closed_loop_runs_until_stopped),
+    TLIB_CASE(0, init_pc_zero_blocks_and_writes_are_ignored_while_running),
+    TLIB_CASE(0, copy_command_follows_table_25),
+    TLIB_CASE(0, adc2_sequencer_result_clears_on_read),
+    TLIB_CASE(0, eu_interrupt_pulses_unless_masked),
+    TLIB_CASE(0, single_conversion_goes_before_eu1),
+    TLIB_CASE(0, eu1_keeps_adc1_until_its_loop_end),
+    TLIB_CASE(0, eus_on_different_adcs_run_together),
+    TLIB_CASE(0, stopping_finishes_the_conversion_without_an_interrupt),
 };
 
 const Tlib_Suite Suite_L9966 = { "L9966", setup, s_cases, TLIB_COUNT(s_cases) };

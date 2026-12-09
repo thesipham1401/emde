@@ -6,7 +6,9 @@
  * Inputs (6, 12): each IO's pin voltage follows what is connected and the current source CURR_SRC_CTRL_x selects;
  * DIG_IN_STAT is the output of the comparator CTR selects, with the typical thresholds and their hysteresis.
  * ADC (8, 9.1): ADC1 measures voltages, ADC2 resistances; a single conversion (SC) starts with ADC_RUN and ends with
- * SC_RESULT, the INT_SC flag and, unless masked, a 16 us low pulse on INT (14.3). */
+ * SC_RESULT, the INT_SC flag and, unless masked, a 16 us low pulse on INT (14.3).
+ * Sequencer (9.2): execution units EU1 and EU2 walk the SQNCR_CMD_x lines into internal buffers; a copy command
+ * moves the buffers to SQNCR_RESULT_x (Table 25). An ADC goes to SC, then EU1, then EU2 (9.2.3). */
 #include "dev_l9966.h"
 #include <string.h>
 
@@ -22,6 +24,10 @@
 static const uint32_t s_rrOhm[4] = { 0u, 470u, 9000u, 50000u };
 
 enum { U_NONE, U_SC, U_EU1, U_EU2 };                  /* who owns an ADC */
+enum { EU_IDLE, EU_WAIT, EU_CONV, EU_BLOCKED };        /* an execution unit */
+static const uint16_t s_euEn[2] = { L9966_EU1_EN, L9966_EU2_EN };
+static const uint16_t s_euInt[2] = { L9966_INT_EU1, L9966_INT_EU2 };
+static const uint16_t s_euCfg[2] = { L9966_CFG_EU1, L9966_CFG_EU2 };
 typedef struct { uint8_t owner, chan, pup, volt; uint64_t end; } Job;   /* a conversion in progress */
 
 /* register map (16): PORn reset value, the bits reset by RSTn (RST_ACTIVE, soft reset), the writable bits */
@@ -76,6 +82,12 @@ typedef struct {
     uint8_t  scPending, scVolt;      /* ADC_RUN written, waiting for its ADC; type of the result in SC_RESULT */
     uint8_t  intLow;                 /* INT pulse running */
     uint64_t intEnd;
+    /* the sequencer */
+    uint8_t  euState[2], euPc[2], euRestart[2];
+    uint8_t  eu1Yield;               /* EU1 gives way once: its loop ended, or both units started together */
+    uint16_t buf[16];                /* internal result buffers, by line */
+    uint16_t bufNew, bufVolt;        /* bit line: measured since the last copy; ADC1 measurement */
+    uint16_t resVolt;                /* bit line: SQNCR_RESULT_line holds an ADC1 result */
 } Chip;
 
 static Chip s_chip[DEVL9966_COUNT];
@@ -295,17 +307,98 @@ static void start(Chip *c, uint8_t a, uint8_t owner, uint8_t chan, uint8_t pup, 
     j->end = Vmcu_Now() + conv_ns(c, volt, chan, pup);
 }
 
-/* give each free ADC to the highest requester (9.2.3) */
+/* the ADC the line of unit x wants: 0 = ADC1, 1 = ADC2 */
+static uint8_t eu_adc(const Chip *c, uint8_t x)
+{
+    return (c->reg[L9966_REG_SQNCR_CMD(c->euPc[x])] & L9966_R_VOLT) ? 0u : 1u;
+}
+
+/* give each free ADC to the highest requester: SC, EU1, EU2 (9.2.3) */
 static void schedule(Chip *c)
 {
-    if (c->scPending) {
-        uint16_t f = c->reg[L9966_REG_SC_CONF];
-        uint8_t volt = (uint8_t)(f & L9966_R_VOLT), a = volt ? 0u : 1u;
-        if (c->adc[a].owner == U_NONE) {
-            c->scPending = 0u;
-            start(c, a, U_SC, (uint8_t)((f >> L9966_SC_MUX_SHIFT) & 0x1Fu), (uint8_t)((f >> L9966_PUP_DIV_SHIFT) & 3u), volt);
+    uint8_t a, k;
+    for (a = 0u; a < 2u; a++) {
+        if (c->adc[a].owner != U_NONE) continue;
+        if (c->scPending) {
+            uint16_t f = c->reg[L9966_REG_SC_CONF];
+            uint8_t volt = (uint8_t)(f & L9966_R_VOLT);
+            if ((volt ? 0u : 1u) == a) {
+                c->scPending = 0u;
+                start(c, a, U_SC, (uint8_t)((f >> L9966_SC_MUX_SHIFT) & 0x1Fu), (uint8_t)((f >> L9966_PUP_DIV_SHIFT) & 3u), volt);
+                continue;
+            }
+        }
+        for (k = 0u; k < 2u; k++) {
+            uint8_t x = c->eu1Yield ? (uint8_t)(1u - k) : k;
+            uint16_t cmd;
+            if (c->euState[x] != EU_WAIT || eu_adc(c, x) != a) continue;
+            cmd = c->reg[L9966_REG_SQNCR_CMD(c->euPc[x])];
+            c->euState[x] = EU_CONV;
+            start(c, a, (uint8_t)(U_EU1 + x), c->euPc[x], (uint8_t)((cmd >> L9966_PUP_DIV_SHIFT) & 3u), (uint8_t)(cmd & L9966_R_VOLT));
+            break;
         }
     }
+    c->eu1Yield = 0u;
+}
+
+/* unit x starts at INIT_PC_EUx; 0000b blocks it (9.2.1) */
+static void eu_begin(Chip *c, uint8_t x)
+{
+    uint16_t r = c->reg[L9966_REG_SQNCR_CTRL];
+    uint8_t pc = (uint8_t)((r >> (x ? L9966_INIT_PC_EU2_SHIFT : L9966_INIT_PC_EU1_SHIFT)) & 0xFu);
+    if (c->euState[x] == EU_CONV) { c->euRestart[x] = 1u; return; }   /* restarted during its last conversion */
+    c->euPc[x] = pc;
+    c->euState[x] = pc ? EU_WAIT : EU_BLOCKED;
+}
+
+/* units started at the same moment (bit x of mask); a conflict on their first lines goes to EU2 (9.2.3) */
+static void eu_start(Chip *c, uint8_t mask)
+{
+    uint8_t x;
+    for (x = 0u; x < 2u; x++) if (mask & (1u << x)) eu_begin(c, x);
+    if (mask == 3u && c->euState[0] == EU_WAIT && c->euState[1] == EU_WAIT && eu_adc(c, 0u) == eu_adc(c, 1u)) c->eu1Yield = 1u;
+    schedule(c);
+}
+
+/* a unit's conversion is done: store it, go to the next line (9.2.2) */
+static void eu_done(Chip *c, uint8_t x, uint8_t line, uint16_t code, uint8_t volt)
+{
+    uint16_t bit = (uint16_t)(1u << line), *ctrl = &c->reg[L9966_REG_SQNCR_CTRL];
+    uint8_t nxt = (uint8_t)((c->reg[L9966_REG_SQNCR_CMD(line)] >> L9966_NXT_PC_SHIFT) & 0xFu);
+    uint8_t conf = (uint8_t)((c->reg[L9966_REG_SQNCR_INT_MSK_FLG] >> (x ? L9966_INT_EU2_CONF_SHIFT : L9966_INT_EU1_CONF_SHIFT)) & 0xFu);
+    c->buf[line] = code;
+    c->bufNew |= bit;
+    if (volt) c->bufVolt |= bit; else c->bufVolt &= (uint16_t)~bit;
+    c->euState[x] = EU_IDLE;
+    if (c->euRestart[x]) { c->euRestart[x] = 0u; eu_begin(c, x); return; }
+    if (!(*ctrl & s_euEn[x])) return;                 /* stopped by SPI: no interrupt */
+    if (nxt == 0u) {                                  /* ENDLOOP: open loop over */
+        *ctrl &= (uint16_t)~s_euEn[x];
+        raise_int(c, s_euInt[x], s_euCfg[x]);
+        return;
+    }
+    if (nxt == conf) {                                /* closed loop: the line pointing at INT_EUx_CONF (9.3) */
+        raise_int(c, s_euInt[x], s_euCfg[x]);
+        if (x == 0u) c->eu1Yield = 1u;
+    }
+    c->euPc[x] = nxt;
+    c->euState[x] = EU_WAIT;
+}
+
+/* the copy command (Table 25): every buffer to SQNCR_RESULT_x; NEW_RESULT = measured since the last copy, or set
+ * and not read. An ADC2 result has no flag: it is copied when new or unread, else the register reads 0 (model). */
+static void copy_results(Chip *c)
+{
+    uint8_t line;
+    for (line = 1u; line <= 15u; line++) {
+        uint16_t bit = (uint16_t)(1u << line), *r = &c->reg[L9966_REG_SQNCR_RESULT(line)];
+        int unread = (c->resVolt & bit) ? (*r & L9966_NEW_RESULT) != 0u : *r != 0u;
+        int fresh = (c->bufNew & bit) || unread;
+        if (c->bufVolt & bit) *r = (uint16_t)(c->buf[line] | (fresh ? L9966_NEW_RESULT : 0u));
+        else *r = fresh ? c->buf[line] : 0u;
+        if (c->bufVolt & bit) c->resVolt |= bit; else c->resVolt &= (uint16_t)~bit;
+    }
+    c->bufNew = 0u;
 }
 
 /* the end of a conversion: the pin is sampled now */
@@ -319,6 +412,8 @@ static void finish(Chip *c, uint8_t a)
         c->scVolt = j.volt;
         c->reg[L9966_REG_SC_CONF] &= (uint16_t)~L9966_SC_ADC_RUN;
         raise_int(c, L9966_INT_SC, L9966_CFG_SC);
+    } else if (j.owner != U_NONE) {
+        eu_done(c, (uint8_t)(j.owner - U_EU1), j.chan, code, j.volt);
     }
 }
 
@@ -327,6 +422,11 @@ static void reset_adc(Chip *c)
 {
     memset(c->adc, 0, sizeof c->adc);
     c->scPending = c->scVolt = c->intLow = 0u;
+    memset(c->euState, 0, sizeof c->euState);
+    memset(c->euRestart, 0, sizeof c->euRestart);
+    memset(c->buf, 0, sizeof c->buf);
+    c->eu1Yield = 0u;
+    c->bufNew = c->bufVolt = c->resVolt = 0u;
 }
 
 /* ---------------------------------------------------------------- registers */
@@ -349,6 +449,9 @@ static void consume(Chip *c, uint8_t a)
 {
     if (a == L9966_REG_GEN_STATUS || a == L9966_REG_SQNCR_INT_MSK_FLG) c->reg[a] &= (uint16_t)~0x0007u;
     else if (a == L9966_REG_SC_RESULT) consume_result(c, a, c->scVolt);
+    else if (a >= L9966_REG_SQNCR_RESULT(1) && a <= L9966_REG_SQNCR_RESULT(15))
+        consume_result(c, a, (c->resVolt >> (a - L9966_REG_SQNCR_RESULT(0))) & 1u);
+    else if (a == L9966_REG_SQNCR_RSLT_COPY) copy_results(c);
 }
 
 static void write_reg(Chip *c, uint8_t a, uint16_t d)
@@ -360,6 +463,19 @@ static void write_reg(Chip *c, uint8_t a, uint16_t d)
     if (a == L9966_REG_SC_CONF) {                     /* ADC_RUN: written to 1 only, cleared by the end (9.1) */
         if (old & L9966_SC_ADC_RUN) c->reg[a] |= L9966_SC_ADC_RUN;
         else if (c->reg[a] & L9966_SC_ADC_RUN) { c->scPending = 1u; schedule(c); }
+    }
+    if (a == L9966_REG_SQNCR_CTRL) {
+        uint8_t x, up = 0u;
+        if (old & (L9966_EU1_EN | L9966_EU2_EN)) {    /* running: only clearing EUx_EN, EUx_SYNC_EN counts (9.2.1) */
+            uint16_t stop = (uint16_t)(old & ~d & (L9966_EU1_EN | L9966_EU2_EN | L9966_EU1_SYNC_EN | L9966_EU2_SYNC_EN));
+            c->reg[a] = (uint16_t)(old & ~stop);
+        }
+        for (x = 0u; x < 2u; x++) {
+            uint16_t en = s_euEn[x];
+            if ((old & en) && !(c->reg[a] & en) && c->euState[x] != EU_CONV) c->euState[x] = EU_IDLE;
+            if (!(old & en) && (c->reg[a] & en)) up |= (uint8_t)(1u << x);
+        }
+        if (up) eu_start(c, up);
     }
     update_inputs(c);
 }
