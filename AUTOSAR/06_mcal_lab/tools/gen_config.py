@@ -19,7 +19,7 @@ import sys
 import xml.etree.ElementTree as ET
 
 import pintable  # noqa: E402
-from variants import AURIX_PORTS, VariantError, bench_c, bench_h, chip_nets, load_set, max_alt, pin_by_name
+from variants import AURIX_PORTS, VariantError, bench_c, bench_h, chip_nets, load_set, max_alt, pin_by_name, spi_module
 
 # ----------------------------------------------------------------------------- flavour data
 GPT_HW = {
@@ -181,7 +181,7 @@ SPI_OUTPUTS = ("sclk", "mosi", "cs0", "cs1")
 
 def spi_wiring_problems(modules, vs):
     """The configuration against the board of a variant set: every SPI output pin in its alternate
-    function, MISO an input, SpiLabMisoSelect and SpiLabModuleClockHz as the MCU variant needs.
+    function, MISO an input, SpiLabModule, SpiLabMisoSelect and SpiLabModuleClockHz as the MCU variant needs.
     Returns a list of problems (empty if the configuration fits)."""
     mcu = vs["mcu"]
     fl, pins = mcu["flavor"], mcu["pins"]
@@ -219,7 +219,8 @@ def spi_wiring_problems(modules, vs):
         problems.append("Spi/SpiDriver: missing")
         return problems
     drv = drivers[0]
-    for param, want in (("SpiLabMisoSelect", pins["miso"]["select"]), ("SpiLabModuleClockHz", mcu["spiClockHz"])):
+    for param, want in (("SpiLabModule", spi_module(mcu)), ("SpiLabMisoSelect", pins["miso"]["select"]),
+                        ("SpiLabModuleClockHz", mcu["spiClockHz"])):
         got = first(drv, param)
         if got != str(want):
             problems.append("%s/%s: %s, %s needs %d" % (drv.path, param, got, mcu["name"], want))
@@ -673,16 +674,23 @@ class Gen:
         hw_api = self.need_bool(g, "SpiHwStatusApi")
         cancel_api = self.need_bool(g, "SpiCancelApi")
         miso = self.need_int(drv, "SpiLabMisoSelect")
+        module = self.need_int(drv, "SpiLabModule")
+        if module is not None and self.flavor == "aurix" and not 0 <= module <= 3:
+            self.error(drv.path + "/SpiLabModule", "%d is outside 0..3" % module)
+            module = None
+        elif module is not None and self.flavor != "aurix" and module != 0:
+            self.error(drv.path + "/SpiLabModule", "%d, SPC58 has DSPI_0 only" % module)
+            module = None
         self.spi_clock_hz = self.need_int(drv, "SpiLabModuleClockHz")
         if self.spi_clock_hz is not None and not 1000000 <= self.spi_clock_hz <= 300000000:
             self.error(drv.path + "/SpiLabModuleClockHz", "%d Hz is outside 1 MHz..300 MHz" % self.spi_clock_hz)
             self.spi_clock_hz = None
-        if self.spi_clock_hz is None:
+        if self.spi_clock_hz is None or module is None:
             return
         miso_max = 7 if self.flavor == "aurix" else 15
         if miso is not None and not 0 <= miso <= miso_max:
             self.error(drv.path + "/SpiLabMisoSelect", "%d is outside 0..%d" % (miso, miso_max))
-        unit_name = "QSPI0" if self.flavor == "aurix" else "DSPI_0"
+        unit_name = "QSPI%d" % module if self.flavor == "aurix" else "DSPI_0"
         for kind in ("SpiChannel", "SpiJob", "SpiSequence"):
             if len(drv.children(kind)) > SPI_MAX_TABLE:
                 self.error(drv.path, "at most %d SpiChannel / SpiJob / SpiSequence containers (the lab driver's tables), got %d %s" % (
@@ -796,7 +804,7 @@ class Gen:
             return
         if self.errors:
             return
-        self.write_spi(devices, channels, jobs, seqs, miso, level, buffers, inter_ok, hw_api, cancel_api)
+        self.write_spi(devices, channels, jobs, seqs, miso, module, level, buffers, inter_ok, hw_api, cancel_api)
 
     def spi_timing(self, d):
         """Prescaler fields for the device's baud rate and CS times, as a configuration tool computes them:
@@ -857,7 +865,7 @@ class Gen:
         d["note"] = "%d Hz (asked %.0f), %s" % (d["hz"], d["baud"], ", ".join(notes))
         return True
 
-    def write_spi(self, devices, channels, jobs, seqs, miso, level, buffers, inter_ok, hw_api, cancel_api):
+    def write_spi(self, devices, channels, jobs, seqs, miso, module, level, buffers, inter_ok, hw_api, cancel_api):
         onoff = lambda b: "STD_ON" if b else "STD_OFF"
         h = self.header("Spi_Cfg.h") + "#ifndef SPI_CFG_H\n#define SPI_CFG_H\n\n"
         h += "#define SPI_LEVEL_DELIVERED           %du\n" % level
@@ -909,8 +917,8 @@ class Gen:
         c += "};\n\nconst Spi_ConfigType Spi_Config = {\n"
         c += "    Spi_Channels, %du, Spi_Jobs, %du, Spi_Sequences, %du, Spi_Devices, %du,\n" % (
             len(channels), len(jobs), len(seqs), len(devices))
-        c += "    %du,   /* SpiLabMisoSelect */\n    0u,    /* %s */\n};\n" % (
-            miso, "GLOBALCON.TQ" if self.flavor == "aurix" else "unused on SPC58")
+        c += "    %du,   /* SpiLabMisoSelect */\n    0u,    /* %s */\n    %du,   /* SpiLabModule: %s */\n};\n" % (
+            miso, "GLOBALCON.TQ" if self.flavor == "aurix" else "unused on SPC58", module, "QSPI%d" % module if self.flavor == "aurix" else "DSPI_0")
         self.files["Spi_Cfg.h"] = h
         self.files["Spi_PBcfg.c"] = c
 

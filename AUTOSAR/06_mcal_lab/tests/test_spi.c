@@ -108,7 +108,7 @@ static void run_async_until_done(Spi_JobType job)
 static void halt_unit(void)
 {
 #if defined(VMCU_AURIX)
-    VMCU_WRITE32(QSPI0->GLOBALCON, 0u);
+    VMCU_WRITE32(QSPI(Bench_Config.mcu.module)->GLOBALCON, 0u);
 #else
     VMCU_MODIFY32(DSPI_0->MCR, DSPI_MCR_HALT, DSPI_MCR_HALT);
 #endif
@@ -127,6 +127,7 @@ static void fixture_fits_the_bench(void)
     EXPECT_EQ(ee->Cpha, 0u);
     EXPECT_TRUE(ee->BaudrateHz <= Bench_Config.eeprom.sclkMaxHz);
     EXPECT_EQ(Spi_Config.MisoSelect, Bench_Config.mcu.misoSelect);
+    EXPECT_EQ(Spi_Config.Module, Bench_Config.mcu.module);
     EXPECT_EQ(Spi_Config.Channels[SpiConf_SpiChannel_SbcFrame].DataWidth, Bench_Config.sbc.frameBits);
 }
 
@@ -208,12 +209,12 @@ static void init_sets_up_the_unit(void)
 {
     Spi_Init(&Spi_Config);
 #if defined(VMCU_AURIX)
-    EXPECT_EQ(VMCU_READ32(QSPI0->PISEL) & QSPI_PISEL_MRIS_MASK, Bench_Config.mcu.misoSelect);
+    EXPECT_EQ(VMCU_READ32(QSPI(Bench_Config.mcu.module)->PISEL) & QSPI_PISEL_MRIS_MASK, Bench_Config.mcu.misoSelect);
     /* SBC: mode 1 (CPHA 1) so CPH = 0; EEPROM: mode 0 so CPH = 1 (latch on the leading edge) */
-    EXPECT_EQ(VMCU_READ32(QSPI0->ECON[0]), Spi_Config.Devices[SBC_DEV].HwTiming);
-    EXPECT_EQ(VMCU_READ32(QSPI0->ECON[1]), Spi_Config.Devices[EE_DEV].HwTiming | QSPI_ECON_CPH);
-    EXPECT_EQ(VMCU_READ32(QSPI0->SSOC), QSPI_SSOC_OEN(0u) | QSPI_SSOC_OEN(1u));   /* both CS driven, active low */
-    EXPECT_EQ(VMCU_READ32(QSPI0->GLOBALCON), QSPI_GLOBALCON_EN);                     /* master, TQ 0, running */
+    EXPECT_EQ(VMCU_READ32(QSPI(Bench_Config.mcu.module)->ECON[0]), Spi_Config.Devices[SBC_DEV].HwTiming);
+    EXPECT_EQ(VMCU_READ32(QSPI(Bench_Config.mcu.module)->ECON[1]), Spi_Config.Devices[EE_DEV].HwTiming | QSPI_ECON_CPH);
+    EXPECT_EQ(VMCU_READ32(QSPI(Bench_Config.mcu.module)->SSOC), QSPI_SSOC_OEN(0u) | QSPI_SSOC_OEN(1u));   /* both CS driven, active low */
+    EXPECT_EQ(VMCU_READ32(QSPI(Bench_Config.mcu.module)->GLOBALCON), QSPI_GLOBALCON_EN);                     /* master, TQ 0, running */
 #else
     EXPECT_EQ(VMCU_READ32(SIUL2->IMCR[SIUL2_IMCR_DSPI0_SIN]) & SIUL2_IMCR_SSS_MASK, Bench_Config.mcu.misoSelect);
     EXPECT_TRUE((VMCU_READ32(DSPI_0->MCR) & DSPI_MCR_MSTR) != 0u);
@@ -228,9 +229,9 @@ static void deinit_returns_the_unit_to_reset(void)
     EXPECT_EQ(Spi_DeInit(), E_OK);
     EXPECT_EQ(Spi_GetStatus(), SPI_UNINIT);
 #if defined(VMCU_AURIX)
-    EXPECT_EQ(VMCU_READ32(QSPI0->GLOBALCON), 0u);
-    EXPECT_EQ(VMCU_READ32(QSPI0->SSOC), 0u);
-    EXPECT_EQ(VMCU_READ32(QSPI0->PISEL), 0u);
+    EXPECT_EQ(VMCU_READ32(QSPI(Bench_Config.mcu.module)->GLOBALCON), 0u);
+    EXPECT_EQ(VMCU_READ32(QSPI(Bench_Config.mcu.module)->SSOC), 0u);
+    EXPECT_EQ(VMCU_READ32(QSPI(Bench_Config.mcu.module)->PISEL), 0u);
 #else
     EXPECT_EQ(VMCU_READ32(DSPI_0->MCR), DSPI_MCR_RESET);
     EXPECT_EQ(VMCU_READ32(SIUL2->IMCR[SIUL2_IMCR_DSPI0_SIN]), 0u);

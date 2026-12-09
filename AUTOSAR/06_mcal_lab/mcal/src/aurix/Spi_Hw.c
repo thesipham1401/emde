@@ -1,5 +1,6 @@
 /* aurix/Spi_Hw.c - SPI driver, AURIX part. YOUR CODE (exercise steps 9 and 10).
- * QSPI0 as master. Registers (vmcu/aurix/regs.h, QSPI_*):
+ * QSPIn as master, n = cfg->Module: QSPI(cfg->Module)->PISEL and so on; keep the pointer for the calls without cfg.
+ * Registers (vmcu/aurix/regs.h, QSPI_*):
  *   PISEL.MRIS       which pin is MISO: cfg->MisoSelect
  *   ECON[cs]         per chip select: the baud fields Q A B C (Spi_ExternalDeviceConfigType.HwTiming),
  *                    CPH = 1 latches data on the leading edge (that is SPI CPHA 0), CPOL = 1 idles SCLK high

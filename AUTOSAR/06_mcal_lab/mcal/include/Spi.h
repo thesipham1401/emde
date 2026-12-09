@@ -100,6 +100,7 @@ typedef struct {
     uint8                               DeviceCount;
     uint8                               MisoSelect;   /* lab SpiLabMisoSelect: SPC58 IMCR SSS / AURIX PISEL.MRIS */
     uint8                               TimeQuantum;  /* AURIX GLOBALCON.TQ (shared by all devices); SPC58: 0 */
+    uint8                               Module;       /* lab SpiLabModule: AURIX n of QSPIn; SPC58: 0 (DSPI_0) */
 } Spi_ConfigType;
 
 #define SPI_LAB_IB_POOL 64u   /* IB buffer elements of all channels together */

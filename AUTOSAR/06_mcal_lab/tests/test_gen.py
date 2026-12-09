@@ -139,6 +139,18 @@ class ValidConfigurations(unittest.TestCase):
         self.assertEqual(rc, 0)
         self.assertIn("{ 0u, TRUE, FALSE, 0u, 1u, 4000000u, 0x00AA1131u, 0x00000000u },", c)
 
+    def test_spi_module_is_generated(self):
+        rc, _, _, c = Arxml().generate("Spi_PBcfg.c")
+        self.assertEqual(rc, 0)
+        self.assertIn("    0u,   /* SpiLabModule: QSPI0 */", c)
+        rc, _, _, c = (Arxml().set("SpiDriver", "SpiLabModule", 2).set("Sbc", "SpiHwUnit", "QSPI2")
+                       .set("Eeprom", "SpiHwUnit", "QSPI2").generate("Spi_PBcfg.c"))
+        self.assertEqual(rc, 0)
+        self.assertIn("    2u,   /* SpiLabModule: QSPI2 */", c)
+        rc, _, _, c = Arxml("spc58").generate("Spi_PBcfg.c")
+        self.assertEqual(rc, 0)
+        self.assertIn("    0u,   /* SpiLabModule: DSPI_0 */", c)
+
     def test_spi_baud_rate_rounds_down(self):
         # 3 MHz is not reachable from fPER 80 MHz: the highest rate below it is 80 MHz / (PBR 7 x BR 4) = 2.857 MHz
         rc, _, _, c = Arxml("spc58").set("Sbc", "SpiBaudrate", "3.0E6").generate("Spi_PBcfg.c")
@@ -291,6 +303,16 @@ class InvalidSpiConfigurations(InvalidConfigurations):
     def test_interruptible_sequence_not_allowed(self):
         self.expect_error(Arxml().set("SpiGeneral", "SpiInterruptibleSeqAllowed", "false"),
                           "/EeWriteSeq/SpiInterruptibleSequence", "not allowed")
+
+    def test_spi_module_missing_or_out_of_range(self):
+        self.expect_error(Arxml().remove("SpiDriver", "SpiLabModule"), "/SpiDriver/SpiLabModule", "missing parameter SpiLabModule")
+        self.expect_error(Arxml().set("SpiDriver", "SpiLabModule", 4), "/SpiDriver/SpiLabModule", "4 is outside 0..3")
+        self.expect_error(Arxml("spc58").set("SpiDriver", "SpiLabModule", 1), "/SpiDriver/SpiLabModule",
+                          "1, SPC58 has DSPI_0 only")
+
+    def test_device_on_another_qspi_than_the_module(self):
+        self.expect_error(Arxml().set("SpiDriver", "SpiLabModule", 2), "/Sbc/SpiHwUnit",
+                          "'QSPI0' is not the SPI unit of this aurix (QSPI2)")
 
     def test_module_clock_out_of_range(self):
         self.expect_error(Arxml().set("SpiDriver", "SpiLabModuleClockHz", 0), "/SpiDriver/SpiLabModuleClockHz", "outside 1 MHz..300 MHz")
