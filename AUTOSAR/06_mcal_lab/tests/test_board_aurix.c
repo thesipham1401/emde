@@ -118,12 +118,20 @@ static void an_int_pulse_shows_on_the_mcu_pin_while_it_lasts(void)
 
 static void sync_reaches_every_chip(void)
 {
+    uint8_t i;
     drive(0u, 1);
     drive(1u, 1);
     Vmcu_RunFor(200u * US);
+    for (i = 0u; i < 3u; i++) {
+        EXPECT_EQ(DevL9966_Mode(i), L9966_MODE_NORMAL);
+        EXPECT_EQ(DevL9966_Reg(i, L9966_REG_SQNCR_CTRL) & L9966_EU1_EN, 0u);   /* reset: EU1 off, EU1_SYNC_EN set */
+    }
     drive(2u, 1);
-    Vmcu_RunFor(10u * US);                           /* past the 4.7 us glitch filter */
+    Vmcu_RunFor(2u * US);                            /* inside the 4.7 us glitch filter: no chip acted yet */
+    for (i = 0u; i < 3u; i++) EXPECT_EQ(DevL9966_Reg(i, L9966_REG_SQNCR_CTRL) & L9966_EU1_EN, 0u);
+    Vmcu_RunFor(8u * US);                            /* past the filter: each chip's SYNC edge starts EU1 */
     EXPECT_EQ(Vmcu_PinState(SYNC), 1);
+    for (i = 0u; i < 3u; i++) EXPECT_TRUE((DevL9966_Reg(i, L9966_REG_SQNCR_CTRL) & L9966_EU1_EN) != 0u);
     EXPECT_EQ(Vmcu_WarnCount(), 0u);
 }
 
