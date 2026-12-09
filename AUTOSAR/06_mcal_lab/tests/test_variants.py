@@ -80,7 +80,7 @@ class BenchFile(unittest.TestCase):
         c = variants.bench_c(variants.load_set("SBC-A,EE-A,aurix-1"))
         self.assertIn('"SBC-A,EE-A,aurix-1",', c)
         # P20.11, P20.14, P20.12, CS0 P20.8, CS1 P20.9, ALT3 (TC36x pin table), MRIS 0 (MRSTA), pull-up, 100 MHz, FIFO 4
-        self.assertIn("{ 331u, 334u, 332u, { 328u, 329u }, 3u, 3u, { 3u, 3u }, 0u, VMCU_PULL_UP, 100000000u, 4u },", c)
+        self.assertIn("{ 331u, 334u, 332u, { 328u, 329u }, 3u, 3u, { 3u, 3u }, 0u, VMCU_PULL_UP, 100000000u, 4u, 0u },", c)
         # SBC-A: mode 1 = CPOL 0, CPHA 1
         self.assertIn("{ 0u, 1u, 16u, 0u, 0x00u, 0x00u, 0xA1u, 3u, 4000000u, 250u, 250u, 1000u, 10000u, 30000u },", c)
         self.assertIn("{ 2u, 32u, 8192u, 5000000u, 5000000u, 100u, 100u, 100u },", c)
@@ -108,7 +108,7 @@ class BenchFile(unittest.TestCase):
 
     def test_crc_variant_and_swapped_chip_selects(self):
         c = variants.bench_c(variants.load_set("SBC-B,EE-B,spc58-2"))
-        self.assertIn("{ 32u, 33u, 34u, { 35u, 36u }, 1u, 1u, { 2u, 2u }, 3u, VMCU_PULL_NONE, 40000000u, 5u },", c)
+        self.assertIn("{ 32u, 33u, 34u, { 35u, 36u }, 1u, 1u, { 2u, 2u }, 3u, VMCU_PULL_NONE, 40000000u, 5u, 0u },", c)
         self.assertIn("{ 0u, 0u, 24u, 1u, 0x1Du, 0xFFu, 0xB2u, 2u,", c)
         self.assertIn("    1u,   /* the board connects the SBC to CS1 */", c)
         self.assertIn("    0u,   /* the board connects the EEPROM to CS0 */", c)

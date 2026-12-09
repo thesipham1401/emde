@@ -439,6 +439,11 @@ def load_set(spec):
     return parts
 
 
+def spi_module(mcu):
+    """The number of the SPI module the MCU variant's board uses: n of QSPIn; 0 for DSPI_0."""
+    return int(mcu["spiUnit"][-1])
+
+
 def bench_c(vs):
     """Bench_Cfg.c: the Vmcu_SpiBench the vmcu models use for this variant set."""
     sbc, ee, mcu = vs["sbc"], vs["eeprom"], vs["mcu"]
@@ -452,12 +457,12 @@ def bench_c(vs):
     ] + (chip_board_c(mcu) if "chip" in mcu else []) + [
         "const Vmcu_SpiBench Bench_Config = {",
         '    "%s",' % vs["name"],
-        "    /* %s: sclk, mosi, miso, cs0/cs1, alts, MISO select, board pull on MISO, f%s, FIFO depth */" % (
-            mcu["name"], "QSPI" if fl == "aurix" else "PER"),
-        "    { %du, %du, %du, { %du, %du }, %du, %du, { %du, %du }, %du, VMCU_PULL_%s, %du, %du }," % (
+        "    /* %s: sclk, mosi, miso, cs0/cs1, alts, MISO select, board pull on MISO, f%s, FIFO depth, module (%s) */" % (
+            mcu["name"], "QSPI" if fl == "aurix" else "PER", mcu["spiUnit"]),
+        "    { %du, %du, %du, { %du, %du }, %du, %du, { %du, %du }, %du, VMCU_PULL_%s, %du, %du, %du }," % (
             pid["sclk"], pid["mosi"], pid["miso"], pid["cs0"], pid["cs1"], pins["sclk"]["alt"], pins["mosi"]["alt"],
             pins["cs0"]["alt"], pins["cs1"]["alt"], pins["miso"]["select"], board["misoPull"], mcu["spiClockHz"],
-            mcu["fifoDepth"]),
+            mcu["fifoDepth"], spi_module(mcu)),
         "    /* %s: cpol, cpha, frame bits, crc, poly, init, DEV_ID, fail limit, fSCLK max, lead, trail, idle (ns), window (us) */" % sbc["name"],
         "    { %du, %du, %du, %du, 0x%02Xu, 0x%02Xu, 0x%02Xu, %du, %du, %du, %du, %du, %du, %du }," % (
             sbc["mode"] >> 1, sbc["mode"] & 1, sbc["frameBits"], 1 if sbc["crc"] else 0, number(crc["poly"]),

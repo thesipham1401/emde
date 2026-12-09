@@ -1,4 +1,4 @@
-/* aurix/qspi.h - flavour-internal: the QSPI0 model, called from aurix.c */
+/* aurix/qspi.h - flavour-internal: the QSPI model (QSPI0..QSPI3), called from aurix.c */
 #ifndef VMCU_AURIX_QSPI_H
 #define VMCU_AURIX_QSPI_H
 

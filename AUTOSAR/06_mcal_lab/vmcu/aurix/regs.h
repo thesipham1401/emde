@@ -92,7 +92,8 @@ extern Vmcu_SrcRegs Vmcu_AurixSrc;
 #define SRC (&Vmcu_AurixSrc)
 #define SRC_SRE (1u << 10)            /* service request enable */
 
-/* ---------------- QSPI0: SPI unit, master mode only ----------------
+/* ---------------- QSPI0..QSPI3: SPI units, master mode only ----------------
+ * Only the board's module (Vmcu_SpiBenchMcu.module) is on the wire; the others keep their registers.
  * Positions follow the TC3xx manual except where marked lab layout. The lab drops the BACON
  * prescalers (IPRE, LPRE, TPRE): one delay unit is (TQ + 1) x (Q + 1) module clocks. */
 typedef struct {
@@ -106,8 +107,13 @@ typedef struct {
     volatile uint32_t DATAENTRY;     /* TX FIFO push, with the current BACON */
     volatile uint32_t RXEXIT;        /* RX FIFO pop, read-only */
 } Vmcu_QspiRegs;
-extern Vmcu_QspiRegs Vmcu_AurixQspi0;
-#define QSPI0 (&Vmcu_AurixQspi0)
+#define VMCU_QSPI_MODULES 4u
+extern Vmcu_QspiRegs Vmcu_AurixQspi[VMCU_QSPI_MODULES];
+#define QSPI(n) (&Vmcu_AurixQspi[(n)])
+#define QSPI0   QSPI(0u)
+#define QSPI1   QSPI(1u)
+#define QSPI2   QSPI(2u)
+#define QSPI3   QSPI(3u)
 
 #define QSPI_GLOBALCON_TQ_SHIFT   0u      /* time quantum: module clock / (TQ + 1) */
 #define QSPI_GLOBALCON_TQ_MASK    0xFFu

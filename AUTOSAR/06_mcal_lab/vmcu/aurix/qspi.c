@@ -1,4 +1,5 @@
-/* aurix/qspi.c - QSPI0 in master mode.
+/* aurix/qspi.c - QSPI0..QSPI3 in master mode; only the bench's module (Vmcu_SpiBenchMcu.module) is on the wire.
+ * A write to another module is stored and warns once: nothing is connected to it on this board.
  * A DATAENTRY write queues {current BACONENTRY, data} in the TX FIFO. While GLOBALCON.EN = 1 and MS = 0
  * the unit takes one entry at a time, clocks it on the wire as one frame (one step in virtual time) and,
  * at the frame's end, pushes what MISO carried into the RX FIFO. Service requests come with milestone 3. */
@@ -8,7 +9,7 @@
 
 #define NEVER UINT64_MAX
 
-Vmcu_QspiRegs Vmcu_AurixQspi0;
+Vmcu_QspiRegs Vmcu_AurixQspi[VMCU_QSPI_MODULES];
 
 typedef struct { uint32_t bacon, data; } TxEntry;
 
@@ -21,6 +22,10 @@ static uint32_t s_frameBacon;
 static uint64_t s_endAt, s_idleUntil;
 static uint32_t s_lastPop;
 static uint8_t  s_warned;
+static uint8_t  s_mod;                 /* the module on the wire */
+static uint8_t  s_otherWarned;         /* bit n: QSPIn (not on the wire) has warned */
+
+#define Q QSPI(s_mod)
 
 #define W_MS    1u
 #define W_CLK   2u
@@ -32,23 +37,25 @@ static void warn_once(uint8_t kind, const char *text)
 {
     if (s_warned & kind) return;
     s_warned |= kind;
-    Vmcu_Warn("%s", text);
+    Vmcu_Warn("QSPI%u %s", (unsigned)s_mod, text);
 }
 
 static uint32_t field(uint32_t v, unsigned shift, uint32_t mask) { return (v >> shift) & mask; }
 
 static void update_status(void)
 {
-    uint32_t st = QSPI0->STATUS & QSPI_STATUS_FLAGS;
+    uint32_t st = Q->STATUS & QSPI_STATUS_FLAGS;
     st |= (uint32_t)s_rxCount << QSPI_STATUS_RXFIFOLEVEL_SHIFT;
     st |= (uint32_t)s_txCount << QSPI_STATUS_TXFIFOLEVEL_SHIFT;
-    QSPI0->STATUS = st;
+    Q->STATUS = st;
 }
 
 void Qspi_Reset(void)
 {
     const Vmcu_SpiBench *b = Vmcu_GetSpiBench();
-    memset(&Vmcu_AurixQspi0, 0, sizeof Vmcu_AurixQspi0);
+    memset(Vmcu_AurixQspi, 0, sizeof Vmcu_AurixQspi);
+    s_mod = (b != NULL && b->mcu.module < VMCU_QSPI_MODULES) ? b->mcu.module : 0u;
+    s_otherWarned = 0u;
     s_depth = (b != NULL && b->mcu.fifoDepth > 0u) ? b->mcu.fifoDepth : 4u;
     if (s_depth > QSPI_STATUS_LEVEL_MASK) s_depth = QSPI_STATUS_LEVEL_MASK;
     s_txHead = s_txCount = s_rxHead = s_rxCount = 0u;
@@ -72,16 +79,16 @@ static uint32_t ns_of(uint64_t cycles, uint32_t hz) { return (uint32_t)((cycles 
 static void kick(void)
 {
     const Vmcu_SpiBench *b = Vmcu_GetSpiBench();
-    uint32_t g = QSPI0->GLOBALCON, econ, bacon, hz, unit, abc, bits;
+    uint32_t g = Q->GLOBALCON, econ, bacon, hz, unit, abc, bits;
     uint8_t cs;
     if (s_busy || s_txCount == 0u || !(g & QSPI_GLOBALCON_EN)) return;
     if (field(g, QSPI_GLOBALCON_MS_SHIFT, QSPI_GLOBALCON_MS_MASK) != 0u) {
-        warn_once(W_MS, "QSPI0 GLOBALCON.MS != 0: slave mode is not modelled, the TX FIFO is not sent");
+        warn_once(W_MS, "GLOBALCON.MS != 0: slave mode is not modelled, the TX FIFO is not sent");
         return;
     }
     hz = module_hz();
     if (hz == 0u) {
-        warn_once(W_CLK, "QSPI0 has no clock: the TX FIFO is not sent");
+        warn_once(W_CLK, "has no clock: the TX FIFO is not sent");
         return;
     }
     bacon = s_tx[s_txHead].bacon;
@@ -89,14 +96,14 @@ static void kick(void)
     s_frame.mosi = s_tx[s_txHead].data;
     s_txHead = (uint8_t)((s_txHead + 1u) % QSPI_FIFO_MAX);
     s_txCount--;
-    QSPI0->STATUS |= QSPI_STATUS_TXF;
+    Q->STATUS |= QSPI_STATUS_TXF;
 
     cs = (uint8_t)field(bacon, QSPI_BACON_CS_SHIFT, QSPI_BACON_CS_MASK);
-    econ = QSPI0->ECON[cs & 7u];
+    econ = Q->ECON[cs & 7u];
     bits = field(bacon, QSPI_BACON_DL_SHIFT, QSPI_BACON_DL_MASK) + 1u;
     if (bacon & QSPI_BACON_BYTE) bits *= 8u;
     if (bits < 2u || bits > 32u) {
-        warn_once(W_DL, "QSPI0 BACON.DL gives a frame outside 2..32 bits: 32 bits are sent");
+        warn_once(W_DL, "BACON.DL gives a frame outside 2..32 bits: 32 bits are sent");
         bits = bits < 2u ? 2u : 32u;
     }
     unit = (field(g, QSPI_GLOBALCON_TQ_SHIFT, QSPI_GLOBALCON_TQ_MASK) + 1u) * (field(econ, QSPI_ECON_Q_SHIFT, QSPI_ECON_Q_MASK) + 1u);
@@ -109,9 +116,9 @@ static void kick(void)
     s_frame.lsbFirst = (bacon & QSPI_BACON_MSB) ? 0u : 1u;
     s_frame.bits = (uint8_t)bits;
     s_frame.cont = (bacon & QSPI_BACON_LAST) ? 0u : 1u;
-    s_frame.csDriven = (cs < VMCU_SPI_CS_LINES && (QSPI0->SSOC & QSPI_SSOC_OEN(cs))) ? 1u : 0u;
-    s_frame.csIdleHigh = (cs < VMCU_SPI_CS_LINES && (QSPI0->SSOC & QSPI_SSOC_AOL(cs))) ? 0u : 1u;
-    s_frame.misoRouted = (b != NULL && (QSPI0->PISEL & QSPI_PISEL_MRIS_MASK) == b->mcu.misoSelect) ? 1u : 0u;
+    s_frame.csDriven = (cs < VMCU_SPI_CS_LINES && (Q->SSOC & QSPI_SSOC_OEN(cs))) ? 1u : 0u;
+    s_frame.csIdleHigh = (cs < VMCU_SPI_CS_LINES && (Q->SSOC & QSPI_SSOC_AOL(cs))) ? 0u : 1u;
+    s_frame.misoRouted = (b != NULL && (Q->PISEL & QSPI_PISEL_MRIS_MASK) == b->mcu.misoSelect) ? 1u : 0u;
     s_frame.halfPeriodNs = ns_of((uint64_t)unit * abc, hz * 2u);
     s_frame.leadNs = ns_of((uint64_t)unit * (field(bacon, QSPI_BACON_LEAD_SHIFT, QSPI_BACON_DELAY_MASK) + 1u), hz);
     s_frame.trailNs = ns_of((uint64_t)unit * (field(bacon, QSPI_BACON_TRAIL_SHIFT, QSPI_BACON_DELAY_MASK) + 1u), hz);
@@ -134,13 +141,13 @@ static void finish_frame(void)
     s_busy = 0u;
     s_endAt = NEVER;
     if (s_rxCount >= s_depth) {
-        QSPI0->STATUS |= QSPI_STATUS_ERR_RXOVF;   /* the new frame is lost */
+        Q->STATUS |= QSPI_STATUS_ERR_RXOVF;   /* the new frame is lost */
     } else {
         s_rx[(s_rxHead + s_rxCount) % QSPI_FIFO_MAX] = w;
         s_rxCount++;
-        QSPI0->STATUS |= QSPI_STATUS_RXF;
+        Q->STATUS |= QSPI_STATUS_RXF;
     }
-    if (s_frameBacon & QSPI_BACON_LAST) QSPI0->STATUS |= QSPI_STATUS_PT1F;
+    if (s_frameBacon & QSPI_BACON_LAST) Q->STATUS |= QSPI_STATUS_PT1F;
     update_status();
 }
 
@@ -155,58 +162,65 @@ void Qspi_ProcessEvent(uint64_t t)
 
 int Qspi_OnRead(const volatile void *addr, uint32_t *value)
 {
-    if (addr == &QSPI0->RXEXIT) {
+    if (addr == &Q->RXEXIT) {
         if (s_rxCount == 0u) {
-            QSPI0->STATUS |= QSPI_STATUS_ERR_RXUDF;
-            warn_once(W_POP, "QSPI0 RXEXIT read with the RX FIFO empty (STATUS.RXFIFOLEVEL = 0): the value is stale");
+            Q->STATUS |= QSPI_STATUS_ERR_RXUDF;
+            warn_once(W_POP, "RXEXIT read with the RX FIFO empty (STATUS.RXFIFOLEVEL = 0): the value is stale");
             *value = s_lastPop;
             return 1;
         }
         s_lastPop = s_rx[s_rxHead];
         s_rxHead = (uint8_t)((s_rxHead + 1u) % QSPI_FIFO_MAX);
         s_rxCount--;
-        QSPI0->RXEXIT = s_lastPop;
+        Q->RXEXIT = s_lastPop;
         update_status();
         *value = s_lastPop;
         return 1;
     }
-    if (addr == &QSPI0->FLAGSCLEAR) { *value = 0u; return 1; }
+    if (addr == &Q->FLAGSCLEAR) { *value = 0u; return 1; }
     return 0;
 }
 
 int Qspi_OnWrite(volatile void *addr, uint32_t v)
 {
-    if (addr == &QSPI0->DATAENTRY) {
-        QSPI0->DATAENTRY = v;
+    if (addr == &Q->DATAENTRY) {
+        Q->DATAENTRY = v;
         if (s_txCount >= s_depth) {
-            QSPI0->STATUS |= QSPI_STATUS_ERR_TXOVF;
-            warn_once(W_FULL, "QSPI0 DATAENTRY written with the TX FIFO full: the entry is lost");
+            Q->STATUS |= QSPI_STATUS_ERR_TXOVF;
+            warn_once(W_FULL, "DATAENTRY written with the TX FIFO full: the entry is lost");
             update_status();
             return 1;
         }
-        s_tx[(s_txHead + s_txCount) % QSPI_FIFO_MAX].bacon = QSPI0->BACONENTRY;
+        s_tx[(s_txHead + s_txCount) % QSPI_FIFO_MAX].bacon = Q->BACONENTRY;
         s_tx[(s_txHead + s_txCount) % QSPI_FIFO_MAX].data = v;
         s_txCount++;
         update_status();
         kick();
         return 1;
     }
-    if (addr == &QSPI0->FLAGSCLEAR) {
-        QSPI0->STATUS &= ~(v & QSPI_STATUS_FLAGS);
+    if (addr == &Q->FLAGSCLEAR) {
+        Q->STATUS &= ~(v & QSPI_STATUS_FLAGS);
         update_status();
         return 1;
     }
-    if (addr == &QSPI0->STATUS || addr == &QSPI0->RXEXIT) {
-        Vmcu_Warn("write to read-only QSPI0 %s ignored", addr == &QSPI0->STATUS ? "STATUS" : "RXEXIT");
+    if (addr == &Q->STATUS || addr == &Q->RXEXIT) {
+        Vmcu_Warn("write to read-only QSPI%u %s ignored", (unsigned)s_mod, addr == &Q->STATUS ? "STATUS" : "RXEXIT");
         return 1;
     }
     {
-        const volatile uint8_t *a = (const volatile uint8_t *)addr, *base = (const volatile uint8_t *)QSPI0;
-        if (a >= base && a < base + sizeof *QSPI0) {
-            *(volatile uint32_t *)addr = v;
-            if (addr == &QSPI0->GLOBALCON) kick();
+        const volatile uint8_t *a = (const volatile uint8_t *)addr, *base = (const volatile uint8_t *)Vmcu_AurixQspi;
+        uint8_t m;
+        if (a < base || a >= base + sizeof Vmcu_AurixQspi) return 0;
+        *(volatile uint32_t *)addr = v;
+        m = (uint8_t)((size_t)(a - base) / sizeof(Vmcu_QspiRegs));
+        if (m != s_mod) {
+            if (!(s_otherWarned & (1u << m))) {
+                s_otherWarned |= (uint8_t)(1u << m);
+                Vmcu_Warn("QSPI%u has nothing connected on this board (the board's SPI chips are on QSPI%u)", (unsigned)m, (unsigned)s_mod);
+            }
             return 1;
         }
+        if (addr == &Q->GLOBALCON) kick();
+        return 1;
     }
-    return 0;
 }
