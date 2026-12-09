@@ -9,8 +9,8 @@ The AURIX flavour gets a real-looking ECU board: one TCAN2451 and three L9966 on
 Decisions:
 
 - The MCU sees INT and nINT as Dio inputs, polled. No external interrupt unit (ERU) in R3; drivers learn to read the L9966 flags over SPI because a 16 µs INT pulse is too short to poll.
-- RST and SYNC are Dio outputs. TCAN2451 nRST goes to ESR0 (MCU reset).
-- Pins come from the real data-sheet pin tables, transcribed into one pin-table file per chip.
+- RST and SYNC are Dio outputs. TCAN2451 nRST goes to ESR0 (MCU reset), from R3b on.
+- Pins come from the real data-sheet pin tables: `tools/pintable.py` reads the data-sheet text and writes one pin-table file per chip.
 - One SPI bus. The QSPI module varies per board (QSPI0–3); the model stays one unit on one wire.
 - The L9966 IO pins carry a seeded sensor set: switches, an NTC thermistor, a potentiometer, open pins.
 - The dashboard gets a Board chips panel with sensor controls; no chip-register view.
@@ -22,9 +22,11 @@ Out of scope: the CAN wake path (R4), the checker (R5), ERU and interrupt inputs
 
 One spec, three plans. Each plan ends with every suite green.
 
-- **R3a-0, walking skeleton.** One fixed board, `aurix-1` on TC36x, end to end: a pin table with only the rows this board uses plus the `ports` list and its verification; the port model on real ports; the QSPI array with the board's module on the wire; `board.c` with the CHIP_IN, CHIP_OUT and ESR0 nets and one SENSOR (a switch); the generated `Board_Cfg.c` from the v2 variant; the generator's ALT check; a bare Board page (net list); the step 8 check for the SPI pins and one RST/INT pair. `aurix-2` and the seeds keep the v1 format; the loader reads both.
-- **R3a-1, fill-in.** Full tables for tc36x and tc33x; `aurix-2` on TC33x; seeded boards; every sensor kind; the full step 8 check; the Requirements page and the MCU pin-option extract; the dashboard chips panel; v1 retired for AURIX.
-- **R3b, switch-over.** Steps 9–12 retargeted to TCAN2451 and L9966; step 13 board bring-up; LSBC and LEE25 retired (models, variant files, pages, tests).
+- **R3a-0, walking skeleton.** One fixed board, `aurix-1` on TC36x on QSPI0, end to end: the TC36x pin table generated from the data sheet and its verification; the port model on real ports; `board.c` with the L9966 CHIP_IN and CHIP_OUT nets and one SENSOR (a switch); the chip board in the generated `Bench_Cfg.c` from the v2 variant; the generator's ALT check; a bare Board page (net list); the step 8 check for the SPI pins and one RST/INT pair. `aurix-2` and the seeds keep the v1 format; the loader reads both.
+  - The TCAN2451 is not wired in R3a. Its watchdog starts in the initial long window at power-up and resets the ECU when no SPI frame triggers it. Until the switch-over puts it on the wire, nothing can, so wiring its nRST now would only reset the ECU. Its nets, the ESR0 path and its dashboard bits move to R3b.
+  - The L9966s are not on the SPI wire in R3a either: `board.c` owns them and runs their events, so their side pins work before any driver talks to them.
+- **R3a-1, fill-in.** The tc33x table; `aurix-2` on TC33x; the QSPI array and `SpiLabModule` (boards on QSPI1–3); seeded boards; every sensor kind; the full step 8 check; the Requirements page and the MCU pin-option extract; the dashboard chips panel; v1 retired for AURIX.
+- **R3b, switch-over.** Steps 9–12 retargeted to TCAN2451 and L9966, with the chips on the wire; the TCAN2451 nINT and nRST (ESR0) nets; step 13 board bring-up; LSBC and LEE25 retired (models, variant files, pages, tests).
 
 During R3a the old bench lives on: the steps 9–12 tests keep their own fixed fixture bench (LSBC on CS0, LEE25 on CS1) on the new QSPI pins, through the fixture configuration only. The learner's step 8 configuration does not feed steps 9–12 until R3b.
 
@@ -58,18 +60,17 @@ During R3a the old bench lives on: the steps 9–12 tests keep their own fixed f
     "qspi": "QSPI2",
     "sclk": "P15.3", "mtsr": "P15.5", "mrst": "P15.4",
     "cs": { "tcan": "P15.2", "l9966Pair": "P15.1", "l9966C": "P14.6" },
-    "pins": { "tcanNint": "P02.3", "tcanNrst": "ESR0",
-              "l9966Rst": ["P20.0", "P20.0", "P20.1"], "l9966Sync": "P20.2",
+    "pins": { "l9966Rst": ["P20.0", "P20.0", "P20.1"], "l9966Sync": "P20.2",
               "l9966Int": ["P02.4", "P02.5", "P02.6"] },
     "l9966": [ { "ctrlCfg": "LOW" }, { "ctrlCfg": "HIGH" }, { "ctrlCfg": "OPEN" } ],
     "sensors": [
       { "chip": 0, "io": 3, "kind": "switch", "to": "BAT", "name": "BrakeSw", "closed": false },
       { "chip": 2, "io": 7, "kind": "ntc", "r25": 10000, "beta": 3435, "degC": 25, "name": "CoolantT" },
       { "chip": 1, "io": 1, "kind": "pot", "mv": 2400, "name": "Throttle" } ],
-    "misoPull": "UP", "led": "P00.5", "switch": "P00.7" } }
+    "misoPull": "UP" } }
 ```
 
-(The pin names in this example show the format; the R3a-0 plan picks `aurix-1`'s real pins from the table.)
+(The pin names in this example show the format; the R3a-0 plan picks `aurix-1`'s real pins from the table. R3b adds `tcanNint` and `tcanNrst` (`"ESR0"`) to `pins`. The LED and switch stay in `config/aurix/board.json`.)
 
 - ALT numbers and the MRST select value are not stored: they are looked up in the pin table, so a variant cannot disagree with the data sheet. `check_mcu` checks that each named pin has the named function in the table, that no pin is used twice (except RST lines shared on purpose), and that the three SLSO pins belong to the board's module.
 - Chips 0 and 1 are the pair on `cs.l9966Pair`; their CTRL_CFG levels differ, one LOW (address 10) and one HIGH or OPEN (address 11, Table 32). Chip 2 is on `cs.l9966C`, any CTRL_CFG.
@@ -84,7 +85,7 @@ During R3a the old bench lives on: the steps 9–12 tests keep their own fixed f
 
 The AURIX port registers follow the pin table's `ports` (generated `aurix/ports_<chip>.c`, picked at build time from the variant's `chip`). A pin the port does not have reads 0, ignores writes and warns once. The ALT limit of each pin comes from its row; an ALT the pin does not have warns and drives nothing. The lab pin ID stays port × 16 + pin.
 
-### QSPI array
+### QSPI array (R3a-1)
 
 `Vmcu_AurixQspi0` becomes `Vmcu_AurixQspi[4]`, with `QSPI0`..`QSPI3` defined in `regs.h`. Only the board's module is on the wire. A write to another module warns once: `QSPIn has nothing connected on this board`. Pin routing follows the pin table:
 
@@ -96,13 +97,13 @@ This replaces today's `misoRouted` and `csDriven` checks with the same failure b
 
 ### Board nets
 
-New `vmcu/board.c`, driven by the generated `Board_Cfg.c`. Today's LED and SWITCH entries gain four kinds:
+New `vmcu/board.c`, driven by the `Vmcu_ChipBoard` the generated `Bench_Cfg.c` hangs on the bench (`Board_Cfg.c` keeps the LED and switch of `board.json`). Four kinds of net:
 
 | Kind | Direction | Behaviour |
 |---|---|---|
 | `CHIP_IN` | MCU pin → chip pin | On `Vmcu_PinsChanged` the pin's level (output level, or pull/float as the chip's input sees it) goes to `DevL9966_SetRst` / `DevL9966_SetSync`. One MCU pin may feed several chips. |
-| `CHIP_OUT` | chip pin → MCU pin | The chip's level (`DevL9966_Int`, `DevTcan_Nint`) drives the MCU input. The outputs are open-drain; the board has a 10 kΩ pull-up, so a released line reads 1. |
-| `ESR0` | TCAN nRST → MCU reset | nRST low calls `Vmcu_ExternalReset("TCAN2451", …)`, the path the SBC watchdog uses today. |
+| `CHIP_OUT` | chip pin → MCU pin | The chip's level (`DevL9966_Int`; `DevTcan_Nint` from R3b) drives the MCU input. The outputs are open-drain; the board has a 10 kΩ pull-up, so a released line reads 1. |
+| `ESR0` (R3b) | TCAN nRST → MCU reset | nRST low calls `Vmcu_ExternalReset("TCAN2451", …)`, the path the SBC watchdog uses today. |
 | `SENSOR` | board → L9966 IO | Mapped onto the existing IO hooks, below. |
 
 The chips report pin changes through `Vmcu_PinsChanged()`, so an INT pulse shows on the MCU pin for its 16 µs. A Dio read sees it only if the read lands inside it.
@@ -125,9 +126,9 @@ Unchanged: the TCAN2451 and L9966 models, the SPC58 flavour, and LSBC and LEE25 
 
 ### Generator (`gen_config.py`)
 
-- `Board_Cfg.c` is generated from the variant (chip nets, sensors) and `config/aurix/board.json` (LED, switch).
+- `Bench_Cfg.c` carries the chip board from the variant (chip nets, sensors); `Board_Cfg.c` stays generated from `config/aurix/board.json` (LED, switch).
 - New errors: a `PortPin` naming an ALT the pin table does not give that pin; a Dio channel on a pin the chip does not have. Each cites the row, for example `P15.3 has no ALT5 (TC36x Table 2-8: O3 QSPI2_SCLK)`.
-- `SpiLabMisoSelect` and `SpiLabModuleClockHz` stay; new `SpiLabModule` (0..3).
+- `SpiLabMisoSelect` and `SpiLabModuleClockHz` stay; new `SpiLabModule` (0..3) with the QSPI array (R3a-1).
 
 ### Step 8 (config check)
 
@@ -162,7 +163,7 @@ The Board tab gains a chips panel: TCAN2451 mode and nINT; each L9966's mode, RS
 
 ## Testing
 
-- Model (C): `test_board.c`: each net kind; an INT pulse seen on the MCU pin at the right times; a shared RST reaching both chips; nRST low causing an external reset; sensor → IO hook mapping, with the NTC formula checked at 25 °C and 85 °C. QSPI tests: a wrong ALT or MRST select gives no clock or a pulled MISO; a write to an unconnected module warns.
+- Model (C): `test_board_aurix.c`: each net kind; an INT pulse seen on the MCU pin at the right times; a shared RST reaching both chips; nRST low causing an external reset (R3b); sensor → IO hook mapping, with the NTC formula checked at 25 °C and 85 °C. QSPI tests: a wrong ALT or MRST select gives no clock or a pulled MISO; a write to an unconnected module warns.
 - Tools (Python): pin-table verification; v2 variant validation and each error message; the generator's ALT errors; step 8 against a correct and a broken arxml.
 - Seeds (R3a-1): 200 seeds per chip each draw a valid board; for 20 of them, generate, build and pass the reference suite.
 - Each plan is done when: ref and learner suites at their current pass and fail counts plus the new tests; L9966 and TCAN2451 suites green; dashboard 21/21 plus the new panel tests (R3a-1); no wrong data-sheet fact on any page.
