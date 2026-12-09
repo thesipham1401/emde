@@ -223,7 +223,8 @@ def run_checks(step, ref, flavor, variant):
 
 
 # Python test files: (exercise step, suite name, file)
-PY_TESTS = [(0, "Variants", "test_variants.py"), (0, "Datasheet", "test_datasheet.py"), (7, "Gen", "test_gen.py")]
+PY_TESTS = [(0, "Variants", "test_variants.py"), (0, "Pintable", "test_pintable.py"), (0, "Datasheet", "test_datasheet.py"),
+            (7, "Gen", "test_gen.py")]
 
 
 def run_py_tests(step, name, script):
@@ -234,7 +235,9 @@ def run_py_tests(step, name, script):
     failed = len(re.findall(r"^(FAIL|ERROR):", g.stderr, re.M))
     if g.returncode != 0 and failed == 0:
         failed = max(1, n)
-    print("Step %d · %s: %d/%d passed" % (step, name, n - failed, n))
+    m = re.search(r"skipped=(\d+)", g.stderr)
+    skipped = " (%s skipped: see python tests/%s)" % (m.group(1), script) if m else ""
+    print("Step %d · %s: %d/%d passed%s" % (step, name, n - failed, n, skipped))
     if g.returncode != 0:
         print(g.stderr)
     return n - failed, n
