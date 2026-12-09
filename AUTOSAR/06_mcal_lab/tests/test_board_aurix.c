@@ -30,8 +30,26 @@ static const Vmcu_BoardSensor s_sensors[] = {
 static const Vmcu_ChipBoard s_chips = { 3u, { 0u, 1u, 1u }, s_nets, 6u, s_sensors, 3u };
 static Vmcu_SpiBench s_bench;
 
+/* the "chip" and "sensor" lines the board emits, through the vmcu's event hook */
+static char   s_events[8192];
+static size_t s_eventsLen;
+
+static void collect(const char *line)
+{
+    size_t n = strlen(line);
+    if (strstr(line, "\"type\":\"chip") == NULL && strstr(line, "\"type\":\"sensor\"") == NULL) return;
+    if (s_eventsLen + n + 2u >= sizeof s_events) return;
+    memcpy(s_events + s_eventsLen, line, n);
+    s_eventsLen += n;
+    s_events[s_eventsLen++] = '\n';
+    s_events[s_eventsLen] = '\0';
+}
+
 static void setup(void)
 {
+    Vmcu_SetEventHook(NULL);
+    s_eventsLen = 0u;
+    s_events[0] = '\0';
     s_bench = SpiTest_Bench;
     s_bench.chips = &s_chips;
     Vmcu_SetBoard(NULL, 0u);
@@ -90,14 +108,12 @@ static void int_lines_idle_high_through_the_pull_up(void)
     EXPECT_EQ((int)((VMCU_READ32(P33->IN) >> 3) & 1u), 1);
 }
 
-/* L9966 0 on CS1 of the wire for this test: a single conversion ends with an INT pulse of 16 us (14.3) */
-static void an_int_pulse_shows_on_the_mcu_pin_while_it_lasts(void)
+/* L9966 0 on CS1 of the wire: one frame starts a single conversion, which ends 41.5 us later with an INT pulse of 16 us (14.3) */
+static void start_a_conversion_on_chip_0(void)
 {
     SpiWire_Frame f;
     uint16_t ins = L9966_INSTR(0u, 1u, 1u, L9966_REG_SC_CONF), d = (uint16_t)(L9966_SC_ADC_RUN | (1u << L9966_SC_MUX_SHIFT) | 1u);
     unsigned n = 0u, b;
-    drive(0u, 1);
-    Vmcu_RunFor(200u * US);
     SpiWire_Attach(1u, Board_Chip(0u));
     SpiTest_RoutePins();
     for (b = 0u; b < 16u; b++) n += (ins >> b) & 1u;
@@ -111,6 +127,13 @@ static void an_int_pulse_shows_on_the_mcu_pin_while_it_lasts(void)
     f.mosi = ((uint32_t)ins << 16) | d;
     Vmcu_RunFor(SpiWire_Duration(&f));
     (void)SpiWire_Transfer(&f);
+}
+
+static void an_int_pulse_shows_on_the_mcu_pin_while_it_lasts(void)
+{
+    drive(0u, 1);
+    Vmcu_RunFor(200u * US);
+    start_a_conversion_on_chip_0();
     Vmcu_RunFor(45u * US);                           /* the conversion takes 41.5 us */
     EXPECT_EQ(Vmcu_PinState(INT_A), 0);
     EXPECT_EQ((int)((VMCU_READ32(P33->IN) >> 3) & 1u), 0);
@@ -186,6 +209,50 @@ static void values_outside_the_range_change_nothing(void)
     EXPECT_TRUE(DevL9966_IoMv(0u, 3u) != 12000u);
 }
 
+static void chip_events_follow_mode_rst_and_int(void)
+{
+    const char *wake, *init, *normal, *low, *high;
+    Vmcu_SetEventHook(collect);
+    Board_EmitInfo();                                /* what Vmcu_Start emits after meta */
+    drive(0u, 1);
+    Vmcu_RunFor(200u * US);
+    start_a_conversion_on_chip_0();
+    Vmcu_RunFor(70u * US);                           /* conversion 41.5 us, then the 16 us pulse */
+    Vmcu_SetEventHook(NULL);
+    wake = strstr(s_events, "\"idx\":0,\"mode\":\"WAKE\",\"rst\":0,\"sync\":0,\"int\":1}");
+    init = strstr(s_events, "\"idx\":0,\"mode\":\"INIT\",\"rst\":1,\"sync\":0,\"int\":1}");
+    normal = strstr(s_events, "\"idx\":0,\"mode\":\"NORMAL\",\"rst\":1,\"sync\":0,\"int\":1}");
+    low = strstr(s_events, "\"idx\":0,\"mode\":\"NORMAL\",\"rst\":1,\"sync\":0,\"int\":0}");
+    high = low != NULL ? strstr(low, "\"idx\":0,\"mode\":\"NORMAL\",\"rst\":1,\"sync\":0,\"int\":1}") : NULL;
+    EXPECT_TRUE(wake != NULL && init > wake && normal > init && low > normal && high > low);
+    EXPECT_TRUE(strstr(s_events, "\"idx\":2,\"mode\":\"WAKE\",\"rst\":0,\"sync\":0,\"int\":1}") != NULL);
+    EXPECT_TRUE(strstr(s_events, "\"idx\":2,\"mode\":\"INIT\"") == NULL);   /* RST_C stayed low */
+}
+
+static void sensor_events_at_start_and_on_each_change(void)
+{
+    Vmcu_SetEventHook(collect);
+    Board_EmitInfo();
+    EXPECT_TRUE(strstr(s_events, "\"name\":\"CoolantTemp\",\"value\":25}") != NULL);
+    EXPECT_EQ(Board_SetSensor("PedalPos", 1200), 1);
+    EXPECT_TRUE(strstr(s_events, "\"name\":\"PedalPos\",\"value\":1200}") != NULL);
+    EXPECT_EQ(Board_SetSensor("PedalPos", 9000), 0);
+    EXPECT_TRUE(strstr(s_events, "\"value\":9000") == NULL);
+    Vmcu_SetEventHook(NULL);
+}
+
+static void sensor_ranges_by_kind(void)
+{
+    int32_t lo, hi;
+    EXPECT_EQ(Board_SensorRange("BrakeSw", &lo, &hi), 1);
+    EXPECT_TRUE(lo == 0 && hi == 1);
+    EXPECT_EQ(Board_SensorRange("CoolantTemp", &lo, &hi), 1);
+    EXPECT_TRUE(lo == -40 && hi == 150);
+    EXPECT_EQ(Board_SensorRange("PedalPos", &lo, &hi), 1);
+    EXPECT_TRUE(lo == 0 && hi == 5000);
+    EXPECT_EQ(Board_SensorRange("NoSuchSensor", &lo, &hi), 0);
+}
+
 static void a_bench_without_chips_has_no_board(void)
 {
     Vmcu_SetSpiBench(&SpiTest_Bench);
@@ -206,6 +273,9 @@ static const Tlib_Case s_cases[] = {
     TLIB_CASE(0, an_ntc_is_a_resistor_that_follows_the_temperature),
     TLIB_CASE(0, a_pot_drives_its_wiper_voltage),
     TLIB_CASE(0, values_outside_the_range_change_nothing),
+    TLIB_CASE(0, chip_events_follow_mode_rst_and_int),
+    TLIB_CASE(0, sensor_events_at_start_and_on_each_change),
+    TLIB_CASE(0, sensor_ranges_by_kind),
     TLIB_CASE(0, a_bench_without_chips_has_no_board),
 };
 

@@ -129,6 +129,7 @@ typedef struct {
 
 int Board_SetSensor(const char *name, int32_t value);   /* changes a sensor at run time; 0 (no change) if there is no
                                                           such sensor or the value is outside its kind's range */
+int Board_SensorRange(const char *name, int32_t *lo, int32_t *hi);   /* the values Board_SetSensor takes; 0 if no such sensor */
 
 typedef struct {
     const char        *name;             /* variant set, e.g. "SBC-A,EE-A,aurix-1" */
@@ -164,8 +165,9 @@ uint32_t Vmcu_TimerClockHz(void);         /* fSTM (AURIX) or fPER (SPC58) */
 void        Vmcu_Warn(const char *fmt, ...);
 uint32_t    Vmcu_WarnCount(void);
 const char *Vmcu_LastWarn(void);
-int         Vmcu_EventsOn(void);
+int         Vmcu_EventsOn(void);                /* --events, or a test's event hook */
 void        Vmcu_Emitf(const char *fmt, ...);   /* emits one JSON line when events are on */
+void        Vmcu_SetEventHook(void (*hook)(const char *line));   /* tests: each emitted line goes to hook; NULL ends it */
 
 /* ---------- register log (used by tests) ---------- */
 void     RegLog_Clear(void);

@@ -51,11 +51,22 @@ static RegLogEntry  s_log[REGLOG_SIZE];
 static uint32_t     s_logCount;
 
 /* ---------------------------------------------------------------- events */
-int Vmcu_EventsOn(void) { return s_events; }
+static void (*s_hook)(const char *line);
+
+int Vmcu_EventsOn(void) { return s_events || s_hook != NULL; }
+
+void Vmcu_SetEventHook(void (*hook)(const char *line)) { s_hook = hook; }
 
 void Vmcu_Emitf(const char *fmt, ...)
 {
     va_list ap;
+    if (s_hook != NULL) {
+        static char line[1024];
+        va_start(ap, fmt);
+        vsnprintf(line, sizeof line, fmt, ap);
+        va_end(ap);
+        s_hook(line);
+    }
     if (!s_events) return;
     va_start(ap, fmt);
     vprintf(fmt, ap);
@@ -150,6 +161,7 @@ static void advance_to(uint64_t t)
         VmcuF_ProcessEvent(s_now);
         SpiWire_ProcessEvent(s_now);
         Board_ProcessEvent(s_now);
+        Board_Emit();
         emit_clock();
     }
     if (t > s_now) s_now = t;
@@ -408,6 +420,7 @@ void Vmcu_PinsChanged(void)
     uint16_t pin;
     Vmcu_PinCfg c;
     Board_PinsChanged();   /* the chips' input pins follow the MCU pins, events or not */
+    Board_Emit();
     if (!s_events) return;
     for (pin = 0u; pin < VMCU_MAX_PIN; pin++) {
         int st, dir;
@@ -576,8 +589,17 @@ static const char *json_str(const char *line, const char *key, char *out, size_t
 /* applies one command; returns 1 if the main loop should regain control */
 static int apply_command(const char *line)
 {
-    char cmd[16], pin[16];
+    char cmd[16], pin[16], name[32];
     if (json_str(line, "cmd", cmd, sizeof cmd) == NULL) return 0;
+    if (strcmp(cmd, "sensor") == 0 && json_str(line, "name", name, sizeof name) != NULL) {
+        const char *x = strstr(line, "\"value\":");
+        int32_t v = x != NULL ? (int32_t)atol(x + 8) : 0, lo, hi;
+        if (!Board_SensorRange(name, &lo, &hi)) Vmcu_Warn("sensor %s: the board has no such sensor", name);
+        else if (x == NULL) Vmcu_Warn("sensor %s: the command has no value", name);
+        else if (v < lo || v > hi) Vmcu_Warn("sensor %s: %ld is outside %ld..%ld", name, (long)v, (long)lo, (long)hi);
+        else (void)Board_SetSensor(name, v);
+        return 1;
+    }
     if (strcmp(cmd, "switch") == 0 && json_str(line, "pin", pin, sizeof pin) != NULL) {
         int id = VmcuF_PinByName(pin);
         if (id >= 0) Vmcu_SetSwitch((uint16_t)id, strstr(line, "\"closed\":true") != NULL);
@@ -663,6 +685,7 @@ void Vmcu_Start(int argc, char **argv)
     s_running = 1;
     if (s_events) {
         VmcuF_EmitMeta();
+        Board_EmitInfo();
         emit_clock();
         Vmcu_PinsChanged();
     }
