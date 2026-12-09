@@ -854,6 +854,80 @@ static void stopping_finishes_the_conversion_without_an_interrupt(void)
     EXPECT_EQ(res0(1u), L9966_NEW_RESULT | 819u);
 }
 
+/* ---------------------------------------------------------------- SYNC (9.2.2, Table 26) */
+static void sync_starts_a_unit_after_the_glitch_filter(void)
+{
+    inputs0();
+    cmd0(1u, 0u, 0u, 1u);
+    ctrl0((uint16_t)((1u << L9966_INIT_PC_EU1_SHIFT) | L9966_EU1_SYNC_EN));
+    DevL9966_SetSync(0u, 1);
+    Vmcu_RunFor(4u * US);
+    EXPECT_EQ(ctrlNow() & L9966_EU1_EN, 0u);
+    Vmcu_RunFor(1u * US);                            /* tSYNC-glitch 4.7 us */
+    EXPECT_EQ(ctrlNow() & L9966_EU1_EN, L9966_EU1_EN);
+    Vmcu_RunFor(100u * US);
+    EXPECT_EQ(ctrlNow() & L9966_EU1_EN, 0u);
+    EXPECT_EQ(flags0() & L9966_INT_EU1, L9966_INT_EU1);
+}
+
+static void a_short_sync_pulse_is_filtered(void)
+{
+    inputs0();
+    cmd0(1u, 0u, 0u, 1u);
+    ctrl0((uint16_t)((1u << L9966_INIT_PC_EU1_SHIFT) | L9966_EU1_SYNC_EN));
+    DevL9966_SetSync(0u, 1);
+    Vmcu_RunFor(3u * US);
+    DevL9966_SetSync(0u, 0);
+    Vmcu_RunFor(10u * US);
+    EXPECT_EQ(ctrlNow() & L9966_EU1_EN, 0u);
+}
+
+static void sync_copies_the_results_when_enabled(void)
+{
+    inputs0();
+    cmd0(1u, 0u, 0u, 1u);
+    ctrl0(EU1(1u));                                  /* SYNC_COPY_CMD_EN = 0 */
+    Vmcu_RunFor(100u * US);
+    DevL9966_SetSync(0u, 1);
+    Vmcu_RunFor(10u * US);
+    EXPECT_EQ(res0(1u), 0u);
+    DevL9966_SetSync(0u, 0);
+    ctrl0(L9966_SYNC_COPY_EN);
+    DevL9966_SetSync(0u, 1);
+    Vmcu_RunFor(10u * US);
+    EXPECT_EQ(res0(1u), L9966_NEW_RESULT | 819u);
+}
+
+static void a_running_unit_ignores_sync(void)
+{
+    inputs0();
+    cmd0(1u, 0u, 0u, 1u);
+    ctrl0((uint16_t)((1u << L9966_INIT_PC_EU1_SHIFT) | L9966_EU1_SYNC_EN));
+    DevL9966_SetSync(0u, 1);
+    Vmcu_RunFor(10u * US);
+    DevL9966_SetSync(0u, 0);
+    Vmcu_RunFor(5u * US);
+    DevL9966_SetSync(0u, 1);                         /* during the conversion */
+    Vmcu_RunFor(50u * US);
+    EXPECT_EQ(ctrlNow() & L9966_EU1_EN, 0u);         /* one run only */
+    Vmcu_RunFor(100u * US);
+    EXPECT_EQ(ctrlNow() & L9966_EU1_EN, 0u);
+}
+
+static void sync_starts_eu2_while_eu1_runs(void)
+{
+    inputs0();
+    cmd0(1u, 1u, 0u, 1u);                            /* EU1: line 1 forever */
+    cmd0(3u, 0u, 0u, 1u);                            /* EU2: line 3 once */
+    (void)x0(WR(A10, L9966_REG_SQNCR_INT_MSK_FLG, 1u << L9966_INT_EU1_CONF_SHIFT));
+    ctrl0((uint16_t)(EU1(1u) | L9966_EU2_SYNC_EN | (3u << L9966_INIT_PC_EU2_SHIFT)));
+    Vmcu_RunFor(10u * US);
+    DevL9966_SetSync(0u, 1);
+    Vmcu_RunFor(100u * US);
+    EXPECT_EQ(ctrlNow() & (L9966_EU1_EN | L9966_EU2_EN), L9966_EU1_EN);   /* EU2 ran once at EU1's loop end */
+    EXPECT_EQ(flags0() & L9966_INT_EU2, L9966_INT_EU2);
+}
+
 static const Tlib_Case s_cases[] = {
     TLIB_CASE(0, no_answer_before_rst_rises),
     TLIB_CASE(0, rst_rising_goes_through_init_to_normal),
@@ -915,6 +989,11 @@ static const Tlib_Case s_cases[] = {
     TLIB_CASE(0, eu1_keeps_adc1_until_its_loop_end),
     TLIB_CASE(0, eus_on_different_adcs_run_together),
     TLIB_CASE(0, stopping_finishes_the_conversion_without_an_interrupt),
+    TLIB_CASE(0, sync_starts_a_unit_after_the_glitch_filter),
+    TLIB_CASE(0, a_short_sync_pulse_is_filtered),
+    TLIB_CASE(0, sync_copies_the_results_when_enabled),
+    TLIB_CASE(0, a_running_unit_ignores_sync),
+    TLIB_CASE(0, sync_starts_eu2_while_eu1_runs),
 };
 
 const Tlib_Suite Suite_L9966 = { "L9966", setup, s_cases, TLIB_COUNT(s_cases) };

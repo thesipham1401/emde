@@ -8,7 +8,8 @@
  * ADC (8, 9.1): ADC1 measures voltages, ADC2 resistances; a single conversion (SC) starts with ADC_RUN and ends with
  * SC_RESULT, the INT_SC flag and, unless masked, a 16 us low pulse on INT (14.3).
  * Sequencer (9.2): execution units EU1 and EU2 walk the SQNCR_CMD_x lines into internal buffers; a copy command
- * moves the buffers to SQNCR_RESULT_x (Table 25). An ADC goes to SC, then EU1, then EU2 (9.2.3). */
+ * moves the buffers to SQNCR_RESULT_x (Table 25). An ADC goes to SC, then EU1, then EU2 (9.2.3). A SYNC rising edge
+ * that stays high for tSYNC-glitch (Table 26) starts units with EUx_SYNC_EN and copies the results if enabled. */
 #include "dev_l9966.h"
 #include <string.h>
 
@@ -88,6 +89,9 @@ typedef struct {
     uint16_t buf[16];                /* internal result buffers, by line */
     uint16_t bufNew, bufVolt;        /* bit line: measured since the last copy; ADC1 measurement */
     uint16_t resVolt;                /* bit line: SQNCR_RESULT_line holds an ADC1 result */
+    /* the SYNC pin */
+    uint8_t  sync, syncPending;      /* level; a rising edge in the glitch filter */
+    uint64_t syncAt;
 } Chip;
 
 static Chip s_chip[DEVL9966_COUNT];
@@ -427,6 +431,18 @@ static void reset_adc(Chip *c)
     memset(c->buf, 0, sizeof c->buf);
     c->eu1Yield = 0u;
     c->bufNew = c->bufVolt = c->resVolt = 0u;
+    c->syncPending = 0u;
+}
+
+/* a filtered SYNC rising edge: start the idle units with EUx_SYNC_EN, copy the results if SYNC_COPY_CMD_EN (9.2) */
+static void sync_edge(Chip *c)
+{
+    uint16_t *ctrl = &c->reg[L9966_REG_SQNCR_CTRL];
+    uint8_t up = 0u;
+    if (*ctrl & L9966_SYNC_COPY_EN) copy_results(c);
+    if ((*ctrl & L9966_EU1_SYNC_EN) && !(*ctrl & L9966_EU1_EN)) { *ctrl |= L9966_EU1_EN; up |= 1u; }
+    if ((*ctrl & L9966_EU2_SYNC_EN) && !(*ctrl & L9966_EU2_EN)) { *ctrl |= L9966_EU2_EN; up |= 2u; }
+    if (up) eu_start(c, up);
 }
 
 /* ---------------------------------------------------------------- registers */
@@ -520,6 +536,7 @@ static uint64_t next_event(void *ctx)
     uint8_t a;
     for (a = 0u; a < 2u; a++) if (c->adc[a].owner != U_NONE && c->adc[a].end < e) e = c->adc[a].end;
     if (c->intLow && c->intEnd < e) e = c->intEnd;
+    if (c->syncPending && c->syncAt < e) e = c->syncAt;
     return e;
 }
 
@@ -530,7 +547,23 @@ static void process_event(void *ctx, uint64_t t)
     if (c->mode == L9966_MODE_INIT && c->initEnd <= t) c->mode = L9966_MODE_NORMAL;
     if (c->intLow && c->intEnd <= t) c->intLow = 0u;
     for (a = 0u; a < 2u; a++) if (c->adc[a].owner != U_NONE && c->adc[a].end <= t) finish(c, a);
+    if (c->syncPending && c->syncAt <= t) {
+        c->syncPending = 0u;
+        if (c->mode == L9966_MODE_NORMAL) sync_edge(c);
+    }
     schedule(c);
+}
+
+void DevL9966_SetSync(uint8_t idx, int level)
+{
+    Chip *c;
+    if (idx >= DEVL9966_COUNT) return;
+    c = &s_chip[idx];
+    level = level ? 1 : 0;
+    if ((uint8_t)level == c->sync) return;
+    c->sync = (uint8_t)level;
+    c->syncPending = (uint8_t)level;                  /* a falling edge inside the filter cancels the rising one */
+    c->syncAt = Vmcu_Now() + 4700u;                   /* tSYNC-glitch (Table 26) */
 }
 
 /* ---------------------------------------------------------------- the SPI window */
