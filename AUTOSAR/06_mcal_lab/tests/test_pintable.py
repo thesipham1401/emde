@@ -36,6 +36,18 @@ class Format(unittest.TestCase):
                 self.assertTrue(set(r["out"]) <= {"O%d" % n for n in range(1, 8)}, pin)
                 self.assertTrue(all(re.match(r"^[A-Z][A-Z0-9]*_[A-Z0-9_]+$", s) for s in r["in"] + list(r["out"].values())), pin)
 
+    def test_no_signal_is_a_wrapped_fragment(self):
+        # a name cut by the PDF's line wrap leaves a one-letter module prefix ("T_B")
+        for chip in pintable.chips():
+            for pin, r in pintable.load(chip)["pins"].items():
+                for s in r["in"] + list(r["out"].values()):
+                    self.assertGreaterEqual(len(s.split("_")[0]), 2, "%s %s" % (pin, s))
+
+    def test_the_emergency_stop_inputs_are_whole(self):
+        # fixed values from the data sheet (P21.2 page 66, P33.8 page 82), not from the reader
+        self.assertEqual(pintable.row("tc36x", "P21.2")["in"][3:5], ["SCU_EMGSTOP_PORT_B", "ASCLIN3_ARXGN"])
+        self.assertEqual(pintable.row("tc36x", "P33.8")["in"][3:], ["SCU_EMGSTOP_PORT_A"])
+
 
 class Lookups(unittest.TestCase):
     def test_alt_of_an_output_function(self):
@@ -59,13 +71,14 @@ class Lookups(unittest.TestCase):
         self.assertEqual(pintable.load("tc36x")["ports"]["P20"], [0, 1, 2, 3, 6, 7, 8, 9, 10, 11, 12, 13, 14])
 
 
-# one pin block the way pdftotext -layout prints it: columns interleaved, On codes off by a line
+# a SYNTHETIC pin block (P20.15 is not a TC36x pin; its functions are made up, not the data sheet's) laid out the
+# way pdftotext -layout prints a real one: columns interleaved, On codes off by a line
 BLOCK = """\
 Table 2-9 Port 20 Functions (cont'd)
 Ball Symbol                Ctrl. Buffer       Function
-E19 P20.10                                    Transmit output
+E19 P20.15                                    Transmit output
            GTM_TIM2_IN6_6             PU1 /   Monitor input 2
-           P20.10                             Reference input 2
+           P20.15                             Reference input 2
            GTM_TOUT66      O0         VEXT /  Master slave select output
            ASCLIN1_ATX                ES      Master slave select output
            IOM_MON2_13     O1                 CAN transmit output node 3
@@ -84,12 +97,21 @@ Data Sheet                                         62      V 1.1, 2021-03
 class TextReader(unittest.TestCase):
     def test_a_block_is_read_by_position(self):
         b = pintable.blocks(BLOCK)
-        symbols, page = b["2-9"]["P20.10"]
+        symbols, page = b["2-9"]["P20.15"]
         self.assertEqual(page, 62)
-        ins, outs = pintable.decode(symbols, "P20.10")
+        ins, outs = pintable.decode(symbols, "P20.15")
         self.assertEqual(ins, ["GTM_TIM2_IN6_6"])
         self.assertEqual(outs, {"O1": "GTM_TOUT66", "O2": "ASCLIN1_ATX", "O3": "QSPI0_SLSO6", "O5": "CAN03_TXD",
                                 "O7": "ASCLIN1_ASCLK"})
+
+    def test_a_wrapped_name_is_joined(self):
+        text = BLOCK.replace("GTM_TIM2_IN6_6 ", "SCU_EMGSTOP_POR\n           T_B\n           GTM_TIM2_IN6_6 ")
+        symbols, _ = pintable.blocks(text)["2-9"]["P20.15"]
+        self.assertEqual(pintable.decode(symbols, "P20.15")[0], ["SCU_EMGSTOP_PORT_B", "GTM_TIM2_IN6_6"])
+        # two real symbols are not merged: a name that merely ends in _POR followed by an ordinary one
+        text = BLOCK.replace("GTM_TIM2_IN6_6 ", "FOO_POR\n           GTM_TIM2_IN6_6 ")
+        symbols, _ = pintable.blocks(text)["2-9"]["P20.15"]
+        self.assertEqual(pintable.decode(symbols, "P20.15")[0], ["FOO_POR", "GTM_TIM2_IN6_6"])
 
 
 class DataSheet(unittest.TestCase):

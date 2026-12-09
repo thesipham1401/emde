@@ -37,6 +37,10 @@ _PIN = re.compile(r"^P\d\d\.\d{1,2}$")
 _BALL = re.compile(r"^[A-Z]{1,2}\d{1,2}$")
 _TABLE = re.compile(r"^\s*Table (\d+-\d+) Port (\d+) Functions")
 _PAGE = re.compile(r"^Data Sheet\s+(\d+)\s")
+# pdftotext -layout breaks the one symbol SCU_EMGSTOP_PORT_<x> (P21.2, P33.8) after "_POR" and prints "T_<x>" on
+# the next line (_POR + T_B = _PORT_B). No real symbol starts with "T_" plus one letter, so only that pair is joined back.
+_WRAP_HEAD = "_POR"
+_WRAP_TAIL = re.compile(r"^T_[A-Z]$")
 
 _cache = {}
 
@@ -127,7 +131,10 @@ def blocks(text):
             pending.append(cur)
             continue
         if cur is not None:
-            cur[0].append(toks[i])
+            if cur[0] and cur[0][-1].endswith(_WRAP_HEAD) and _WRAP_TAIL.match(toks[i]):
+                cur[0][-1] += toks[i]    # SCU_EMGSTOP_POR + T_B -> SCU_EMGSTOP_PORT_B
+            else:
+                cur[0].append(toks[i])
     return out
 
 
