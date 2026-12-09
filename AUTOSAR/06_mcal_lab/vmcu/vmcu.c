@@ -451,11 +451,11 @@ void Vmcu_Reset(void)
     s_powerOffCount = 0u;
     VmcuF_Reset();
     SpiBench_Reset();
-    Board_Reset();
     for (i = 0u; i < s_boardCount; i++) {
         if (s_board[i].kind == VMCU_BOARD_SWITCH && s_board[i].pin < VMCU_MAX_PIN)
             s_switchClosed[s_board[i].pin] = s_board[i].closedAtReset;
     }
+    Board_Reset();                                   /* after the switches, so the chip inputs see their reset state */
 }
 
 void Vmcu_SetSpiBench(const Vmcu_SpiBench *bench) { s_bench = bench; }
