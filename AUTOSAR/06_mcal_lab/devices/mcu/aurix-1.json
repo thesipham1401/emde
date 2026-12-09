@@ -1,34 +1,32 @@
 {
   "name": "aurix-1",
   "flavor": "aurix",
-  "spiUnit": "QSPI0",
+  "chip": "tc36x",
   "spiClockHz": 100000000,
   "fifoDepth": 4,
-  "pins": {
-    "sclk": {
-      "pin": "P15.3",
-      "alt": 3
-    },
-    "mosi": {
-      "pin": "P15.5",
-      "alt": 3
-    },
-    "miso": {
-      "pin": "P15.7",
-      "select": 1
-    },
-    "cs0": {
-      "pin": "P15.2",
-      "alt": 3
-    },
-    "cs1": {
-      "pin": "P15.1",
-      "alt": 3
-    }
-  },
   "board": {
-    "sbcCs": 0,
-    "eepromCs": 1,
+    "qspi": "QSPI0",
+    "sclk": "P20.11",
+    "mtsr": "P20.14",
+    "mrst": "P20.12",
+    "cs": {
+      "tcan": "P20.8",
+      "l9966Pair": "P20.9",
+      "l9966C": "P20.13"
+    },
+    "pins": {
+      "l9966Rst": ["P33.0", "P33.0", "P33.1"],
+      "l9966Sync": "P33.2",
+      "l9966Int": ["P33.3", "P33.5", "P33.6"]
+    },
+    "l9966": [
+      { "ctrlCfg": "LOW" },
+      { "ctrlCfg": "HIGH" },
+      { "ctrlCfg": "OPEN" }
+    ],
+    "sensors": [
+      { "chip": 0, "io": 3, "kind": "switch", "to": "BAT", "name": "BrakeSw", "closed": false }
+    ],
     "misoPull": "UP"
   }
 }

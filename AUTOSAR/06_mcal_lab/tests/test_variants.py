@@ -79,8 +79,8 @@ class BenchFile(unittest.TestCase):
     def test_aurix_default_set(self):
         c = variants.bench_c(variants.load_set("SBC-A,EE-A,aurix-1"))
         self.assertIn('"SBC-A,EE-A,aurix-1",', c)
-        # P15.3, P15.5, P15.7, CS0 P15.2, CS1 P15.1, ALT3, MRIS 1, pull-up, 100 MHz, FIFO 4
-        self.assertIn("{ 243u, 245u, 247u, { 242u, 241u }, 3u, 3u, { 3u, 3u }, 1u, VMCU_PULL_UP, 100000000u, 4u },", c)
+        # P20.11, P20.14, P20.12, CS0 P20.8, CS1 P20.9, ALT3 (TC36x pin table), MRIS 0 (MRSTA), pull-up, 100 MHz, FIFO 4
+        self.assertIn("{ 331u, 334u, 332u, { 328u, 329u }, 3u, 3u, { 3u, 3u }, 0u, VMCU_PULL_UP, 100000000u, 4u },", c)
         # SBC-A: mode 1 = CPOL 0, CPHA 1
         self.assertIn("{ 0u, 1u, 16u, 0u, 0x00u, 0x00u, 0xA1u, 3u, 4000000u, 250u, 250u, 1000u, 10000u, 30000u },", c)
         self.assertIn("{ 2u, 32u, 8192u, 5000000u, 5000000u, 100u, 100u, 100u },", c)
@@ -145,13 +145,13 @@ class BrokenVariants(unittest.TestCase):
         self.expect("eeprom", "EE-A", lambda d: d.update(sizeBytes=8200), "sizeBytes: 8200 is not a whole number of 32-byte pages")
 
     def test_pin_that_does_not_exist(self):
-        self.expect("mcu", "aurix-1", lambda d: d["pins"]["sclk"].update(pin="P16.3"), "pins.sclk.pin: 'P16.3' is not a pin of this aurix")
+        self.expect("mcu", "aurix-2", lambda d: d["pins"]["sclk"].update(pin="P16.3"), "pins.sclk.pin: 'P16.3' is not a pin of this aurix")
 
     def test_alternate_function_the_pin_does_not_have(self):
         self.expect("mcu", "spc58-2", lambda d: d["pins"]["cs0"].update(alt=5), "pins.cs0.alt: 5 is outside 1..4")
 
     def test_pin_used_twice(self):
-        self.expect("mcu", "aurix-1", lambda d: d["pins"]["cs1"].update(pin="P15.2"), "pins.cs1.pin: P15.2 is already used by cs0")
+        self.expect("mcu", "aurix-2", lambda d: d["pins"]["cs1"].update(pin="P22.2"), "pins.cs1.pin: P22.2 is already used by cs0")
 
     def test_both_chips_on_one_chip_select(self):
         self.expect("mcu", "spc58-1", lambda d: d["board"].update(eepromCs=0), "board.eepromCs: the SBC and the EEPROM cannot share CS0")
@@ -168,6 +168,51 @@ def port_pin(modules, name):
     return [c for c in gen_config.walk(modules["Port"], "PortPin") if c.name == name][0]
 
 
+class BoardVariants(unittest.TestCase):
+    """Format 2: an MCU variant with a chip, whose pins come from the chip's pin table."""
+
+    def expect(self, change, message):
+        with Broken("mcu", "aurix-1", lambda d: change(d["board"])):
+            with self.assertRaises(variants.VariantError) as e:
+                variants.load("mcu", "aurix-1")
+        self.assertIn("devices/mcu/aurix-1.json: " + message, str(e.exception))
+
+    def test_load_adds_the_format_1_keys(self):
+        m = variants.load("mcu", "aurix-1")
+        self.assertEqual(m["spiUnit"], "QSPI0")
+        self.assertEqual(m["pins"], {"sclk": {"pin": "P20.11", "alt": 3}, "mosi": {"pin": "P20.14", "alt": 3},
+                                     "miso": {"pin": "P20.12", "select": 0}, "cs0": {"pin": "P20.8", "alt": 3},
+                                     "cs1": {"pin": "P20.9", "alt": 3}})
+        self.assertEqual((m["board"]["sbcCs"], m["board"]["eepromCs"]), (0, 1))
+
+    def test_pin_without_the_function(self):
+        self.expect(lambda b: b.update(sclk="P20.14"), "board.sclk: P20.14 has no QSPI0_SCLK output (TC36x Table 2-9, page 64)")
+
+    def test_pin_the_package_does_not_have(self):
+        self.expect(lambda b: b.update(mrst="P20.4"), "board.mrst: 'P20.4' is not a pin of the TC36x LFBGA-292")
+
+    def test_port_the_lab_does_not_model(self):
+        self.expect(lambda b: b["pins"].update(l9966Sync="P32.0"), "board.pins.l9966Sync: P32.0: port P32 is not modelled by the lab yet")
+
+    def test_the_bench_needs_slso0_and_slso1(self):
+        self.expect(lambda b: b["cs"].update(l9966Pair="P20.13", l9966C="P20.9"),
+                    "board.cs: the LSBC/LEE25 bench stays on CS0 and CS1 until the switch-over: cs.tcan and cs.l9966Pair must be "
+                    "QSPI0_SLSO0 and QSPI0_SLSO1")
+
+    def test_the_pair_needs_two_addresses(self):
+        self.expect(lambda b: b["l9966"][1].update(ctrlCfg="LOW"), "board.l9966: L9966 0 and 1 share a chip select")
+
+    def test_reset_lines_may_be_shared_interrupt_lines_not(self):
+        self.expect(lambda b: b["pins"]["l9966Int"].__setitem__(1, "P33.3"),
+                    "board.pins.l9966Int[1]: P33.3 is already used by board.pins.l9966Int[0]")
+
+    def test_one_qspi_module_in_this_version(self):
+        self.expect(lambda b: b.update(qspi="QSPI2"), "board.qspi: 'QSPI2' is not one of QSPI0")
+
+    def test_sensor_kinds_of_this_version(self):
+        self.expect(lambda b: b["sensors"][0].update(kind="ntc"), "board.sensors[0].kind: 'ntc' is not one of switch")
+
+
 class SpiWiring(unittest.TestCase):
     def test_fixture_fits_the_default_set(self):
         for fl in ("aurix", "spc58"):
@@ -176,7 +221,7 @@ class SpiWiring(unittest.TestCase):
     def test_other_board_needs_other_pins_select_and_clock(self):
         p = gen_config.spi_wiring_problems(fixture("aurix"), variants.load_set("SBC-A,EE-A,aurix-2"))
         self.assertIn("SCLK pin P22.3 (PortPinId 355): no PortPin configures it", p)
-        self.assertIn("/EcucConfig/Spi/SpiDriver/SpiLabMisoSelect: 1, aurix-2 needs 2", p)
+        self.assertIn("/EcucConfig/Spi/SpiDriver/SpiLabMisoSelect: 0, aurix-2 needs 2", p)
         self.assertIn("/EcucConfig/Spi/SpiDriver/SpiLabModuleClockHz: 100000000, aurix-2 needs 80000000", p)
 
     def test_pin_in_the_wrong_alternate_function(self):
@@ -194,7 +239,7 @@ class SpiWiring(unittest.TestCase):
 
     def test_hex_port_pin_id_is_a_number(self):
         m = fixture("aurix")
-        port_pin(m, "SpiSclk").params["PortPinId"] = ["0xF3"]
+        port_pin(m, "SpiSclk").params["PortPinId"] = ["0x14B"]
         self.assertEqual(gen_config.spi_wiring_problems(m, variants.load_set(variants.default_set("aurix"))), [])
 
     def test_miso_must_be_an_input(self):

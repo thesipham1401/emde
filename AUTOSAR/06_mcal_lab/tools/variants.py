@@ -5,7 +5,10 @@
     python tools/variants.py seed:7:aurix           the same for a random set
 
 A variant file is the single source of truth for a chip or a board: the vmcu models (through the
-generated Bench_Cfg.c), the datasheets and the checker all read it. A random set `seed:N:<flavor>`
+generated Bench_Cfg.c), the datasheets and the checker all read it. An MCU variant with a "chip" field
+(format 2) describes a board of real parts: its pins come from the chip's pin table
+(devices/mcu/pins/<chip>.json), and load() adds the format-1 keys (spiUnit, pins, board.sbcCs and
+board.eepromCs) the rest of the tools read, with the ALT numbers and the MISO select looked up there. A random set `seed:N:<flavor>`
 draws every parameter from the ranges of the shipped files with a generator seeded by N, then proves
 the set solvable (refcfg.solve); a set that is not is drawn again. Standard library only.
 """
@@ -14,6 +17,9 @@ import os
 import random
 import re
 import sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import pintable  # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DEVICES = os.path.join(ROOT, "devices")
@@ -142,6 +148,9 @@ def check_eeprom(d, c):
 
 
 def check_mcu(d, c):
+    if "chip" in d:
+        check_board_mcu(d, c)
+        return
     flavor = c.need(d, "flavor", str, choices=["aurix", "spc58"])
     if flavor is None:
         return
@@ -180,6 +189,140 @@ def check_mcu(d, c):
     c.need(board, "misoPull", str, choices=["NONE", "UP", "DOWN"], prefix="board.")
 
 
+# ----------------------------------------------------------------------------- format 2: a board of real parts
+QSPI_MODULES = ["QSPI0"]                           # the model has one QSPI unit; QSPI1-3 come with the QSPI array
+CTRL_CFG = ["LOW", "HIGH", "OPEN"]                 # L9966 CTRL_CFG strap: LOW = chip address 10, else 11
+SENSOR_KINDS = ["switch"]                          # this version; ntc and pot follow
+L9966_IO_MAX = 12                                  # sensors on IO1..IO12
+
+
+def slso_of(chip, pin, module):
+    """n of the QSPIx_SLSOn output the pin has for module, None if it has none."""
+    for sig in pintable.alts(chip, pin).values():
+        m = re.fullmatch(r"%s_SLSO(\d+)" % module, sig)
+        if m:
+            return int(m.group(1))
+    return None
+
+
+def check_board_mcu(d, c):
+    """Format 2: the board's QSPI module, its pins, the chips' side pins and the sensors, against the pin table."""
+    c.need(d, "flavor", str, choices=["aurix"])
+    chip = c.need(d, "chip", str, choices=pintable.chips())
+    c.need(d, "spiClockHz", lo=1000000, hi=300000000)
+    c.need(d, "fifoDepth", lo=1, hi=FIFO_MAX["aurix"])
+    b = d.get("board")
+    if chip is None or not isinstance(b, dict):
+        if not isinstance(b, dict):
+            c.bad("board", "missing")
+        return
+    q = c.need(b, "qspi", str, choices=QSPI_MODULES, prefix="board.")
+    used = {}
+
+    def pin(key, value, share=False):
+        """value checked as a pin of the chip that the lab models; returns it or None."""
+        if not isinstance(value, str) or pintable.row(chip, value) is None:
+            c.bad(key, "%r is not a pin of the %s %s" % (value, pintable.load(chip)["doc"].split()[0], pintable.load(chip)["package"]))
+            return None
+        if pin_by_name("aurix", value) is None:
+            c.bad(key, "%s: port %s is not modelled by the lab yet" % (value, value[:3]))
+            return None
+        if value in used and not (share and used[value].startswith("board.pins.l9966Rst")):
+            c.bad(key, "%s is already used by %s" % (value, used[value]))
+        used.setdefault(value, key)
+        return value
+
+    if q is not None:
+        for key, fn in (("sclk", "SCLK"), ("mtsr", "MTSR")):
+            p = pin("board." + key, b.get(key))
+            if p and pintable.alt_of(chip, p, "%s_%s" % (q, fn)) is None:
+                c.bad("board." + key, "%s has no %s_%s output (%s)" % (p, q, fn, pintable.cite(chip, p)))
+        p = pin("board.mrst", b.get("mrst"))
+        if p and pintable.input_letter(chip, p, q + "_MRST") is None:
+            c.bad("board.mrst", "%s has no %s_MRST input (%s)" % (p, q, pintable.cite(chip, p)))
+        cs = b.get("cs")
+        if not isinstance(cs, dict):
+            c.bad("board.cs", "missing")
+        else:
+            seen = {}
+            for key in ("tcan", "l9966Pair", "l9966C"):
+                p = pin("board.cs." + key, cs.get(key))
+                n = slso_of(chip, p, q) if p else None
+                if p and n is None:
+                    c.bad("board.cs." + key, "%s has no %s_SLSOn output (%s)" % (p, q, pintable.cite(chip, p)))
+                elif n is not None and n in seen:
+                    c.bad("board.cs." + key, "%s is %s_SLSO%d, like cs.%s" % (p, q, n, seen[n]))
+                elif n is not None:
+                    seen[n] = key
+            pair = sorted(n for n, k in seen.items() if k in ("tcan", "l9966Pair"))
+            if len(pair) == 2 and pair != [0, 1]:
+                c.bad("board.cs", "the LSBC/LEE25 bench stays on CS0 and CS1 until the switch-over: cs.tcan and "
+                                  "cs.l9966Pair must be %s_SLSO0 and %s_SLSO1" % (q, q))
+    side = b.get("pins")
+    if not isinstance(side, dict):
+        c.bad("board.pins", "missing")
+    else:
+        for key, share in (("l9966Rst", True), ("l9966Int", False)):
+            v = side.get(key)
+            if not isinstance(v, list) or len(v) != 3:
+                c.bad("board.pins." + key, "must list one pin for each of the 3 L9966")
+                continue
+            for i, p in enumerate(v):
+                pin("board.pins.%s[%d]" % (key, i), p, share)
+        pin("board.pins.l9966Sync", side.get("l9966Sync"))
+    chips = b.get("l9966")
+    if not isinstance(chips, list) or len(chips) != 3:
+        c.bad("board.l9966", "must list the 3 L9966")
+    else:
+        for i, x in enumerate(chips):
+            c.need(x, "ctrlCfg", str, choices=CTRL_CFG, prefix="board.l9966[%d]." % i)
+        if all(isinstance(x, dict) for x in chips[:2]) and (chips[0].get("ctrlCfg") == "LOW") == (chips[1].get("ctrlCfg") == "LOW"):
+            c.bad("board.l9966", "L9966 0 and 1 share a chip select: one needs CTRL_CFG LOW (address 10), the other HIGH or OPEN (address 11)")
+    sensors = b.get("sensors")
+    if not isinstance(sensors, list):
+        c.bad("board.sensors", "missing")
+    else:
+        names = set()
+        for i, s in enumerate(sensors):
+            pre = "board.sensors[%d]." % i
+            if not isinstance(s, dict):
+                c.bad(pre[:-1], "must be an object")
+                continue
+            c.need(s, "chip", lo=0, hi=2, prefix=pre)
+            c.need(s, "io", lo=1, hi=L9966_IO_MAX, prefix=pre)
+            c.need(s, "kind", str, choices=SENSOR_KINDS, prefix=pre)
+            c.need(s, "to", str, choices=["BAT", "GND"], prefix=pre)
+            c.need(s, "closed", bool, prefix=pre)
+            name = c.need(s, "name", str, prefix=pre)
+            if name in names:
+                c.bad(pre + "name", "%r is used twice" % name)
+            names.add(name)
+        where = [(s.get("chip"), s.get("io")) for s in sensors if isinstance(s, dict)]
+        if len(set(where)) != len(where):
+            c.bad("board.sensors", "two sensors on the same L9966 IO pin")
+    c.need(b, "misoPull", str, choices=["NONE", "UP", "DOWN"], prefix="board.")
+
+
+def expand(d):
+    """Adds the format-1 keys to a valid format-2 MCU variant: spiUnit, pins (with ALT numbers and the MISO
+    select from the pin table) and board.sbcCs/eepromCs (the SLSO numbers of the TCAN and L9966-pair lines)."""
+    chip, b = d["chip"], d["board"]
+    q = b["qspi"]
+    cs = {slso_of(chip, b["cs"][k], q): k for k in ("tcan", "l9966Pair")}
+    d["spiUnit"] = q
+    d["pins"] = {
+        "sclk": {"pin": b["sclk"], "alt": pintable.alt_of(chip, b["sclk"], q + "_SCLK")},
+        "mosi": {"pin": b["mtsr"], "alt": pintable.alt_of(chip, b["mtsr"], q + "_MTSR")},
+        "miso": {"pin": b["mrst"], "select": ord(pintable.input_letter(chip, b["mrst"], q + "_MRST")) - ord("A")},
+    }
+    for n in (0, 1):
+        p = b["cs"][cs[n]]
+        d["pins"]["cs%d" % n] = {"pin": p, "alt": pintable.alt_of(chip, p, "%s_SLSO%d" % (q, n))}
+    b["sbcCs"] = slso_of(chip, b["cs"]["tcan"], q)
+    b["eepromCs"] = slso_of(chip, b["cs"]["l9966Pair"], q)
+    return d
+
+
 CHECK = {"sbc": check_sbc, "eeprom": check_eeprom, "mcu": check_mcu}
 
 
@@ -207,7 +350,7 @@ def load(kind, name):
     problems = c.problems + validate(kind, d, rel)
     if problems:
         raise VariantError("\n".join(problems))
-    return d
+    return expand(d) if kind == "mcu" and "chip" in d else d
 
 
 def pin_text(flavor, pin):

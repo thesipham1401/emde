@@ -21,7 +21,7 @@ SECTIONS = {
     "lsbc": ["s1", "s2", "s3", "s3-1", "s3-2", "s4", "s4-1", "s4-2", "s4-3", "s4-4", "s4-5", "s5", "s6"],
     "lee25": ["s1", "s2", "s3", "s3-1", "s3-2", "s4", "s4-1", "s4-2", "s4-3", "s4-4", "s5", "s6"],
     "mcu": ["s1", "s1-1", "s2", "s2-1", "s2-2", "s2-3", "s2-4", "s2-5", "s3", "s3-1", "s3-2", "s4", "s5"],
-    "board": ["s1", "s2", "s3"],
+    "board": ["s1", "s2", "s3", "s4"],
     "requirements": ["s1", "s2"],
     "index": ["s1"],
 }
@@ -135,11 +135,21 @@ class Lee25(unittest.TestCase):
 
 class Mcu(unittest.TestCase):
     def test_aurix(self):
-        t = text(datasheet.mcu(variants.load_set("SBC-A,EE-A,aurix-1")))
-        for want in ("AURIX-style lab MCU", "f QSPI , the module clock of QSPI0, is 100 MHz", "hold 4 frames",
-                     "ECON.CPH = 1 latches data on the leading edge, which is SPI CPHA 0", "SCLK P15.3 ALT3: QSPI0 SCLK clock out",
-                     "CS1 P15.1 ALT3: QSPI0 CS1", "QSPI0 PISEL.MRIS (bits 2:0)", "1 P15.7", "(TQ + 1) × (Q + 1) × (A + B + C + 1)"):
+        t = text(datasheet.mcu(variants.load_set("SBC-A,EE-A,aurix-2")))
+        for want in ("AURIX-style lab MCU", "f QSPI , the module clock of QSPI0, is 80 MHz", "hold 6 frames",
+                     "ECON.CPH = 1 latches data on the leading edge, which is SPI CPHA 0", "SCLK P22.3 ALT3: QSPI0 SCLK clock out",
+                     "QSPI0 PISEL.MRIS (bits 2:0)", "2 P22.1", "(TQ + 1) × (Q + 1) × (A + B + C + 1)"):
             self.assertIn(want, t)
+
+    def test_real_mcu_cites_its_data_sheet(self):
+        t = text(datasheet.mcu(variants.load_set("SBC-A,EE-A,aurix-1")))
+        for want in ("TC36x (lab model)", "The TC36x has several QSPI modules; this board wires QSPI0",
+                     "SCLK P20.11 ALT3: QSPI0 SCLK clock out TC36x Table 2-9, page 63", "CS1 P20.9 ALT3: QSPI0 CS1 chip select 1 out",
+                     "input MRSTA is value 0", "0 P20.12 TC36x Table 2-9, page 63", "On is ALTn",
+                     "Pin rows from the TC36x AA-Step Data Sheet V1.1, 2021-03, package LFBGA-292"):
+            self.assertIn(want, t)
+        self.assertNotIn("A made-up lab part", t)
+        self.assertEqual(datasheet.miso_choices(variants.load_set("SBC-A,EE-A,aurix-1")), [(0, "P20.12")])
 
     def test_aurix_status_and_frame_length_follow_the_model(self):
         t = text(datasheet.mcu(variants.load_set("SBC-A,EE-A,aurix-1")))
@@ -154,7 +164,7 @@ class Mcu(unittest.TestCase):
             self.assertIn(want, t)
 
     def test_miso_table_names_the_board_pin_once_and_no_other_spi_pin(self):
-        for spec in ("SBC-A,EE-A,aurix-1", "SBC-A,EE-A,aurix-2", "SBC-A,EE-A,spc58-1", "SBC-A,EE-A,spc58-2", "seed:5:spc58"):
+        for spec in ("SBC-A,EE-A,aurix-2", "SBC-A,EE-A,spc58-1", "SBC-A,EE-A,spc58-2", "seed:5:spc58"):
             vs = variants.load_set(spec)
             rows = datasheet.miso_choices(vs)
             pins = vs["mcu"]["pins"]
@@ -172,6 +182,16 @@ class Board(unittest.TestCase):
         for want in ("SPI_CS0_N PC3 (CS0) EEPROM CS", "SPI_CS1_N PC4 (CS1) SBC CSN", "SPI_MISO PC2 (MISO) SBC SDO, EEPROM SO",
                      "The SBC is on CS1 and the EEPROM on CS0", "no pull resistor"):
             self.assertIn(want, t)
+
+    def test_other_chips_of_a_real_board(self):
+        t = text(datasheet.board(variants.load_set("SBC-A,EE-A,aurix-1")))
+        for want in ("L9966_RST_AB P33.0 out L9966 A RST, L9966 B RST 10 kΩ to GND", "L9966_SYNC P33.2 out",
+                     "L9966_INT_C P33.6 in L9966 C INT 10 kΩ to VDD", "the TCAN2451's nINT and nRST are wired at the switch-over",
+                     "L9966 A LOW 10 P20.9, shared with L9966 B",
+                     "L9966 C OPEN 11 P20.13", "BrakeSw L9966 A IO3 switch to battery (12 V) open",
+                     "the MCU, TCAN2451 and L9966 are real parts"):
+            self.assertIn(want, t)
+        self.assertIn("This board has no other chips.", text(datasheet.board(variants.load_set("SBC-A,EE-A,aurix-2"))))
 
     def test_pull_resistor_is_drawn_only_when_fitted(self):
         self.assertIn("10 kΩ to VDD", datasheet.board(variants.load_set("SBC-A,EE-A,aurix-1")))
