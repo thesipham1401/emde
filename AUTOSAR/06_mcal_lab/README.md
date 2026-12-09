@@ -182,7 +182,7 @@ For Spi the generator turns `SpiBaudrate` and the CS times into the unit's presc
 
 `node tools/dashboard.mjs --flavor aurix [--variant S | --seed N] [--ref] [--port 8090]` builds the app, runs it in real time and serves the page at `http://127.0.0.1:8090/` (local only). The **Datasheets** link in the header opens the datasheets of the variant set.
 
-- **Board**: the LEDs light up; click a switch to close or open it.
+- **Board**: the LEDs light up; click a switch to close or open it. On a real board (`aurix-1`) each L9966 shows its mode and its RST, SYNC and INT levels (an INT pulse lasts 16 µs; its lamp holds it for 300 ms), and each sensor has a control: a toggle for a switch, a °C slider for an NTC, an mV slider for a pot.
 - **Pins**: every pin's level (high, low, floating), direction and alternate function.
 - **Registers**: pick a peripheral to see each register with decoded fields and the `function:line` of the last write.
 - **Clock**: system clock, timer clock, PLL lock.

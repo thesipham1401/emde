@@ -31,6 +31,20 @@
   .lamp.on { background: var(--led); border-color: #22a553; box-shadow: 0 0 12px var(--led); }
   .switch { min-width: 92px; }
   .switch.closed { background: var(--accent); color: #fff; border-color: var(--accent); }
+  /* chips beside the bench */
+  #chips:empty { display: none; }
+  #chips { margin-top: 12px; border-top: 1px solid var(--line); padding-top: 12px; }
+  .cards { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 10px; }
+  .chip { gap: 14px; }
+  .chip .mode { font-family: ui-monospace, Consolas, monospace; font-size: 12px; font-weight: 600; }
+  .sig { display: flex; flex-direction: column; align-items: center; font-size: 11px; color: var(--muted); gap: 2px; }
+  .dot { width: 14px; height: 14px; border-radius: 50%; background: var(--low); border: 1px solid #11151d; }
+  .dot.on { background: var(--high); }
+  .dot.pulse { background: var(--bad); box-shadow: 0 0 10px var(--bad); }
+  .sensors { display: grid; grid-template-columns: max-content max-content 1fr max-content; gap: 6px 12px; align-items: center; font-size: 13px; }
+  .sensors small { color: var(--muted); }
+  .sensors input[type=range] { width: 100%; }
+  .sensors .val { font-family: ui-monospace, Consolas, monospace; min-width: 70px; text-align: right; }
   /* clock */
   #clock { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
   .stat b { display: block; font-size: 18px; font-variant-numeric: tabular-nums; }
@@ -65,6 +79,7 @@
   #log .t { color: var(--muted); display: inline-block; width: 92px; text-align: right; margin-right: 8px; }
   .k { display: inline-block; width: 52px; font-weight: 600; }
   .k-det { color: var(--bad); } .k-warn { color: var(--warn); } .k-gpt { color: #22a553; } .k-irq { color: #7b52c7; } .k-reg { color: var(--accent); } .k-switch { color: #0f8a8a; }
+  .k-chip { color: #8a5a0f; } .k-sensor { color: #0f6a8a; }
   /* scope */
   .scope-bar { display: flex; gap: 8px 12px; flex-wrap: wrap; align-items: center; margin-bottom: 8px; font-size: 13px; }
   .scope-bar .ch { display: inline-flex; align-items: center; gap: 4px; }
@@ -92,7 +107,7 @@
 </header>
 <main>
   <div class="col">
-    <section><h2>Board</h2><div id="board"></div></section>
+    <section><h2>Board</h2><div id="board"></div><div id="chips"></div></section>
     <section><h2>Oscilloscope</h2>
       <div class="scope-bar" id="scopeChans"></div>
       <div class="scope-bar">
@@ -132,8 +147,8 @@
 </main>
 <script>
 const $ = (id) => document.getElementById(id);
-const KINDS = ['gpt', 'irq', 'det', 'warn', 'switch', 'reg'];
-const shown = new Set(['gpt', 'det', 'warn', 'switch']);
+const KINDS = ['gpt', 'irq', 'det', 'warn', 'switch', 'sensor', 'chip', 'reg'];
+const shown = new Set(['gpt', 'det', 'warn', 'switch', 'sensor']);
 let meta = null, regs = new Map(), pins = new Map(), switches = new Map(), paused = false, ended = false;
 
 const ms = (t) => (t / 1e6).toFixed(3);
@@ -206,6 +221,90 @@ function drawPin(ev) {
   if (lamp) lamp.classList.toggle('on', ev.led === 1);
 }
 
+// ---------------------------------------------------------------- chips beside the bench (L9966) and their sensors
+let chipInfo = null;
+const chipState = new Map(), sensorVals = new Map(), intTimers = new Map();
+const unit = (s) => s.kind === 'ntc' ? ' °C' : s.kind === 'pot' ? ' mV' : '';
+const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; };
+
+function onChips(ev) {
+  chipInfo = ev;
+  const box = $('chips');
+  box.innerHTML = '';
+  const cards = el('div', 'cards');
+  ev.chips.forEach((c, i) => {
+    const d = el('div', 'item chip');
+    const name = el('div');
+    name.append(el('b', '', c.name), el('small', '', `address ${c.addr}`), el('span', 'mode', '–'));
+    name.lastChild.id = `chip-${i}-mode`;
+    d.append(name);
+    for (const s of ['rst', 'sync', 'int']) {
+      const sig = el('span', 'sig');
+      const dot = el('i', 'dot');
+      dot.id = `chip-${i}-${s}`;
+      sig.append(dot, s.toUpperCase());
+      d.append(sig);
+    }
+    cards.append(d);
+  });
+  box.append(cards);
+  const grid = el('div', 'sensors');
+  for (const s of ev.sensors) {
+    const where = `${ev.chips[s.chip] ? ev.chips[s.chip].name : 'L9966'} IO${s.io}`;
+    const label = el('div');
+    label.append(el('span', '', s.name), el('small', '', ` ${where}`));
+    const kind = el('small', '', s.kind === 'switch' ? `switch to ${s.to}` : s.kind === 'ntc' ? `NTC ${s.r25 / 1000} kΩ, β ${s.beta} K` : 'pot');
+    let control;
+    if (s.kind === 'switch') {
+      control = el('button', 'switch');
+      control.onclick = () => post({ cmd: 'sensor', name: s.name, value: sensorVals.get(s.name) ? 0 : 1 });
+    } else {
+      control = el('input');
+      Object.assign(control, { type: 'range', min: s.min, max: s.max, step: 1 });
+      control.oninput = () => { $(`sensor-${s.name}-val`).textContent = control.value + unit(s); };
+      control.onchange = () => post({ cmd: 'sensor', name: s.name, value: Number(control.value) });
+    }
+    control.id = `sensor-${s.name}`;
+    const val = el('span', 'val', '–');
+    val.id = `sensor-${s.name}-val`;
+    grid.append(label, kind, control, val);
+  }
+  box.append(grid);
+  for (const i of chipState.keys()) drawChip(i);
+  for (const name of sensorVals.keys()) drawSensor(name);
+}
+
+function drawChip(i) {
+  const st = chipState.get(i), mode = $(`chip-${i}-mode`);
+  if (!st || !mode) return;
+  mode.textContent = st.mode;
+  $(`chip-${i}-rst`).classList.toggle('on', st.rst === 1);
+  $(`chip-${i}-sync`).classList.toggle('on', st.sync === 1);
+  $(`chip-${i}-int`).classList.toggle('on', st.int === 1);
+}
+
+// INT pulses last 16 us: the lamp holds each one for 300 ms so it can be seen
+function flashInt(i) {
+  const dot = $(`chip-${i}-int`);
+  if (!dot) return;
+  dot.classList.add('pulse');
+  clearTimeout(intTimers.get(i));
+  intTimers.set(i, setTimeout(() => dot.classList.remove('pulse'), 300));
+}
+
+function drawSensor(name) {
+  const s = chipInfo && chipInfo.sensors.find((x) => x.name === name), c = $(`sensor-${name}`), v = sensorVals.get(name);
+  if (!s || !c) return;
+  if (s.kind === 'switch') {
+    c.classList.toggle('closed', v === 1);
+    c.textContent = v === 1 ? 'closed' : 'open';
+    $(`sensor-${name}-val`).textContent = '';
+  } else {
+    if (document.activeElement !== c) c.value = v;
+    $(`sensor-${name}-val`).textContent = v + unit(s);
+  }
+}
+
 function drawSwitch(pin) {
   const b = $('sw-' + pin);
   if (!b) return;
@@ -250,6 +349,8 @@ function describe(ev) {
     case 'det': return `${ev.module} instance ${ev.instance}: ${ev.api} → ${ev.error}`;
     case 'warn': return ev.text;
     case 'switch': return `${ev.pin} ${ev.closed ? 'closed' : 'opened'}`;
+    case 'chip': return `${chipInfo && chipInfo.chips[ev.idx] ? chipInfo.chips[ev.idx].name : 'L9966 ' + ev.idx}: ${ev.mode}, RST ${ev.rst}, SYNC ${ev.sync}, INT ${ev.int}`;
+    case 'sensor': { const s = chipInfo && chipInfo.sensors.find((x) => x.name === ev.name); return `${ev.name} = ${ev.value}${s ? unit(s) : ''}`; }
     case 'reg': return `${ev.periph}.${ev.reg} = ${hex(ev.new)} (was ${hex(ev.old)}) by ${ev.func}:${ev.line}`;
     default: return '';
   }
@@ -306,6 +407,13 @@ function handle(ev) {
   if (ev.t !== undefined && ev.type !== 'history') { lastTime = ev.t; if (ev.t > simNow) simNow = ev.t; }
   switch (ev.type) {
     case 'meta': onMeta(ev); scopeOnMeta(ev); break;
+    case 'chips': onChips(ev); break;
+    case 'chip':
+      chipState.set(ev.idx, ev); drawChip(ev.idx);
+      if (ev.int === 0) flashInt(ev.idx);
+      if (!ev.snap) { eventHistory.push(ev); log(ev); }
+      break;
+    case 'sensor': sensorVals.set(ev.name, ev.value); drawSensor(ev.name); if (!ev.snap) { eventHistory.push(ev); log(ev); } break;
     case 'clock':
       $('sys').textContent = mhz(ev.sysHz); $('tim').textContent = mhz(ev.timerHz);
       $('pll').textContent = ev.pllLocked ? 'locked' : 'unlocked'; $('pll').className = ev.pllLocked ? 'locked' : 'unlocked';
@@ -324,6 +432,7 @@ function handle(ev) {
     case 'end': case 'exit': ended = true; setStatus(); break;
     case 'restart':
       meta = null; regs = new Map(); pins = new Map(); switches = new Map(); eventHistory.length = 0;
+      chipInfo = null; chipState.clear(); sensorVals.clear(); $('chips').innerHTML = '';
       dirtyPins.clear(); dirtyRegs.clear(); newLog = [];
       traces.clear(); simNow = 0; scope.frozenNow = 0; scope.lastTrig = null; scope.markT = null; scope.dirty = true;
       $('log').innerHTML = ''; ended = false; paused = false; $('speed').value = '1'; setStatus();

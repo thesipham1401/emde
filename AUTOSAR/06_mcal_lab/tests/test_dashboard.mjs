@@ -2,7 +2,8 @@
 // test_dashboard.mjs - smoke test of tools/dashboard.mjs with the reference drivers.
 //   node tests/test_dashboard.mjs [--flavor aurix|spc58]
 // Builds the app with --ref, starts the bridge on a free port, and checks the page, the event
-// stream, a switch command, an unknown command, the datasheet pages and a restart.
+// stream, a switch command, the chips panel data and the sensor command (aurix-1), an unknown command,
+// the datasheet pages and a restart.
 import { spawn, spawnSync } from 'node:child_process';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -62,8 +63,30 @@ async function waitFor(pred) {
 
 const meta = await waitFor((e) => e.type === 'meta');
 check('sends the register and pin metadata', meta && meta.flavor === flavor && meta.periphs.length > 0 && meta.pins.length > 0);
-const gpt = await waitFor((e) => e.type === 'gpt');
+const early = [];   // what comes between meta and the first Gpt notification: the board's chips and their state
+const gpt = await waitFor((e) => { early.push(e); return e.type === 'gpt'; });
 check('relays Gpt notifications (paced at x1)', gpt && gpt.t >= 10e6);
+
+const chips = early.find((e) => e.type === 'chips');
+if (flavor === 'aurix') {
+  check('sends the three L9966 and the three sensors of aurix-1', chips && chips.chips.length === 3 && chips.sensors.length === 3 &&
+        chips.chips.map((c) => c.addr).join() === '10b,11b,11b' &&
+        chips.sensors.map((s) => `${s.name}:${s.kind}:${s.min}..${s.max}`).join() === 'BrakeSw:switch:0..1,CoolantTemp:ntc:-40..150,PedalPos:pot:0..5000',
+        JSON.stringify(chips));
+  const states = early.filter((e) => e.type === 'chip');
+  check('sends each chip waiting in WAKE with RST low', states.length === 3 &&
+        states.every((s) => s.mode === 'WAKE' && s.rst === 0 && s.sync === 0 && s.int === 1), JSON.stringify(states));
+  const temp = early.find((e) => e.type === 'sensor' && e.name === 'CoolantTemp');
+  check('sends each sensor value at the start', temp && temp.value === 25);
+  const r = await fetch(url + 'cmd', { method: 'POST', body: JSON.stringify({ cmd: 'sensor', name: 'CoolantTemp', value: 85 }) });
+  const set = await waitFor((e) => e.type === 'sensor' && e.name === 'CoolantTemp');
+  check('sensor command changes the sensor', r.status === 204 && set && set.value === 85);
+  await fetch(url + 'cmd', { method: 'POST', body: JSON.stringify({ cmd: 'sensor', name: 'CoolantTemp', value: 200 }) });
+  const w = await waitFor((e) => e.type === 'warn' && e.text.startsWith('sensor CoolantTemp'));
+  check('a value outside the range is refused with a warning', w && w.text === 'sensor CoolantTemp: 200 is outside -40..150', w && w.text);
+} else {
+  check('a lab board sends no chips', chips === undefined);
+}
 
 const sw = meta.board.find((x) => x.kind === 'switch');
 const r1 = await fetch(url + 'cmd', { method: 'POST', body: JSON.stringify({ cmd: 'switch', pin: sw.pin, closed: true }) });
@@ -80,7 +103,8 @@ check('null command body is refused with 400', r3.status === 400, `got ${r3.stat
 let alive = false;
 try { alive = (await fetch(url, { signal: AbortSignal.timeout(3000) })).status === 200; } catch { /* bridge is gone */ }
 check('bridge still answers after the bad body', alive);
-for (const body of ['3', '"x"', '[]', '{"cmd":"switch","pin":"","closed":true}', '{"cmd":"speed","x":-1}']) {
+for (const body of ['3', '"x"', '[]', '{"cmd":"switch","pin":"","closed":true}', '{"cmd":"speed","x":-1}',
+                    '{"cmd":"sensor","name":"PedalPos","value":1.5}', '{"cmd":"sensor","name":"a b","value":1}']) {
   const r = await fetch(url + 'cmd', { method: 'POST', body }).catch(() => ({ status: 'no answer' }));
   check(`bad command ${body} is refused`, r.status === 400, `got ${r.status}`);
 }
@@ -105,6 +129,7 @@ check('own Origin is accepted', own.status === 204, `got ${own.status}`);
   }
   late.cancel();
   check('late-joining page gets meta first and a history', types[0] === 'meta' && types.includes('history'), types.join(','));
+  if (flavor === 'aurix') check('late-joining page gets the chips right after meta', types[1] === 'chips', types.join(','));
 }
 
 await fetch(url + 'cmd', { method: 'POST', body: JSON.stringify({ cmd: 'restart' }) });

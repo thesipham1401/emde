@@ -49,12 +49,16 @@ if (!existsSync(exe)) { console.error(`missing ${exe}: run without --no-build`);
 const RECENT = 500;
 let state;
 function resetState() {
-  state = { meta: null, clock: null, time: null, regs: new Map(), pins: new Map(), switches: new Map(), recent: [], ended: null };
+  state = { meta: null, chips: null, clock: null, time: null, regs: new Map(), pins: new Map(), switches: new Map(),
+            chipState: new Map(), sensors: new Map(), recent: [], ended: null };
 }
 
 function remember(ev) {
   switch (ev.type) {
     case 'meta': state.meta = ev; break;
+    case 'chips': state.chips = ev; break;
+    case 'chip': state.chipState.set(ev.idx, ev); break;
+    case 'sensor': state.sensors.set(ev.name, ev); break;
     case 'clock': state.clock = ev; break;
     case 'time': state.time = ev; break;
     case 'pin': state.pins.set(ev.pin, ev); break;
@@ -63,7 +67,7 @@ function remember(ev) {
     default: break;
   }
   if (ev.type === 'reg') state.regs.set(`${ev.periph}.${ev.reg}`, ev);
-  if (['reg', 'irq', 'gpt', 'det', 'warn', 'switch'].includes(ev.type)) {
+  if (['reg', 'irq', 'gpt', 'det', 'warn', 'switch', 'chip', 'sensor'].includes(ev.type)) {
     state.recent.push(ev);
     if (state.recent.length > RECENT) state.recent.shift();
   }
@@ -72,9 +76,12 @@ function remember(ev) {
 function snapshot() {
   const out = [];
   if (state.meta) out.push(state.meta);
+  if (state.chips) out.push(state.chips);
   if (state.clock) out.push(state.clock);
-  // reg/switch snapshot items only restore the page state; the history item fills the log
-  for (const ev of [...state.regs.values(), ...state.switches.values()]) out.push({ ...ev, snap: true });
+  // reg/switch/chip/sensor snapshot items only restore the page state; the history item fills the log
+  for (const ev of [...state.regs.values(), ...state.switches.values(), ...state.chipState.values(), ...state.sensors.values()]) {
+    out.push({ ...ev, snap: true });
+  }
   out.push(...state.pins.values());
   out.push({ type: 'history', events: state.recent });
   if (state.time) out.push(state.time);
@@ -142,6 +149,10 @@ function cleanCommand(c) {
     case 'switch':
       if (!known('pin', 'closed') || typeof c.pin !== 'string' || !/^[A-Za-z0-9_.]{1,15}$/.test(c.pin) || typeof c.closed !== 'boolean') return null;
       return { cmd: 'switch', pin: c.pin, closed: c.closed };
+    case 'sensor':
+      if (!known('name', 'value') || typeof c.name !== 'string' || !/^[A-Za-z0-9_]{1,31}$/.test(c.name) ||
+          !Number.isInteger(c.value) || Math.abs(c.value) > 1e7) return null;
+      return { cmd: 'sensor', name: c.name, value: c.value };
     case 'speed':
       if (!known('x') || typeof c.x !== 'number' || !Number.isFinite(c.x) || c.x <= 0) return null;
       return { cmd: 'speed', x: c.x };
