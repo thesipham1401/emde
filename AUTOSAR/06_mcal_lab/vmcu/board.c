@@ -22,7 +22,8 @@ static const char *const s_modeNames[] = { "WAKE", "RST_ACTIVE", "INIT", "NORMAL
 static uint32_t ntc_ohm(const Vmcu_BoardSensor *s, int32_t celsius)
 {
     double t = (double)celsius + 273.15;
-    return (uint32_t)((double)s->r25Ohm * exp((double)s->betaK * (1.0 / t - 1.0 / 298.15)) + 0.5);
+    double r = (double)s->r25Ohm * exp((double)s->betaK * (1.0 / t - 1.0 / 298.15)) + 0.5;
+    return r >= (double)UINT32_MAX ? UINT32_MAX : (uint32_t)r;
 }
 
 static int in_range(const Vmcu_BoardSensor *s, int32_t v)

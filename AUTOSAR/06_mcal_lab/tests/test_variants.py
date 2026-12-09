@@ -249,6 +249,11 @@ class BoardVariants(unittest.TestCase):
         self.expect(lambda b: b["sensors"][1].update(beta=70000), "board.sensors[1].beta: 70000 is outside 1..65535")
         self.expect(lambda b: b["sensors"][1].update(celsius=151), "board.sensors[1].celsius: 151 is outside -40..150")
 
+    def test_sensor_name_charset_and_length(self):
+        self.expect(lambda b: b["sensors"][1].update(name="Pedal Pos"), 'board.sensors[1].name: \'Pedal Pos\' must be 1-31 letters, digits or _')
+        self.expect(lambda b: b["sensors"][1].update(name="A" * 32), "board.sensors[1].name: '" + "A" * 32 + "' must be 1-31 letters, digits or _")
+        self.expect(lambda b: b["sensors"][1].update(name=""), "board.sensors[1].name: '' must be 1-31 letters, digits or _")
+
     def test_pot_fields(self):
         self.expect(lambda b: b["sensors"][2].pop("mv"), "board.sensors[2].mv: missing")
         self.expect(lambda b: b["sensors"][2].update(mv=5001), "board.sensors[2].mv: 5001 is outside 0..5000")

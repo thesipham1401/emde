@@ -184,6 +184,8 @@ static void an_ntc_is_a_resistor_that_follows_the_temperature(void)
     EXPECT_EQ(load(1u, 4u, &kind), 1451u);
     EXPECT_EQ(Board_SetSensor("CoolantTemp", -40), 1);
     EXPECT_EQ(load(1u, 4u, &kind), 248277u);
+    EXPECT_EQ(Board_SetSensor("CoolantTemp", 150), 1);
+    EXPECT_EQ(load(1u, 4u, &kind), 333u);   /* 10000 * exp(3435 * (1/423.15 - 1/298.15)) = 332.6 */
 }
 
 static void a_pot_drives_its_wiper_voltage(void)

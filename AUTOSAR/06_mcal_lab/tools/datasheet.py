@@ -18,7 +18,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import pintable  # noqa: E402
-from variants import L9966_NAMES, VariantError, chip_nets, load_set, number, pin_by_name, pin_text  # noqa: E402
+from variants import DEVICES, FIXTURE_DEVICES, L9966_NAMES, VariantError, chip_nets, load_set, number, pin_by_name, pin_text  # noqa: E402
 
 CSS = """
 body { font: 15px/1.5 system-ui, sans-serif; color: #1d2330; max-width: 980px; margin: 0 auto; padding: 24px; }
@@ -85,7 +85,11 @@ def source_of(vs, *kinds):
     """The variant files a page is made from: 'devices/sbc/SBC-A.json and devices/eeprom/EE-A.json'."""
     if vs["name"].startswith("seed:"):
         return "the random set %s" % vs["name"]
-    files = ["devices/%s/%s.json" % (k, vs[k]["name"]) for k in kinds]
+    files = []
+    for k in kinds:
+        n = vs[k]["name"]
+        fixture = not os.path.isfile(os.path.join(DEVICES, k, n + ".json")) and os.path.isfile(os.path.join(FIXTURE_DEVICES, k, n + ".json"))
+        files.append("%s/%s/%s.json" % ("tests/devices" if fixture else "devices", k, n))
     return files[0] if len(files) == 1 else "%s and %s" % (", ".join(files[:-1]), files[-1])
 
 

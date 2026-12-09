@@ -231,6 +231,15 @@ class Output(unittest.TestCase):
         self.assertIn("from devices/sbc/SBC-B.json, devices/eeprom/EE-A.json and devices/mcu/aurix-1.json",
                       datasheet.index(variants.load_set("SBC-B,EE-A,aurix-1")))
 
+    def test_footer_names_a_fixture_board_file(self):
+        self.assertIn("from tests/devices/mcu/aurix-fx-q2.json", datasheet.mcu(variants.load_set("SBC-A,EE-A,aurix-fx-q2")))
+
+    def test_mcu_page_of_a_qspi2_fixture(self):
+        t = text(datasheet.mcu(variants.load_set("SBC-A,EE-A,aurix-fx-q2")))
+        for want in ("QSPI2", "SCLK P15.3 ALT3: QSPI2 SCLK clock out TC36x Table 2-8, page 55", "CS1 P14.2 ALT3: QSPI2 CS1 chip select 1 out TC36x Table 2-7, page 49"):
+            self.assertIn(want, t)
+        self.assertNotIn("QSPI0", t)
+
     def test_command_line_writes_the_pages(self):
         with tempfile.TemporaryDirectory() as out:
             with contextlib.redirect_stdout(io.StringIO()) as o:
