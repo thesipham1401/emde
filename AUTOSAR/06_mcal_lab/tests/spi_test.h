@@ -36,6 +36,7 @@ static const Vmcu_SpiBench SpiTest_Bench = {
     0u,
     { 2u, 32u, 8192u, 5000000u, 5000000u, 100u, 100u, 100u },
     1u,
+    NULL,
 };
 
 #if defined(VMCU_AURIX)

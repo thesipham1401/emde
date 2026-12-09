@@ -85,6 +85,27 @@ class BenchFile(unittest.TestCase):
         self.assertIn("{ 0u, 1u, 16u, 0u, 0x00u, 0x00u, 0xA1u, 3u, 4000000u, 250u, 250u, 1000u, 10000u, 30000u },", c)
         self.assertIn("{ 2u, 32u, 8192u, 5000000u, 5000000u, 100u, 100u, 100u },", c)
 
+    def test_chips_beside_the_bench(self):
+        c = variants.bench_c(variants.load_set("SBC-A,EE-A,aurix-1"))
+        # P33.0 = 33 * 16 + 0 = 528: RST of L9966 A and B; SYNC to all three; one INT each
+        for want in ('{ 528u, VMCU_NET_L9966_RST, 0x3u, "L9966_RST_AB" },   /* P33.0 */',
+                     '{ 529u, VMCU_NET_L9966_RST, 0x4u, "L9966_RST_C" },   /* P33.1 */',
+                     '{ 530u, VMCU_NET_L9966_SYNC, 0x7u, "L9966_SYNC" },   /* P33.2 */',
+                     '{ 531u, VMCU_NET_L9966_INT, 0x1u, "L9966_INT_A" },   /* P33.3 */',
+                     '{ 534u, VMCU_NET_L9966_INT, 0x4u, "L9966_INT_C" },   /* P33.6 */',
+                     '{ "BrakeSw", 0u, 3u, VMCU_SENSOR_SWITCH, 1u, 0 },   /* L9966 A IO3, switch to BAT, open at reset */',
+                     "static const Vmcu_ChipBoard s_chips = { 3u, { 0u, 1u, 1u }, s_nets, 6u, s_sensors, 1u };   /* CTRL_CFG LOW, HIGH, OPEN */",
+                     "    &s_chips,\n};"):
+            self.assertIn(want, c)
+
+    def test_board_without_sensors(self):
+        vs = variants.load_set("SBC-A,EE-A,aurix-1")
+        vs["mcu"]["board"]["sensors"] = []
+        self.assertIn("s_nets, 6u, NULL, 0u };", variants.bench_c(vs))
+
+    def test_lab_board_has_no_chips(self):
+        self.assertIn("    NULL,   /* no chips beside the bench */\n};", variants.bench_c(variants.load_set("SBC-A,EE-A,aurix-2")))
+
     def test_crc_variant_and_swapped_chip_selects(self):
         c = variants.bench_c(variants.load_set("SBC-B,EE-B,spc58-2"))
         self.assertIn("{ 32u, 33u, 34u, { 35u, 36u }, 1u, 1u, { 2u, 2u }, 3u, VMCU_PULL_NONE, 40000000u, 5u },", c)

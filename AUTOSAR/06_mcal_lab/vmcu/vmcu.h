@@ -91,6 +91,39 @@ typedef struct {
     uint32_t leadMinNs, trailMinNs, idleMinNs;
 } Vmcu_EepromParams;
 
+/* the chips beside the bench (real board, vmcu/board.c): nets between MCU pins and the L9966 side pins, and the
+ * sensors on the L9966 IO pins. Until the switch-over the L9966s are not on the SPI wire. */
+#define VMCU_NET_L9966_RST  0u   /* MCU pin -> RST of the chips in the mask; 10 kOhm pull-down on the board */
+#define VMCU_NET_L9966_SYNC 1u   /* MCU pin -> SYNC of the chips in the mask; 10 kOhm pull-down on the board */
+#define VMCU_NET_L9966_INT  2u   /* open-drain INT of the one chip in the mask -> MCU pin; 10 kOhm pull-up on the board */
+typedef struct {
+    uint16_t    pin;                     /* MCU pin ID */
+    uint8_t     kind;                    /* VMCU_NET_* */
+    uint8_t     chips;                   /* bit n: L9966 n */
+    const char *name;                    /* e.g. "L9966_RST_AB" */
+} Vmcu_BoardNet;
+
+#define VMCU_SENSOR_SWITCH 0u   /* arg: 1 = closes to BAT, 0 = closes to GND; value: 1 = closed */
+typedef struct {
+    const char *name;
+    uint8_t     chip, io;                /* L9966 0..2, IO 1..15 */
+    uint8_t     kind;                    /* VMCU_SENSOR_* */
+    uint8_t     arg;
+    int32_t     value;                   /* at reset */
+} Vmcu_BoardSensor;
+
+#define VMCU_L9966_MAX 3u
+typedef struct {
+    uint8_t                 l9966Count;
+    uint8_t                 ctrlCfgHigh[VMCU_L9966_MAX];   /* CTRL_CFG strap of each L9966 (open reads high) */
+    const Vmcu_BoardNet    *nets;
+    uint8_t                 netCount;
+    const Vmcu_BoardSensor *sensors;
+    uint8_t                 sensorCount;
+} Vmcu_ChipBoard;
+
+int Board_SetSensor(const char *name, int32_t value);   /* changes a sensor at run time; 0 if there is no such sensor */
+
 typedef struct {
     const char        *name;             /* variant set, e.g. "SBC-A,EE-A,aurix-1" */
     Vmcu_SpiBenchMcu   mcu;
@@ -98,6 +131,7 @@ typedef struct {
     uint8_t            sbcCs;            /* CS line the board connects the SBC to */
     Vmcu_EepromParams  eeprom;
     uint8_t            eepromCs;
+    const Vmcu_ChipBoard *chips;         /* NULL: no chips beside the bench */
 } Vmcu_SpiBench;
 
 void                 Vmcu_SetSpiBench(const Vmcu_SpiBench *bench);   /* call before Vmcu_Start/Vmcu_Reset; NULL = no SPI bus */

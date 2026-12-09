@@ -1,6 +1,7 @@
 /* vmcu.c - virtual microcontroller core: time, register access, interrupts, pins, events */
 #include "vmcu.h"
 #include "spi_wire.h"
+#include "board.h"
 #include <stdio.h>
 #include <stdarg.h>
 #include <string.h>
@@ -132,11 +133,12 @@ static void stop_runaway(void)
     exit(3);
 }
 
-/* peripheral events (flavour models) and chip events (SPI bench) share one timeline */
+/* peripheral events (flavour models), chip events (SPI bench) and the chips beside it share one timeline */
 static uint64_t next_event(void)
 {
-    uint64_t a = VmcuF_NextEvent(), b = SpiWire_NextEvent();
-    return a < b ? a : b;
+    uint64_t a = VmcuF_NextEvent(), b = SpiWire_NextEvent(), c = Board_NextEvent();
+    if (b < a) a = b;
+    return c < a ? c : a;
 }
 
 static void advance_to(uint64_t t)
@@ -147,6 +149,7 @@ static void advance_to(uint64_t t)
         if (e > s_now) s_now = e;
         VmcuF_ProcessEvent(s_now);
         SpiWire_ProcessEvent(s_now);
+        Board_ProcessEvent(s_now);
         emit_clock();
     }
     if (t > s_now) s_now = t;
@@ -342,6 +345,7 @@ static int pad_state(uint16_t pin, int warn)
         return c.outLevel;
     }
     if (board_switch_level(pin, &sw)) return sw;
+    if (Board_PadLevel(pin, &sw)) return sw;   /* a chip net: the chip or the board's resistor sets it */
     if (c.pull == VMCU_PULL_UP) return 1;
     if (c.pull == VMCU_PULL_DOWN) return 0;
     return -1;
@@ -403,6 +407,7 @@ void Vmcu_PinsChanged(void)
 {
     uint16_t pin;
     Vmcu_PinCfg c;
+    Board_PinsChanged();   /* the chips' input pins follow the MCU pins, events or not */
     if (!s_events) return;
     for (pin = 0u; pin < VMCU_MAX_PIN; pin++) {
         int st, dir;
@@ -446,6 +451,7 @@ void Vmcu_Reset(void)
     s_powerOffCount = 0u;
     VmcuF_Reset();
     SpiBench_Reset();
+    Board_Reset();
     for (i = 0u; i < s_boardCount; i++) {
         if (s_board[i].kind == VMCU_BOARD_SWITCH && s_board[i].pin < VMCU_MAX_PIN)
             s_switchClosed[s_board[i].pin] = s_board[i].closedAtReset;

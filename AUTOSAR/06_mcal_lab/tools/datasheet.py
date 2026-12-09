@@ -18,7 +18,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import pintable  # noqa: E402
-from variants import VariantError, load_set, number, pin_by_name, pin_text  # noqa: E402
+from variants import L9966_NAMES, VariantError, chip_nets, load_set, number, pin_by_name, pin_text  # noqa: E402
 
 CSS = """
 body { font: 15px/1.5 system-ui, sans-serif; color: #1d2330; max-width: 980px; margin: 0 auto; padding: 24px; }
@@ -469,21 +469,10 @@ def board_svg(vs):
     return "".join(out)
 
 
-L9966_NAMES = "ABC"
-
-
 def side_nets(vs):
     """[(net, MCU pin, direction, chip pins, board resistor)] of the chips' side pins on a format-2 board."""
-    side = vs["mcu"]["board"]["pins"]
-    rst = {}
-    for i, p in enumerate(side["l9966Rst"]):
-        rst.setdefault(p, []).append(i)
-    nets = [("L9966_RST_%s" % "".join(L9966_NAMES[i] for i in chips), p, "out",
-             ", ".join("L9966 %s RST" % L9966_NAMES[i] for i in chips), "10 kΩ to GND") for p, chips in rst.items()]
-    nets.append(("L9966_SYNC", side["l9966Sync"], "out", ", ".join("L9966 %s SYNC" % n for n in L9966_NAMES), "10 kΩ to GND"))
-    nets += [("L9966_INT_%s" % L9966_NAMES[i], p, "in", "L9966 %s INT" % L9966_NAMES[i], "10 kΩ to VDD")
-             for i, p in enumerate(side["l9966Int"])]
-    return nets
+    return [(name, p, "in" if kind == "INT" else "out", ", ".join("L9966 %s %s" % (L9966_NAMES[i], kind) for i in chips),
+             "10 kΩ to VDD" if kind == "INT" else "10 kΩ to GND") for name, p, kind, chips in chip_nets(vs["mcu"])]
 
 
 def chip_board(vs):
