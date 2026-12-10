@@ -6,6 +6,7 @@
     python tools/build.py gen  --flavor aurix                      run the configuration generator only
     python tools/build.py app  --flavor aurix [--ref]              build build/<flavor>/app.exe only
     python tools/build.py sheets --flavor aurix [--seed N] [--out DIR]   write the datasheets of the variant set
+    python tools/build.py seeds [--count N] [--start S]          the reference suite on seed boards S..S+N-1 (default 20 from 0)
 
 --ref links mcal/reference instead of your drivers in mcal/src.
 --step N runs only the tests of exercise steps 0..N.
@@ -14,8 +15,10 @@ fixes the flavour, so --flavor may be left out. Default: SBC-A,EE-A,<flavor>-1. 
 set seed:N:<flavor> instead. The tests always use the default set of their flavour; the step 8 check holds
 config/<flavor>/Mcal.arxml against --variant or --seed (with --ref: the fixture configuration against the
 default set). 'test --test-mcu NAME' runs the tests on MCU variant NAME instead of the default one (a test-only
-board such as aurix-fx-q2 in tests/devices/mcu/), with the fixture configuration moved onto its pins
+board such as aurix-fx-q2 in tests/devices/mcu/, or a seed board such as seed:6:aurix), with the fixture configuration moved onto its pins
 (tools/refcfg.py fixture_arxml); with --ref the step 8 check then holds that configuration against that board. 'app' and 'sheets' write the set's datasheets to build/<flavor>/datasheet/ (open index.html); 'sheets --out DIR' writes them to DIR instead.
+'seeds' proves the AURIX seed boards: for each seed it generates the reference configuration of seed:N:aurix
+(tools/refcfg.py) and runs the reference suite on its board ('test --ref --test-mcu seed:N:aurix'); it is not part of 'test'.
 Needs clang and Python 3 (standard library only).
 """
 import argparse
@@ -30,7 +33,7 @@ import xml.etree.ElementTree as ET
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import datasheet  # noqa: E402
 from gen_config import read_arxml, spi_wiring_problems  # noqa: E402
-from refcfg import fixture_arxml  # noqa: E402
+from refcfg import fixture_arxml, solve  # noqa: E402
 from variants import VariantError, default_set, load_set  # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -304,6 +307,35 @@ def cmd_test(args):
     return 0 if passed == total else 1
 
 
+def cmd_seeds(args):
+    """The reference configuration and the reference suite of each AURIX seed board; one line per seed."""
+    passed = 0
+    for seed in range(args.start, args.start + args.count):
+        spec = "seed:%d:aurix" % seed
+        try:
+            vs = load_set(spec)
+            what = "%s %s" % (vs["mcu"]["chip"], vs["mcu"]["spiUnit"])
+            problems = solve(vs)   # the generator accepts the reference configuration and step 8 finds nothing
+        except VariantError as e:
+            what, problems = "no board", str(e).splitlines()
+        if problems:
+            print("seed %d (%s): reference configuration not solvable: %s" % (seed, what, problems[0]))
+            continue
+        r = subprocess.run([sys.executable, os.path.abspath(__file__), "test", "--ref", "--test-mcu", spec], cwd=ROOT,
+                           capture_output=True, encoding="utf-8", errors="replace")
+        m = re.search(r"^RESULT \(aurix, reference\): (\d+)/(\d+) passed", r.stdout, re.M)
+        if m and m.group(1) == m.group(2) and r.returncode == 0:
+            passed += 1
+            print("seed %d (%s): %s/%s" % (seed, what, m.group(1), m.group(2)))
+        else:
+            fails = [l for l in (r.stdout + r.stderr).splitlines() if l.startswith(("FAIL", "ERROR", "RESULT")) or "failed" in l]
+            print("seed %d (%s): %s" % (seed, what, "%s/%s" % (m.group(1), m.group(2)) if m else "did not finish"))
+            for line in fails[:10]:
+                print("    " + line)
+    print("RESULT seeds: %d/%d passed" % (passed, args.count))
+    return 0 if passed == args.count else 1
+
+
 def cmd_run(args):
     exe = build_app(args.flavor, args.ref, args.variant)
     try:
@@ -340,7 +372,7 @@ def main():
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8")   # the step summary uses a middle dot
     ap = argparse.ArgumentParser(description="MCAL lab build driver")
-    ap.add_argument("command", choices=["test", "run", "gen", "app", "sheets"])
+    ap.add_argument("command", choices=["test", "run", "gen", "app", "sheets", "seeds"])
     ap.add_argument("--flavor", choices=["aurix", "spc58"])
     ap.add_argument("--variant", help="variant set SBC,EEPROM,MCU for the app build, e.g. SBC-B,EE-A,spc58-2")
     ap.add_argument("--seed", type=int, help="random variant set seed:N:<flavor> instead of --variant")
@@ -348,8 +380,14 @@ def main():
     ap.add_argument("--ref", action="store_true", help="link mcal/reference instead of mcal/src")
     ap.add_argument("--step", type=int, default=99, help="run tests of exercise steps 0..N only")
     ap.add_argument("--ms", type=int, default=2000, help="virtual milliseconds for 'run'")
-    ap.add_argument("--test-mcu", help="'test' only: run the tests on this MCU variant, e.g. aurix-fx-q2")
+    ap.add_argument("--test-mcu", help="'test' only: run the tests on this MCU variant, e.g. aurix-fx-q2 or seed:6:aurix")
+    ap.add_argument("--count", type=int, default=20, help="'seeds' only: how many seeds")
+    ap.add_argument("--start", type=int, default=0, help="'seeds' only: the first seed")
     args = ap.parse_args()
+    if args.command == "seeds":
+        if args.count < 0 or args.start < 0:
+            sys.exit("ERROR --count and --start must be 0 or more")
+        return cmd_seeds(args)
     if args.test_mcu is not None:
         if args.command != "test":
             sys.exit("ERROR --test-mcu belongs to the 'test' command")

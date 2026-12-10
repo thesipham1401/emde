@@ -8,9 +8,12 @@ A variant file is the single source of truth for a chip or a board: the vmcu mod
 generated Bench_Cfg.c), the datasheets and the checker all read it. An MCU variant with a "chip" field
 (format 2) describes a board of real parts: its pins come from the chip's pin table
 (devices/mcu/pins/<chip>.json), and load() adds the format-1 keys (spiUnit, pins, board.sbcCs and
-board.eepromCs) the rest of the tools read, with the ALT numbers and the MISO select looked up there. A random set `seed:N:<flavor>`
-draws every parameter from the ranges of the shipped files with a generator seeded by N, then proves
-the set solvable (refcfg.solve); a set that is not is drawn again. Test-only boards (fixtures, such as
+board.eepromCs) the rest of the tools read, with the ALT numbers and the MISO select looked up there. AURIX
+MCU variants must be format 2 (format 1, a variant without a chip, is retired for AURIX; SPC58 keeps it).
+A random set `seed:N:<flavor>` draws every parameter from the ranges of the shipped files with a generator
+seeded by N (an AURIX board from the pin tables: chip, QSPI module, pin options, side pins, straps and sensors,
+see random_board), then proves the set solvable (refcfg.solve); a set that is not is drawn again. The MCU of
+a listed set may be a seed board: SBC-A,EE-A,seed:6:aurix. Test-only boards (fixtures, such as
 aurix-fx-q2 on QSPI2) live in tests/devices/<kind>/: load() finds them by name, the listings leave them out.
 Standard library only.
 """
@@ -29,14 +32,13 @@ FIXTURE_DEVICES = os.path.join(ROOT, "tests", "devices")   # test-only variants,
 KINDS = ("sbc", "eeprom", "mcu")
 
 AURIX_PORTS = [0, 2, 10, 11, 12, 13, 14, 15, 20, 21, 22, 23, 32, 33, 34]   # the order of Vmcu_AurixPortNumbers (aurix.c)
-LAB_PORTS = [0, 2, 10, 11, 13, 14, 15, 20, 21, 22, 23, 33]                  # the ports of the lab chip (a variant without a chip)
 SPI_UNIT = {"aurix": "QSPI0", "spc58": "DSPI_0"}
 FIFO_MAX = {"aurix": 7, "spc58": 16}
 MISO_SELECT_MAX = {"aurix": 7, "spc58": 15}
 
 SEED_SET = re.compile(r"^seed:(\d{1,9}):(aurix|spc58)$")
 SEED_DRAWS = 20                                           # draws per seed before giving up
-RANDOM_PORTS = {"aurix": [14, 15, 22, 23], "spc58": [2, 3]}   # ports no board item uses (the test fixture's Dio bus is on P13.0-3, on both chips)
+RANDOM_PORTS = {"spc58": [2, 3]}                          # SPC58 ports no board item uses (AURIX seeds draw from the pin tables)
 RANDOM_CLOCKS = {"aurix": [80000000, 100000000], "spc58": [40000000, 80000000]}
 
 
@@ -151,9 +153,15 @@ def check_eeprom(d, c):
     timing(c, d)
 
 
+FORMAT_1_RETIRED = 'an AURIX MCU variant needs "chip" (format 1 is retired for AURIX; see devices/mcu/aurix-1.json)'
+
+
 def check_mcu(d, c):
     if "chip" in d:
         check_board_mcu(d, c)
+        return
+    if d.get("flavor") == "aurix":
+        c.problems.append("%s: %s" % (c.where, FORMAT_1_RETIRED))
         return
     flavor = c.need(d, "flavor", str, choices=["aurix", "spc58"])
     if flavor is None:
@@ -252,7 +260,7 @@ def check_board_mcu(d, c):
         if not isinstance(cs, dict):
             c.bad("board.cs", "missing")
         else:
-            seen = {}
+            seen, econ = {}, {}
             for key in ("tcan", "l9966Pair", "l9966C"):
                 p = pin("board.cs." + key, cs.get(key), out=True)
                 n = slso_of(chip, p, q) if p else None
@@ -260,8 +268,12 @@ def check_board_mcu(d, c):
                     c.bad("board.cs." + key, "%s has no %s_SLSOn output (%s)" % (p, q, pintable.cite(chip, p)))
                 elif n is not None and n in seen:
                     c.bad("board.cs." + key, "%s is %s_SLSO%d, like cs.%s" % (p, q, n, seen[n]))
+                elif n is not None and n % 8 in econ:   # the QSPI keeps one configuration per ECON[cs & 7]
+                    c.bad("board.cs." + key, "%s is %s_SLSO%d, which shares ECON%d with cs.%s (SLSO%d): the three CS lines "
+                                             "must differ modulo 8" % (p, q, n, n % 8, econ[n % 8][0], econ[n % 8][1]))
                 elif n is not None:
                     seen[n] = key
+                    econ[n % 8] = (key, n)
             pair = sorted(n for n, k in seen.items() if k in ("tcan", "l9966Pair"))
             if len(pair) == 2 and pair != [0, 1]:
                 c.bad("board.cs", "the LSBC/LEE25 bench stays on CS0 and CS1 until the switch-over: cs.tcan and "
@@ -406,6 +418,8 @@ def random_parts(rng, seed, flavor):
         "twcUs": rng.choice([3000, 3500, 4000, 4500, 5000]), "sclkMaxHz": rng.choice([5000000, 8000000, 10000000]),
         "csLeadMinNs": rng.choice([50, 100]), "csTrailMinNs": rng.choice([50, 100]), "csIdleMinNs": rng.choice([100, 200]),
     }
+    if flavor == "aurix":
+        return sbc, eeprom, random_board(rng, seed)
     port = rng.choice(RANDOM_PORTS[flavor])
     idx = rng.sample(range(16), 5)
     pins = {}
@@ -425,6 +439,98 @@ def random_parts(rng, seed, flavor):
     return sbc, eeprom, mcu
 
 
+# ----------------------------------------------------------------------------- seeded real boards (format 2)
+SEED_CHIPS = ["tc36x", "tc33x"]
+# pins a seed never uses: the step 7 LED and switch of config/aurix/board.json (P00.5, P00.7), the test fixture's own
+# pins (its second LED and switch P00.6 and P00.8, the Flex pin P10.5) and its Dio bus P13.0-P13.3
+SEED_RESERVED = ["P00.5", "P00.6", "P00.7", "P00.8", "P10.5", "P13.0", "P13.1", "P13.2", "P13.3"]
+SEED_SENSOR_NAMES = {
+    "switch": ["BrakeSw", "ClutchSw", "DoorSw", "HoodSw", "OilPressSw", "ParkBrakeSw", "SeatBeltSw", "TrunkSw"],
+    "ntc": ["CabinTemp", "CoolantTemp", "FuelTemp", "IntakeAirTemp", "OilTemp", "OutsideTemp"],
+    "pot": ["FuelLevel", "MirrorPos", "PedalPos", "SeatPos", "SteerAngle", "ThrottlePos"],
+}
+SEED_NTC = {"r25": [2200, 4700, 10000], "beta": [3380, 3435, 3950]}
+
+
+def seed_options(chip, q):
+    """[(slot, [pins])] of module q on chip, the reserved pins left out: MRST, SCLK, MTSR, SLSO0, SLSO1 and the other
+    SLSOn (cs.l9966C, n mod 8 not 0 or 1: the QSPI selects ECON[n & 7]). Outputs never use an input-only pin."""
+    pins = [p for p in pintable.load(chip)["pins"] if p not in SEED_RESERVED]
+    out = [p for p in pins if not pintable.input_only(chip, p)]
+    slso = {p: slso_of(chip, p, q) for p in out}
+    return [("mrst", [p for p in pins if pintable.input_letter(chip, p, q + "_MRST")]),
+            ("sclk", [p for p in out if pintable.alt_of(chip, p, q + "_SCLK")]),
+            ("mtsr", [p for p in out if pintable.alt_of(chip, p, q + "_MTSR")]),
+            ("cs0", [p for p in out if slso[p] == 0]),
+            ("cs1", [p for p in out if slso[p] == 1]),
+            ("csC", [p for p in out if slso[p] is not None and slso[p] % 8 > 1])]   # its own ECON: not that of SLSO0/1
+
+
+def _assign(rng, slots, used):
+    """One pin per slot, no pin twice, each slot's pin picked at random among those that leave the later slots a pin;
+    None if there is no such assignment. rng is None: only whether one exists (no randomness used)."""
+    if not slots:
+        return []
+    name, options = slots[0]
+    options = [p for p in options if p not in used]
+    if rng is not None:
+        rng.shuffle(options)
+    for p in options:
+        rest = _assign(rng, slots[1:], used | {p})
+        if rest is not None:
+            return [(name, p)] + rest
+    return None
+
+
+def seed_modules(chip):
+    """The QSPI modules of chip a seed may draw: those with an SCLK, an MTSR, an MRST and SLSO0, SLSO1 and one more
+    SLSO, all on distinct pins (the bench stays on SLSO0 and SLSO1 until the switch-over)."""
+    return [q for q in QSPI_MODULES if _assign(None, seed_options(chip, q), frozenset()) is not None]
+
+
+def random_board(rng, seed):
+    """One draw of a format 2 AURIX MCU variant (a board of real parts) from the pin tables."""
+    chip = rng.choice(SEED_CHIPS)
+    q = rng.choice(seed_modules(chip))
+    spi = dict(_assign(rng, seed_options(chip, q), frozenset()))
+    used = set(spi.values())
+    tcan, pair = spi["cs0"], spi["cs1"]   # the LSBC/LEE25 bench and the test fixture keep the SBC on CS0 until the switch-over
+    free = [p for p in pintable.load(chip)["pins"] if p not in SEED_RESERVED and p not in used]
+    outs = [p for p in free if not pintable.input_only(chip, p)]
+    shared = rng.random() < 0.5                       # L9966 A and B share one RST line, or each chip has its own
+    drive = rng.sample(outs, 3 if shared else 4)      # RST lines, then SYNC
+    rst = [drive[0], drive[0], drive[1]] if shared else drive[:3]
+    sync = drive[-1]
+    ints = rng.sample([p for p in free if p not in drive], 3)   # INT lines are inputs: any pin of the table
+    pair_cfg = ["LOW", rng.choice(["HIGH", "OPEN"])]
+    rng.shuffle(pair_cfg)
+    l9966 = [{"ctrlCfg": x} for x in pair_cfg + [rng.choice(CTRL_CFG)]]
+    slots = rng.sample([(c, io) for c in range(3) for io in range(1, L9966_IO_MAX + 1)], rng.randint(3, 5))
+    names = {k: rng.sample(v, len(v)) for k, v in sorted(SEED_SENSOR_NAMES.items())}
+    sensors = []
+    for c, io in slots:
+        kind = rng.choice(SENSOR_KINDS)
+        s = {"chip": c, "io": io, "kind": kind, "name": names[kind].pop()}
+        if kind == "switch":
+            s.update(to=rng.choice(["BAT", "GND"]), closed=rng.random() < 0.5)
+        elif kind == "ntc":
+            s.update(r25=rng.choice(SEED_NTC["r25"]), beta=rng.choice(SEED_NTC["beta"]),
+                     celsius=rng.randint(*SENSOR_RANGE["ntc"]))
+        else:
+            s.update(mv=rng.randint(*SENSOR_RANGE["pot"]))
+        sensors.append(s)
+    return {
+        "name": "aurix-s%d" % seed, "flavor": "aurix", "chip": chip,
+        "spiClockHz": rng.choice(RANDOM_CLOCKS["aurix"]), "fifoDepth": rng.randint(4, 6),
+        "board": {
+            "qspi": q, "sclk": spi["sclk"], "mtsr": spi["mtsr"], "mrst": spi["mrst"],
+            "cs": {"tcan": tcan, "l9966Pair": pair, "l9966C": spi["csC"]},
+            "pins": {"l9966Rst": rst, "l9966Sync": sync, "l9966Int": ints},
+            "l9966": l9966, "sensors": sensors, "misoPull": rng.choice(["NONE", "UP", "DOWN"]),
+        },
+    }
+
+
 def random_set(seed, flavor):
     """The random set seed:<seed>:<flavor>: the first draw that is valid and solvable."""
     from refcfg import solve   # refcfg needs gen_config, which needs this module
@@ -434,6 +540,8 @@ def random_set(seed, flavor):
         problems = [p for kind in KINDS for p in validate(kind, parts[kind], "seed %d" % seed)]
         if problems:
             raise VariantError("\n".join(problems))   # a draw outside the schema is a bug in random_parts
+        if "chip" in parts["mcu"]:
+            expand(parts["mcu"])
         vs = dict(parts, name="seed:%d:%s" % (seed, flavor), flavor=flavor, draw=draw)
         if not solve(vs):
             return vs
@@ -441,7 +549,8 @@ def random_set(seed, flavor):
 
 
 def load_set(spec):
-    """'SBC-A,EE-A,aurix-1' or 'seed:7:aurix' -> {'name', 'sbc', 'eeprom', 'mcu', 'flavor'}; raises VariantError."""
+    """'SBC-A,EE-A,aurix-1' or 'seed:7:aurix' -> {'name', 'sbc', 'eeprom', 'mcu', 'flavor'}; raises VariantError.
+    The MCU of a list may be a seed board: 'SBC-A,EE-A,seed:6:aurix' is the MCU of seed:6:aurix with SBC-A and EE-A."""
     m = SEED_SET.match(spec.strip())
     if m:
         return random_set(int(m.group(1)), m.group(2))
@@ -452,7 +561,8 @@ def load_set(spec):
     problems, parts = [], {}
     for kind, name in zip(KINDS, names):
         try:
-            parts[kind] = load(kind, name)
+            seed = SEED_SET.match(name) if kind == "mcu" else None
+            parts[kind] = random_set(int(seed.group(1)), seed.group(2))["mcu"] if seed else load(kind, name)
         except VariantError as e:
             problems.append(str(e))
     if problems:

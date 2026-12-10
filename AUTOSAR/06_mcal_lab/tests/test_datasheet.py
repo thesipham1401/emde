@@ -135,11 +135,20 @@ class Lee25(unittest.TestCase):
 
 class Mcu(unittest.TestCase):
     def test_aurix(self):
-        t = text(datasheet.mcu(variants.load_set("seed:6:aurix")))   # a lab board (format 1)
-        for want in ("AURIX-style lab MCU", "f QSPI , the module clock of QSPI0, is 80 MHz", "hold 4 frames",
-                     "ECON.CPH = 1 latches data on the leading edge, which is SPI CPHA 0", "SCLK P22.2 ALT2: QSPI0 SCLK clock out",
+        t = text(datasheet.mcu(variants.load_set("SBC-A,EE-A,aurix-1")))   # AURIX boards are real boards (format 2)
+        for want in ("f QSPI , the module clock of QSPI0, is 100 MHz", "hold 4 frames",
+                     "ECON.CPH = 1 latches data on the leading edge, which is SPI CPHA 0", "SCLK P20.11 ALT3: QSPI0 SCLK clock out",
                      "QSPI0 PISEL.MRIS (bits 2:0)", "(TQ + 1) × (Q + 1) × (A + B + C + 1)"):
             self.assertIn(want, t)
+        self.assertNotIn("AURIX-style lab MCU", t)
+
+    def test_a_seed_board_is_a_real_chip(self):
+        vs = variants.load_set("seed:6:aurix")
+        t = text(datasheet.mcu(vs))
+        name = {"tc36x": "TC36x", "tc33x": "TC33x/TC32x"}[vs["mcu"]["chip"]]
+        self.assertIn("%s (lab model)" % name, t)
+        self.assertIn("this board wires %s" % vs["mcu"]["spiUnit"], t)
+        self.assertNotIn("AURIX-style lab MCU", t)
 
     def test_tc33x_board_on_qspi3(self):
         t = text(datasheet.mcu(variants.load_set("SBC-A,EE-A,aurix-2")))
@@ -155,9 +164,9 @@ class Mcu(unittest.TestCase):
         # the MCU page of a real chip and of a lab MCU come from the same builder: shared sections, word for word
         self.assertFalse(hasattr(datasheet, "chip_mcu"))
         real = text(datasheet.mcu(variants.load_set("SBC-A,EE-A,aurix-1")))
-        lab = text(datasheet.mcu(variants.load_set("seed:6:aurix")))
+        lab = text(datasheet.mcu(variants.load_set("SBC-A,EE-A,spc58-1")))   # the lab branch stays for SPC58
         self.assertIn("The TC36x (LFBGA-292) has several QSPI modules; this board wires QSPI0", real)
-        self.assertIn("QSPI0 is the only SPI unit of this MCU", lab)
+        self.assertIn("DSPI_0 is the only SPI unit of this MCU", lab)
         for t in (real, lab):
             self.assertIn("It does not depend on the Mcu clock settings.", t)
             self.assertIn("Values not listed select no pin.", t)
@@ -185,7 +194,7 @@ class Mcu(unittest.TestCase):
             self.assertIn(want, t)
 
     def test_miso_table_names_the_board_pin_once_and_no_other_spi_pin(self):
-        for spec in ("seed:6:aurix", "SBC-A,EE-A,spc58-1", "SBC-A,EE-A,spc58-2", "seed:5:spc58"):
+        for spec in ("seed:6:spc58", "SBC-A,EE-A,spc58-1", "SBC-A,EE-A,spc58-2", "seed:5:spc58"):
             vs = variants.load_set(spec)
             rows = datasheet.miso_choices(vs)
             pins = vs["mcu"]["pins"]
@@ -214,7 +223,7 @@ class Board(unittest.TestCase):
                      "PedalPos L9966 C IO5 potentiometer (wiper voltage) – 0 to 5000 mV 2500 mV",
                      "the MCU, TCAN2451 and L9966 are real parts"):
             self.assertIn(want, t)
-        self.assertIn("This board has no other chips.", text(datasheet.board(variants.load_set("seed:6:aurix"))))
+        self.assertIn("This board has no other chips.", text(datasheet.board(variants.load_set("SBC-A,EE-A,spc58-1"))))
         t = text(datasheet.board(variants.load_set("SBC-A,EE-A,aurix-2")))
         for want in ("L9966_RST_A P00.0 out L9966 A RST 10 kΩ to GND", "L9966_RST_C P00.3 out L9966 C RST",
                      "L9966_SYNC P00.4 out L9966 A SYNC, L9966 B SYNC, L9966 C SYNC", "L9966_INT_C P33.7 in L9966 C INT 10 kΩ to VDD",
@@ -227,7 +236,7 @@ class Board(unittest.TestCase):
     def test_pull_resistor_is_drawn_only_when_fitted(self):
         self.assertIn("10 kΩ to VDD", datasheet.board(variants.load_set("SBC-A,EE-A,aurix-1")))
         self.assertIn("10 kΩ pull-up", text(datasheet.board(variants.load_set("SBC-A,EE-A,aurix-1"))))
-        self.assertNotIn("10 kΩ to", datasheet.board(variants.load_set("seed:6:aurix")))   # no pull, no chips
+        self.assertNotIn("10 kΩ to", datasheet.board(variants.load_set("SBC-A,EE-A,spc58-2")))   # no pull, no chips
         down = variants.load_set("SBC-A,EE-A,aurix-1")
         down["mcu"]["board"]["misoPull"] = "DOWN"
         self.assertIn("10 kΩ to GND", datasheet.board(down))
@@ -324,6 +333,21 @@ class BuildCommand(unittest.TestCase):
             self.assertEqual(code, 0, out)
             with open(os.path.join(d, "lsbc.html"), encoding="utf-8") as f:
                 self.assertIn("Variant <b>SBC-C</b>", f.read())
+
+    def test_sheets_of_an_aurix_seed_are_a_real_board(self):
+        with tempfile.TemporaryDirectory() as d:
+            code, out = build("sheets", "--seed", "6", "--out", d)
+            self.assertEqual(code, 0, out)
+            with open(os.path.join(d, "board.html"), encoding="utf-8") as f:
+                self.assertIn("L9966_SYNC", f.read())
+
+    def test_seeds_command(self):
+        # 'seeds' runs whole suites, so a unit test only checks the empty run and the argument check
+        code, out = build("seeds", "--count", "0", "--start", "5")
+        self.assertEqual((code, out.strip()), (0, "RESULT seeds: 0/0 passed"))
+        code, out = build("seeds", "--count", "-1")
+        self.assertNotEqual(code, 0)
+        self.assertIn("--count and --start must be 0 or more", out)
 
     def test_seed_and_variant_together_are_refused(self):
         code, out = build("sheets", "--seed", "7", "--variant", "SBC-A,EE-A,aurix-1")
