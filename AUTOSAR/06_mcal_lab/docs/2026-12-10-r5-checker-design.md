@@ -104,7 +104,7 @@ lead/trail/idle in ns, CS line; plus module, module clock and MISO select.
 
 ```
 ERROR L9966 C  Frame  SPI mode (L9966 §13.3, p53)
-  ARXML        SpiDataShiftEdge = TRAILING, SpiShiftClockIdleLevel = LOW   ok
+  ARXML        SpiDataShiftEdge = LEADING, SpiShiftClockIdleLevel = LOW    ok
   snapshot     ECON2 = 0x00001041: CPH = 1, CPOL = 0                       MISMATCH: the driver wrote ECON.CPH
   wire         CS1: CPHA 0                                                 MISMATCH
 ```
@@ -112,7 +112,9 @@ ERROR L9966 C  Frame  SPI mode (L9966 §13.3, p53)
 - The expected value is hidden unless `--reveal`.
 - The message names the layer: ARXML wrong ("configuration"), ARXML right but snapshot wrong ("the driver wrote …"),
   ELF ≠ ARXML ("image built from another configuration"), HEX ≠ ELF ("stale HEX").
-- A value within 5 % of a limit is a warning; a broken limit or a disagreement is an error.
+- A broken limit, a disagreement, or a value that could not be measured (null in the snapshot: a GPIO-driven CS, a device
+  the driver never addressed) is an error. A value at a data-sheet limit meets it (the limit already holds the chip
+  maker's margin), so the reference build is clean with no warnings. Warnings are for notes that do not fail a rule.
 - The last line: `RESULT checker (<set>): N errors, M warnings`. Exit code 1 if any error.
 
 ## 5. Step 15 and tests (R5-1)
