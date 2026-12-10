@@ -10,4 +10,10 @@ int      Qspi_OnWrite(volatile void *addr, uint32_t v);             /* 1 if addr
 uint64_t Qspi_NextEvent(void);
 void     Qspi_ProcessEvent(uint64_t t);
 
+/* for the register snapshot (tools/snapshot): the last BACONENTRY written with CS = cs on the bench's module; 0 if none */
+int      Qspi_LastBacon(uint8_t cs, uint32_t *value);
+/* the field tables of the QSPI registers (the dashboard's list and the snapshot's decoding come from the same table):
+ * reg is "GLOBALCON", "ECON", "STATUS", "SSOC", "PISEL" or "BACONENTRY"; writes {"NAME":value,...} into buf */
+int      Qspi_DecodeJson(const char *reg, uint32_t value, char *buf, unsigned size);
+
 #endif /* VMCU_AURIX_QSPI_H */

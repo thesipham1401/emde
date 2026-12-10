@@ -24,6 +24,8 @@ static uint32_t s_lastPop;
 static uint8_t  s_warned;
 static uint8_t  s_mod;                 /* the module on the wire */
 static uint8_t  s_otherWarned;         /* bit n: QSPIn (not on the wire) has warned */
+static uint32_t s_lastBacon[16];       /* the last BACONENTRY written for each CS (the register snapshot reads it) */
+static uint16_t s_baconSeen;           /* bit n: BACONENTRY was written with CS = n */
 
 #define Q QSPI(s_mod)
 
@@ -56,6 +58,8 @@ void Qspi_Reset(void)
     memset(Vmcu_AurixQspi, 0, sizeof Vmcu_AurixQspi);
     s_mod = (b != NULL && b->mcu.module < VMCU_QSPI_MODULES) ? b->mcu.module : 0u;
     s_otherWarned = 0u;
+    memset(s_lastBacon, 0, sizeof s_lastBacon);
+    s_baconSeen = 0u;
     s_depth = (b != NULL && b->mcu.fifoDepth > 0u) ? b->mcu.fifoDepth : 4u;
     if (s_depth > QSPI_STATUS_LEVEL_MASK) s_depth = QSPI_STATUS_LEVEL_MASK;
     s_txHead = s_txCount = s_rxHead = s_rxCount = 0u;
@@ -213,6 +217,11 @@ int Qspi_OnWrite(volatile void *addr, uint32_t v)
         if (a < base || a >= base + sizeof Vmcu_AurixQspi) return 0;
         *(volatile uint32_t *)addr = v;
         m = (uint8_t)((size_t)(a - base) / sizeof(Vmcu_QspiRegs));
+        if (m == s_mod && addr == &Q->BACONENTRY) {
+            uint8_t line = (uint8_t)field(v, QSPI_BACON_CS_SHIFT, QSPI_BACON_CS_MASK);
+            s_lastBacon[line] = v;
+            s_baconSeen |= (uint16_t)(1u << line);
+        }
         if (m != s_mod) {
             if (!(s_otherWarned & (1u << m))) {
                 s_otherWarned |= (uint8_t)(1u << m);
@@ -223,4 +232,11 @@ int Qspi_OnWrite(volatile void *addr, uint32_t v)
         if (addr == &Q->GLOBALCON) kick();
         return 1;
     }
+}
+
+int Qspi_LastBacon(uint8_t cs, uint32_t *value)
+{
+    if (cs >= 16u || !(s_baconSeen & (1u << cs))) return 0;
+    *value = s_lastBacon[cs];
+    return 1;
 }

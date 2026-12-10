@@ -30,6 +30,12 @@ static uint8_t  s_busWarned[L];
 static uint32_t s_viol[L][K];                /* SPIWIRE_VIOL_* seen in this window */
 static uint32_t s_rng;
 
+/* the measurement behind Vmcu_SpiLastFrame (kept per line, whatever chips are on it) */
+static Vmcu_SpiFrameInfo s_meas[L];
+static uint8_t  s_measSeen[L];               /* a frame was seen */
+static uint8_t  s_measOpen[L];               /* CS is low after the last frame */
+static uint64_t s_measRelAt[L];              /* when CS last rose, NEVER since reset */
+
 static uint32_t rnd(void)
 {
     s_rng = s_rng * 1103515245u + 12345u;
@@ -51,6 +57,49 @@ void SpiWire_Reset(void)
         for (k = 0u; k < K; k++) s_misoBit[i][k] = -1;
     }
     s_rng = 0xC0FFEEu;
+    memset(s_meas, 0, sizeof s_meas);
+    memset(s_measSeen, 0, sizeof s_measSeen);
+    memset(s_measOpen, 0, sizeof s_measOpen);
+    for (i = 0u; i < L; i++) s_measRelAt[i] = NEVER;
+}
+
+int Vmcu_SpiLastFrame(uint8_t cs, Vmcu_SpiFrameInfo *out)
+{
+    if (cs >= L || !s_measSeen[cs] || out == NULL) return 0;
+    *out = s_meas[cs];
+    return 1;
+}
+
+/* one frame on line cs with CS low during it (lowDuring) and after it (lowAfter) */
+static void measure(const SpiWire_Frame *f, int lowAfter, int sclkEdges, int csFn, uint64_t end)
+{
+    uint8_t cs = f->cs;
+    Vmcu_SpiFrameInfo *m = &s_meas[cs];
+    if (!s_measOpen[cs]) {                             /* CS falls: a window opens */
+        if (s_measRelAt[cs] != NEVER) {
+            uint64_t gap = f->startNs - s_measRelAt[cs];
+            uint32_t g32 = gap > 0xFFFFFFFFull ? 0xFFFFFFFFu : (uint32_t)gap;
+            if (!m->idleValid || g32 < m->idleNs) m->idleNs = g32;
+            m->idleValid = 1u;
+        }
+        m->leadNs = f->leadNs;
+        m->windowBits = 0u;
+        m->windows++;
+    }
+    s_measSeen[cs] = 1u;
+    m->sclkHz = (sclkEdges && f->halfPeriodNs > 0u) ? (uint32_t)(500000000ull / f->halfPeriodNs) : 0u;
+    m->cpol = f->cpol;
+    m->cpha = f->cpha;
+    m->lsbFirst = f->lsbFirst;
+    m->csInFunction = csFn ? 1u : 0u;
+    m->bits = f->bits;
+    m->windowBits += f->bits;
+    if (!lowAfter) {                                   /* CS rises after this frame */
+        m->trailNs = f->trailNs;
+        m->trailValid = 1u;
+        s_measRelAt[cs] = end;
+    }
+    s_measOpen[cs] = lowAfter ? 1u : 0u;
 }
 
 void SpiWire_Attach(uint8_t cs, const SpiWire_Slave *slave)
@@ -219,6 +268,7 @@ uint32_t SpiWire_Transfer(const SpiWire_Frame *f)
         }
         s_unitOpen[e] = 0u;
         s_releasedAt[e] = f->startNs;
+        if (s_measOpen[e]) { s_measOpen[e] = 0u; s_measRelAt[e] = f->startNs; }
     }
     if (cs < L) {
         sl = s_slave[cs];
@@ -353,6 +403,7 @@ uint32_t SpiWire_Transfer(const SpiWire_Frame *f)
     }
     w &= mask;
 
+    if (cs < L && lowDuring) measure(f, lowAfter, nEdges > 0u, pin_in_function(b->mcu.cs[cs], b->mcu.csAlt[cs]), end);
     if (cs < L) {
         s_unitOpen[cs] = f->cont;
         if (firstK >= 0 && s_inWindow[cs] && !lowAfter) {

@@ -3,6 +3,8 @@
 #include "spi_test.h"
 #include "dev_tcan2451.h"
 #include "dev_l9966.h"
+#include "aurix/qspi.h"
+#include <stdlib.h>
 #include <string.h>
 
 #define GLOBALCON_RUN (QSPI_GLOBALCON_EN | (4u << QSPI_GLOBALCON_TQ_SHIFT))
@@ -397,8 +399,91 @@ static void bacon_cs_12_reaches_wire_line_12_with_econ_4(void)
     EXPECT_EQ(Vmcu_WarnCount(), 0u);
 }
 
+/* ---- the snapshot's view: the wire measurement follows the registers, and the decoder follows regs.h ---- */
+static void measured_frame_follows_econ_and_bacon(void)
+{
+    Vmcu_SpiFrameInfo i;
+    uint32_t bacon;
+    start();
+    tcan(RD(TCAN_REG_DEVICE_ID));
+    Vmcu_RunFor(100000u);
+    VMCU_WRITE32(s_q->BACONENTRY, BACON_TCAN & ~(uint32_t)QSPI_BACON_MSB);   /* LSB first */
+    VMCU_WRITE32(s_q->DATAENTRY, RD(TCAN_REG_DEVICE_ID));
+    Vmcu_RunFor(100000u);
+    EXPECT_EQ(Vmcu_SpiLastFrame(0u, &i), 1);
+    EXPECT_EQ(i.cpha, 0u);                  /* ECON0.CPH = 1: latch on the leading edge = SPI CPHA 0 */
+    EXPECT_EQ(i.cpol, 0u);
+    EXPECT_EQ(i.lsbFirst, 1u);              /* BACON.MSB = 0 */
+    EXPECT_EQ(i.sclkHz, 2000000u);
+    EXPECT_EQ(i.bits, 16u);
+    EXPECT_EQ(i.leadNs, 500u);              /* LEAD = 1: (1 + 1) units of 250 ns */
+    EXPECT_EQ(i.trailNs, 500u);
+    EXPECT_EQ(i.idleValid, 1u);
+    EXPECT_TRUE(i.idleNs >= 1250u);         /* BACON.IDLE = 4: 5 units */
+    EXPECT_EQ(Vmcu_SpiLastFrame(1u, &i), 0);
+    l9966_byte(0x12u, 1);
+    Vmcu_RunFor(100000u);
+    EXPECT_EQ(Vmcu_SpiLastFrame(1u, &i), 1);
+    EXPECT_EQ(i.cpha, 1u);                  /* ECON1.CPH = 0: latch on the trailing edge = CPHA 1 */
+    EXPECT_EQ(i.lsbFirst, 0u);
+    EXPECT_EQ(Qspi_LastBacon(1u, &bacon), 1);
+    EXPECT_EQ(bacon, BACON_L9966_8 | QSPI_BACON_LAST);
+    EXPECT_EQ(Qspi_LastBacon(2u, &bacon), 0);
+}
+
+/* the value of a field in the decoder's JSON, -1 if absent */
+static long field_of(const char *reg, uint32_t value, const char *name)
+{
+    char buf[512], key[32];
+    const char *p;
+    EXPECT_EQ(Qspi_DecodeJson(reg, value, buf, sizeof buf), 1);
+    sprintf(key, "\"%s\":", name);
+    p = strstr(buf, key);
+    return p != NULL ? atol(p + strlen(key)) : -1;
+}
+
+#define FIELD(reg, name, shift, mask) \
+    do { EXPECT_EQ(field_of(reg, (uint32_t)(mask) << (shift), name), (long)(mask)); \
+         EXPECT_EQ(field_of(reg, (uint32_t)(mask) << (shift), name) + field_of(reg, 0u, name), (long)(mask)); } while (0)
+
+static void decoder_fields_sit_where_regs_h_puts_them(void)
+{
+    FIELD("GLOBALCON", "TQ", QSPI_GLOBALCON_TQ_SHIFT, QSPI_GLOBALCON_TQ_MASK);
+    FIELD("GLOBALCON", "EN", 24, 1);
+    EXPECT_EQ(field_of("GLOBALCON", QSPI_GLOBALCON_EN, "EN"), 1);
+    FIELD("GLOBALCON", "MS", QSPI_GLOBALCON_MS_SHIFT, QSPI_GLOBALCON_MS_MASK);
+    FIELD("ECON", "Q", QSPI_ECON_Q_SHIFT, QSPI_ECON_Q_MASK);
+    FIELD("ECON", "A", QSPI_ECON_A_SHIFT, QSPI_ECON_ABC_MASK);
+    FIELD("ECON", "B", QSPI_ECON_B_SHIFT, QSPI_ECON_ABC_MASK);
+    FIELD("ECON", "C", QSPI_ECON_C_SHIFT, QSPI_ECON_ABC_MASK);
+    EXPECT_EQ(field_of("ECON", QSPI_ECON_CPH, "CPH"), 1);
+    EXPECT_EQ(field_of("ECON", QSPI_ECON_CPOL, "CPOL"), 1);
+    EXPECT_EQ(field_of("ECON", QSPI_ECON_CPH | QSPI_ECON_CPOL, "BE"), 0);
+    EXPECT_EQ(field_of("ECON", 3u << QSPI_ECON_BE_SHIFT, "BE"), 3);
+    EXPECT_EQ(field_of("SSOC", QSPI_SSOC_AOL(3u), "AOL"), 8);
+    EXPECT_EQ(field_of("SSOC", QSPI_SSOC_OEN(3u), "OEN"), 8);
+    EXPECT_EQ(field_of("SSOC", QSPI_SSOC_OEN(3u), "AOL"), 0);
+    FIELD("PISEL", "MRIS", 0, QSPI_PISEL_MRIS_MASK);
+    EXPECT_EQ(field_of("BACONENTRY", QSPI_BACON_LAST, "LAST"), 1);
+    FIELD("BACONENTRY", "IDLE", QSPI_BACON_IDLE_SHIFT, QSPI_BACON_DELAY_MASK);
+    FIELD("BACONENTRY", "LEAD", QSPI_BACON_LEAD_SHIFT, QSPI_BACON_DELAY_MASK);
+    FIELD("BACONENTRY", "TRAIL", QSPI_BACON_TRAIL_SHIFT, QSPI_BACON_DELAY_MASK);
+    EXPECT_EQ(field_of("BACONENTRY", QSPI_BACON_MSB, "MSB"), 1);
+    EXPECT_EQ(field_of("BACONENTRY", QSPI_BACON_BYTE, "BYTE"), 1);
+    FIELD("BACONENTRY", "DL", QSPI_BACON_DL_SHIFT, QSPI_BACON_DL_MASK);
+    FIELD("BACONENTRY", "CS", QSPI_BACON_CS_SHIFT, QSPI_BACON_CS_MASK);
+    FIELD("STATUS", "RXFIFOLEVEL", QSPI_STATUS_RXFIFOLEVEL_SHIFT, QSPI_STATUS_LEVEL_MASK);
+    FIELD("STATUS", "TXFIFOLEVEL", QSPI_STATUS_TXFIFOLEVEL_SHIFT, QSPI_STATUS_LEVEL_MASK);
+    FIELD("STATUS", "ERRORFLAGS", 0, QSPI_STATUS_ERRORFLAGS);
+    EXPECT_EQ(field_of("STATUS", QSPI_STATUS_TXF, "TXF"), 1);
+    EXPECT_EQ(field_of("STATUS", QSPI_STATUS_RXF, "RXF"), 1);
+    EXPECT_EQ(field_of("STATUS", QSPI_STATUS_PT1F, "PT1F"), 1);
+}
+
 static const Tlib_Case s_cases[] = {
     TLIB_CASE(0, reset_values),
+    TLIB_CASE(0, measured_frame_follows_econ_and_bacon),
+    TLIB_CASE(0, decoder_fields_sit_where_regs_h_puts_them),
     TLIB_CASE(0, disabled_unit_keeps_frames_queued),
     TLIB_CASE(0, tcan_reply_through_the_fifos),
     TLIB_CASE(0, frame_lasts_lead_bits_and_trail),

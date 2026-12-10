@@ -356,6 +356,141 @@ static void a_line_above_7_is_wired_like_any_other(void)
     EXPECT_EQ(s_probe.rx, 0xB4u);
 }
 
+/* ---- what Vmcu_SpiLastFrame reports (the register snapshot reads it) ---- */
+static Vmcu_SpiFrameInfo last(uint8_t cs)
+{
+    Vmcu_SpiFrameInfo i;
+    memset(&i, 0xAA, sizeof i);
+    EXPECT_EQ(Vmcu_SpiLastFrame(cs, &i), 1);
+    return i;
+}
+
+static void last_frame_one_window_has_no_idle_time(void)
+{
+    SpiWire_Frame f = frame(0xB4u);
+    Vmcu_SpiFrameInfo i;
+    EXPECT_EQ(Vmcu_SpiLastFrame(0u, &i), 0);   /* nothing seen yet */
+    (void)run(&f);
+    i = last(0u);
+    EXPECT_EQ(i.sclkHz, 1000000u);             /* half period 500 ns */
+    EXPECT_EQ(i.leadNs, 100u);
+    EXPECT_EQ(i.trailNs, 100u);
+    EXPECT_EQ(i.trailValid, 1u);
+    EXPECT_EQ(i.idleValid, 0u);                /* one window: no gap to measure */
+    EXPECT_EQ(i.cpol, 0u);
+    EXPECT_EQ(i.cpha, 0u);
+    EXPECT_EQ(i.lsbFirst, 0u);
+    EXPECT_EQ(i.bits, 8u);
+    EXPECT_EQ(i.windowBits, 8u);
+    EXPECT_EQ(i.windows, 1u);
+    EXPECT_EQ(i.csInFunction, 1u);
+    EXPECT_EQ(Vmcu_SpiLastFrame(1u, &i), 0);   /* another line: still nothing */
+    EXPECT_EQ(Vmcu_SpiLastFrame(16u, &i), 0);  /* no such line */
+}
+
+static void last_frame_idle_is_the_shortest_gap(void)
+{
+    SpiWire_Frame f = frame(1u);
+    (void)run(&f);                             /* run() waits 1000 ns after each frame */
+    Vmcu_RunFor(2000u);
+    f = frame(2u);
+    (void)run(&f);
+    EXPECT_EQ(last(0u).idleNs, 3000u);
+    f = frame(3u);                             /* gap 1000 ns */
+    (void)run(&f);
+    Vmcu_RunFor(5000u);
+    f = frame(4u);                             /* gap 6000 ns */
+    (void)run(&f);
+    EXPECT_EQ(last(0u).idleValid, 1u);
+    EXPECT_EQ(last(0u).idleNs, 1000u);
+    EXPECT_EQ(last(0u).windows, 4u);
+    EXPECT_EQ(last(0u).windowBits, 8u);        /* the last window only */
+}
+
+static void last_frame_another_line_takes_over_the_open_line(void)
+{
+    SpiWire_Frame a = frame(0x12u), b, c;
+    uint64_t durB;
+    a.cont = 1u;                               /* line 0 stays low */
+    (void)run(&a);
+    EXPECT_EQ(last(0u).trailValid, 0u);        /* its window is still open */
+    b = frame(0x34u);
+    b.cs = 1u;
+    durB = SpiWire_Duration(&b);
+    (void)run(&b);                             /* line 1 takes the unit: line 0 rises at b's start */
+    c = frame(0x56u);
+    (void)run(&c);
+    EXPECT_EQ(last(0u).windows, 2u);
+    EXPECT_EQ(last(0u).idleValid, 1u);
+    EXPECT_EQ(last(0u).idleNs, (uint32_t)(durB + 1000u));
+    EXPECT_EQ(last(1u).windows, 1u);
+    EXPECT_EQ(last(1u).idleValid, 0u);
+    EXPECT_EQ(last(1u).leadNs, 100u);
+}
+
+static void last_frame_reports_bit_order_and_mode_of_the_master(void)
+{
+    SpiWire_Frame f = frame(0xB4u);
+    f.lsbFirst = 1u;
+    f.cpol = 1u;
+    f.cpha = 1u;
+    f.bits = 16u;
+    f.halfPeriodNs = 250u;
+    s_probeSlave.cpol = 1u;
+    s_probeSlave.cpha = 1u;
+    (void)run(&f);
+    EXPECT_EQ(last(0u).lsbFirst, 1u);
+    EXPECT_EQ(last(0u).cpol, 1u);
+    EXPECT_EQ(last(0u).cpha, 1u);              /* SPI numbering, as the frame carries it */
+    EXPECT_EQ(last(0u).bits, 16u);
+    EXPECT_EQ(last(0u).sclkHz, 2000000u);
+    f = frame(0xB4u);
+    (void)run(&f);                             /* the next frame: the format follows it */
+    EXPECT_EQ(last(0u).lsbFirst, 0u);
+    EXPECT_EQ(last(0u).cpol, 0u);
+    EXPECT_EQ(last(0u).cpha, 0u);
+}
+
+static void last_frame_gpio_cs_is_not_measured(void)
+{
+    SpiWire_Frame f = frame(0xB4u);
+    SpiTest_PinGpioOut(T_CS0, 0);              /* software CS held low */
+    (void)run(&f);
+    f = frame(0x11u);
+    (void)run(&f);
+    EXPECT_EQ(last(0u).csInFunction, 0u);
+    EXPECT_EQ(last(0u).trailValid, 0u);        /* the window never closes */
+    EXPECT_EQ(last(0u).idleValid, 0u);
+    EXPECT_EQ(last(0u).windows, 1u);
+    EXPECT_EQ(last(0u).windowBits, 16u);
+    EXPECT_EQ(last(0u).sclkHz, 1000000u);      /* SCLK itself is still measured */
+}
+
+static void last_frame_sclk_not_in_function_reads_zero(void)
+{
+    SpiWire_Frame f = frame(0xB4u);
+    SpiTest_PinInput(T_SCLK);
+    (void)run(&f);
+    EXPECT_EQ(last(0u).sclkHz, 0u);
+}
+
+static void last_frame_is_cleared_by_a_reset(void)
+{
+    SpiWire_Frame f = frame(0xB4u);
+    Vmcu_SpiFrameInfo i;
+    (void)run(&f);
+    f = frame(0xB4u);
+    (void)run(&f);
+    EXPECT_EQ(last(0u).idleValid, 1u);
+    SpiTest_Fresh();
+    SpiTest_RoutePins();
+    EXPECT_EQ(Vmcu_SpiLastFrame(0u, &i), 0);
+    f = frame(0xB4u);
+    (void)run(&f);
+    EXPECT_EQ(last(0u).idleValid, 0u);         /* the gap before the reset does not count */
+    EXPECT_EQ(last(0u).windows, 1u);
+}
+
 static const Tlib_Case s_cases[] = {
     TLIB_CASE(0, matching_modes_carry_both_directions),
     TLIB_CASE(0, all_sixteen_mode_pairs),
@@ -380,6 +515,13 @@ static const Tlib_Case s_cases[] = {
     TLIB_CASE(0, each_chip_checks_its_own_limits),
     TLIB_CASE(0, an_unwired_line_with_pin_none_selects_nothing),
     TLIB_CASE(0, a_line_above_7_is_wired_like_any_other),
+    TLIB_CASE(0, last_frame_one_window_has_no_idle_time),
+    TLIB_CASE(0, last_frame_idle_is_the_shortest_gap),
+    TLIB_CASE(0, last_frame_another_line_takes_over_the_open_line),
+    TLIB_CASE(0, last_frame_reports_bit_order_and_mode_of_the_master),
+    TLIB_CASE(0, last_frame_gpio_cs_is_not_measured),
+    TLIB_CASE(0, last_frame_sclk_not_in_function_reads_zero),
+    TLIB_CASE(0, last_frame_is_cleared_by_a_reset),
 };
 
 const Tlib_Suite Suite_SpiWire = { "SpiWire", setup, s_cases, TLIB_COUNT(s_cases) };

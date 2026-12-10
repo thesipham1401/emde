@@ -128,6 +128,28 @@ typedef struct {
 void                 Vmcu_SetSpiBench(const Vmcu_SpiBench *bench);   /* call before Vmcu_Start/Vmcu_Reset; NULL = no SPI bus */
 const Vmcu_SpiBench *Vmcu_GetSpiBench(void);
 
+/* ---------- what the SPI wire measured (for the register snapshot, tools/snapshot) ---------- */
+/* The last frame seen on one CS line, as the wire clocked it. A window is CS low: it opens at the first frame after CS
+ * was high and ends at the frame that raises CS (cont = 0). All times are virtual ns.
+ *   sclkHz      1e9 / (2 x half period); 0 if the SCLK pin is not in its SPI function (no edges)
+ *   leadNs      CS fall to first edge of the last window opened
+ *   trailNs     last edge to CS rise of the last window closed; valid only if trailValid
+ *               (lead and trail are the times the unit applied to the frame (BACON), not timestamps taken on the wire)
+ *   idleNs      CS high time between two windows on this line: the SHORTEST gap seen since reset, measured from the CS
+ *               rise (end of the closing frame, or the moment another line took over) to the next CS fall;
+ *               valid only if idleValid (at least two windows on the line)
+ *   cpol, cpha  master format, SPI numbering (CPHA 0 = sample on the leading edge)
+ *   bits        width of the last frame; windowBits: bits clocked in the last window so far
+ * A line whose CS output never fell (not routed, not driven) has no frame: Vmcu_SpiLastFrame returns 0. */
+typedef struct {
+    uint32_t sclkHz, leadNs, trailNs, idleNs;
+    uint32_t bits, windowBits, windows;
+    uint8_t  cpol, cpha, lsbFirst, idleValid, trailValid;
+    uint8_t  csInFunction;   /* the CS pin was in its SPI function: the unit drove CS. 0 = CS came from a GPIO (software CS),
+                              * the window never closes and lead, trail and idle are NOT measured (trailValid and idleValid stay 0) */
+} Vmcu_SpiFrameInfo;
+int Vmcu_SpiLastFrame(uint8_t cs, Vmcu_SpiFrameInfo *out);   /* 1 and *out filled, or 0 if no frame was seen on cs */
+
 /* The MCU's supply and reset. A reset or a power-off does not end the run: Vmcu_Running() turns 0 so the app's loop ends,
  * and Vmcu_Reboot() carries on (see there). While the MCU is off or held in reset its pads float, so the board's own pulls
  * decide the nets; the board, the SPI wire, the CAN bus and the chips keep running in simulated time. */

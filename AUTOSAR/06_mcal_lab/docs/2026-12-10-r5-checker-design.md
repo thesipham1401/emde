@@ -52,7 +52,8 @@ The checker assumes the chips as the board brings them up: the TCAN2451 in mode 
 default: the learner's `mcal/src`), the generated configuration and the board of the variant set:
 
 1. `Mcu_Init`, `Port_Init`, `Spi_Init(&Spi_Config)`;
-2. one `Spi_SyncTransmit` per sequence, with the channels' default data (the run is thrown away; what the chips receive
+2. every sequence twice with `Spi_SyncTransmit` (two windows per CS line, so the idle time can be measured), with the
+   channels' default data (the run is thrown away; what the chips receive
    does not matter);
 3. writes `snapshot.json` and exits.
 
@@ -61,7 +62,7 @@ default: the learner's `mcal/src`), the generated configuration and the board of
 - `module`, the QSPI module in use; its `GLOBALCON`, `PISEL`, `SSOC` and all eight `ECON` registers, raw and decoded
   (the field tables of `vmcu/aurix/meta.c`, extended to ECON0..7);
 - per CS line used, the last `BACONENTRY` written for it (decoded), and the last frame the SPI wire measured on it:
-  SCLK in Hz, lead, trail and idle in ns, CPOL, CPHA, bit order, frame width;
+  SCLK in Hz, lead, trail in ns, idle in ns (the shortest CS-high gap between two windows on that line; null after one window), CPOL, CPHA, bit order, frame width;
 - the variant set name and the build (ref or learner).
 
 BACON is written per transfer, so the registers after init alone would miss the timing; the transfers are why the

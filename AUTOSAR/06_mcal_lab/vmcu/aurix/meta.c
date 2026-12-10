@@ -1,5 +1,6 @@
 /* aurix/meta.c - register names and bit fields for the dashboard */
 #include "../vmcu.h"
+#include "qspi.h"
 #include <stdio.h>
 #include <stdarg.h>
 #include <string.h>
@@ -50,6 +51,55 @@ int VmcuF_Describe(const volatile void *addr, char *periph, char *name)
         return 1;
     }
     return 0;
+}
+
+/* QSPI register fields: [name, shift, width]; one table for the dashboard's register list and the snapshot's decoding */
+typedef struct { const char *reg; const char *name; unsigned shift, width; } FieldDef;
+static const FieldDef s_qspiFields[] = {
+    { "GLOBALCON", "TQ", 0, 8 }, { "GLOBALCON", "EN", 24, 1 }, { "GLOBALCON", "MS", 25, 2 },
+    { "ECON", "Q", 0, 6 }, { "ECON", "A", 6, 2 }, { "ECON", "B", 8, 2 }, { "ECON", "C", 10, 2 },
+    { "ECON", "CPH", 12, 1 }, { "ECON", "CPOL", 13, 1 }, { "ECON", "BE", 15, 2 },
+    { "STATUS", "ERRORFLAGS", 0, 9 }, { "STATUS", "TXF", 9, 1 }, { "STATUS", "RXF", 10, 1 }, { "STATUS", "PT1F", 11, 1 },
+    { "STATUS", "RXFIFOLEVEL", 18, 3 }, { "STATUS", "TXFIFOLEVEL", 24, 3 },
+    { "SSOC", "AOL", 0, 16 }, { "SSOC", "OEN", 16, 16 },
+    { "PISEL", "MRIS", 0, 3 },
+    { "BACONENTRY", "LAST", 0, 1 }, { "BACONENTRY", "IDLE", 4, 3 }, { "BACONENTRY", "LEAD", 10, 3 },
+    { "BACONENTRY", "TRAIL", 16, 3 }, { "BACONENTRY", "MSB", 21, 1 }, { "BACONENTRY", "BYTE", 22, 1 },
+    { "BACONENTRY", "DL", 23, 5 }, { "BACONENTRY", "CS", 28, 4 },
+};
+
+/* the dashboard form of a register's fields: ["Q",0,6],["A",6,2],... */
+static void qspi_meta_fields(const char *regName, char *buf)
+{
+    size_t i, n = 0u;
+    buf[0] = '\0';
+    for (i = 0u; i < sizeof s_qspiFields / sizeof s_qspiFields[0]; i++) {
+        const FieldDef *d = &s_qspiFields[i];
+        if (strcmp(d->reg, regName) != 0) continue;
+        n += (size_t)sprintf(buf + n, "%s[\"%s\",%u,%u]", n ? "," : "", d->name, d->shift, d->width);
+    }
+}
+
+int Qspi_DecodeJson(const char *regName, uint32_t value, char *buf, unsigned size)
+{
+    size_t i, n = 0u;
+    int any = 0;
+    if (size < 3u) return 0;
+    buf[n++] = '{';
+    for (i = 0u; i < sizeof s_qspiFields / sizeof s_qspiFields[0]; i++) {
+        const FieldDef *d = &s_qspiFields[i];
+        uint32_t v;
+        int w;
+        if (strcmp(d->reg, regName) != 0) continue;
+        v = (value >> d->shift) & (d->width >= 32u ? 0xFFFFFFFFu : ((1u << d->width) - 1u));
+        w = snprintf(buf + n, size - n, "%s\"%s\":%lu", any ? "," : "", d->name, (unsigned long)v);
+        if (w < 0 || (size_t)w >= size - n - 1u) return 0;
+        n += (size_t)w;
+        any = 1;
+    }
+    buf[n++] = '}';
+    buf[n] = '\0';
+    return any;
 }
 
 static char s_buf[65536];
@@ -128,16 +178,22 @@ void VmcuF_EmitMeta(void)
     for (k = 0u; k < VMCU_QSPI_MODULES; k++) {
         Vmcu_QspiRegs *q = QSPI(k);
         put("]},{\"name\":\"QSPI%u\",\"regs\":[", k);
-        reg("GLOBALCON", q->GLOBALCON, "[\"TQ\",0,8],[\"EN\",24,1],[\"MS\",25,2]");
-        for (i = 0u; i < 2u; i++) {
+        qspi_meta_fields("GLOBALCON", f);
+        reg("GLOBALCON", q->GLOBALCON, f);
+        qspi_meta_fields("ECON", f);
+        for (i = 0u; i < 8u; i++) {
             char nm[16];
             sprintf(nm, "ECON%u", i);
-            reg(nm, q->ECON[i], "[\"Q\",0,6],[\"A\",6,2],[\"B\",8,2],[\"C\",10,2],[\"CPH\",12,1],[\"CPOL\",13,1],[\"BE\",15,2]");
+            reg(nm, q->ECON[i], f);
         }
-        reg("STATUS", q->STATUS, "[\"ERRORFLAGS\",0,9],[\"TXF\",9,1],[\"RXF\",10,1],[\"PT1F\",11,1],[\"RXFIFOLEVEL\",18,3],[\"TXFIFOLEVEL\",24,3]");
-        reg("SSOC", q->SSOC, "[\"AOL\",0,16],[\"OEN\",16,16]");
-        reg("PISEL", q->PISEL, "[\"MRIS\",0,3]");
-        reg("BACONENTRY", q->BACONENTRY, "[\"LAST\",0,1],[\"IDLE\",4,3],[\"LEAD\",10,3],[\"TRAIL\",16,3],[\"MSB\",21,1],[\"BYTE\",22,1],[\"DL\",23,5],[\"CS\",28,4]");
+        qspi_meta_fields("STATUS", f);
+        reg("STATUS", q->STATUS, f);
+        qspi_meta_fields("SSOC", f);
+        reg("SSOC", q->SSOC, f);
+        qspi_meta_fields("PISEL", f);
+        reg("PISEL", q->PISEL, f);
+        qspi_meta_fields("BACONENTRY", f);
+        reg("BACONENTRY", q->BACONENTRY, f);
         reg("DATAENTRY", q->DATAENTRY, "");
         reg("RXEXIT", q->RXEXIT, "");
         end_list();
