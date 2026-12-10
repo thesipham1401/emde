@@ -14,6 +14,7 @@
  *      DEV_ID 5Ah proves NORMAL, any other reply (the chip is still in INIT, or not there) is E_NOT_OK;
  *   5. drive SYNC high (a rising edge starts the sequencer units that wait for it).
  * BoardUp_Poll serves the TCAN2451 interrupt line. The BoardUp_Read* functions measure one sensor through the L9966.
+ * BoardUp_Sleep puts the board to sleep and BoardUp_WakeReason tells after a boot what started it (lab step 14).
  *
  * Chips are numbered as on the board: 0 = L9966 A, 1 = B (the pair, one chip-select line), 2 = C. */
 #ifndef BOARDUP_H
@@ -52,6 +53,35 @@ Std_ReturnType BoardUp_Init(const BoardUp_ConfigType *Cfg);
  * in *Flags and clear what was read (write the value back: the flags are write-1-to-clear), E_OK. E_NOT_OK before
  * BoardUp_Init, with a NULL_PTR or when an SPI transmission fails. */
 Std_ReturnType BoardUp_Poll(BoardUp_TcanFlagsType *Flags);
+
+/* ---- step 14: sleep and wake reason. Both need BoardUp_Init to have succeeded (E_NOT_OK / BOARDUP_WAKE_NONE before it). ---- */
+
+typedef enum {
+    BOARDUP_WAKE_NONE = 0,   /* no TCAN2451 flag says why: for example after an ESR0 reset (the watchdog), or a second call */
+    BOARDUP_WAKE_POWER_ON,   /* INT_2.PWRON: the supply came up (a cold start) */
+    BOARDUP_WAKE_CAN,        /* INT_1.CANINT_1: a wake-up pattern on the CAN bus */
+    BOARDUP_WAKE_LOCAL       /* INT_1.LWU: a local wake (a WAKE pin) */
+} BoardUp_WakeReasonType;
+
+/* Sleep with VCC1 off. In this order, all through the TCAN2451 TcanSeq:
+ *   1. clear every wake and interrupt flag of INT_1, INT_2 and INT_3 (write-1-to-clear), because the chip does not enter Sleep
+ *      while a wake interrupt is pending;
+ *   2. VREG_CONFIG1.VCC1_CFG = 10b (VCC1 on in every mode except Sleep and Fail-safe), other bits kept;
+ *   3. SBC_CONFIG.SBC_MODE_SEL = 00b (Sleep), other bits kept;
+ *   4. read SBC_CONFIG back: SBC_MODE_SEL must read 00b.
+ * With VCC1 off the MCU loses its supply as soon as the chip is in Sleep, so on real hardware a successful call does not return;
+ * on the lab board the call returns E_OK only if the MCU is still powered (VCC1 programmed on elsewhere). E_NOT_OK before
+ * BoardUp_Init, when an SPI transmission fails, or when the chip refused Sleep (a wake flag came up after step 1, or no wake source
+ * is enabled): the mode then reads back as Standby or Normal and VCC1 stays on. The flags cleared in step 1 are lost, so
+ * call BoardUp_WakeReason first if you want the reason of the last boot. */
+Std_ReturnType BoardUp_Sleep(void);
+
+/* Call once after a boot, after BoardUp_Init. Reads INT_1 and INT_2 and reports the reason, in this order of priority: CANINT_1
+ * gives BOARDUP_WAKE_CAN, LWU gives BOARDUP_WAKE_LOCAL, PWRON gives BOARDUP_WAKE_POWER_ON; when none of them is set, or on a
+ * failed SPI transmission, BOARDUP_WAKE_NONE. Every flag read as set (the three above and any other, for example the watchdog
+ * flag INT_1.WD) is cleared by writing it back, so the next call returns BOARDUP_WAKE_NONE until a new event. Do not call
+ * BoardUp_Poll first: it clears the same flags. */
+BoardUp_WakeReasonType BoardUp_WakeReason(void);
 
 /* A switch on IO Io of L9966 Chip (1..15). ToBat: the switch closes to BAT (12 V) when TRUE, to GND when FALSE. The IO is set
  * up as a digital input and DIG_IN_STAT read: a to-BAT switch gets a pull-down (reads 1 closed), a to-GND switch a pull-up

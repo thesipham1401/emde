@@ -24,6 +24,19 @@
 #define TCAN_INT_1         0x51u
 #define TCAN_INT_2         0x52u
 #define TCAN_INT_3         0x53u
+/* step 14 (TCAN2451-Q1 SLLSFO8C): SBC_CONFIG 0Ch, SBC_MODE_SEL [3:2] = 00b Sleep, 01b Standby, 10b Normal (9.1.6 Table 9-8, page 121);
+ * VREG_CONFIG1 0Dh, VCC1_CFG [7:6] = 10b "on in all SBC modes except Sleep and Fail-safe" (reset value, 9.1.7 Table 9-9, page 122);
+ * INT_1 51h: CANINT_1 bit 6 "CAN bus wake up interrupt", LWU bit 5 "Local wake up" (9.1.64 Table 9-66, page 179), all R/W1C;
+ * INT_2 52h: PWRON bit 6 "Power on", reset 1b (9.1.65 Table 9-67, page 180), R/W1C;
+ * Sleep by SPI needs every wake interrupt cleared first (8.4.6 Sleep Mode, Note, page 112). */
+#define TCAN_SBC_CONFIG    0x0Cu
+#define TCAN_MODE_SEL      0x0Cu   /* SBC_MODE_SEL [3:2] */
+#define TCAN_VREG_CONFIG1  0x0Du
+#define TCAN_VCC1_CFG      0xC0u   /* VCC1_CFG [7:6] */
+#define TCAN_VCC1_NOT_SLEEP 0x80u  /* 10b */
+#define TCAN_INT1_CANINT   0x40u
+#define TCAN_INT1_LWU      0x20u
+#define TCAN_INT2_PWRON    0x40u
 
 /* ---- L9966 ---- */
 #define L_DEV_ID           0x04u
@@ -131,6 +144,36 @@ Std_ReturnType BoardUp_Poll(BoardUp_TcanFlagsType *Flags)
     if (Flags->Int2 != 0u && tcan_write(TCAN_INT_2, Flags->Int2) != E_OK) return E_NOT_OK;
     if (Flags->Int3 != 0u && tcan_write(TCAN_INT_3, Flags->Int3) != E_OK) return E_NOT_OK;
     return E_OK;
+}
+
+Std_ReturnType BoardUp_Sleep(void)
+{
+    uint8_t v;
+    if (s_cfg == NULL_PTR) return E_NOT_OK;
+    /* 1. every flag is write-1-to-clear: FFh clears all of INT_1, INT_2 and INT_3 */
+    if (tcan_write(TCAN_INT_1, 0xFFu) != E_OK || tcan_write(TCAN_INT_2, 0xFFu) != E_OK || tcan_write(TCAN_INT_3, 0xFFu) != E_OK) return E_NOT_OK;
+    /* 2. VCC1 off in Sleep, the other bits as they are */
+    if (tcan_read(TCAN_VREG_CONFIG1, &v) != E_OK ||
+        tcan_write(TCAN_VREG_CONFIG1, (uint8_t)((v & ~TCAN_VCC1_CFG) | TCAN_VCC1_NOT_SLEEP)) != E_OK) return E_NOT_OK;
+    /* 3. request Sleep (MODE_SEL = 00b), the other bits as they are */
+    if (tcan_read(TCAN_SBC_CONFIG, &v) != E_OK || tcan_write(TCAN_SBC_CONFIG, (uint8_t)(v & ~TCAN_MODE_SEL)) != E_OK) return E_NOT_OK;
+    /* 4. a chip that refused Sleep still reads Standby or Normal */
+    if (tcan_read(TCAN_SBC_CONFIG, &v) != E_OK || (v & TCAN_MODE_SEL) != 0u) return E_NOT_OK;
+    return E_OK;
+}
+
+BoardUp_WakeReasonType BoardUp_WakeReason(void)
+{
+    uint8_t i1, i2;
+    BoardUp_WakeReasonType r = BOARDUP_WAKE_NONE;
+    if (s_cfg == NULL_PTR || tcan_read(TCAN_INT_1, &i1) != E_OK || tcan_read(TCAN_INT_2, &i2) != E_OK) return BOARDUP_WAKE_NONE;
+    if ((i1 & TCAN_INT1_CANINT) != 0u) r = BOARDUP_WAKE_CAN;
+    else if ((i1 & TCAN_INT1_LWU) != 0u) r = BOARDUP_WAKE_LOCAL;
+    else if ((i2 & TCAN_INT2_PWRON) != 0u) r = BOARDUP_WAKE_POWER_ON;
+    /* write-1-to-clear: writing back what was read clears exactly those flags */
+    if (i1 != 0u && tcan_write(TCAN_INT_1, i1) != E_OK) return BOARDUP_WAKE_NONE;
+    if (i2 != 0u && tcan_write(TCAN_INT_2, i2) != E_OK) return BOARDUP_WAKE_NONE;
+    return r;
 }
 
 /* CURR_SRC_CTRL_x: CIS 0000 (control signal forced to 0) with MODE = 1 gives control signal 1, so SEL's first source is on */

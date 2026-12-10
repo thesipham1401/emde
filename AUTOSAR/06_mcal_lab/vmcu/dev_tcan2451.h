@@ -93,6 +93,7 @@ const char *DevTcan_NrstCause(void);         /* text for the ECU reset a falling
 int     DevTcan_Nint(void);                  /* level of nINT: 0 = an enabled interrupt is pending */
 uint8_t DevTcan_Crc8(uint8_t poly, const uint8_t *data, unsigned n);   /* init FFh, final XOR FFh (Tables 8-5, 8-6) */
 void    DevTcan_InjectWake(uint8_t source);  /* R1 test hook: a local wake event (TCAN_WAKE_LOCAL) while in Sleep */
+void    DevTcan_RaiseFlag(uint8_t addr, uint8_t bits);   /* test hook: set interrupt flag bits (INT_1..INT_3) as an event would, in any mode */
 void    DevTcan_CanEdge(uint64_t t, int level);   /* the CAN bus changed level (a CanBus_Listener; the board adds it); Sleep checks for a WUP */
 
 #endif /* DEV_TCAN2451_H */

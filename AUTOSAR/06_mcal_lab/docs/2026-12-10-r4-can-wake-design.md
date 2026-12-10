@@ -100,7 +100,7 @@ Every timing and register value below is read from them and cited where it appea
   - the flags are cleared after they are read;
   - an ESR0 reset (watchdog, jumper off) reboots and does not report CAN.
 - `tests/test_main.c` runs step 14.
-- **The door-lock app** gains an optional demo, `"sleepWhenIdleMs"` in `config/aurix/board.json`, default absent (off). When set, the app calls `BoardUp_Sleep` after that much idle time. Off by default, so app output stays unchanged.
+- **No door-lock demo** (decided while building, 2026-12-10). The spec first listed an optional `sleepWhenIdleMs` demo in the door-lock app. The app uses neither Spi nor BoardUp, so the demo would bring the whole SPI configuration into it. Step 14 is exercised by `tests/test_wake_aurix.c` and the dashboard's partner button; the app is unchanged.
 
 ### 6. Tools, pages, dashboard, docs
 

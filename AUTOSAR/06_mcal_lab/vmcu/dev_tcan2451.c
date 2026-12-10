@@ -324,6 +324,11 @@ void DevTcan_InjectWake(uint8_t source)
     enter_restart(Vmcu_Now(), 0, "wake");
 }
 
+void DevTcan_RaiseFlag(uint8_t addr, uint8_t bits)
+{
+    if (addr >= TCAN_REG_INT_1 && addr <= TCAN_REG_INT_1 + 2u) s_reg[addr] |= bits;
+}
+
 /* ---------------------------------------------------------------- registers */
 static void write_reg(uint8_t addr, uint8_t v, uint64_t now)
 {
