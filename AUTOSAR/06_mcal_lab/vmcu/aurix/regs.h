@@ -8,7 +8,8 @@
 
 #define VMCU_FLAVOR_NAME "aurix"
 
-/* ---------------- PORT module: P00, P02, P10, P11, P13, P14, P15, P20, P21, P22, P23, P33 (16 pins each) ---------------- */
+/* ---------------- PORT module: P00, P02, P10, P11, P12, P13, P14, P15, P20, P21, P22, P23, P32, P33, P34 ----------------
+ * (16 pin slots each; which pins a port has depends on the chip, see Vmcu_AurixChip) */
 typedef struct {
     volatile uint32_t OUT;      /* output latch, bits 0..15 */
     volatile uint32_t OMR;      /* output modification: bits 0..15 PSx (set), 16..31 PCLx (clear); both = toggle; reads 0 */
@@ -16,18 +17,20 @@ typedef struct {
     volatile uint32_t IN;       /* pad levels, read-only */
 } Vmcu_PortRegs;
 
-#define VMCU_NUM_PORTS 12u
+#define VMCU_NUM_PORTS 15u
 extern Vmcu_PortRegs Vmcu_AurixPorts[VMCU_NUM_PORTS];
 extern const uint8_t Vmcu_AurixPortNumbers[VMCU_NUM_PORTS];
 Vmcu_PortRegs *Vmcu_AurixPort(uint8_t portNumber);   /* NULL if the port is not modelled */
 
 /* The pins and alternate functions of the chip on the board (generated Chip_Cfg.c, from the MCU variant:
  * the chip's pin table, or the lab's own limits for a variant without a chip). A pin the package does not
- * have reads 0 and ignores writes; an output function ALTn the pin does not have drives nothing. */
+ * have reads 0 and ignores writes; an output function ALTn the pin does not have drives nothing; an
+ * input-only pin (no O0 in the data sheet) drives nothing in any output mode. */
 typedef struct {
-    const char *name;                        /* "tc36x", or "lab" */
+    const char *name;                        /* "tc36x", "tc33x", or "lab" */
     uint16_t    pins[VMCU_NUM_PORTS];        /* bit i: pin i of the port exists */
     uint8_t     alts[VMCU_NUM_PORTS][16];    /* bit n: the pin has the output function ALTn (n = 1..7) */
+    uint16_t    inputOnly[VMCU_NUM_PORTS];   /* bit i: pin i of the port has no output at all */
 } Vmcu_AurixChip;
 extern const Vmcu_AurixChip Vmcu_AurixChipPins;
 
@@ -35,14 +38,17 @@ extern const Vmcu_AurixChip Vmcu_AurixChipPins;
 #define P02 (&Vmcu_AurixPorts[1])
 #define P10 (&Vmcu_AurixPorts[2])
 #define P11 (&Vmcu_AurixPorts[3])
-#define P13 (&Vmcu_AurixPorts[4])
-#define P14 (&Vmcu_AurixPorts[5])
-#define P15 (&Vmcu_AurixPorts[6])
-#define P20 (&Vmcu_AurixPorts[7])
-#define P21 (&Vmcu_AurixPorts[8])
-#define P22 (&Vmcu_AurixPorts[9])
-#define P23 (&Vmcu_AurixPorts[10])
-#define P33 (&Vmcu_AurixPorts[11])
+#define P12 (&Vmcu_AurixPorts[4])
+#define P13 (&Vmcu_AurixPorts[5])
+#define P14 (&Vmcu_AurixPorts[6])
+#define P15 (&Vmcu_AurixPorts[7])
+#define P20 (&Vmcu_AurixPorts[8])
+#define P21 (&Vmcu_AurixPorts[9])
+#define P22 (&Vmcu_AurixPorts[10])
+#define P23 (&Vmcu_AurixPorts[11])
+#define P32 (&Vmcu_AurixPorts[12])
+#define P33 (&Vmcu_AurixPorts[13])
+#define P34 (&Vmcu_AurixPorts[14])
 
 /* lab pin ID = port number * 16 + pin, e.g. P00.5 = 5, P33.4 = 532 */
 #define VMCU_PIN_ID(port, pin)  ((uint16_t)((port) * 16u + (pin)))

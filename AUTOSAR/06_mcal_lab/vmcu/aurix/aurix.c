@@ -6,7 +6,7 @@
 #include <stddef.h>
 
 Vmcu_PortRegs Vmcu_AurixPorts[VMCU_NUM_PORTS];
-const uint8_t Vmcu_AurixPortNumbers[VMCU_NUM_PORTS] = { 0u, 2u, 10u, 11u, 13u, 14u, 15u, 20u, 21u, 22u, 23u, 33u };
+const uint8_t Vmcu_AurixPortNumbers[VMCU_NUM_PORTS] = { 0u, 2u, 10u, 11u, 12u, 13u, 14u, 15u, 20u, 21u, 22u, 23u, 32u, 33u, 34u };
 Vmcu_StmRegs Vmcu_AurixStm[2];
 Vmcu_SrcRegs Vmcu_AurixSrc;
 Vmcu_ScuRegs Vmcu_AurixScu;
@@ -22,10 +22,15 @@ static uint64_t s_lockAt;        /* PLL lock time, UINT64_MAX if not locking */
 static uint32_t s_sysHz;         /* effective fSOURCE */
 static uint32_t s_stmHz;         /* effective fSTM */
 static uint16_t s_warnedPin[VMCU_NUM_PORTS];   /* a write to a missing pin was reported */
-static uint16_t s_warnedAlt[VMCU_NUM_PORTS];   /* an ALT the pin lacks was reported */
+static uint16_t s_warnedAlt[VMCU_NUM_PORTS];   /* an ALT the pin lacks, or an output on an input-only pin, was reported */
 
 static int pin_exists(int pi, unsigned idx) { return (Vmcu_AurixChipPins.pins[pi] >> idx) & 1u; }
-static int pin_has_alt(int pi, unsigned idx, unsigned alt) { return alt == 0u || ((Vmcu_AurixChipPins.alts[pi][idx] >> alt) & 1u); }
+static int input_only(int pi, unsigned idx) { return (Vmcu_AurixChipPins.inputOnly[pi] >> idx) & 1u; }
+static int pin_has_alt(int pi, unsigned idx, unsigned alt)
+{
+    if (input_only(pi, idx)) return 0;   /* no output driver at all, not even GPIO (ALT0) */
+    return alt == 0u || ((Vmcu_AurixChipPins.alts[pi][idx] >> alt) & 1u);
+}
 
 Vmcu_PortRegs *Vmcu_AurixPort(uint8_t portNumber)
 {
@@ -243,7 +248,11 @@ static uint32_t check_pc_codes(uint32_t iocr, int pi, unsigned reg)
         if (pc > PORT_PC_INPUT_PULLUP && pc < PORT_PC_OUTPUT)
             Vmcu_Warn("P%02u.%u: PCx code 0x%02X is not modelled (input codes 0x00-0x02, output codes 0x10-0x1F): treated as input, no pull",
                       (unsigned)Vmcu_AurixPortNumbers[pi], idx, (unsigned)pc);
-        if ((pc & PORT_PC_OUTPUT) && !pin_has_alt(pi, idx, pc & PORT_PC_ALT_MASK) && !(s_warnedAlt[pi] & (1u << idx))) {
+        if ((pc & PORT_PC_OUTPUT) && input_only(pi, idx) && !(s_warnedAlt[pi] & (1u << idx))) {
+            s_warnedAlt[pi] |= (uint16_t)(1u << idx);
+            Vmcu_Warn("P%02u.%u is input-only on this chip (no O0 in the data sheet): the pin drives nothing",
+                      (unsigned)Vmcu_AurixPortNumbers[pi], idx);
+        } else if ((pc & PORT_PC_OUTPUT) && !pin_has_alt(pi, idx, pc & PORT_PC_ALT_MASK) && !(s_warnedAlt[pi] & (1u << idx))) {
             s_warnedAlt[pi] |= (uint16_t)(1u << idx);
             Vmcu_Warn("P%02u.%u has no ALT%u on the %s (see its pin table): the pin drives nothing", (unsigned)Vmcu_AurixPortNumbers[pi],
                       idx, (unsigned)(pc & PORT_PC_ALT_MASK), Vmcu_AurixChipPins.name);

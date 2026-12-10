@@ -1,5 +1,6 @@
 /* test_vmcu_aurix.c - step 0: the AURIX register model itself (no MCAL code involved) */
 #include "tlib.h"
+#include <string.h>
 
 #define PIN_LED    VMCU_PIN_ID(0u, 5u)   /* P00.5 */
 #define PIN_OD     VMCU_PIN_ID(0u, 6u)   /* P00.6 */
@@ -118,6 +119,41 @@ static void an_alt_the_pin_lacks_drives_nothing(void)
     EXPECT_EQ(c.isOutput, 1u);
     EXPECT_EQ(c.mode, 3u);
     EXPECT_EQ(Vmcu_WarnCount(), 1u);
+}
+
+/* P12 and P32 are TC36x ports, P34 a TC33x (TQFP-144) port; the lab chip (a variant without a chip) has none */
+static void the_ports_follow_the_chip(void)
+{
+    const char *chip = Vmcu_AurixChipPins.name;
+    int tc36x = strcmp(chip, "tc36x") == 0, tc33x = strcmp(chip, "tc33x") == 0;
+    EXPECT_EQ(VmcuF_PinByName("P12.0") >= 0, tc36x);
+    EXPECT_EQ(VmcuF_PinByName("P32.4") >= 0, tc36x);
+    EXPECT_EQ(VmcuF_PinByName("P34.1") >= 0, tc33x);
+    EXPECT_EQ(VmcuF_PinByName("P34.0"), -1);              /* TQFP-144 P34 has pins 1 and 2 only */
+    EXPECT_TRUE(Vmcu_AurixPort(34u) == P34);
+    VMCU_WRITE32(P34->OMR, PORT_OMR_PS(1u) | PORT_OMR_PS(0u));
+    EXPECT_EQ(P34->OUT, tc33x ? 1u << 1 : 0u);           /* a pin the chip lacks keeps 0 */
+    VMCU_WRITE32(P12->OMR, PORT_OMR_PS(1u));
+    EXPECT_EQ(P12->OUT, tc36x ? 1u << 1 : 0u);
+}
+
+/* P20.2 (TESTMODE) has no O0 row in either data sheet: an output mode drives nothing, the input still works */
+static void an_input_only_pin_drives_nothing(void)
+{
+    Vmcu_PinCfg c;
+    if (strcmp(Vmcu_AurixChipPins.name, "lab") == 0) return;   /* the lab chip has no input-only pins */
+    set_pc(P20, 2u, PORT_PC_INPUT_PULLUP);
+    EXPECT_EQ((VMCU_READ32(P20->IN) >> 2) & 1u, 1u);
+    EXPECT_EQ(Vmcu_WarnCount(), 0u);
+    set_pc(P20, 2u, PORT_PC_OUTPUT);
+    EXPECT_EQ(Vmcu_WarnCount(), 1u);
+    EXPECT_TRUE(strstr(Vmcu_LastWarn(), "P20.2 is input-only on this chip (no O0 in the data sheet)") != NULL);
+    EXPECT_EQ(VmcuF_PinInfo(VMCU_PIN_ID(20u, 2u), &c), 1);
+    EXPECT_EQ(c.isOutput, 0u);
+    set_pc(P20, 2u, PORT_PC_OUTPUT | 1u);
+    EXPECT_EQ(VmcuF_PinInfo(VMCU_PIN_ID(20u, 2u), &c), 1);
+    EXPECT_EQ(c.isOutput, 0u);
+    EXPECT_EQ(Vmcu_WarnCount(), 1u);                        /* once per pin */
 }
 
 static void read_only_writes_are_ignored(void)
@@ -250,6 +286,8 @@ static const Tlib_Case s_cases[] = {
     TLIB_CASE(0, unsupported_pc_code_warns),
     TLIB_CASE(0, a_pin_the_package_lacks_reads_0_and_ignores_writes),
     TLIB_CASE(0, an_alt_the_pin_lacks_drives_nothing),
+    TLIB_CASE(0, the_ports_follow_the_chip),
+    TLIB_CASE(0, an_input_only_pin_drives_nothing),
     TLIB_CASE(0, read_only_writes_are_ignored),
     TLIB_CASE(0, unknown_address_warns),
     TLIB_CASE(0, each_access_costs_10ns),

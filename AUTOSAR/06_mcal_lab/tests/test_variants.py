@@ -10,6 +10,7 @@ import copy
 import io
 import json
 import os
+import re
 import sys
 import tempfile
 import unittest
@@ -18,6 +19,7 @@ from unittest import mock
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "tools"))
 import gen_config  # noqa: E402
+import pintable  # noqa: E402
 import refcfg  # noqa: E402
 import variants  # noqa: E402
 
@@ -73,6 +75,16 @@ class ShippedVariants(unittest.TestCase):
     def test_default_set_per_flavor(self):
         self.assertEqual(variants.default_set("aurix"), "SBC-A,EE-A,aurix-1")
         self.assertEqual(variants.default_set("spc58"), "SBC-A,EE-A,spc58-1")
+
+
+class PortOrder(unittest.TestCase):
+    def test_python_and_c_list_the_ports_in_the_same_order(self):
+        with open(os.path.join(ROOT, "vmcu", "aurix", "aurix.c"), encoding="utf-8") as f:
+            m = re.search(r"Vmcu_AurixPortNumbers\[VMCU_NUM_PORTS\] = \{([^}]*)\}", f.read())
+        self.assertEqual([int(n.strip().rstrip("u")) for n in m.group(1).split(",")], variants.AURIX_PORTS)
+        with open(os.path.join(ROOT, "vmcu", "aurix", "regs.h"), encoding="utf-8") as f:
+            self.assertIn("#define VMCU_NUM_PORTS %du" % len(variants.AURIX_PORTS), f.read())
+        self.assertTrue(set(variants.LAB_PORTS) < set(variants.AURIX_PORTS))
 
 
 class BenchFile(unittest.TestCase):
@@ -215,8 +227,13 @@ class BoardVariants(unittest.TestCase):
     def test_pin_the_package_does_not_have(self):
         self.expect(lambda b: b.update(mrst="P20.4"), "board.mrst: 'P20.4' is not a pin of the TC36x LFBGA-292")
 
-    def test_port_the_lab_does_not_model(self):
-        self.expect(lambda b: b["pins"].update(l9966Sync="P32.0"), "board.pins.l9966Sync: P32.0: port P32 is not modelled by the lab yet")
+    def test_every_port_of_the_pin_table_is_modelled(self):
+        # P32 and P12 are TC36x ports the lab models since R3a-1 slice 2
+        with Broken("mcu", "aurix-1", lambda d: d["board"]["pins"].update(l9966Sync="P32.0")):
+            self.assertEqual(variants.load("mcu", "aurix-1")["board"]["pins"]["l9966Sync"], "P32.0")
+        for chip in ("tc36x", "tc33x"):
+            for port in pintable.load(chip)["ports"]:
+                self.assertIn(int(port[1:]), variants.AURIX_PORTS, chip)
 
     def test_a_chip_entry_must_be_an_object(self):
         self.expect(lambda b: b["l9966"].__setitem__(1, "HIGH"), "board.l9966[1]: must be an object")

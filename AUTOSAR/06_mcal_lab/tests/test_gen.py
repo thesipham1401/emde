@@ -167,12 +167,17 @@ class ChipFile(unittest.TestCase):
         self.assertIn('"tc36x",', c)
         self.assertIn("0x7FCFu", c)   # P20: pins 0..3 and 6..14
         self.assertIn("{ 0xAEu, 0xC6u, 0xF6u, 0xD6u, 0xDEu, 0xFEu, 0xE6u, 0xE6u, 0xEEu, 0xFEu, 0xC6u, 0x16u, 0x82u, 0x00u, 0x00u, 0x00u },   /* P00 */", c)
+        self.assertIn("pins of P00, P02, P10, P11, P12, P13, P14, P15, P20, P21, P22, P23, P32, P33, P34 */", c)
+        # input-only: P20.2 (TESTMODE), the 9th port
+        self.assertIn("{ 0x0000u, 0x0000u, 0x0000u, 0x0000u, 0x0000u, 0x0000u, 0x0000u, 0x0000u, 0x0004u, 0x0000u, 0x0000u, "
+                      "0x0000u, 0x0000u, 0x0000u, 0x0000u },   /* input-only pins */", c)
 
     def test_variant_without_a_chip_keeps_the_lab_limits(self):
         rc, _, files, c = Arxml(variant="SBC-A,EE-A,aurix-2").generate("Chip_Cfg.c")
         self.assertEqual(rc, 0)
         self.assertIn('"lab",', c)
         self.assertIn("{ 0x0Eu, 0x0Eu, 0x0Eu,", c)   # P00: ALT1..3 on every pin
+        self.assertIn("0xFFFFu, 0xFFFFu, 0x0000u, 0xFFFFu,", c)   # P11 yes, P12 no (not a lab port), P13 yes
 
     def test_only_aurix_has_one(self):
         rc, _, files = Arxml("spc58", variant="SBC-A,EE-A,spc58-1").generate()

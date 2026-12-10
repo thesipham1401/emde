@@ -28,7 +28,8 @@ DEVICES = os.path.join(ROOT, "devices")
 FIXTURE_DEVICES = os.path.join(ROOT, "tests", "devices")   # test-only variants, found by name only
 KINDS = ("sbc", "eeprom", "mcu")
 
-AURIX_PORTS = [0, 2, 10, 11, 13, 14, 15, 20, 21, 22, 23, 33]
+AURIX_PORTS = [0, 2, 10, 11, 12, 13, 14, 15, 20, 21, 22, 23, 32, 33, 34]   # the order of Vmcu_AurixPortNumbers (aurix.c)
+LAB_PORTS = [0, 2, 10, 11, 13, 14, 15, 20, 21, 22, 23, 33]                  # the ports of the lab chip (a variant without a chip)
 SPI_UNIT = {"aurix": "QSPI0", "spc58": "DSPI_0"}
 FIFO_MAX = {"aurix": 7, "spc58": 16}
 MISO_SELECT_MAX = {"aurix": 7, "spc58": 15}
@@ -230,9 +231,6 @@ def check_board_mcu(d, c):
         """value checked as a pin of the chip that the lab models; returns it or None."""
         if not isinstance(value, str) or pintable.row(chip, value) is None:
             c.bad(key, "%r is not a pin of the %s %s" % (value, pintable.load(chip)["doc"].split()[0], pintable.load(chip)["package"]))
-            return None
-        if pin_by_name("aurix", value) is None:
-            c.bad(key, "%s: port %s is not modelled by the lab yet" % (value, value[:3]))
             return None
         if value in used and not (share and used[value].startswith("board.pins.l9966Rst")):
             c.bad(key, "%s is already used by %s" % (value, used[value]))
