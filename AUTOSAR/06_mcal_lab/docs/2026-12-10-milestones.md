@@ -20,13 +20,17 @@ Learner builds keep 69 failing cases in each flavour: the starter code in `mcal/
 
 ## In progress
 
-Nothing. Next up is the rest of R3a-1.
+| # | Milestone | Scope | Spec / plan | State |
+|---|---|---|---|---|
+| R3a-1 slice 2 | TC33x and real-board formats | TC33x TQFP-144 pin table; `aurix-2` on the TC33x, QSPI3; input-only pins; ports P12, P32, P34; one MCU page builder | `2026-12-10-r3a1-s2-tc33x-design.md`, `-plan.md` | plan committed, pre-built and replayed: ref 488/488, 467/467 |
+
+After slice 2 the remaining work is cut into three more slices: R3a-1 slice 3 (seeded real boards and format 1 retired for AURIX, the full step 8 check, the Requirements page, the MCU pin-option extract), R3b-1 (chips on the SPI wire, TCAN2451 nINT and nRST/ESR0) and R3b-2 (steps 9–12 retargeted, step 13, LSBC and LEE25 retired).
 
 ## Next
 
 | # | Milestone | Scope |
 |---|---|---|
-| R3a-1, later slices | Real board fill-in | TC33x pin table and `aurix-2` on it; seeded real boards; the full step 8 check of every side pin; the Requirements page and the MCU pin-option extract; variant format 1 retired for AURIX; the MCU page refactor; input-only pin flag; ports P12 and P32 |
+| R3a-1 slice 3 | Real board fill-in | seeded real boards; variant format 1 retired for AURIX; the full step 8 check of every side pin; the Requirements page and the MCU pin-option extract |
 | R3b | Switch-over | TCAN2451 and the three L9966 on the SPI wire; TCAN2451 nINT and nRST (ESR0) nets; steps 9–12 retargeted to the new chips; step 13 board bring-up; LSBC and LEE25 retired |
 | R4 | CAN wake path | a TJA1463 on a partner ECU wakes the TCAN2451 over CAN (wake-up pattern only) |
 | R5 | Checker (former M2b) | `image.py`, `--snapshot`, `check_config.py`, the checker exercise step |
