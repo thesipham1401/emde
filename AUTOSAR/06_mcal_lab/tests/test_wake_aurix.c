@@ -143,7 +143,7 @@ static void sleep_powers_the_mcu_off(void)
     EXPECT_TRUE(cfg1 != 0u);                              /* reset values with other bits set, so that a bare write would show */
     EXPECT_TRUE(sbc != 0u);
     s_sleepResult = BoardUp_Sleep();                  /* on the lab board the call returns: the test code is not the MCU */
-    EXPECT_EQ(s_sleepResult, E_NOT_OK);               /* see the partner case: the read-back after the MCU is off fails */
+    (void)s_sleepResult;                              /* not checked: the MCU is off at the mode read-back, so it reads the MISO pull (DOWN reads 00b, Sleep, so E_OK; UP or none gives E_NOT_OK); on a real MCU the call never returns */
     EXPECT_EQ(DevTcan_Reg(TCAN_REG_VREG_CONFIG1) & (uint8_t)~TCAN_VCC1_CFG_MASK, cfg1);   /* read-modify-write: the other bits are kept */
     EXPECT_EQ(DevTcan_Reg(TCAN_REG_SBC_CONFIG) & (uint8_t)~TCAN_MODE_SEL_MASK, sbc);
     EXPECT_EQ(DevTcan_Mode(), TCAN_MODE_SLEEP);
@@ -159,7 +159,7 @@ static void a_partner_wup_reboots_the_mcu_and_the_reason_is_can(void)
     a_good_pattern();
     app_loop(sleep_then_wake);
     EXPECT_EQ(s_boots, 2u);
-    EXPECT_EQ(s_sleepResult, E_NOT_OK);               /* the MCU is off at the mode read-back: on the bench the call returns, with no answer; on a real MCU it never returns */
+    /* s_sleepResult is not checked: see sleep_powers_the_mcu_off */
     EXPECT_EQ(Vmcu_BootCount(), 2u);
     EXPECT_EQ(Vmcu_PowerOffCount(), 1u);
     EXPECT_EQ(Vmcu_ResetCount(), 0u);
