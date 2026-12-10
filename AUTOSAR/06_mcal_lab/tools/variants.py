@@ -227,10 +227,13 @@ def check_board_mcu(d, c):
     q = c.need(b, "qspi", str, choices=QSPI_MODULES, prefix="board.")
     used = {}
 
-    def pin(key, value, share=False):
-        """value checked as a pin of the chip that the lab models; returns it or None."""
+    def pin(key, value, share=False, out=False):
+        """value checked as a pin of the chip (an output pin must not be input-only); returns it or None."""
         if not isinstance(value, str) or pintable.row(chip, value) is None:
             c.bad(key, "%r is not a pin of the %s %s" % (value, pintable.load(chip)["doc"].split()[0], pintable.load(chip)["package"]))
+            return None
+        if out and pintable.input_only(chip, value):
+            c.bad(key, "%s is input-only (%s: no O0); it cannot be an output" % (value, pintable.cite(chip, value)))
             return None
         if value in used and not (share and used[value].startswith("board.pins.l9966Rst")):
             c.bad(key, "%s is already used by %s" % (value, used[value]))
@@ -239,7 +242,7 @@ def check_board_mcu(d, c):
 
     if q is not None:
         for key, fn in (("sclk", "SCLK"), ("mtsr", "MTSR")):
-            p = pin("board." + key, b.get(key))
+            p = pin("board." + key, b.get(key), out=True)
             if p and pintable.alt_of(chip, p, "%s_%s" % (q, fn)) is None:
                 c.bad("board." + key, "%s has no %s_%s output (%s)" % (p, q, fn, pintable.cite(chip, p)))
         p = pin("board.mrst", b.get("mrst"))
@@ -251,7 +254,7 @@ def check_board_mcu(d, c):
         else:
             seen = {}
             for key in ("tcan", "l9966Pair", "l9966C"):
-                p = pin("board.cs." + key, cs.get(key))
+                p = pin("board.cs." + key, cs.get(key), out=True)
                 n = slso_of(chip, p, q) if p else None
                 if p and n is None:
                     c.bad("board.cs." + key, "%s has no %s_SLSOn output (%s)" % (p, q, pintable.cite(chip, p)))
@@ -267,14 +270,14 @@ def check_board_mcu(d, c):
     if not isinstance(side, dict):
         c.bad("board.pins", "missing")
     else:
-        for key, share in (("l9966Rst", True), ("l9966Int", False)):
+        for key, share in (("l9966Rst", True), ("l9966Int", False)):   # RST lines are outputs (and may be shared), INT inputs
             v = side.get(key)
             if not isinstance(v, list) or len(v) != 3:
                 c.bad("board.pins." + key, "must list one pin for each of the 3 L9966")
                 continue
             for i, p in enumerate(v):
-                pin("board.pins.%s[%d]" % (key, i), p, share)
-        pin("board.pins.l9966Sync", side.get("l9966Sync"))
+                pin("board.pins.%s[%d]" % (key, i), p, share, out=share)
+        pin("board.pins.l9966Sync", side.get("l9966Sync"), out=True)
     chips = b.get("l9966")
     if not isinstance(chips, list) or len(chips) != 3:
         c.bad("board.l9966", "must list the 3 L9966")

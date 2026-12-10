@@ -217,6 +217,11 @@ class InvalidConfigurations(unittest.TestCase):
         self.expect_error(Arxml(variant="SBC-A,EE-A,aurix-1").set("LockLed", "PortPinId", 324), "/LockLed/PortPinId",
                           "P20.4 (PortPinId 324) does not exist on the TC36x LFBGA-292")
 
+    def test_output_on_an_input_only_pin(self):
+        # P20.2 = PortPinId 322 (TESTMODE): no O0 in the data sheet
+        self.expect_error(Arxml(variant="SBC-A,EE-A,aurix-1").set("LockLed", "PortPinId", 322), "/LockLed/PortPinDirection",
+                          "P20.2 is input-only (TC36x Table 2-9, page 59: no O0); it cannot be an output")
+
     def test_output_without_level(self):
         self.expect_error(Arxml().remove("LockLed", "PortPinLevelValue"), "/LockLed/PortPinLevelValue", "needs PortPinLevelValue")
 

@@ -227,6 +227,17 @@ class BoardVariants(unittest.TestCase):
     def test_pin_the_package_does_not_have(self):
         self.expect(lambda b: b.update(mrst="P20.4"), "board.mrst: 'P20.4' is not a pin of the TC36x LFBGA-292")
 
+    def test_an_input_only_pin_cannot_be_an_output(self):
+        msg = "P20.2 is input-only (TC36x Table 2-9, page 59: no O0); it cannot be an output"
+        self.expect(lambda b: b["pins"].update(l9966Sync="P20.2"), "board.pins.l9966Sync: " + msg)
+        self.expect(lambda b: b["pins"]["l9966Rst"].__setitem__(2, "P20.2"), "board.pins.l9966Rst[2]: " + msg)
+        self.expect(lambda b: b["cs"].update(l9966C="P20.2"), "board.cs.l9966C: " + msg)
+        self.expect(lambda b: b.update(sclk="P20.2"), "board.sclk: " + msg)
+
+    def test_an_input_only_pin_may_be_an_int_line(self):
+        with Broken("mcu", "aurix-1", lambda d: d["board"]["pins"]["l9966Int"].__setitem__(2, "P20.2")):
+            self.assertEqual(variants.load("mcu", "aurix-1")["board"]["pins"]["l9966Int"][2], "P20.2")
+
     def test_every_port_of_the_pin_table_is_modelled(self):
         # P32 and P12 are TC36x ports the lab models since R3a-1 slice 2
         with Broken("mcu", "aurix-1", lambda d: d["board"]["pins"].update(l9966Sync="P32.0")):

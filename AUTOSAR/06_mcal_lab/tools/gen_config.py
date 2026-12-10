@@ -387,6 +387,11 @@ class Gen:
             if direction not in ("PORT_PIN_IN", "PORT_PIN_OUT"):
                 self.error(c.path + "/PortPinDirection", "must be PORT_PIN_IN or PORT_PIN_OUT, got '%s'" % direction)
                 continue
+            if self.chip and direction == "PORT_PIN_OUT" and pintable.input_only(self.chip, pin_name(self.flavor, pid)):
+                name = pin_name(self.flavor, pid)
+                self.error(c.path + "/PortPinDirection", "%s is input-only (%s: no O0); it cannot be an output" % (
+                    name, pintable.cite(self.chip, name)))
+                continue
             modes = []
             for m in c.values("PortPinMode") or ["PORT_PIN_MODE_DIO"]:
                 v = self.mode_value(c.path + "/PortPinMode", m)
