@@ -3,9 +3,11 @@
 
     python tools/pintable.py make tc36x      rebuild devices/mcu/pins/tc36x.json from the data sheet PDF
     python tools/pintable.py check tc36x     compare the file with the data sheet PDF
+    (the same for tc33x)
 
 A pin table holds what the data sheet's pin definition tables say about each port pin of one package:
-the input functions and the output function behind each ALT number (On = ALTn). The PDF lives outside
+the input functions and the output function behind each ALT number (On = ALTn); a pin with no O0 row
+(no general-purpose output, such as P20.2 TESTMODE) is marked "inputOnly". The PDF lives outside
 the lab (../../datasheet/Microcontroller from the lab folder, or the folder in the environment variable
 MCAL_LAB_DATASHEETS; see "pdf" in the file); reading it needs pdftotext (poppler or xpdf). The lab only reads the JSON file; the PDF is needed to make or check it.
 
@@ -29,17 +31,20 @@ PDF_DIR = os.environ.get("MCAL_LAB_DATASHEETS") or os.path.normpath(os.path.join
 SOURCES = {
     "tc36x": {"pdf": "infineon-sak-tc36xdp-datasheet-en.pdf", "doc": "TC36x AA-Step Data Sheet V1.1, 2021-03",
               "package": "LFBGA-292", "tables": ["2-%d" % n for n in range(1, 15)]},
+    "tc33x": {"pdf": "infineon-tc33x-tc32x-aa-step-datasheet-datasheet-en.pdf",
+              "doc": "TC33x/TC32x AA-Step Data Sheet V1.1, 2021-03",
+              "package": "TQFP-144", "tables": ["2-%d" % n for n in range(34, 47)]},
 }
 
 _SYM = re.compile(r"^(--|\u2014|\u2013|P\d\d\.\d{1,2}|[A-Z][A-Z0-9]*_[A-Z0-9_]+)$")
 _NONE = ("--", "\u2014", "\u2013")   # an On row with no function: "--" or a dash, by the text encoding
 _PIN = re.compile(r"^P\d\d\.\d{1,2}$")
-_BALL = re.compile(r"^[A-Z]{1,2}\d{1,2}$")
+_BALL = re.compile(r"^([A-Z]{1,2}\d{1,2}|\d{1,3})$")   # a BGA ball (K1) or a QFP pin number (11)
 _TABLE = re.compile(r"^\s*Table (\d+-\d+)\s+Port (\d+) Functions")
 _PAGE = re.compile(r"^Data Sheet\s+(\d+)\s")
 # the column header of a table page; anything starting at or right of its Ctrl. column is not a symbol, which
 # matters where pdftotext puts a Function text such as CDTM0_DTM4 on a line of its own
-_HEADER = re.compile(r"^\s*Ball\s+Symbol\s+(Ctrl\.)")
+_HEADER = re.compile(r"^\s*(?:Ball|Pin)\s+Symbol\s+(Ctrl\.)")   # "Ball" in BGA tables, "Pin" in QFP tables
 # pdftotext -layout breaks the one symbol SCU_EMGSTOP_PORT_<x> (P21.2, P33.8) after "_POR" and prints "T_<x>" on
 # the next line (_POR + T_B = _PORT_B). No real symbol starts with "T_" plus one letter, so only that pair is joined back.
 _WRAP_HEAD = "_POR"
@@ -97,6 +102,12 @@ def input_letter(chip, pin, signal):
     return None
 
 
+def input_only(chip, pin):
+    """True if the pin has no output at all (no O0 row in the data sheet, such as P20.2 TESTMODE)."""
+    r = row(chip, pin)
+    return bool(r and r.get("inputOnly"))
+
+
 def cite(chip, pin):
     """'TC36x Table 2-9, page 61' for the pin's row."""
     t, r = load(chip), row(chip, pin)
@@ -148,7 +159,8 @@ def blocks(text):
 
 
 def decode(symbols, pin):
-    """(inputs, {'On': function}) of one block: inputs before the pin's O0 row, then O1..O7 by position."""
+    """(inputs, {'On': function}, has O0) of one block: inputs before the pin's O0 row, then O1..O7 by position.
+    A block without the O0 row (the pin named once) belongs to an input-only pin."""
     ins, outs, k = [], {}, None
     for s in symbols:
         if s.startswith("IOM_"):
@@ -164,7 +176,7 @@ def decode(symbols, pin):
             break
         if s not in _NONE:
             outs["O%d" % k] = s
-    return ins, outs
+    return ins, outs, k is not None
 
 
 def from_text(chip, text):
@@ -174,8 +186,10 @@ def from_text(chip, text):
     pins, ports = {}, {}
     for t in src["tables"]:
         for pin, (symbols, page) in b.get(t, {}).items():
-            ins, outs = decode(symbols, pin)
+            ins, outs, o0 = decode(symbols, pin)
             pins[pin] = {"table": t, "page": page, "in": ins, "out": outs}
+            if not o0:
+                pins[pin]["inputOnly"] = True
             port, idx = pin[:3], int(pin.split(".")[1])
             ports.setdefault(port, []).append(idx)
     order = lambda p: (int(p[1:3]), int(p.split(".")[1]))

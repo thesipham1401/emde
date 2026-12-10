@@ -95,7 +95,7 @@
     "P15.8": {"table": "2-8", "page": 58, "in": ["GTM_TIM1_IN2_5", "GTM_TIM0_IN2_5", "QSPI2_SCLKB", "SCU_E_REQ5_0"], "out": {"O1": "GTM_TOUT79", "O3": "QSPI2_SCLK", "O6": "ASCLIN3_ASCLK", "O7": "CCU60_COUT61"}},
     "P20.0": {"table": "2-9", "page": 59, "in": ["GTM_TIM1_IN6_7", "GTM_TIM1_IN4_9", "GTM_TIM0_IN6_7", "CAN03_RXDC", "CCU_PAD_SYSCLK", "CBS_TGI0", "SCU_E_REQ6_0", "GPT120_T6EUDA"], "out": {"O1": "GTM_TOUT59", "O2": "ASCLIN3_ATX", "O3": "ASCLIN3_ASCLK", "O5": "HSCT0_SYSCLK_OUT"}},
     "P20.1": {"table": "2-9", "page": 59, "in": ["GTM_TIM2_IN3_5", "CBS_TGI1", "GTM_DTMA1_1"], "out": {"O1": "GTM_TOUT60"}},
-    "P20.2": {"table": "2-9", "page": 59, "in": [], "out": {}},
+    "P20.2": {"table": "2-9", "page": 59, "in": [], "out": {}, "inputOnly": true},
     "P20.3": {"table": "2-9", "page": 60, "in": ["GTM_TIM2_IN4_5", "ASCLIN3_ARXC", "GPT120_T6INA"], "out": {"O1": "GTM_TOUT61", "O2": "ASCLIN3_ATX", "O3": "QSPI0_SLSO9", "O4": "QSPI2_SLSO9", "O5": "CAN03_TXD"}},
     "P20.6": {"table": "2-9", "page": 60, "in": ["GTM_TIM2_IN6_5", "CAN12_RXDA", "ASCLIN9_ARXE"], "out": {"O1": "GTM_TOUT62", "O2": "ASCLIN1_ARTS", "O3": "QSPI0_SLSO8", "O4": "QSPI2_SLSO8"}},
     "P20.7": {"table": "2-9", "page": 61, "in": ["GTM_TIM2_IN7_5", "GTM_TIM1_IN5_8", "CAN00_RXDB", "ASCLIN1_ACTSA", "ASCLIN9_ARXF"], "out": {"O1": "GTM_TOUT63", "O2": "ASCLIN9_ATX", "O5": "CAN12_TXD", "O7": "CCU61_COUT63"}},
