@@ -90,8 +90,8 @@ def test_arxml(flavor, test_mcu):
 def driver_sources(flavor, ref):
     base = os.path.join(ROOT, "mcal", "reference" if ref else "src")
     files = sorted(glob.glob(os.path.join(base, "*.c"))) + sorted(glob.glob(os.path.join(base, flavor, "*.c")))
-    if flavor == "spc58":   # SPC58 has no SPI steps: neither Spi.c nor a Spi_Hw.c is ever compiled, whatever the tree holds
-        files = [f for f in files if not os.path.basename(f).startswith("Spi")]
+    if flavor == "spc58":   # SPC58 has no SPI steps: neither Spi.c, a Spi_Hw.c nor BoardUp.c (step 13) is ever compiled, whatever the tree holds
+        files = [f for f in files if not os.path.basename(f).startswith(("Spi", "BoardUp"))]
     return files
 
 
@@ -137,7 +137,7 @@ def write_sheets(flavor, variant, out=None):
     return index
 
 
-SUITE_ORDER = ["vmcu", "spi_wire", "dev_tcan2451", "dev_l9966", "qspi", "port", "dio", "mcu", "gpt", "app", "spi"]   # exercise-step order; other files follow
+SUITE_ORDER = ["vmcu", "spi_wire", "dev_tcan2451", "dev_l9966", "qspi", "port", "dio", "mcu", "gpt", "app", "spi", "boardup"]   # exercise-step order; other files follow
 
 
 def suite_rank(path):

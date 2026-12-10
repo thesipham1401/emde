@@ -16,7 +16,6 @@
 typedef struct {
     const char *name;
     uint8_t     cpol, cpha;          /* the chip's sampling mode */
-    uint8_t     autoMode;            /* 1: mode 0 or 3, from the SCLK level when CS falls (25xx EEPROMs) */
     uint32_t    sclkMaxHz, leadMinNs, trailMinNs, idleMinNs;
     void      (*select)(void *ctx, int selected, uint32_t flags);   /* CS fell (1) or rose (0) */
     void      (*rx)(void *ctx, int bit);                            /* a bit sampled on MOSI */

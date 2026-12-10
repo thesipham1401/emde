@@ -24,7 +24,7 @@ static int probe_tx(void *ctx)
 }
 
 static SpiWire_Slave s_probeSlave = {
-    "probe", 0u, 0u, 0u, 10000000u, 50u, 50u, 100u, probe_select, probe_rx, probe_tx, NULL, NULL, NULL
+    "probe", 0u, 0u, 10000000u, 50u, 50u, 100u, probe_select, probe_rx, probe_tx, NULL, NULL, NULL
 };
 
 static void setup(void)
@@ -263,7 +263,7 @@ static int two_tx(void *ctx)
 }
 
 static SpiWire_Slave s_twoSlave = {
-    "second", 0u, 0u, 0u, 10000000u, 50u, 50u, 100u, two_select, two_rx, two_tx, NULL, NULL, NULL
+    "second", 0u, 0u, 10000000u, 50u, 50u, 100u, two_select, two_rx, two_tx, NULL, NULL, NULL
 };
 
 static void add_second(uint8_t byte, uint8_t drives)

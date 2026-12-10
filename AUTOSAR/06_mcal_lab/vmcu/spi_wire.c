@@ -235,8 +235,8 @@ uint32_t SpiWire_Transfer(const SpiWire_Frame *f)
                     warn_once(cs, k, W_IDLE, "SPI CS%u (%s): CS high for %lu ns before this frame, the chip needs %lu ns (datasheet section 3)",
                               (unsigned long)(f->startNs - s_releasedAt[cs]), (unsigned long)sl[k]->idleMinNs);
                 }
-                s_cpolS[cs][k] = sl[k]->autoMode ? f->cpol : sl[k]->cpol;
-                s_cphaS[cs][k] = sl[k]->autoMode ? f->cpol : sl[k]->cpha;
+                s_cpolS[cs][k] = sl[k]->cpol;
+                s_cphaS[cs][k] = sl[k]->cpha;
                 s_dropFirst[cs][k] = 0u;
                 s_viol[cs][k] = 0u;
                 if (f->leadNs < sl[k]->leadMinNs) {

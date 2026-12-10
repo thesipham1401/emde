@@ -368,7 +368,7 @@ static struct { uint32_t rx, rxBits, selects; } s_probe12;
 static void probe12_select(void *ctx, int selected, uint32_t flags) { (void)ctx; (void)flags; if (selected) s_probe12.selects++; }
 static void probe12_rx(void *ctx, int bit) { (void)ctx; s_probe12.rx = (s_probe12.rx << 1) | (uint32_t)bit; s_probe12.rxBits++; }
 static int  probe12_tx(void *ctx) { (void)ctx; return -1; }
-static SpiWire_Slave s_slave12 = { "probe12", 0u, 0u, 0u, 10000000u, 50u, 50u, 100u, probe12_select, probe12_rx, probe12_tx, NULL, NULL, NULL };
+static SpiWire_Slave s_slave12 = { "probe12", 0u, 0u, 10000000u, 50u, 50u, 100u, probe12_select, probe12_rx, probe12_tx, NULL, NULL, NULL };
 
 static void bacon_cs_12_reaches_wire_line_12_with_econ_4(void)
 {

@@ -39,7 +39,7 @@ int main(int argc, char **argv)
         const Tlib_Suite *su = Tlib_Suites[s];
         int step;
         if (only != NULL && strcmp(only, su->name) != 0) continue;
-        for (step = 0; step <= maxStep && step < 13; step++) {
+        for (step = 0; step <= maxStep && step < 14; step++) {
             unsigned run = 0u, ok = 0u;
             for (c = 0u; c < su->count; c++) {
                 const Tlib_Case *tc = &su->cases[c];
