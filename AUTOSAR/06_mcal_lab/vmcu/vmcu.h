@@ -116,6 +116,7 @@ typedef struct {
 
 int Board_SetSensor(const char *name, int32_t value);   /* changes a sensor at run time; 0 (no change) if there is no
                                                           such sensor or the value is outside its kind's range */
+int Board_PartnerPattern(uint64_t dom1_ns, uint64_t rec_ns, uint64_t dom2_ns);   /* the partner node drives dominant, recessive, dominant from now (the dashboard's wup command); 1 sent, 0 if the board has no CAN bus, -1 if the bus has no room for the whole pattern (nothing sent) */
 int Board_SensorRange(const char *name, int32_t *lo, int32_t *hi);   /* the values Board_SetSensor takes; 0 if no such sensor */
 
 typedef struct {
@@ -160,6 +161,7 @@ uint32_t Vmcu_TimerClockHz(void);         /* fSTM (AURIX) or fPER (SPC58) */
 void        Vmcu_Warn(const char *fmt, ...);
 uint32_t    Vmcu_WarnCount(void);
 const char *Vmcu_LastWarn(void);
+int         Vmcu_ApplyCommand(const char *line);   /* one command line of the dashboard bridge ({"cmd":...}), as read from stdin; 1 if the main loop should regain control */
 int         Vmcu_EventsOn(void);                /* --events, or a test's event hook */
 void        Vmcu_Emitf(const char *fmt, ...);   /* emits one JSON line when events are on */
 void        Vmcu_SetEventHook(void (*hook)(const char *line));   /* tests: each emitted line goes to hook; NULL ends it */

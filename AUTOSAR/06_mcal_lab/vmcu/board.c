@@ -89,10 +89,9 @@ void Board_Reset(void)
         s_tcan = DevTcan_Init(s_cb->tcanWdJumper);
         SpiWire_Add(s_cb->cs[0], s_tcan);
         (void)CanBus_AddListener(DevTcan_CanEdge);   /* its CAN bus wake-up detector */
-        if (s_cb->partner) {                         /* the partner node: one wake-up pattern at its time */
-            DevTja_Init();
+        DevTja_Init();                               /* the partner node is always on the bus of a board with a TCAN2451 (the dashboard's wup command uses it) */
+        if (s_cb->partner)                           /* a variant partner plans one wake-up pattern at its time */
             DevTja_SendWup((uint64_t)s_cb->partnerWupMs * 1000000ull);
-        }
         s_nint = (int8_t)DevTcan_Nint();
         s_nrst = (int8_t)DevTcan_Nrst();
     }
@@ -218,6 +217,12 @@ int Board_ResetHeld(void)
 
 const SpiWire_Slave *Board_Chip(uint8_t idx) { return idx < VMCU_L9966_MAX ? s_chip[idx] : NULL; }
 
+int Board_PartnerPattern(uint64_t dom1_ns, uint64_t rec_ns, uint64_t dom2_ns)
+{
+    if (s_tcan == NULL) return 0;                    /* no TCAN2451 on the wire, so no CAN bus and no partner */
+    return DevTja_SendPattern(dom1_ns, rec_ns, dom2_ns, Vmcu_Now()) ? 1 : -1;
+}
+
 int Board_SetSensor(const char *name, int32_t value)
 {
     uint8_t i;
@@ -288,7 +293,13 @@ void Board_EmitInfo(void)
     for (i = 0u; i < s_cb->l9966Count && i < VMCU_L9966_MAX; i++)
         n += (size_t)snprintf(buf + n, sizeof buf - n, "%s{\"name\":\"L9966 %c\",\"addr\":\"%s\"}", i ? "," : "",
                               'A' + i, s_cb->ctrlCfgHigh[i] ? "11b" : "10b");
-    n += (size_t)snprintf(buf + n, sizeof buf - n, "]%s,\"sensors\":[", s_tcan != NULL ? ",\"tcan\":{\"name\":\"TCAN2451\"}" : "");
+    n += (size_t)snprintf(buf + n, sizeof buf - n, "]%s", s_tcan != NULL ? ",\"tcan\":{\"name\":\"TCAN2451\"}" : "");
+    if (s_tcan != NULL) {                            /* the TJA1463 partner node on the CAN bus; wupAtMs is the variant's planned wake, if any */
+        n += (size_t)snprintf(buf + n, sizeof buf - n, ",\"partner\":{\"name\":\"TJA1463\",\"wupAtMs\":");
+        if (s_cb->partner) n += (size_t)snprintf(buf + n, sizeof buf - n, "%lu}", (unsigned long)s_cb->partnerWupMs);
+        else n += (size_t)snprintf(buf + n, sizeof buf - n, "null}");
+    }
+    n += (size_t)snprintf(buf + n, sizeof buf - n, ",\"sensors\":[");
     for (i = 0u; i < s_cb->sensorCount && n < sizeof buf; i++) {
         const Vmcu_BoardSensor *s = &s_cb->sensors[i];
         int32_t lo, hi;

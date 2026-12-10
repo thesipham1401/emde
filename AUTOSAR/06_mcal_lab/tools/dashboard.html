@@ -79,7 +79,9 @@
   #log .t { color: var(--muted); display: inline-block; width: 92px; text-align: right; margin-right: 8px; }
   .k { display: inline-block; width: 52px; font-weight: 600; }
   .k-det { color: var(--bad); } .k-warn { color: var(--warn); } .k-gpt { color: #22a553; } .k-irq { color: #7b52c7; } .k-reg { color: var(--accent); } .k-switch { color: #0f8a8a; }
-  .k-chip { color: #8a5a0f; } .k-sensor { color: #0f6a8a; }
+  .k-chip { color: #8a5a0f; } .k-sensor { color: #0f6a8a; } .k-power, .k-boot { color: var(--bad); } .k-partner { color: #8a5a0f; }
+  #mcu { font-weight: 600; color: #fff; background: var(--bad); border-radius: 6px; padding: 2px 10px; }
+  #mcu[hidden] { display: none; }
   /* scope */
   .scope-bar { display: flex; gap: 8px 12px; flex-wrap: wrap; align-items: center; margin-bottom: 8px; font-size: 13px; }
   .scope-bar .ch { display: inline-flex; align-items: center; gap: 4px; }
@@ -99,6 +101,7 @@
   <h1>MCAL lab · <span id="flavor">…</span></h1>
   <span id="time">t = 0.000 ms</span>
   <span id="status">connecting…</span>
+  <span id="mcu" hidden>MCU off</span>
   <span class="spacer"></span>
   <a id="sheets" href="/datasheet/" target="_blank" rel="noopener">Datasheets</a>
   <button id="pause">Pause</button>
@@ -147,8 +150,8 @@
 </main>
 <script>
 const $ = (id) => document.getElementById(id);
-const KINDS = ['gpt', 'irq', 'det', 'warn', 'switch', 'sensor', 'chip', 'reg'];
-const shown = new Set(['gpt', 'det', 'warn', 'switch', 'sensor']);
+const KINDS = ['gpt', 'irq', 'det', 'warn', 'switch', 'sensor', 'chip', 'reg', 'power', 'boot', 'partner'];
+const shown = new Set(['gpt', 'det', 'warn', 'switch', 'sensor', 'power', 'boot', 'partner']);
 let meta = null, regs = new Map(), pins = new Map(), switches = new Map(), paused = false, ended = false;
 
 const ms = (t) => (t / 1e6).toFixed(3);
@@ -263,6 +266,17 @@ function onChips(ev) {
     }
     cards.append(d);
   }
+  if (ev.partner) {                               // the TJA1463 on the CAN bus: wakes the TCAN2451 with a wake-up pattern
+    const d = el('div', 'item chip');
+    const name = el('div');
+    name.append(el('b', '', 'Partner ECU'), el('small', '', ev.partner.wupAtMs === null ? `${ev.partner.name} on the CAN bus` :
+                `${ev.partner.name} on the CAN bus, wakes at ${ev.partner.wupAtMs} ms`));
+    const btn = el('button', '', 'Partner ECU: send wake-up');
+    btn.id = 'partnerWup';
+    btn.onclick = () => post({ cmd: 'wup' });
+    d.append(name, btn);
+    cards.append(d);
+  }
   box.append(cards);
   const grid = el('div', 'sensors');
   for (const s of ev.sensors) {
@@ -373,6 +387,9 @@ function describe(ev) {
     case 'chip': if (typeof ev.idx === 'string') return `${ev.idx}: ${ev.mode}, nINT ${ev.nint}, nRST ${ev.nrst}`;
       return `${chipInfo && chipInfo.chips[ev.idx] ? chipInfo.chips[ev.idx].name : 'L9966 ' + ev.idx}: ${ev.mode}, RST ${ev.rst}, SYNC ${ev.sync}, INT ${ev.int}`;
     case 'sensor': { const s = chipInfo && chipInfo.sensors.find((x) => x.name === ev.name); return `${ev.name} = ${ev.value}${s ? unit(s) : ''}`; }
+    case 'power': return `MCU ${ev.state === 'off' ? 'off' : 'on'}: ${ev.text}`;
+    case 'boot': return `MCU boot ${ev.n}`;
+    case 'partner': return `partner ECU sends a wake-up pattern: dominant ${ev.dom1} ns, recessive ${ev.rec} ns, dominant ${ev.dom2} ns`;
     case 'reg': return `${ev.periph}.${ev.reg} = ${hex(ev.new)} (was ${hex(ev.old)}) by ${ev.func}:${ev.line}`;
     default: return '';
   }
@@ -423,6 +440,7 @@ function flush() {
 }
 
 function setTime(t) { $('time').textContent = `t = ${ms(t)} ms`; }
+function setMcu(off) { $('mcu').hidden = !off; }
 function setStatus() { $('status').textContent = ended ? 'program ended' : paused ? 'paused' : 'running'; $('pause').textContent = paused ? 'Resume' : 'Pause'; }
 
 function handle(ev) {
@@ -449,12 +467,16 @@ function handle(ev) {
       if (!ev.snap) { eventHistory.push(ev); log(ev); }
       break;
     }
+    case 'power': if (ev.state === 'off') setMcu(true);   // supply back: the MCU stays off until its boot event
+      if (!ev.snap) { eventHistory.push(ev); log(ev); } break;
+    case 'boot': setMcu(false); eventHistory.push(ev); log(ev); break;
+    case 'partner': eventHistory.push(ev); log(ev); break;
     case 'gpt': case 'irq': case 'det': case 'warn': eventHistory.push(ev); log(ev); break;
     case 'history': for (const h of ev.events) { eventHistory.push(h); log(h); } break;
     case 'end': case 'exit': ended = true; setStatus(); break;
     case 'restart':
       meta = null; regs = new Map(); pins = new Map(); switches = new Map(); eventHistory.length = 0;
-      chipInfo = null; chipState.clear(); sensorVals.clear(); $('chips').innerHTML = '';
+      setMcu(false); chipInfo = null; chipState.clear(); sensorVals.clear(); $('chips').innerHTML = '';
       dirtyPins.clear(); dirtyRegs.clear(); newLog = [];
       traces.clear(); simNow = 0; scope.frozenNow = 0; scope.lastTrig = null; scope.markT = null; scope.dirty = true;
       $('log').innerHTML = ''; ended = false; paused = false; $('speed').value = '1'; setStatus();

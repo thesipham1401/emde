@@ -53,6 +53,13 @@ static void apply(int node, uint64_t t, int dominant)
 
 void CanBus_Drive(int node, int dominant) { apply(node, Vmcu_Now(), dominant); }
 
+unsigned CanBus_FreeSlots(void)
+{
+    unsigned i, n = 0u;
+    for (i = 0u; i < CANBUS_MAX_PLANNED; i++) if (!s_plan[i].used) n++;
+    return n;
+}
+
 void CanBus_DriveAt(int node, uint64_t t, int dominant)
 {
     unsigned i;

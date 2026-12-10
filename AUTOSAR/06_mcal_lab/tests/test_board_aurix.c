@@ -759,6 +759,89 @@ static void no_isr_runs_once_the_mcu_has_lost_power(void)
     EXPECT_EQ(Vmcu_Running(), 0);
 }
 
+/* ---------------------------------------------------------------- the dashboard's wup command, through the stdin path (Vmcu_ApplyCommand) */
+/* a refused command warns once and plans nothing */
+static void wup_refused(const char *body)
+{
+    uint32_t before = Vmcu_WarnCount();
+    (void)Vmcu_ApplyCommand(body);
+    EXPECT_EQ(Vmcu_WarnCount(), before + 1u);
+    EXPECT_EQ(CanBus_FreeSlots(), CANBUS_MAX_PLANNED);
+    EXPECT_TRUE(CanBus_NextEvent() == UINT64_MAX);
+    EXPECT_TRUE(strstr(Vmcu_LastWarn(), "nothing sent") != NULL);
+}
+
+static void wup_accepted(const char *body)
+{
+    uint32_t before = Vmcu_WarnCount();
+    (void)Vmcu_ApplyCommand(body);
+    EXPECT_EQ(Vmcu_WarnCount(), before);
+    EXPECT_EQ(CanBus_FreeSlots(), CANBUS_MAX_PLANNED - TJA_PATTERN_EDGES);
+}
+
+static void the_wup_command_takes_none_or_all_three_phases_as_whole_numbers_of_ns(void)
+{
+    static const char *const bad[] = {
+        "{\"cmd\":\"wup\",\"dom1\":300}",                                        /* a partial list */
+        "{\"cmd\":\"wup\",\"dom1\":300,\"rec\":7000}",
+        "{\"cmd\":\"wup\",\"rec\":7000,\"dom2\":900}",
+        "{\"cmd\":\"wup\",\"dom1\":-1,\"rec\":5000,\"dom2\":5000}",           /* negative: strtoul would wrap it */
+        "{\"cmd\":\"wup\",\"dom1\":5000,\"rec\":-5000,\"dom2\":5000}",
+        "{\"cmd\":\"wup\",\"dom1\":5000,\"rec\":5000,\"dom2\":-0}",
+        "{\"cmd\":\"wup\",\"dom1\":\"x\",\"rec\":5000,\"dom2\":5000}",         /* not a number */
+        "{\"cmd\":\"wup\",\"dom1\":abc,\"rec\":5000,\"dom2\":5000}",
+        "{\"cmd\":\"wup\",\"dom1\":,\"rec\":5000,\"dom2\":5000}",
+        "{\"cmd\":\"wup\",\"dom1\":1.5,\"rec\":5000,\"dom2\":5000}",         /* not whole */
+        "{\"cmd\":\"wup\",\"dom1\":1e3,\"rec\":5000,\"dom2\":5000}",
+        "{\"cmd\":\"wup\",\"dom1\":5000x,\"rec\":5000,\"dom2\":5000}",         /* trailing junk */
+        "{\"cmd\":\"wup\",\"dom1\":+5,\"rec\":5000,\"dom2\":5000}",
+        "{\"cmd\":\"wup\",\"dom1\":0,\"rec\":5000,\"dom2\":5000}",            /* a phase of no length */
+        "{\"cmd\":\"wup\",\"dom1\":5000,\"rec\":100000001,\"dom2\":5000}",    /* one past the bound */
+        "{\"cmd\":\"wup\",\"dom1\":99999999999999999999,\"rec\":5,\"dom2\":5}",   /* out of range for the type */
+    };
+    size_t i;
+    tcan_up(&s_tcanOnWire);
+    for (i = 0u; i < sizeof bad / sizeof bad[0]; i++) wup_refused(bad[i]);
+    EXPECT_EQ(Vmcu_WarnCount(), (uint32_t)(sizeof bad / sizeof bad[0]));
+}
+
+static void the_wup_command_plans_a_whole_pattern_when_the_phases_are_good(void)
+{
+    tcan_up(&s_tcanOnWire);
+    wup_accepted("{\"cmd\":\"wup\"}");                                              /* the valid pattern */
+    tcan_up(&s_tcanOnWire);
+    wup_accepted("{\"cmd\":\"wup\",\"dom1\":300,\"rec\":7000,\"dom2\":900}");     /* a test pattern */
+    tcan_up(&s_tcanOnWire);
+    wup_accepted("{\"cmd\":\"wup\",\"dom1\":1,\"rec\":100000000,\"dom2\":100000000}");   /* both ends of the range */
+    tcan_up(&s_tcanOnWire);
+    wup_accepted("{\"cmd\":\"wup\",\"dom1\":5000 , \"rec\":5000,\"dom2\":5000}");
+}
+
+static void a_board_without_a_tcan_has_no_can_bus_for_the_wup_command(void)
+{
+    tcan_up(&s_tcanOff);
+    EXPECT_EQ(Vmcu_WarnCount(), 0u);
+    (void)Vmcu_ApplyCommand("{\"cmd\":\"wup\"}");
+    EXPECT_EQ(Vmcu_WarnCount(), 1u);
+    EXPECT_TRUE(strstr(Vmcu_LastWarn(), "the board has no CAN bus") != NULL);
+}
+
+static void a_wup_command_that_does_not_fit_whole_is_refused_and_leaves_the_bus_alone(void)
+{
+    unsigned i;
+    tcan_up(&s_tcanOnWire);
+    for (i = 0u; i < CANBUS_MAX_PLANNED / TJA_PATTERN_EDGES; i++) (void)Vmcu_ApplyCommand("{\"cmd\":\"wup\"}");   /* time stands still: they all wait */
+    EXPECT_EQ(Vmcu_WarnCount(), 0u);
+    EXPECT_EQ(CanBus_FreeSlots(), 0u);
+    (void)Vmcu_ApplyCommand("{\"cmd\":\"wup\"}");
+    EXPECT_EQ(Vmcu_WarnCount(), 1u);
+    EXPECT_TRUE(strstr(Vmcu_LastWarn(), "no room for the whole pattern") != NULL);
+    EXPECT_EQ(CanBus_FreeSlots(), 0u);                                                 /* nothing was dropped or added */
+    Vmcu_RunFor(1000u * US);                                                           /* the waiting patterns run out: the bus ends recessive */
+    EXPECT_EQ(CanBus_Level(), CANBUS_RECESSIVE);
+    EXPECT_EQ(CanBus_FreeSlots(), CANBUS_MAX_PLANNED);
+}
+
 static const Tlib_Case s_cases[] = {
     TLIB_CASE(0, chips_wait_in_wake_with_rst_pulled_down),
     TLIB_CASE(0, a_shared_rst_releases_both_chips),
@@ -794,6 +877,10 @@ static const Tlib_Case s_cases[] = {
     TLIB_CASE(0, the_apps_10_ms_task_comes_back_after_a_wake_reboot),
     TLIB_CASE(0, max_ms_ends_the_run_while_the_mcu_is_off),
     TLIB_CASE(0, no_isr_runs_once_the_mcu_has_lost_power),
+    TLIB_CASE(0, the_wup_command_takes_none_or_all_three_phases_as_whole_numbers_of_ns),
+    TLIB_CASE(0, the_wup_command_plans_a_whole_pattern_when_the_phases_are_good),
+    TLIB_CASE(0, a_board_without_a_tcan_has_no_can_bus_for_the_wup_command),
+    TLIB_CASE(0, a_wup_command_that_does_not_fit_whole_is_refused_and_leaves_the_bus_alone),
 };
 
 const Tlib_Suite Suite_Board = { "Board", setup, s_cases, TLIB_COUNT(s_cases) };

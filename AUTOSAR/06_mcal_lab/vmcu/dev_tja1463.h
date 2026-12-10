@@ -20,6 +20,8 @@
 
 void DevTja_Init(void);                                 /* the partner joins the bus (after Vmcu_Reset: it clears the bus) */
 void DevTja_SendWup(uint64_t at_ns);                    /* plans dominant, recessive, dominant starting at the simulated time at_ns */
-void DevTja_SendPattern(uint64_t dom1_ns, uint64_t rec_ns, uint64_t dom2_ns, uint64_t at_ns);   /* tests: any phase lengths */
+#define TJA_PATTERN_EDGES 4u                            /* the bus edges one pattern plans */
+int  DevTja_SendPattern(uint64_t dom1_ns, uint64_t rec_ns, uint64_t dom2_ns, uint64_t at_ns);   /* tests: any phase lengths; 1 if planned,
+                                                                                                  0 if the bus has no room for all four edges (nothing is planned then) */
 
 #endif /* DEV_TJA1463_H */

@@ -106,6 +106,8 @@ Every timing and register value below is read from them and cited where it appea
 
 - **`tools/variants.py`:** validates `partner` (part TJA1463, `wupAtMs` ≥ 0) and emits it into the generated bench.
 - **Board page:** lists the CAN bus (TCAN2451 CANH/CANL, the partner node) when a partner is present, and otherwise notes the CAN bus as present with no partner.
+  - The bench always has a TJA1463 node on the bus of any board whose TCAN2451 is on the wire (`vmcu/board.c` adds it at reset), whether or not the variant has a `partner`. The variant's `partner` field only plans one wake-up pattern at `wupAtMs`; without it the node sends nothing until the dashboard's `wup` command or a test asks. "This variant has no partner" on the Board page therefore means no planned wake, not no node.
+  - The dashboard's `wup` command takes none or all three phases, each a whole number of ns from 1 to 100 000 000; anything else is refused with a warning and nothing is sent. A pattern is planned whole (4 bus edges) or, if the bus has no room, refused with a warning.
 - **Requirements page:** a "CAN wake" section with the WUP timing the TCAN2451 accepts and what the TJA1463 sends, cited.
 - **Dashboard:** a "Partner ECU: send wake-up" button sends `wup` (and a test-only `wup <dom1> <rec> <dom2>`). It shows MCU off and on, and boots.
 - **README:**

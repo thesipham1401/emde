@@ -7,6 +7,7 @@
 import { spawn, spawnSync } from 'node:child_process';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { resetState, remember, snapshot } from '../tools/dashboard_state.mjs';
 
 const ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
 const i = process.argv.indexOf('--flavor');
@@ -16,6 +17,35 @@ let failed = 0, passed = 0;
 const check = (name, ok, detail = '') => {
   if (ok) { passed++; console.log(`PASS  dashboard ${name}`); } else { failed++; console.log(`FAIL  dashboard ${name} ${detail}`); }
 };
+
+// the bridge's memory for late-joining pages, fed with synthetic power and boot events (the app of this suite never powers off)
+{
+  const types = () => snapshot().map((e) => e.type);
+  const power = () => snapshot().filter((e) => e.type === 'power');
+  const history = () => snapshot().find((e) => e.type === 'history').events;
+  resetState();
+  remember({ type: 'meta', t: 0 });
+  remember({ type: 'boot', t: 0, n: 1 });
+  check('snapshot: a page joining while the MCU is on sees no power event', power().length === 0 && types()[0] === 'meta', types().join(','));
+  remember({ type: 'power', t: 1000, state: 'off', source: 'TCAN2451', text: 'VCC1 off in Sleep' });
+  remember({ type: 'partner', t: 2000, dom1: 5000, rec: 5000, dom2: 5000 });
+  const off = power();
+  check('snapshot: a page joining while the MCU is off sees it off, marked as a snapshot item',
+        off.length === 1 && off[0].state === 'off' && off[0].snap === true && off[0].text === 'VCC1 off in Sleep', JSON.stringify(off));
+  check('snapshot: the late page also gets the boot count and the power-off in its history',
+        history().some((e) => e.type === 'boot' && e.n === 1) && history().some((e) => e.type === 'power' && e.state === 'off') &&
+        history().some((e) => e.type === 'partner'), JSON.stringify(history().map((e) => e.type)));
+  check('snapshot: the power item comes before the history, so the page knows it is off before it replays', types().indexOf('power') < types().indexOf('history'));
+  remember({ type: 'power', t: 3000, state: 'on', source: 'TCAN2451', text: 'VCC1 back' });
+  check('snapshot: a power-on event alone does not end the off state (the boot does)', power().length === 1);
+  remember({ type: 'boot', t: 3100, n: 2 });
+  const hist = history();
+  check('snapshot: after the boot a joining page sees the MCU on and the boot count 2', power().length === 0 &&
+        hist.filter((e) => e.type === 'boot').map((e) => e.n).join() === '1,2', JSON.stringify(hist.map((e) => e.type + (e.n || ''))));
+  remember({ type: 'power', t: 4000, state: 'off', source: 'x', text: 'again' });
+  resetState();   // a restart of the program
+  check('snapshot: a restart forgets the off state', power().length === 0 && types().length === 1 && types()[0] === 'history');
+}
 
 const b = spawnSync(python, [join(ROOT, 'tools', 'build.py'), 'app', '--flavor', flavor, '--ref'], { cwd: ROOT, encoding: 'utf-8' });
 if (b.status !== 0) { console.log(b.stdout, b.stderr); process.exit(1); }
@@ -89,6 +119,14 @@ if (flavor === 'aurix') {
   check('sends each chip waiting in WAKE with RST low', states.length === 3 &&
         states.every((s) => s.mode === 'WAKE' && s.rst === 0 && s.sync === 0 && s.int === 1), JSON.stringify(states));
   check('sends the TCAN2451 in Standby with nINT low and nRST high', tcan && tcan.mode === 'Standby' && tcan.nint === 0 && tcan.nrst === 1, JSON.stringify(tcan));
+  // the partner node: the bench always has a TJA1463 node on the CAN bus of a board with a TCAN2451; a variant's partner only plans a wake
+  check('sends the TJA1463 partner node, with no planned wake on aurix-1', chips && chips.partner && chips.partner.name === 'TJA1463' &&
+        chips.partner.wupAtMs === null, JSON.stringify(chips && chips.partner));
+  check('page has the Partner ECU wake-up button that sends wup', pageText.includes('Partner ECU: send wake-up') &&
+        pageText.includes("post({ cmd: 'wup' })") && pageText.includes('partnerWup'));
+  // the MCU off/boot display: the app of this suite never sleeps, so the events come from the synthetic stream above; what the page does
+  // with them (setMcu, the log lines) needs a browser DOM and is not run here; only the element it switches is looked for
+  check('page has the "MCU off" element the power and boot events switch', pageText.includes('id="mcu" hidden>MCU off<'));
   const temp = early.find((e) => e.type === 'sensor' && e.name === 'CoolantTemp');
   check('sends each sensor value at the start', temp && temp.value === 25);
   const r = await fetch(url + 'cmd', { method: 'POST', body: JSON.stringify({ cmd: 'sensor', name: 'CoolantTemp', value: 85 }) });
@@ -99,6 +137,30 @@ if (flavor === 'aurix') {
   check('a value outside the range is refused with a warning', w && w.text === 'sensor CoolantTemp: 200 is outside -40..150', w && w.text);
 } else {
   check('a lab board sends no chips', chips === undefined);
+}
+
+if (flavor === 'aurix') {
+  // wup: a valid pattern now; wup <dom1> <rec> <dom2>: a test pattern; both are acknowledged with a partner event
+  const w1 = await fetch(url + 'cmd', { method: 'POST', body: JSON.stringify({ cmd: 'wup' }) });
+  const p1 = await waitFor((e) => e.type === 'partner');
+  check('wup command makes the partner send a valid wake-up pattern (5, 5, 5 us)', w1.status === 204 && p1 &&
+        p1.dom1 === 5000 && p1.rec === 5000 && p1.dom2 === 5000, JSON.stringify(p1));
+  const w2 = await fetch(url + 'cmd', { method: 'POST', body: JSON.stringify({ cmd: 'wup', dom1: 300, rec: 7000, dom2: 900 }) });
+  const p2 = await waitFor((e) => e.type === 'partner');
+  check('wup <dom1> <rec> <dom2> sends the test pattern as given', w2.status === 204 && p2 &&
+        p2.dom1 === 300 && p2.rec === 7000 && p2.dom2 === 900, JSON.stringify(p2));
+  for (const body of ['{"cmd":"wup","dom1":300}', '{"cmd":"wup","dom1":-1,"rec":1,"dom2":1}', '{"cmd":"wup","dom1":1.5,"rec":1,"dom2":1}',
+                      '{"cmd":"wup","dom1":0,"rec":1,"dom2":1}', '{"cmd":"wup","dom1":100000001,"rec":1,"dom2":1}',
+                      '{"cmd":"wup","dom1":"5","rec":1,"dom2":1}', '{"cmd":"wup","x":1}']) {
+    const r = await fetch(url + 'cmd', { method: 'POST', body }).catch(() => ({ status: 'no answer' }));
+    check(`bad wup ${body} is refused`, r.status === 400, `got ${r.status}`);
+  }
+} else {
+  // an SPC58 bench has no TCAN2451 on the wire, so no CAN bus: the program answers a wup with a warning and sends nothing
+  const rw = await fetch(url + 'cmd', { method: 'POST', body: JSON.stringify({ cmd: 'wup' }) });
+  const warn = await waitFor((e) => e.type === 'warn' && e.text.startsWith('wup:'));
+  check('wup on a board with no CAN bus is answered with a warning', rw.status === 204 && warn && warn.text === 'wup: the board has no CAN bus',
+        warn && warn.text);
 }
 
 const sw = meta.board.find((x) => x.kind === 'switch');

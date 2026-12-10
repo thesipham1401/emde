@@ -17,7 +17,8 @@ void     CanBus_Reset(void);                          /* idle (recessive), no no
 int      CanBus_AddNode(void);                        /* a node id, or -1 if the bus is full */
 int      CanBus_AddListener(CanBus_Listener fn);      /* 1 if added */
 void     CanBus_Drive(int node, int dominant);        /* the node drives dominant (1) or releases the bus (0) now */
-void     CanBus_DriveAt(int node, uint64_t t, int dominant);   /* planned; a time not after now means now; no room (32 planned) drops it */
+void     CanBus_DriveAt(int node, uint64_t t, int dominant);   /* planned; a time not after now means now; no room (32 planned) drops it: ask CanBus_FreeSlots first */
+unsigned CanBus_FreeSlots(void);                      /* planned edges that still fit */
 int      CanBus_Level(void);                          /* CANBUS_DOMINANT or CANBUS_RECESSIVE */
 uint64_t CanBus_LastEdge(void);                       /* time of the last level change; 0 if none yet */
 unsigned CanBus_EdgeCount(void);                      /* level changes since reset */

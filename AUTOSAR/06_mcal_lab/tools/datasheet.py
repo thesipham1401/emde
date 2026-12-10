@@ -312,6 +312,23 @@ def chip_board(vs):
     return body
 
 
+def can_bus(vs):
+    """§5 of the board page: the CAN bus of the TCAN2451 and the partner node, if the variant has one."""
+    p = vs["mcu"].get("partner")
+    body = ("<p>The TCAN2451's CANH and CANL pins are on a CAN bus (levels only: no frames), which the lab's wake-up tests and the "
+            "dashboard use.")
+    if p is None:
+        return body + (" <b>This variant has no partner</b>: no other node is planned to wake the TCAN2451. The bus has a TJA1463 "
+                       "node that stays silent until the dashboard's \"Partner ECU: send wake-up\" button (or a test) asks it to "
+                       "send a wake-up pattern.</p>\n")
+    body += "</p>\n"
+    return body + table(["Node", "Bus pins", "Role"], [
+        ["TCAN2451", "CANH, CANL", "the ECU's SBC and CAN transceiver; in Sleep it detects a wake-up pattern (Requirements §3)"],
+        ["%s (partner node)" % e(p["part"]), "CANH, CANL (the same two wires)",
+         "the other ECU: sends one wake-up pattern at <b>%d ms</b> of simulated time (<code>wupAtMs</code> in the MCU variant file); "
+         "the dashboard's \"Partner ECU: send wake-up\" button sends another one" % p["wupAtMs"]]])
+
+
 def board(vs):
     m = vs["mcu"]
     short = {k: n for k, _, n in spi_chips(vs)}
@@ -329,7 +346,8 @@ def board(vs):
         section(1, "Schematic", board_svg(vs)),
         section(2, "Nets", table(["Net", "MCU pin", "Chip pins"], rows) + cs),
         section(3, "Pull resistors", "<p>%s</p>\n" % pull),
-        section(4, "Other chips", chip_board(vs))],
+        section(4, "Other chips", chip_board(vs)),
+        section(5, "CAN bus", can_bus(vs))],
         "A lab board: the MCU, TCAN2451 and L9966 are real parts.")
 
 
@@ -398,6 +416,58 @@ def tcan_watchdog_requirements(vs):
     ]
 
 
+TJA_DS = "TJA1463 data sheet (Rev. 3.0, 12 Feb 2025)"
+# the lab TJA1463's transmit phase lengths and the TCAN2451 limits, read from the C constants so the page cannot drift
+WUP_FILES = {"vmcu/dev_tcan2451.h": ("TCAN_T_WK_FILTER_MIN_NS", "TCAN_T_WK_FILTER_MAX_NS", "TCAN_T_WK_TIMEOUT_MIN_NS", "TCAN_T_WK_TIMEOUT_MAX_NS"),
+             "vmcu/dev_tja1463.h": ("TJA_WUP_DOM_NS", "TJA_WUP_REC_NS")}
+
+
+def wup_constants():
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    out = {}
+    for rel, names in WUP_FILES.items():
+        with open(os.path.join(root, rel), encoding="utf-8") as f:
+            src = f.read()
+        for n in names:
+            out[n] = int(re.search(r"#define %s\s+(\d+)ull" % n, src).group(1))
+    return out
+
+
+def us(ns):
+    return ("%g" % (ns / 1000.0))
+
+
+def can_wake_requirements(vs):
+    """[(requirement, value, source)] of the CAN wake: the wake-up pattern the TCAN2451 accepts in Sleep and what the lab's
+    TJA1463 partner sends. Figures from vmcu/dev_tcan2451.h and dev_tja1463.h, checked against the PDFs in D:/Embedded/datasheet/SBC."""
+    c = wup_constants()
+    fmin, fmax = us(c["TCAN_T_WK_FILTER_MIN_NS"]), us(c["TCAN_T_WK_FILTER_MAX_NS"])
+    tmin, tmax = c["TCAN_T_WK_TIMEOUT_MIN_NS"] / 1e6, c["TCAN_T_WK_TIMEOUT_MAX_NS"] / 1e6
+    dom, rec = us(c["TJA_WUP_DOM_NS"]), us(c["TJA_WUP_REC_NS"])
+    total = us(2 * c["TJA_WUP_DOM_NS"] + c["TJA_WUP_REC_NS"])
+    return [
+        ("TCAN2451 wake-up pattern (WUP)", "in Sleep the bus must show a filtered dominant of at least t<sub>WK_FILTER</sub>, then a "
+         "filtered recessive of at least t<sub>WK_FILTER</sub>, then a second filtered dominant of at least t<sub>WK_FILTER</sub>; the chip "
+         "then sets INT_1.CANINT. The chip leaves Sleep through Restart (nRST low, VCC1 back on) and ends in Standby.",
+         "%s §8.3.12.1, page 52 (Sleep to Standby); Figure 8-16, page 53; Figure 7-14 Sleep to Restart Timing, page 32" % TCAN_DS),
+        ("TCAN2451 t<sub>WK_FILTER</sub>", "%s µs min, %s µs max: a phase shorter than %s µs is never part of a WUP, one longer than %s µs "
+         "always is, in between it may be. The lab model counts a phase from %s µs (the guaranteed side)" % (fmin, fmax, fmin, fmax, fmax),
+         "%s §6.8 Timing Requirements, page 21; §8.3.12.1, page 52" % TCAN_DS),
+        ("TCAN2451 t<sub>WK_TIMEOUT</sub>", "%g ms min, %g ms max: the whole pattern must fit within it, otherwise the chip waits for the "
+         "next recessive and then a new pattern. The lab model uses %g ms" % (tmin, tmax, tmin),
+         "%s §6.8 Timing Requirements, page 21; §8.3.12.1, page 52" % TCAN_DS),
+        ("Lab partner (TJA1463) transmit timing", "dominant %s µs, recessive %s µs, dominant %s µs (%s µs in all). This is a <b>lab choice</b>: "
+         "the TJA1463 data sheet gives no transmit timing for a WUP, only receive limits. Each phase is longer than the largest "
+         "filter time of both chips (%s µs for the TCAN2451, 1.8 µs for the TJA1463) and the pattern is far inside the shortest "
+         "timeout of both (0.8 ms)" % (dom, rec, dom, total, fmax),
+         "lab choice (vmcu/dev_tja1463.h); limits: %s §7.2.2.2, page 12; Table 9, pages 23 and 24" % TJA_DS),
+        ("TJA1463 receive limits (for reference)", "a WUP is a dominant phase of at least t<sub>wake(busdom)</sub>, a recessive phase of at "
+         "least t<sub>wake(busrec)</sub> and a second dominant phase, within t<sub>to(wake)bus</sub>; t<sub>wake(busdom)</sub> and "
+         "t<sub>wake(busrec)</sub> are 0.5 µs min and 1.8 µs max, t<sub>to(wake)bus</sub> 0.8 ms min and 9 ms max (Standby or Sleep mode)",
+         "%s §7.2.2.2, page 12; Table 9, pages 23 and 24" % TJA_DS),
+    ]
+
+
 def requirements_page(vs):
     chips = chip_requirements(vs)
     sections = [
@@ -407,7 +477,11 @@ def requirements_page(vs):
         section(2, "TCAN2451 watchdog service", (
             "<p>The TCAN2451 watchdog resets the ECU when it is not served. What the application (or its board bring-up) "
             "must do, from the data sheet, and what the lab board's jumper changes.</p>\n") +
-            table(["Requirement", "Value", "Source"], [list(r) for r in tcan_watchdog_requirements(vs)]))]
+            table(["Requirement", "Value", "Source"], [list(r) for r in tcan_watchdog_requirements(vs)])),
+        section(3, "CAN wake", (
+            "<p>How the ECU is woken from Sleep over the CAN bus (Board §5): the wake-up pattern the TCAN2451 accepts and what the "
+            "lab's partner node sends.</p>\n") +
+            table(["Requirement", "Value", "Source"], [list(r) for r in can_wake_requirements(vs)]))]
     return page(vs, "requirements", "Lab requirements sheet", "Requirements", vs["name"], source_of(vs), sections,
                 "Every chip figure quotes the real TCAN2451 and L9966 data sheets; the lab facts (the board's lines and the "
                 "watchdog jumper) come from the board file.")

@@ -15,6 +15,7 @@ import { readFileSync, existsSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createInterface } from 'node:readline';
+import { resetState, remember, snapshot } from './dashboard_state.mjs';
 
 const ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
 const args = process.argv.slice(2);
@@ -48,50 +49,6 @@ if (!args.includes('--no-build')) {
   if (b.status !== 0) { console.error('build failed'); process.exit(1); }
 }
 if (!existsSync(exe)) { console.error(`missing ${exe}: run without --no-build`); process.exit(1); }
-
-// ---------------------------------------------------------------- program state kept for late-joining pages
-const RECENT = 500;
-let state;
-function resetState() {
-  state = { meta: null, chips: null, clock: null, time: null, regs: new Map(), pins: new Map(), switches: new Map(),
-            chipState: new Map(), sensors: new Map(), recent: [], ended: null };
-}
-
-function remember(ev) {
-  switch (ev.type) {
-    case 'meta': state.meta = ev; break;
-    case 'chips': state.chips = ev; break;
-    case 'chip': state.chipState.set(ev.idx, ev); break;
-    case 'sensor': state.sensors.set(ev.name, ev); break;
-    case 'clock': state.clock = ev; break;
-    case 'time': state.time = ev; break;
-    case 'pin': state.pins.set(ev.pin, ev); break;
-    case 'switch': state.switches.set(ev.pin, ev); break;
-    case 'end': case 'exit': state.ended = ev; break;
-    default: break;
-  }
-  if (ev.type === 'reg') state.regs.set(`${ev.periph}.${ev.reg}`, ev);
-  if (['reg', 'irq', 'gpt', 'det', 'warn', 'switch', 'chip', 'sensor'].includes(ev.type)) {
-    state.recent.push(ev);
-    if (state.recent.length > RECENT) state.recent.shift();
-  }
-}
-
-function snapshot() {
-  const out = [];
-  if (state.meta) out.push(state.meta);
-  if (state.chips) out.push(state.chips);
-  if (state.clock) out.push(state.clock);
-  // reg/switch/chip/sensor snapshot items only restore the page state; the history item fills the log
-  for (const ev of [...state.regs.values(), ...state.switches.values(), ...state.chipState.values(), ...state.sensors.values()]) {
-    out.push({ ...ev, snap: true });
-  }
-  out.push(...state.pins.values());
-  out.push({ type: 'history', events: state.recent });
-  if (state.time) out.push(state.time);
-  if (state.ended) out.push(state.ended);
-  return out;
-}
 
 // ---------------------------------------------------------------- the program
 const clients = new Set();
@@ -160,6 +117,11 @@ function cleanCommand(c) {
     case 'speed':
       if (!known('x') || typeof c.x !== 'number' || !Number.isFinite(c.x) || c.x <= 0) return null;
       return { cmd: 'speed', x: c.x };
+    case 'wup':   // no fields: a valid pattern now; dom1, rec, dom2 (ns): a test pattern, all three or none
+      if (!known('dom1', 'rec', 'dom2')) return null;
+      if (c.dom1 === undefined && c.rec === undefined && c.dom2 === undefined) return { cmd: 'wup' };
+      if (![c.dom1, c.rec, c.dom2].every((v) => Number.isInteger(v) && v >= 1 && v <= 1e8)) return null;
+      return { cmd: 'wup', dom1: c.dom1, rec: c.rec, dom2: c.dom2 };
     case 'pause': case 'resume': case 'quit': case 'restart':
       return known() ? { cmd: c.cmd } : null;
     default:

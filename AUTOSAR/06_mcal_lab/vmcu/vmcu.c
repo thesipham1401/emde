@@ -3,10 +3,12 @@
 #include "spi_wire.h"
 #include "board.h"
 #include "can_bus.h"
+#include "dev_tja1463.h"
 #include <stdio.h>
 #include <stdarg.h>
 #include <string.h>
 #include <stdlib.h>
+#include <errno.h>
 
 #ifdef _WIN32
 #include <windows.h>
@@ -625,8 +627,52 @@ static const char *json_str(const char *line, const char *key, char *out, size_t
     return out;
 }
 
+/* The phases of a "wup" test pattern: none of the three keys = the valid pattern (the caller's defaults stay), all three = a test pattern.
+ * Each is an unsigned decimal integer in ns, 1..WUP_PHASE_MAX_NS, followed by nothing but , } or white space. strtoul alone takes a
+ * leading '-' (wrapping it to a huge value), '+' and white space, so the first character must be a digit, and the end pointer and
+ * errno are checked; atof would take 1.5, 1e3 and a negative. The 100 ms upper bound is far above every limit of the chips
+ * (tWK_TIMEOUT 2 ms max, TCAN2451 6.8; tto(wake)bus 9 ms max, TJA1463 Table 9), so a test can still make a pattern that is too
+ * long, but one command cannot hold the bus dominant for longer than a lab run is wide, and the phases cannot overflow when added.
+ * Returns 1 with the phases, or 0 after a warning (then nothing is sent). */
+#define WUP_PHASE_MAX_NS 100000000ul
+
+/* 1 = key found and valid (*out set), 0 = key absent, -1 = present and bad */
+static int wup_number(const char *line, const char *key, uint64_t *out)
+{
+    char pat[16], *end;
+    const char *p;
+    unsigned long v;
+    snprintf(pat, sizeof pat, "\"%s\":", key);
+    p = strstr(line, pat);
+    if (p == NULL) return 0;
+    p += strlen(pat);
+    if (*p < '0' || *p > '9') return -1;
+    errno = 0;
+    v = strtoul(p, &end, 10);
+    if (errno != 0 || (*end != ',' && *end != '}' && *end != ' ' && *end != '\t' && *end != '\0')) return -1;
+    if (v < 1ul || v > WUP_PHASE_MAX_NS) return -1;
+    *out = (uint64_t)v;
+    return 1;
+}
+
+static int wup_phases(const char *line, uint64_t *d1, uint64_t *rc, uint64_t *d2)
+{
+    uint64_t v[3] = { *d1, *rc, *d2 };
+    int r[3];
+    r[0] = wup_number(line, "dom1", &v[0]);
+    r[1] = wup_number(line, "rec", &v[1]);
+    r[2] = wup_number(line, "dom2", &v[2]);
+    if (r[0] == 0 && r[1] == 0 && r[2] == 0) return 1;      /* the valid pattern */
+    if (r[0] != 1 || r[1] != 1 || r[2] != 1) {
+        Vmcu_Warn("wup: dom1, rec and dom2 must all be given, each a whole number of ns from 1 to %lu; nothing sent", WUP_PHASE_MAX_NS);
+        return 0;
+    }
+    *d1 = v[0]; *rc = v[1]; *d2 = v[2];
+    return 1;
+}
+
 /* applies one command; returns 1 if the main loop should regain control */
-static int apply_command(const char *line)
+int Vmcu_ApplyCommand(const char *line)
 {
     char cmd[16], pin[16], name[32];
     if (json_str(line, "cmd", cmd, sizeof cmd) == NULL) return 0;
@@ -642,6 +688,17 @@ static int apply_command(const char *line)
     if (strcmp(cmd, "switch") == 0 && json_str(line, "pin", pin, sizeof pin) != NULL) {
         int id = VmcuF_PinByName(pin);
         if (id >= 0) Vmcu_SetSwitch((uint16_t)id, strstr(line, "\"closed\":true") != NULL);
+        return 1;
+    }
+    if (strcmp(cmd, "wup") == 0) {                   /* the partner ECU sends a wake-up pattern now: {"cmd":"wup"} is a valid one (TJA_WUP_*), */
+        uint64_t d1 = TJA_WUP_DOM_NS, rc = TJA_WUP_REC_NS, d2 = TJA_WUP_DOM_NS;   /* {"cmd":"wup","dom1":N,"rec":N,"dom2":N} (ns) a test pattern */
+        int sent;
+        if (!wup_phases(line, &d1, &rc, &d2)) return 1;   /* refused with a warning */
+        sent = Board_PartnerPattern(d1, rc, d2);
+        if (sent == 0) Vmcu_Warn("wup: the board has no CAN bus");
+        else if (sent < 0) Vmcu_Warn("wup: the CAN bus has no room for the whole pattern (%u planned edges are still waiting); nothing sent", CANBUS_MAX_PLANNED - CanBus_FreeSlots());
+        else Vmcu_Emitf("{\"type\":\"partner\",\"t\":%llu,\"dom1\":%llu,\"rec\":%llu,\"dom2\":%llu}", (unsigned long long)s_now,
+                        (unsigned long long)d1, (unsigned long long)rc, (unsigned long long)d2);
         return 1;
     }
     if (strcmp(cmd, "speed") == 0) {
@@ -684,7 +741,7 @@ static void paced_wait_until(uint64_t target)
             uint64_t vnow = s_paused ? s_now : paced_now(r);
             if (vnow > target) vnow = target;
             advance_to(vnow);
-            regain = apply_command(line);
+            regain = Vmcu_ApplyCommand(line);
             if (s_pace != pace || s_paused != paused) reanchor();   /* the new pace counts from now */
             if (regain) return;
         }

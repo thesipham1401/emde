@@ -20,8 +20,8 @@ import variants  # noqa: E402
 
 SECTIONS = {
     "mcu": ["s1", "s1-1", "s2", "s2-1", "s2-2", "s2-3", "s2-4", "s2-5", "s3", "s3-1", "s3-2", "s4", "s5"],
-    "board": ["s1", "s2", "s3", "s4"],
-    "requirements": ["s1", "s2"],   # §1 Board chips, §2 TCAN2451 watchdog service
+    "board": ["s1", "s2", "s3", "s4", "s5"],   # §5 CAN bus
+    "requirements": ["s1", "s2", "s3"],   # §1 Board chips, §2 TCAN2451 watchdog service, §3 CAN wake
     "index": ["s1"],
 }
 
@@ -277,6 +277,88 @@ class Requirements(unittest.TestCase):
         self.assertIn("{ 10240u, 20240u, 0u, 0u }", tcan)     # and the longest
         with open(os.path.join(ROOT, "vmcu", "dev_tcan2451.h"), encoding="utf-8") as f:
             self.assertIn("#define TCAN_REG_WD_INPUT_TRIG  0x15u", f.read())
+
+
+class CanBoard(unittest.TestCase):
+    """Board §5 CAN bus: the partner node when the variant has one, a note when it has none"""
+    def test_no_partner_is_said_so(self):
+        for spec in ("aurix-1", "aurix-2"):
+            t = text(datasheet.board(variants.load_set(spec)))
+            self.assertIn("§5 CAN bus", t)
+            self.assertIn("CANH and CANL pins are on a CAN bus", t)
+            self.assertIn("This variant has no partner", t)
+            self.assertNotIn("partner node)", t)
+
+    def test_a_partner_is_listed_with_its_wake_time(self):
+        vs = variants.load_set("aurix-1")
+        vs["mcu"]["partner"] = {"part": "TJA1463", "wupAtMs": 250}
+        t = text(datasheet.board(vs))
+        self.assertNotIn("This variant has no partner", t)
+        self.assertIn("TCAN2451 CANH, CANL", t)
+        self.assertIn("TJA1463 (partner node) CANH, CANL (the same two wires)", t)
+        self.assertIn("sends one wake-up pattern at 250 ms of simulated time ( wupAtMs in the MCU variant file)", t)
+
+
+# TJA1463 data sheet Rev. 3.0, 12 Feb 2025, written once here: Table 9 (Dynamic characteristics), PDF page 23: twake(busdom) and
+# twake(busrec) 0.5 us min, 1.8 us max (Standby or Sleep mode); Table 9 continued, PDF page 24: tto(wake)bus 0.8 ms min, 9 ms max.
+# The page (tools/datasheet.py) and the comment of vmcu/dev_tja1463.h are both checked against these.
+TJA_TWAKE_BUS_US = ("0.5", "1.8")
+TJA_TTO_WAKE_BUS_MS = ("0.8", "9")
+
+
+class CanWake(unittest.TestCase):
+    """Requirements §3 CAN wake: cited, and the figures are the C constants of the models"""
+    def rows(self):
+        return {n: (v, s) for n, v, s in datasheet.can_wake_requirements(variants.load_set("aurix-1"))}
+
+    def test_the_section_is_on_the_page_and_cites_each_item(self):
+        t = text(datasheet.requirements_page(variants.load_set("aurix-1")))
+        self.assertIn("§3 CAN wake", t)
+        for need, value, source in datasheet.can_wake_requirements(variants.load_set("aurix-1")):
+            if need == "Lab partner (TJA1463) transmit timing":
+                self.assertRegex(source, r"^lab choice \(vmcu/dev_tja1463\.h\); limits: TJA1463 data sheet \(Rev\. 3\.0, 12 Feb 2025\) .*page", need)
+            else:
+                self.assertRegex(source, r"(SLLSFO8C|Rev\. 3\.0, 12 Feb 2025)\) .*page \d+", need)
+        v, s = self.rows()["TCAN2451 wake-up pattern (WUP)"]
+        self.assertIn("§8.3.12.1, page 52 (Sleep to Standby); Figure 8-16, page 53; Figure 7-14 Sleep to Restart Timing, page 32", s)
+        self.assertIn("ends in Standby", v)
+        self.assertNotIn("wakes (Restart)", v)
+        self.assertIn("§6.8 Timing Requirements, page 21", self.rows()["TCAN2451 t<sub>WK_FILTER</sub>"][1])
+        self.assertIn("§6.8 Timing Requirements, page 21", self.rows()["TCAN2451 t<sub>WK_TIMEOUT</sub>"][1])
+
+    def test_the_partner_timing_is_a_lab_choice_with_its_limits_cited(self):
+        v, s = self.rows()["Lab partner (TJA1463) transmit timing"]
+        self.assertIn("lab choice", v)
+        self.assertIn("gives no transmit timing", v)
+        self.assertIn("dominant 5 µs, recessive 5 µs, dominant 5 µs (15 µs in all)", v)
+        self.assertIn("§7.2.2.2, page 12; Table 9, pages 23 and 24", s)
+        v, s = self.rows()["TJA1463 receive limits (for reference)"]
+        self.assertIn("%s µs min and %s µs max" % (TJA_TWAKE_BUS_US[0], TJA_TWAKE_BUS_US[1]), v)
+        self.assertIn("%s ms min and %s ms max" % (TJA_TTO_WAKE_BUS_MS[0], TJA_TTO_WAKE_BUS_MS[1]), v)
+
+    def test_the_figures_agree_with_the_c_constants(self):
+        def define(path, name):
+            with open(os.path.join(ROOT, "vmcu", path), encoding="utf-8") as f:
+                return int(re.search(r"#define %s\s+(\d+)ull" % name, f.read()).group(1))
+        self.assertEqual(define("dev_tcan2451.h", "TCAN_T_WK_FILTER_MIN_NS"), 500)       # 6.8: 0.5 µs
+        self.assertEqual(define("dev_tcan2451.h", "TCAN_T_WK_FILTER_MAX_NS"), 950)       # 6.8: 0.95 µs
+        self.assertEqual(define("dev_tcan2451.h", "TCAN_T_WK_TIMEOUT_MIN_NS"), 800000)   # 6.8: 0.8 ms
+        self.assertEqual(define("dev_tcan2451.h", "TCAN_T_WK_TIMEOUT_MAX_NS"), 2000000)  # 6.8: 2 ms
+        self.assertEqual(define("dev_tja1463.h", "TJA_WUP_DOM_NS"), 5000)
+        self.assertEqual(define("dev_tja1463.h", "TJA_WUP_REC_NS"), 5000)
+        v, _ = self.rows()["TCAN2451 t<sub>WK_FILTER</sub>"]
+        self.assertIn("0.5 µs min, 0.95 µs max", v)
+        self.assertIn("counts a phase from 0.95 µs", v)
+        v, _ = self.rows()["TCAN2451 t<sub>WK_TIMEOUT</sub>"]
+        self.assertIn("0.8 ms min, 2 ms max", v)
+        self.assertIn("The lab model uses 0.8 ms", v)
+        with open(os.path.join(ROOT, "vmcu", "dev_tja1463.h"), encoding="utf-8") as f:   # the TJA1463 limits quoted on the page
+            h = f.read()
+        for want in ("%s us min, %s us max" % TJA_TWAKE_BUS_US, "tto(wake)bus %s ms min, %s ms max" % TJA_TTO_WAKE_BUS_MS):
+            self.assertIn(want, h)
+        fmax = TJA_TWAKE_BUS_US[1]       # the lab partner's 1.8 us claim in the timing row names the same figure
+        self.assertIn("%s µs for the TJA1463" % fmax, self.rows()["Lab partner (TJA1463) transmit timing"][0])
+        self.assertIn("(0.8 ms)", self.rows()["Lab partner (TJA1463) transmit timing"][0])
 
 
 CHIP_LINES = [
