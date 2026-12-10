@@ -230,8 +230,9 @@ def spi_wiring_problems(modules, vs):
 
 
 def side_pin_problems(modules, port_pins, mcu):
-    """Step 8 on a real board: the first L9966 RST net is a Dio output that starts low (the chips stay in reset
-    until a driver releases them), the first INT net a Dio input without a pull (the board has the pull-up)."""
+    """Step 8 on a real board, every side line of the L9966 chips: each RST net (a shared pin is one net) and the SYNC
+    net are Dio outputs that start low (the chips stay in reset until a driver releases them; SYNC idles low), each
+    INT net a Dio input without a pull (the board has the pull-up). Each line also needs a DioChannel."""
     fl, problems = mcu["flavor"], []
     channels = set()
     if "Dio" in modules:
@@ -242,14 +243,14 @@ def side_pin_problems(modules, port_pins, mcu):
                 except (ValueError, AttributeError, KeyError):
                     pass   # the generator reports these
     nets = chip_nets(mcu)
-    for name, pin, kind, _ in [next(n for n in nets if n[2] == "RST"), next(n for n in nets if n[2] == "INT")]:
+    for name, pin, kind, _ in nets:
         pid = pin_by_name(fl, pin)
         what = "%s pin %s (PortPinId %d)" % (name, pin, pid)
         c = port_pins.get(pid)
         if c is None:
             problems.append("%s: no PortPin configures it (Board §4, Other chips)" % what)
             continue
-        out = kind == "RST"
+        out = kind in ("RST", "SYNC")
         want = [("PortPinDirection", "PORT_PIN_OUT" if out else "PORT_PIN_IN", "PORT_PIN_IN"),
                 ("PortPinInitialMode", "PORT_PIN_MODE_DIO", "(not set)")]
         want.append(("PortPinLevelValue", "PORT_PIN_LEVEL_LOW", "(not set)") if out else ("PortPinPull", "NONE", "NONE"))

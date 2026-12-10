@@ -114,35 +114,53 @@ def _fit_mcu(root, vs):
 
 
 def _fit_side_pins(root, vs):
-    """Moves the fixture's L9966 side pins (PortPin and DioChannel L9966RstAB and L9966IntA) onto the board's first
-    RST and first INT net. Each DioChannel goes to the DioPort of its pin's port: one the fixture already has
-    (such as the LED's P00), else a new one in place of the fixture's L9966Port: L9966Port, and L9966IntPort when
-    both pins need a new one on different ports."""
-    nets, fl = chip_nets(vs["mcu"]), vs["flavor"]
-    rst = pin_by_name(fl, next(n for n in nets if n[2] == "RST")[1])
-    irq = pin_by_name(fl, next(n for n in nets if n[2] == "INT")[1])
+    """Gives every side line of the board a PortPin and a DioChannel, built from the fixture's L9966RstAB (an output
+    starting low: RST and SYNC) and L9966IntA (an input without a pull: INT). One PortPin per distinct pin, so chips
+    sharing a RST pin share it. Each channel goes to the DioPort of its pin's port: one the fixture already has (such as
+    the LED's P00), else a new one made from the fixture's L9966Port."""
+    fl = vs["flavor"]
     port, dio = _module(root, "Port"), _module(root, "Dio")
-    _set(_container(port, "L9966RstAB"), "PortPinId", rst)
-    _set(_container(port, "L9966IntA"), "PortPinId", irq)
+    out_pin, in_pin = _container(port, "L9966RstAB"), _container(port, "L9966IntA")
+    pins_parent = next(p for p in port.iter() if out_pin in list(p))
+    for c in (out_pin, in_pin):
+        pins_parent.remove(c)
+    for c in list(pins_parent):   # the other L9966 pins of the fixture (a board with more chips than the first)
+        if strip_ns(c.tag) == "ECUC-CONTAINER-VALUE" and (_short_name(c) or "").startswith("L9966"):
+            pins_parent.remove(c)
     dport = _container(dio, "L9966Port")
     parent = next(p for p in dio.iter() if dport in list(p))
     at = list(parent).index(dport)
     parent.remove(dport)
     subs = _subs(dport)
     chans = {_short_name(c): c for c in list(subs)}
+    out_chan, in_chan = chans["L9966RstAB"], chans["L9966IntA"]
     for c in list(subs):
         subs.remove(c)
-    made = 0
-    for name, pid in (("L9966RstAB", rst), ("L9966IntA", irq)):
-        _set(chans[name], "DioChannelId", pid % 16)
-        home = next((c for c in parent if strip_ns(c.tag) == "ECUC-CONTAINER-VALUE" and _get(c, "DioPortId") == str(pid // 16)), None)
-        if home is None:
-            home = copy.deepcopy(dport)
-            next(c for c in home if strip_ns(c.tag) == "SHORT-NAME").text = ("L9966Port", "L9966IntPort")[made]
-            _set(home, "DioPortId", pid // 16)
-            parent.insert(at + made, home)
-            made += 1
-        _subs(home).append(chans[name])
+    made, done = 0, set()
+    for net, pin, kind, _ in chip_nets(vs["mcu"]):
+        if pin in done:
+            continue   # chips sharing a pin share its PortPin and its channel
+        done.add(pin)
+        pid = pin_by_name(fl, pin)
+        name = "L9966" + {"RST": "Rst" + net[len("L9966_RST_"):], "SYNC": "Sync", "INT": "Int" + net[len("L9966_INT_"):]}[kind]
+        for tmpl, target in ((out_pin if kind != "INT" else in_pin, pins_parent), (out_chan if kind != "INT" else in_chan, None)):
+            c = copy.deepcopy(tmpl)
+            next(e for e in c if strip_ns(e.tag) == "SHORT-NAME").text = name
+            if target is not None:
+                _set(c, "PortPinId", pid)
+                target.append(c)
+                continue
+            _set(c, "DioChannelId", pid % 16)
+            home = next((h for h in parent if strip_ns(h.tag) == "ECUC-CONTAINER-VALUE" and _get(h, "DioPortId") == str(pid // 16)), None)
+            if home is None:
+                home = copy.deepcopy(dport)
+                for e in list(_subs(home)):
+                    _subs(home).remove(e)
+                next(e for e in home if strip_ns(e.tag) == "SHORT-NAME").text = "L9966Port%d" % (pid // 16)
+                _set(home, "DioPortId", pid // 16)
+                parent.insert(at + made, home)
+                made += 1
+            _subs(home).append(c)
 
 
 def _subs(container):

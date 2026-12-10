@@ -447,6 +447,46 @@ class SidePinWiring(unittest.TestCase):
         p = self.check(lambda m: dio_channel(m, "L9966IntA").params.update(DioChannelId=["4"]))
         self.assertEqual(p, ["L9966_INT_A pin P33.3 (PortPinId 531): no DioChannel reads it (DioPortId 33, DioChannelId 3)"])
 
+    def test_sync_must_start_low(self):
+        p = self.check(lambda m: port_pin(m, "L9966Sync").params.update(PortPinLevelValue=["PORT_PIN_LEVEL_HIGH"]))
+        self.assertEqual(p, ["/EcucConfig/Port/PortConfigSet/PortContainer_L9966/L9966Sync: PortPinLevelValue is "
+                             "PORT_PIN_LEVEL_HIGH, L9966_SYNC pin P33.2 (PortPinId 530) needs PORT_PIN_LEVEL_LOW "
+                             "(the chips stay in reset until a driver releases them)"])
+
+    def test_sync_must_be_an_output(self):
+        p = self.check(lambda m: port_pin(m, "L9966Sync").params.update(PortPinDirection=["PORT_PIN_IN"]))
+        self.assertEqual(len(p), 1)
+        self.assertIn("PortPinDirection is PORT_PIN_IN, L9966_SYNC pin P33.2 (PortPinId 530) needs PORT_PIN_OUT", p[0])
+
+    def test_missing_sync_port_pin_and_channel(self):
+        p = self.check(lambda m: port_pin(m, "L9966Sync").params.update(PortPinId=["999"]))
+        self.assertEqual(p, ["L9966_SYNC pin P33.2 (PortPinId 530): no PortPin configures it (Board \u00a74, Other chips)"])
+        p = self.check(lambda m: dio_channel(m, "L9966Sync").params.update(DioChannelId=["9"]))
+        self.assertEqual(p, ["L9966_SYNC pin P33.2 (PortPinId 530): no DioChannel drives it (DioPortId 33, DioChannelId 2)"])
+
+    def test_the_second_rst_line_is_checked(self):
+        p = self.check(lambda m: port_pin(m, "L9966RstC").params.update(PortPinLevelValue=["PORT_PIN_LEVEL_HIGH"]))
+        self.assertEqual(len(p), 1)
+        self.assertIn("PortPinLevelValue is PORT_PIN_LEVEL_HIGH, L9966_RST_C pin P33.1 (PortPinId 529) needs PORT_PIN_LEVEL_LOW", p[0])
+        p = self.check(lambda m: port_pin(m, "L9966RstC").params.update(PortPinInitialMode=["PORT_PIN_MODE_ALT1"]))
+        self.assertIn("PortPinInitialMode is PORT_PIN_MODE_ALT1, L9966_RST_C pin P33.1 (PortPinId 529) needs PORT_PIN_MODE_DIO", " ".join(p))
+
+    def test_every_int_line_is_checked(self):
+        p = self.check(lambda m: port_pin(m, "L9966IntB").params.update(PortPinPull=["DOWN"]))
+        self.assertEqual(len(p), 1)
+        self.assertIn("PortPinPull is DOWN, L9966_INT_B pin P33.5 (PortPinId 533) needs NONE (the board has a 10 kOhm pull-up)", p[0])
+        p = self.check(lambda m: port_pin(m, "L9966IntC").params.update(PortPinDirection=["PORT_PIN_OUT"]))
+        self.assertIn("PortPinDirection is PORT_PIN_OUT, L9966_INT_C pin P33.6 (PortPinId 534) needs PORT_PIN_IN", " ".join(p))
+        p = self.check(lambda m: dio_channel(m, "L9966IntC").params.update(DioChannelId=["4"]))
+        self.assertEqual(p, ["L9966_INT_C pin P33.6 (PortPinId 534): no DioChannel reads it (DioPortId 33, DioChannelId 6)"])
+
+    def test_a_shared_rst_pin_needs_one_port_pin(self):
+        m = reference("SBC-A,EE-A,aurix-1")   # chips A and B share RST P33.0
+        ids = [c.value("PortPinId") for c in gen_config.walk(m["Port"], "PortPin")]
+        self.assertEqual(ids.count("528"), 1)
+        self.assertEqual(len([c for c in gen_config.walk(m["Dio"], "DioChannel") if c.name.startswith("L9966Rst")]), 2)
+        self.assertEqual(gen_config.spi_wiring_problems(m, variants.load_set("SBC-A,EE-A,aurix-1")), [])
+
     def test_lab_board_needs_no_side_pins(self):
         p = gen_config.spi_wiring_problems(fixture("spc58"), variants.load_set("seed:6:spc58"))   # a lab board (format 1)
         self.assertFalse([x for x in p if "L9966" in x])
@@ -476,6 +516,20 @@ def c_def(name):
 
 
 class ReferenceConfiguration(unittest.TestCase):
+    def test_no_step_8_problem_on_the_reference_of_real_boards(self):
+        for spec in ["SBC-A,EE-A,aurix-1", "SBC-A,EE-A,aurix-2"] + ["seed:%d:aurix" % n for n in range(5)]:
+            with self.subTest(spec):
+                vs = variants.load_set(spec)
+                m = reference(spec)
+                self.assertEqual(gen_config.spi_wiring_problems(m, vs), [])
+                channels = {pc.value("DioPortId") + "/" + cc.value("DioChannelId")
+                            for pc in gen_config.walk(m["Dio"], "DioPort") for cc in pc.children("DioChannel")}
+                pins = {int(c.value("PortPinId")) for c in gen_config.walk(m["Port"], "PortPin")}
+                for net, pin, kind, _ in variants.chip_nets(vs["mcu"]):   # every side line has a PortPin and a DioChannel
+                    pid = variants.pin_by_name("aurix", pin)
+                    self.assertIn(pid, pins, net)
+                    self.assertIn("%d/%d" % (pid // 16, pid % 16), channels, net)
+
     def test_every_shipped_set_is_solvable(self):
         for s in SHIPPED["sbc"]:
             for e in SHIPPED["eeprom"]:
@@ -517,7 +571,7 @@ def digest(x):
 
 
 SEEDS = range(200)
-FIXTURE_PINS = {"P00.5", "P00.6", "P00.7", "P00.8", "P10.5", "P13.0", "P13.1", "P13.2", "P13.3"}   # LEDs, switches, Flex, Dio bus
+FIXTURE_PINS = {"P00.5", "P00.6", "P00.7", "P00.8", "P00.9", "P10.5", "P13.0", "P13.1", "P13.2", "P13.3"}   # LEDs, switches, the unconfigured pin 9 of the Port/Dio tests, Flex, Dio bus
 
 
 class SeededRealBoards(unittest.TestCase):
@@ -570,6 +624,15 @@ class SeededRealBoards(unittest.TestCase):
                     self.assertIsNotNone(pintable.row(chip, p), p)
                 for p in sorted(set(rst)) + [side["l9966Sync"]]:   # outputs: the chips stay in reset until a driver releases them
                     self.assertFalse(pintable.input_only(chip, p), p)
+
+    def test_no_seed_pin_is_a_debug_pin(self):
+        debug = {"P21.6", "P21.7", "P20.2"}   # JTAG TDI, TDO and TESTMODE
+        self.assertTrue(debug <= set(variants.SEED_RESERVED))
+        for seed, vs in self.sets.items():
+            b = vs["mcu"]["board"]
+            pins = {b["sclk"], b["mtsr"], b["mrst"], b["pins"]["l9966Sync"]} | set(b["cs"].values()) \
+                | set(b["pins"]["l9966Rst"]) | set(b["pins"]["l9966Int"])
+            self.assertFalse(pins & debug, (seed, pins & debug))
 
     def test_straps_sensors_and_other_fields(self):
         for seed, vs in self.sets.items():
@@ -639,8 +702,8 @@ class RandomSets(unittest.TestCase):
         b = m["board"]
         self.assertEqual((b["qspi"], b["sclk"], b["mtsr"], b["mrst"], b["cs"]), ("QSPI2", "P33.1", "P15.6", "P15.7",
                          {"tcan": "P15.2", "l9966Pair": "P14.2", "l9966C": "P14.3"}))
-        self.assertEqual(b["pins"], {"l9966Rst": ["P22.3", "P11.2", "P14.6"], "l9966Sync": "P20.10",
-                                     "l9966Int": ["P02.8", "P11.6", "P14.9"]})
+        self.assertEqual(b["pins"], {"l9966Rst": ["P23.2", "P11.3", "P14.7"], "l9966Sync": "P20.11",
+                                     "l9966Int": ["P10.0", "P11.7", "P14.10"]})
         self.assertEqual(([x["ctrlCfg"] for x in b["l9966"]], b["misoPull"]), (["OPEN", "LOW", "LOW"], "NONE"))
         self.assertEqual([(s["chip"], s["io"], s["kind"], s["name"]) for s in b["sensors"]],
                          [(2, 7, "ntc", "OilTemp"), (0, 10, "ntc", "OutsideTemp"), (1, 7, "pot", "FuelLevel"), (1, 8, "pot", "SeatPos")])

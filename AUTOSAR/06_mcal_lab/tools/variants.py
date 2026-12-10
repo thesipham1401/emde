@@ -442,8 +442,10 @@ def random_parts(rng, seed, flavor):
 # ----------------------------------------------------------------------------- seeded real boards (format 2)
 SEED_CHIPS = ["tc36x", "tc33x"]
 # pins a seed never uses: the step 7 LED and switch of config/aurix/board.json (P00.5, P00.7), the test fixture's own
-# pins (its second LED and switch P00.6 and P00.8, the Flex pin P10.5) and its Dio bus P13.0-P13.3
-SEED_RESERVED = ["P00.5", "P00.6", "P00.7", "P00.8", "P10.5", "P13.0", "P13.1", "P13.2", "P13.3"]
+# pins (its second LED and switch P00.6 and P00.8, the Flex pin P10.5), its Dio bus P13.0-P13.3, P00.9 (the pin id 9
+# that tests/test_port.c and test_dio.c use as "not configured"), and the debug pins:
+# JTAG TDI/TDO (P21.6, P21.7) and TESTMODE (P20.2), which a board keeps for the debugger
+SEED_RESERVED = ["P00.5", "P00.6", "P00.7", "P00.8", "P10.5", "P13.0", "P13.1", "P13.2", "P13.3", "P00.9", "P21.6", "P21.7", "P20.2"]
 SEED_SENSOR_NAMES = {
     "switch": ["BrakeSw", "ClutchSw", "DoorSw", "HoodSw", "OilPressSw", "ParkBrakeSw", "SeatBeltSw", "TrunkSw"],
     "ntc": ["CabinTemp", "CoolantTemp", "FuelTemp", "IntakeAirTemp", "OilTemp", "OutsideTemp"],
