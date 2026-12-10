@@ -16,6 +16,7 @@ Status on 2026-12-10, branch `feat/mcal-lab`. Each milestone has a design (spec)
 | R3a-0 | Real board: walking skeleton | TC36x pin table from the data sheet, variant format 2, `aurix-1` on real QSPI0 pins, port model on real pins, L9966 RST/SYNC/INT nets and a switch sensor, Board page, step 8 checks one RST/INT pair | `2026-12-09-real-board-design.md`, `-real-board-r3a0-plan.md` | ref 447/447, 438/438 |
 | R3a-1 slice 1 | QSPI array, sensor kinds, chips panel | QSPI0..QSPI3 and `SpiLabModule`, test boards on QSPI1–3 and `build.py test --test-mcu`, NTC and pot sensors (`aurix-1`: CoolantTemp, PedalPos), `chips`/`chip`/`sensor` events, the `sensor` command, the dashboard chips panel | `2026-12-09-r3a1-qspi-sensors-panel-design.md`, `-plan.md` | ref 473/473, 454/454; dashboard 29/29, 24/24 |
 | R3a-1 slice 2 | TC33x and real-board formats | TC33x TQFP-144 pin table (91 port pins); `aurix-2` on the TC33x, QSPI3; input-only pins (P20.2) refused as outputs; ports P12, P32, P34; one MCU page builder | `2026-12-10-r3a1-s2-tc33x-design.md`, `-plan.md` | ref 491/491 (aurix-1, aurix-2), 470/470; dashboard 29/29, 24/24 |
+| R3a-1 slice 3 | Real board fill-in | seeded real boards (`seed:N:aurix` on TC36x/TC33x, `build.py seeds`); format 1 retired for AURIX; step 8 checks every RST/SYNC/INT line; Requirements §3 board chips; MCU page pin-option extract | `2026-12-10-r3a1-s3-real-fill-in-design.md` | ref 526/526 (aurix-1, aurix-2, seed 6), 505/505; seeds 20/20; dashboard 29/29, 24/24 |
 
 Learner builds keep 69 failing cases in each flavour: the starter code in `mcal/src` fails the tests of steps 1–5 and 8–12 until the learner writes the drivers and the step 8 configuration.
 
@@ -23,7 +24,8 @@ Learner builds keep 69 failing cases in each flavour: the starter code in `mcal/
 
 | # | Milestone | Scope | Spec / plan | State |
 |---|---|---|---|---|
-| R3a-1 slice 3 | Real board fill-in | see Next | not yet designed | brainstorming |
+| R3b-1 | Chips on the SPI wire | 16 CS lines; board.c attaches its chips (generated benches keep them off); the INT must-fix; TCAN2451 nINT and nRST → ESR0; `tcanNint` in the variants and step 8 | `2026-12-10-r3b1-chips-on-wire-design.md` | designed |
+| R3b-2 | Switch-over | steps 9–12 on TCAN2451/L9966, step 13 BoardUp, LSBC/LEE25 and SPC58 SPI retired, TCAN watchdog jumper | `2026-12-10-r3b2-switch-over-design.md` | designed |
 
 After slice 2 the remaining work is cut into three more slices: R3a-1 slice 3 (seeded real boards and format 1 retired for AURIX, the full step 8 check, the Requirements page, the MCU pin-option extract), R3b-1 (chips on the SPI wire, TCAN2451 nINT and nRST/ESR0) and R3b-2 (steps 9–12 retargeted, step 13, LSBC and LEE25 retired).
 
@@ -31,8 +33,6 @@ After slice 2 the remaining work is cut into three more slices: R3a-1 slice 3 (s
 
 | # | Milestone | Scope |
 |---|---|---|
-| R3a-1 slice 3 | Real board fill-in | seeded real boards; variant format 1 retired for AURIX; the full step 8 check of every side pin; the Requirements page and the MCU pin-option extract |
-| R3b | Switch-over | TCAN2451 and the three L9966 on the SPI wire; TCAN2451 nINT and nRST (ESR0) nets; steps 9–12 retargeted to the new chips; step 13 board bring-up; LSBC and LEE25 retired |
 | R4 | CAN wake path | a TJA1463 on a partner ECU wakes the TCAN2451 over CAN (wake-up pattern only) |
 | R5 | Checker (former M2b) | `image.py`, `--snapshot`, `check_config.py`, the checker exercise step |
 | M3 | Interrupts, DMA, bus load | priority dispatch, interrupt mode, eDMA/DMAMUX and AURIX DMA, `load.c`, the SPI dashboard tab, `app/Comms.c`; open items: DSPI CTAR per frame, an async hang timeout |

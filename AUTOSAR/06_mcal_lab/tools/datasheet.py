@@ -6,14 +6,15 @@
 
 Pages: lsbc (system basis chip), lee25 (EEPROM), mcu (clocks, SPI unit, pin mux), board (schematic and
 nets), requirements (traffic and budgets), plus index.html. The SBC and EEPROM are made-up lab parts; an MCU
-variant with a "chip" (format 2) is a real MCU whose pin rows come from its data sheet (tools/pintable.py),
-on a board with the real chips' side nets (§4 of the board page). Section numbers are the same for every
+variant with a "chip" (format 2) is a real MCU whose pin options come from its data sheet (tools/pintable.py),
+on a board with the real chips' side nets (§4 of the board page) and their needs (§3 of the requirements page). Section numbers are the same for every
 variant, so checker messages and hints can cite them ("LSBC §4.2").
 Every value comes from the variant files (devices/*/<name>.json) through variants.load_set.
 Standard library only.
 """
 import html
 import os
+import re
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -351,10 +352,25 @@ def miso_choices(vs):
     return rows
 
 
+def pin_options(chip, q):
+    """[(function, pin, ALT number)] of every output option of QSPI module q ('QSPI0') on chip: its SCLK, its MTSR
+    and each SLSOx, one row per (pin, function); sorted by function (SCLK, MTSR, SLSO0, SLSO1, ...), then pin."""
+    rank = {q + "_SCLK": (0, 0), q + "_MTSR": (1, 0)}
+    rows = []
+    for pin, r in pintable.load(chip)["pins"].items():
+        for o, f in r["out"].items():
+            n = re.fullmatch(r"%s_SLSO(\d+)" % q, f)
+            if f in rank or n:
+                key = rank.get(f) or (2, int(n.group(1)))
+                rows.append((key, (int(pin[1:3]), int(pin.split(".")[1])), f, pin, int(o[1:])))
+    return [(f, pin, alt) for _, _, f, pin, alt in sorted(rows)]
+
+
 def mcu(vs):
-    """The MCU page: the lab's SPI unit model of the flavour, and the board's pins. For a lab MCU (format 1) the
-    pins are the variant's; for a real chip (format 2) they are rows of its data sheet, each cited, with the
-    board's QSPI module in place of QSPI0 in the register text."""
+    """The MCU page: the lab's SPI unit model of the flavour, and the pin mux. For a lab MCU (format 1) §3 lists the
+    variant's pins; for a real chip (format 2) it is an extract of its data sheet, each row cited: every output option
+    of the board's QSPI module (the learner finds the board's own pins on the Board page) and the module's MRST inputs.
+    The board's QSPI module takes the place of QSPI0 in the register text."""
     m, fl = vs["mcu"], vs["flavor"]
     real = "chip" in m
     if real:
@@ -382,18 +398,30 @@ def mcu(vs):
         u["clock"], u["unit"], hz(m["spiClockHz"]), m["spiClockHz"])
     unit += table(["Register", "Fields and use"], u["regs"])
     fifo = "<p>The TX and RX FIFOs hold <b>%d</b> frames each.</p>\n" % m["fifoDepth"]
-    outs = table(["Signal", "Pin", "Function", "Direction"] + cols,
-                 [[sig, m["pins"][k]["pin"], "ALT%d: %s %s" % (m["pins"][k]["alt"], u["unit"], sig), d] + cite(m["pins"][k]["pin"])
-                  for k, sig, d in SIGNALS if k != "miso"])
+    if real:
+        outs_title = "%s pin options" % q
+        outs = ("<p>Every output option of %s on the %s: SCLK, MTSR (the lab's MOSI) and the chip selects SLSOx, one row "
+                "per pin and function. The board's own pins are on the Board page (§2 Nets, §4 Other chips): find each of "
+                "them here and read its ALT.</p>\n" % (q, e(name)))
+        outs += table(["Function", "Pin", "ALT", "Data sheet"], [[f, pin, "ALT%d" % alt] + cite(pin) for f, pin, alt in pin_options(chip, q)])
+    else:
+        outs_title = "SPI output pins"
+        outs = table(["Signal", "Pin", "Function", "Direction"] + cols,
+                     [[sig, m["pins"][k]["pin"], "ALT%d: %s %s" % (m["pins"][k]["alt"], u["unit"], sig), d] + cite(m["pins"][k]["pin"])
+                      for k, sig, d in SIGNALS if k != "miso"])
     outs += "<p>%s.%s</p>\n" % (u["outputs"], pin_note)
-    miso += (table(["Value", "MISO from pin"] + cols, [[str(v), p] + cite(p) for v, p in miso_choices(vs)], num=(0,))
-             + "<p>Values not listed select no pin.</p>\n")
+    if real:   # the input's name: value v is MRST<letter v> of the module
+        miso += table(["Value", "Input", "MISO from pin"] + cols, [[str(v), "%s_MRST%s" % (q, chr(ord("A") + v)), p] + cite(p)
+                                                                    for v, p in miso_choices(vs)], num=(0,))
+    else:
+        miso += table(["Value", "MISO from pin"] + cols, [[str(v), p] + cite(p) for v, p in miso_choices(vs)], num=(0,))
+    miso += "<p>Values not listed select no pin.</p>\n"
     later = "<p>Reserved: this section is filled in with the interrupt and DMA exercises. The lab's Spi driver does not use it yet.</p>\n"
     return page(vs, "mcu", "Lab datasheet · microcontroller", title, m["name"], source_of(vs, "mcu"), [
         section(1, "Clocks", sub("1.1", "SPI module clock", clock)),
         section(2, "SPI unit", sub("2.1", "Registers", unit) + sub("2.2", "FIFO depth", fifo) + sub("2.3", "Baud rate", u["baud"]) +
                 sub("2.4", "Chip-select delays", u["delays"]) + sub("2.5", "Frame attributes", u["frame"])),
-        section(3, "Pin mux", sub("3.1", "SPI output pins", outs) + sub("3.2", "MISO input select", miso)),
+        section(3, "Pin mux", sub("3.1", outs_title, outs) + sub("3.2", "MISO input select", miso)),
         section(4, "DMA", later),
         section(5, "Interrupt sources", later)], note)
 
@@ -533,6 +561,38 @@ def requirements(vs):
     return traffic, {"SPI bus load in any 10 ms window": 60, "CPU time in SPI interrupts": 5}
 
 
+TCAN_DS = "TCAN2451-Q1 data sheet (SLLSFO8C)"
+L9966_DS = "L9966 data sheet (DS12459 Rev 10)"
+
+
+def chip_requirements(vs):
+    """[(chip, requirement, value, source)] of the chips beside the bench on a real board (format 2), [] on a lab
+    board. The lab facts come from the board; every chip figure from the chip's data sheet, cited by section or table
+    and page (checked against the PDFs in D:/Embedded/datasheet/SBC)."""
+    if "pins" not in vs["mcu"].get("board", {}):
+        return []
+    return [
+        ("L9966", "RST lines (L9966_RST_*)", "held low until Port is initialised: the board's 10 kΩ pull-down keeps them "
+         "low, then Port drives them low (initial level LOW); the chips stay in reset until a driver releases them",
+         "lab board (Board §4)"),
+        ("L9966", "SYNC line (L9966_SYNC)", "idles low: the board's 10 kΩ pull-down, then Port drives it low (initial "
+         "level LOW); a rising edge starts the sequencer units set to start on SYNC (EUx_SYNC_EN = 1)",
+         "lab board (Board §4); %s §9.2.2, page 42" % L9966_DS),
+        ("TCAN2451", "SPI clock f<sub>SCK</sub>", "at most 4 MHz; at most 2 MHz in two-byte mode (SPI_CONFIG.BYTE_CNT = 1)",
+         "%s §6.9 Switching Characteristics, page 24" % TCAN_DS),
+        ("TCAN2451", "SPI mode", "mode 0 after reset (CPOL = 0, CPHA = 0: data sampled on the rising SCK edge, shifted on "
+         "the falling edge); SPI_CONFIG.SPI_MODE selects modes 1 to 3",
+         "%s §8.3.9.3 Table 8-7, page 49; §9.1.3 Table 9-5, page 118" % TCAN_DS),
+        ("L9966", "SPI clock f<sub>SPICLK</sub>", "up to 10 MHz",
+         "%s §13.1, page 51; §13.6 Table 39, page 58" % L9966_DS),
+        ("L9966", "SPI mode", "CPOL = 0, CPHA = 1: MOSI latched on the falling SCLK edge, MISO driven on the rising edge; "
+         "SCLK low when CS falls", "%s §13.3, page 53" % L9966_DS),
+        ("L9966", "First SPI frame after RST release", "not before the blanking time PB (160 µs, its default after every reset) "
+         "has passed: RST rising puts the chip in INIT for PB, and the SPI processes commands only in NORMAL",
+         "%s §5.6, pages 12 and 15; §16.17 Table 69 (PB reset value 00b = 160 µs), page 96" % L9966_DS),
+    ]
+
+
 def requirements_page(vs):
     traffic, budgets = requirements(vs)
     rows = [[n, "%g ms" % p, dl] for n, p, dl in traffic]
@@ -540,15 +600,24 @@ def requirements_page(vs):
     body += "<p>Periods are measured from the start of the application. The watchdog period is the middle of the SBC window (LSBC §6).</p>\n"
     bud = table(["Budget", "At most"], [[n, "%d %%" % v] for n, v in budgets.items()], num=(1,))
     bud += "<p>The lab measures both from the interrupt and DMA exercises on.</p>\n"
-    return page(vs, "requirements", "Lab requirements sheet", "Requirements", vs["name"], source_of(vs, "sbc", "eeprom"), [
-        section(1, "Traffic", body), section(2, "Budgets", bud)])
+    sections = [section(1, "Traffic", body), section(2, "Budgets", bud)]
+    chips = chip_requirements(vs)
+    if chips:
+        sections.append(section(3, "Board chips", (
+            "<p>What the TCAN2451 and the L9966 need from the MCU. The chips join the SPI bus at the switch-over; the "
+            "RST and SYNC lines are wired now. Each chip figure is cited from its data sheet.</p>\n") +
+            table(["Chip", "Requirement", "Value", "Source"], [list(r) for r in chips])))
+    if chips:   # §3 quotes real data sheets and is built from the board file
+        return page(vs, "requirements", "Lab requirements sheet", "Requirements", vs["name"], source_of(vs, "sbc", "eeprom", "mcu"), sections,
+                    "§1 and §2 are made-up lab parts (the SBC and the EEPROM); §3 quotes the real TCAN2451 and L9966 data sheets.")
+    return page(vs, "requirements", "Lab requirements sheet", "Requirements", vs["name"], source_of(vs, "sbc", "eeprom"), sections)
 
 
 def index(vs):
     rows = [['<a href="%s.html">%s</a>' % (k, label), what] for (k, label), what in zip(PAGES, [
         "system basis chip %s" % e(vs["sbc"]["name"]), "SPI EEPROM %s" % e(vs["eeprom"]["name"]),
         "%s: clocks, SPI unit, pin mux" % e(vs["mcu"]["name"]), "schematic and nets of %s" % e(vs["mcu"]["name"]),
-        "traffic and budgets"])]
+        "traffic, budgets and the board chips' needs" if chip_requirements(vs) else "traffic and budgets"])]
     return page(vs, "index", "Lab datasheets", "Datasheets of the variant set", vs["name"], source_of(vs, "sbc", "eeprom", "mcu"), [
         section(1, "Pages", table(["Page", "Content"], rows) +
                 "<p>Configure <code>config/%s/Mcal.arxml</code> from these pages alone.</p>\n" % e(vs["flavor"]))])

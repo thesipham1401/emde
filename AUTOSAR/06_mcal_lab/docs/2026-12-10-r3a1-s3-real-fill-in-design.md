@@ -12,7 +12,7 @@ Status: approved by the user on 2026-12-10. Parent spec: `2026-12-09-real-board-
 - **Side pins:** `RST` (three entries; the RST lines are drawn by sharing pattern), `SYNC` and three `INT` pins. Pattern: all different, or the pair sharing one line, chosen at random.
   - Each side pin is a pin of the table with an O0 (GPIO) row. RST and SYNC must not be input-only. INT pins may be any pin of the table.
   - No pin is used twice, except RST lines shared on purpose.
-  - Seeds never use the step 7 pins of `config/aurix/board.json` (P00.5 LED, P00.7 switch) or the test fixture's Dio bus P13.0–P13.3.
+  - Seeds never use a pin of `SEED_RESERVED` in `tools/variants.py`: the step 7 pins of `config/aurix/board.json` (P00.5 LED, P00.7 switch), the test fixture's Dio bus P13.0–P13.3 and its P00.6, P00.8, P00.9 and P10.5, the JTAG pins P21.6 and P21.7, and TESTMODE P20.2.
 - **Straps and sensors:**
   - `l9966`: the pair is one `LOW` and one of `HIGH`/`OPEN`, in random order; chip 2 takes any of the three.
   - `sensors`: 3–5 on distinct (chip, IO1–12) slots. Kinds are random, as are the values inside `SENSOR_RANGE` and the switch's `to` (BAT/GND). Names come from a fixed list of plausible signal names, with no duplicates.

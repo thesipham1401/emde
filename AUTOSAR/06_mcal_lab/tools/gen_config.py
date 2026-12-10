@@ -258,7 +258,8 @@ def side_pin_problems(modules, port_pins, mcu):
             got = (c.values(param) or [default])[0]
             if got != need:
                 problems.append("%s: %s is %s, %s needs %s%s" % (c.path, param, got, what, need, {
-                    "PortPinLevelValue": " (the chips stay in reset until a driver releases them)",
+                    "PortPinLevelValue": " (the chips stay in reset until a driver releases them)" if kind == "RST" else
+                                         " (SYNC idles low: a rising edge can start the chips' sequencers)",
                     "PortPinPull": " (the board has a 10 kOhm pull-up)"}.get(param, "")))
         if pid not in channels:
             problems.append("%s: no DioChannel %s it (DioPortId %d, DioChannelId %d)" % (

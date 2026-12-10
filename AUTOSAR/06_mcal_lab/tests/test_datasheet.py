@@ -15,6 +15,7 @@ import unittest
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "tools"))
 import datasheet  # noqa: E402
+import pintable  # noqa: E402
 import variants  # noqa: E402
 
 SECTIONS = {
@@ -25,6 +26,7 @@ SECTIONS = {
     "requirements": ["s1", "s2"],
     "index": ["s1"],
 }
+REAL_SECTIONS = dict(SECTIONS, requirements=["s1", "s2", "s3"])   # a real board (format 2) adds Requirements §3 Board chips
 
 
 def text(page):
@@ -43,7 +45,7 @@ class Sections(unittest.TestCase):
                 for mcu in ("aurix-1", "aurix-2", "spc58-1", "spc58-2"):
                     pages = datasheet.pages(variants.load_set("%s,%s,%s" % (sbc, ee, mcu)))
                     self.assertEqual(sorted(pages), sorted(SECTIONS))
-                    for key, want in SECTIONS.items():
+                    for key, want in (REAL_SECTIONS if mcu.startswith("aurix") else SECTIONS).items():
                         with self.subTest(set=(sbc, ee, mcu), page=key):
                             self.assertEqual(ids(pages[key]), want)
 
@@ -54,7 +56,7 @@ class Sections(unittest.TestCase):
 
     def test_random_set_has_the_same_sections(self):
         pages = datasheet.pages(variants.load_set("seed:7:aurix"))
-        for key, want in SECTIONS.items():
+        for key, want in REAL_SECTIONS.items():
             self.assertEqual(ids(pages[key]), want)
 
     def test_pages_are_repeatable(self):
@@ -137,7 +139,7 @@ class Mcu(unittest.TestCase):
     def test_aurix(self):
         t = text(datasheet.mcu(variants.load_set("SBC-A,EE-A,aurix-1")))   # AURIX boards are real boards (format 2)
         for want in ("f QSPI , the module clock of QSPI0, is 100 MHz", "hold 4 frames",
-                     "ECON.CPH = 1 latches data on the leading edge, which is SPI CPHA 0", "SCLK P20.11 ALT3: QSPI0 SCLK clock out",
+                     "ECON.CPH = 1 latches data on the leading edge, which is SPI CPHA 0", "QSPI0_SCLK P20.11 ALT3",
                      "QSPI0 PISEL.MRIS (bits 2:0)", "(TQ + 1) × (Q + 1) × (A + B + C + 1)"):
             self.assertIn(want, t)
         self.assertNotIn("AURIX-style lab MCU", t)
@@ -153,10 +155,10 @@ class Mcu(unittest.TestCase):
     def test_tc33x_board_on_qspi3(self):
         t = text(datasheet.mcu(variants.load_set("SBC-A,EE-A,aurix-2")))
         for want in ("TC33x/TC32x (lab model)", "f QSPI , the module clock of QSPI3, is 80 MHz", "hold 6 frames",
-                     "this board wires QSPI3", "SCLK P22.3 ALT3: QSPI3 SCLK clock out TC33x/TC32x Table 2-43, page 168",
-                     "CS1 P02.0 ALT3: QSPI3 CS1 chip select 1 out TC33x/TC32x Table 2-35, page 136",
-                     "QSPI3 PISEL.MRIS (bits 2:0)", "0 P02.5 TC33x/TC32x Table 2-35, page 139",
-                     "3 P22.1 TC33x/TC32x Table 2-43, page 167", "package TQFP-144",
+                     "this board wires QSPI3", "QSPI3_SCLK P22.3 ALT3 TC33x/TC32x Table 2-43, page 168",
+                     "QSPI3_SLSO1 P02.0 ALT3 TC33x/TC32x Table 2-35, page 136",
+                     "QSPI3 PISEL.MRIS (bits 2:0)", "0 QSPI3_MRSTA P02.5 TC33x/TC32x Table 2-35, page 139",
+                     "3 QSPI3_MRSTD P22.1 TC33x/TC32x Table 2-43, page 167", "package TQFP-144",
                      "The TC33x/TC32x (TQFP-144) has several QSPI modules"):
             self.assertIn(want, t)
 
@@ -174,8 +176,8 @@ class Mcu(unittest.TestCase):
     def test_real_mcu_cites_its_data_sheet(self):
         t = text(datasheet.mcu(variants.load_set("SBC-A,EE-A,aurix-1")))
         for want in ("TC36x (lab model)", "The TC36x (LFBGA-292) has several QSPI modules; this board wires QSPI0",
-                     "SCLK P20.11 ALT3: QSPI0 SCLK clock out TC36x Table 2-9, page 63", "CS1 P20.9 ALT3: QSPI0 CS1 chip select 1 out",
-                     "input MRSTA is value 0", "0 P20.12 TC36x Table 2-9, page 63", "On is ALTn. CSn is QSPI0_SLSOn in the data sheet.",
+                     "QSPI0_SCLK P20.11 ALT3 TC36x Table 2-9, page 63", "QSPI0_SLSO1 P20.9 ALT3 TC36x Table 2-9, page 62",
+                     "input MRSTA is value 0", "0 QSPI0_MRSTA P20.12 TC36x Table 2-9, page 63", "On is ALTn. CSn is QSPI0_SLSOn in the data sheet.",
                      "Pin rows from the TC36x AA-Step Data Sheet V1.1, 2021-03, package LFBGA-292"):
             self.assertIn(want, t)
         self.assertNotIn("A made-up lab part", t)
@@ -204,6 +206,64 @@ class Mcu(unittest.TestCase):
                 names = [p for v, p in rows]
                 self.assertEqual(len(set(names)), 8)
                 self.assertFalse({pins[k]["pin"] for k in ("sclk", "mosi", "cs0", "cs1")} & set(names))
+
+
+class PinOptions(unittest.TestCase):
+    """MCU §3.1 of a real chip: every output option of the board's QSPI module, not a table of the board's own pins"""
+    def section(self, vs):
+        page = datasheet.mcu(vs)
+        return text(page[page.index('id="s3-1"'):page.index('id="s3-2"')])
+
+    def test_the_boards_sclk_pin_appears_with_its_alt(self):
+        for spec in ("SBC-A,EE-A,aurix-1", "SBC-A,EE-A,aurix-2", "seed:6:aurix", "seed:11:aurix"):
+            vs = variants.load_set(spec)
+            m, t = vs["mcu"], self.section(vs)
+            with self.subTest(spec):
+                q, chip = m["spiUnit"], m["chip"]
+                for key, sig in (("sclk", "SCLK"), ("mosi", "MTSR"), ("cs0", "SLSO0"), ("cs1", "SLSO1")):
+                    pin = m["pins"][key]["pin"]
+                    self.assertIn("%s_%s %s ALT%d %s" % (q, sig, pin, m["pins"][key]["alt"], pintable.cite(chip, pin)), t)
+                self.assertIn("§3.1 %s pin options" % q, t)
+
+    def test_options_that_are_not_on_the_board_appear_too(self):
+        t = self.section(variants.load_set("SBC-A,EE-A,aurix-1"))   # the board: SCLK P20.11, MTSR P20.14, SLSO0/1 P20.8/9
+        for want in ("QSPI0_SCLK P20.13 ALT5 TC36x Table 2-9, page 64", "QSPI0_MTSR P20.12 ALT4",
+                     "QSPI0_SLSO7 P33.5 ALT2 TC36x Table 2-14, page 79", "QSPI0_SLSO13 P15.0 ALT3"):
+            self.assertIn(want, t)
+        t = self.section(variants.load_set("SBC-A,EE-A,aurix-2"))
+        self.assertIn("QSPI3_SCLK P02.7 ALT3", t)
+        self.assertIn("QSPI3_SLSO4 P00.2 ALT6", t)
+
+    def test_no_table_of_the_boards_pins(self):
+        for spec in ("SBC-A,EE-A,aurix-1", "SBC-A,EE-A,aurix-2", "seed:6:aurix"):
+            page = datasheet.mcu(variants.load_set(spec))
+            with self.subTest(spec):
+                self.assertNotIn("<th>Signal</th><th>Pin</th><th>Function</th><th>Direction</th>", page)
+                self.assertIn("<th>Function</th><th>Pin</th><th>ALT</th><th>Data sheet</th>", page)
+                for gone in ("SPI output pins", "clock out", "chip select 0 out"):
+                    self.assertNotIn(gone, page)
+                self.assertIn("The board's own pins are on the Board page", text(page))
+        lab = datasheet.mcu(variants.load_set("SBC-A,EE-A,spc58-1"))   # the lab page keeps its table of the board's pins
+        self.assertIn("§3.1 SPI output pins", lab)
+        self.assertIn("<th>Signal</th><th>Pin</th><th>Function</th><th>Direction</th>", lab)
+
+    def test_rows_are_the_data_sheet_sorted_by_function_then_pin(self):
+        for chip in ("tc36x", "tc33x"):
+            for q in ("QSPI0", "QSPI1", "QSPI2", "QSPI3"):
+                rows = datasheet.pin_options(chip, q)
+                with self.subTest(chip=chip, q=q):
+                    self.assertTrue(rows)
+                    for f, pin, alt in rows:
+                        self.assertEqual(pintable.row(chip, pin)["out"]["O%d" % alt], f)
+                        self.assertRegex(f, r"^%s_(SCLK|MTSR|SLSO\d+)$" % q)
+                    want = [(f, pin) for pin, r in pintable.load(chip)["pins"].items() for f in r["out"].values()
+                            if re.fullmatch(r"%s_(SCLK|MTSR|SLSO\d+)" % q, f)]
+                    self.assertEqual(sorted((f, pin) for f, pin, _ in rows), sorted(want))
+                    order = [({"SCLK": (0, 0), "MTSR": (1, 0)}.get(f.split("_")[1]) or (2, int(f.split("SLSO")[1])),
+                              (int(pin[1:3]), int(pin.split(".")[1]))) for f, pin, _ in rows]
+                    self.assertEqual(order, sorted(order))
+        self.assertNotIn("QSPI2_SCLKN", [f for f, _, _ in datasheet.pin_options("tc36x", "QSPI2")])   # LVDS outputs are not SPI master pins
+        self.assertEqual([r[0] for r in datasheet.pin_options("tc36x", "QSPI0")][:4], ["QSPI0_SCLK", "QSPI0_SCLK", "QSPI0_MTSR", "QSPI0_MTSR"])
 
 
 class Board(unittest.TestCase):
@@ -253,6 +313,71 @@ class Requirements(unittest.TestCase):
             self.assertIn(want, t)
 
 
+CHIP_LINES = [
+    "RST lines (L9966_RST_*) held low until Port is initialised",
+    "the chips stay in reset until a driver releases them",
+    "SYNC line (L9966_SYNC) idles low",
+    "TCAN2451 SPI clock f SCK at most 4 MHz; at most 2 MHz in two-byte mode (SPI_CONFIG.BYTE_CNT = 1) "
+    "TCAN2451-Q1 data sheet (SLLSFO8C) §6.9 Switching Characteristics, page 24",
+    "TCAN2451 SPI mode mode 0 after reset (CPOL = 0, CPHA = 0",
+    "§8.3.9.3 Table 8-7, page 49; §9.1.3 Table 9-5, page 118",
+    "L9966 SPI clock f SPICLK up to 10 MHz L9966 data sheet (DS12459 Rev 10) §13.1, page 51; §13.6 Table 39, page 58",
+    "L9966 SPI mode CPOL = 0, CPHA = 1",
+    "L9966 data sheet (DS12459 Rev 10) §13.3, page 53",
+    "L9966 First SPI frame after RST release not before the blanking time PB (160 µs, its default after every reset)",
+    "§5.6, pages 12 and 15; §16.17 Table 69 (PB reset value 00b = 160 µs), page 96",
+]
+
+
+class BoardChips(unittest.TestCase):
+    """Requirements §3 Board chips: on a real board only; every chip figure cited from its data sheet"""
+    def test_each_line_is_on_a_real_board(self):
+        for spec in ("SBC-A,EE-A,aurix-1", "SBC-B,EE-B,aurix-2", "seed:6:aurix"):
+            t = text(datasheet.requirements_page(variants.load_set(spec)))
+            with self.subTest(spec):
+                self.assertIn("§3 Board chips", t)
+                for want in CHIP_LINES:
+                    self.assertIn(want, t)
+            self.assertIn("traffic, budgets and the board chips' needs", text(datasheet.index(variants.load_set(spec))))
+
+    def test_footer_fits_a_real_board(self):
+        for spec in ("SBC-A,EE-A,aurix-1", "SBC-B,EE-B,aurix-2"):
+            t = text(datasheet.requirements_page(variants.load_set(spec)))
+            with self.subTest(spec):
+                self.assertNotIn("copies no real chip", t)
+                self.assertIn("made-up lab parts (the SBC and the EEPROM); §3 quotes the real TCAN2451 and L9966 data sheets.", t)
+                self.assertRegex(t, r"from devices/sbc/SBC-\w\.json, devices/eeprom/EE-\w\.json and devices/mcu/aurix-\d\.json")
+        self.assertIn("copies no real chip", text(datasheet.requirements_page(variants.load_set("SBC-A,EE-A,spc58-1"))))
+
+    def test_no_line_on_spc58(self):
+        for spec in ("SBC-A,EE-A,spc58-1", "SBC-B,EE-A,spc58-2", "seed:6:spc58"):
+            vs = variants.load_set(spec)
+            t = text(datasheet.requirements_page(vs))
+            with self.subTest(spec):
+                self.assertEqual(datasheet.chip_requirements(vs), [])
+                self.assertNotIn("Board chips", t)
+                for word in ("TCAN2451", "L9966", "RST", "SYNC"):
+                    self.assertNotIn(word, t)
+                self.assertIn("traffic and budgets", text(datasheet.index(vs)))
+
+    def test_every_chip_figure_cites_a_page(self):
+        for chip, need, value, source in datasheet.chip_requirements(variants.load_set("SBC-A,EE-A,aurix-1")):
+            if chip == "TCAN2451" or "MHz" in value or "µs" in value or "CPOL" in value:
+                self.assertRegex(source, r"(SLLSFO8C|DS12459 Rev 10).*page \d+", need)
+
+    def test_figures_agree_with_the_chip_models(self):
+        # the page and vmcu/dev_*.c state the same data-sheet figures
+        with open(os.path.join(ROOT, "vmcu", "dev_l9966.c"), encoding="utf-8") as f:
+            l9966 = f.read()
+        with open(os.path.join(ROOT, "vmcu", "dev_tcan2451.c"), encoding="utf-8") as f:
+            tcan = f.read()
+        self.assertIn("c->slave.sclkMaxHz = 10000000u;", l9966)
+        self.assertIn("c->slave.cpol = 0u;", l9966)
+        self.assertIn("c->slave.cpha = 1u;", l9966)
+        self.assertIn("static const uint32_t pb[4] = { 160u, 80u, 40u, 16u };", l9966)
+        self.assertIn("s_slave.sclkMaxHz = two_byte() ? 2000000u : 4000000u;", tcan)
+
+
 class Output(unittest.TestCase):
     def test_names_are_escaped(self):
         vs = variants.load_set("SBC-A,EE-A,aurix-1")
@@ -264,8 +389,10 @@ class Output(unittest.TestCase):
     def test_footer_names_the_source(self):
         self.assertIn("from devices/sbc/SBC-A.json", datasheet.lsbc(variants.load_set("SBC-A,EE-A,aurix-1")))
         self.assertIn("from the random set seed:7:aurix", datasheet.lee25(variants.load_set("seed:7:aurix")))
-        self.assertIn("from devices/sbc/SBC-B.json and devices/eeprom/EE-A.json",
+        self.assertIn("from devices/sbc/SBC-B.json, devices/eeprom/EE-A.json and devices/mcu/aurix-1.json",
                       datasheet.requirements_page(variants.load_set("SBC-B,EE-A,aurix-1")))
+        self.assertIn("from devices/sbc/SBC-B.json and devices/eeprom/EE-A.json",
+                      datasheet.requirements_page(variants.load_set("SBC-B,EE-A,spc58-1")))
         self.assertIn("from devices/sbc/SBC-B.json, devices/eeprom/EE-A.json and devices/mcu/aurix-1.json",
                       datasheet.index(variants.load_set("SBC-B,EE-A,aurix-1")))
 
@@ -274,7 +401,7 @@ class Output(unittest.TestCase):
 
     def test_mcu_page_of_a_qspi2_fixture(self):
         t = text(datasheet.mcu(variants.load_set("SBC-A,EE-A,aurix-fx-q2")))
-        for want in ("QSPI2", "SCLK P15.3 ALT3: QSPI2 SCLK clock out TC36x Table 2-8, page 55", "CS1 P14.2 ALT3: QSPI2 CS1 chip select 1 out TC36x Table 2-7, page 49"):
+        for want in ("QSPI2", "QSPI2_SCLK P15.3 ALT3 TC36x Table 2-8, page 55", "QSPI2_SLSO1 P14.2 ALT3 TC36x Table 2-7, page 49"):
             self.assertIn(want, t)
         self.assertNotIn("QSPI0", t)
 

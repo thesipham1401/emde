@@ -451,7 +451,8 @@ class SidePinWiring(unittest.TestCase):
         p = self.check(lambda m: port_pin(m, "L9966Sync").params.update(PortPinLevelValue=["PORT_PIN_LEVEL_HIGH"]))
         self.assertEqual(p, ["/EcucConfig/Port/PortConfigSet/PortContainer_L9966/L9966Sync: PortPinLevelValue is "
                              "PORT_PIN_LEVEL_HIGH, L9966_SYNC pin P33.2 (PortPinId 530) needs PORT_PIN_LEVEL_LOW "
-                             "(the chips stay in reset until a driver releases them)"])
+                             "(SYNC idles low: a rising edge can start the chips' sequencers)"])
+        self.assertNotIn("reset", p[0])
 
     def test_sync_must_be_an_output(self):
         p = self.check(lambda m: port_pin(m, "L9966Sync").params.update(PortPinDirection=["PORT_PIN_IN"]))

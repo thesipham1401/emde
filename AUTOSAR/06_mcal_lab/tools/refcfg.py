@@ -4,7 +4,7 @@
     python tools/refcfg.py SBC-B,EE-A,spc58-2 [--out FILE]     check the set; --out also writes its ARXML
 
 fixture_arxml(vs) is the test fixture moved onto the board of vs (its SPI module, pins, MISO select and
-module clock, and on a real board its first L9966 RST and INT lines), everything else kept: build.py test --test-mcu runs the whole suite on a fixture board with it.
+module clock, and on a real board every L9966 RST, SYNC and INT line), everything else kept: build.py test --test-mcu runs the whole suite on a fixture board with it.
 
 The reference configuration is the test fixture tests/config/<flavor>/Mcal.arxml with what the set's
 datasheets decide written into it: the SPI pins and their alternate functions, the MISO select, the
