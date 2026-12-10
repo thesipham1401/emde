@@ -35,8 +35,11 @@ _SYM = re.compile(r"^(--|\u2014|\u2013|P\d\d\.\d{1,2}|[A-Z][A-Z0-9]*_[A-Z0-9_]+)
 _NONE = ("--", "\u2014", "\u2013")   # an On row with no function: "--" or a dash, by the text encoding
 _PIN = re.compile(r"^P\d\d\.\d{1,2}$")
 _BALL = re.compile(r"^[A-Z]{1,2}\d{1,2}$")
-_TABLE = re.compile(r"^\s*Table (\d+-\d+) Port (\d+) Functions")
+_TABLE = re.compile(r"^\s*Table (\d+-\d+)\s+Port (\d+) Functions")
 _PAGE = re.compile(r"^Data Sheet\s+(\d+)\s")
+# the column header of a table page; anything starting at or right of its Ctrl. column is not a symbol, which
+# matters where pdftotext puts a Function text such as CDTM0_DTM4 on a line of its own
+_HEADER = re.compile(r"^\s*Ball\s+Symbol\s+(Ctrl\.)")
 # pdftotext -layout breaks the one symbol SCU_EMGSTOP_PORT_<x> (P21.2, P33.8) after "_POR" and prints "T_<x>" on
 # the next line (_POR + T_B = _PORT_B). No real symbol starts with "T_" plus one letter, so only that pair is joined back.
 _WRAP_HEAD = "_POR"
@@ -103,7 +106,7 @@ def cite(chip, pin):
 # ----------------------------------------------------------------------------- the data sheet text
 def blocks(text):
     """{table: {pin: ([(symbol, line), ...], page)}} from pdftotext -layout output, in text order."""
-    out, table, cur, pending = {}, None, None, []
+    out, table, cur, pending, ctrl = {}, None, None, [], None
     for line in text.splitlines():
         m = _PAGE.match(line)
         if m:
@@ -119,12 +122,18 @@ def blocks(text):
             continue
         if table is None:
             continue
+        m = _HEADER.match(line)
+        if m:
+            ctrl = m.start(1)              # where this page's Ctrl. column starts
+            continue
         toks = line.split()
         if not toks:
             continue
         i = 1 if _BALL.match(toks[0]) and len(toks) > 1 else 0
         if not _SYM.match(toks[i]):
             continue
+        if ctrl is not None and line.index(toks[i], line.index(toks[0]) + len(toks[0]) if i else 0) >= ctrl:
+            continue                       # a name in the Function column (e.g. CDTM0_DTM4), not a symbol
         if i == 1 and _PIN.match(toks[i]):
             cur = [[], None]
             out[table][toks[i]] = cur
