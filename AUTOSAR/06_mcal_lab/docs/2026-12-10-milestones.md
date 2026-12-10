@@ -21,14 +21,15 @@ Status on 2026-12-10, branch `feat/mcal-lab`. Each milestone has a design (spec)
 | R3b-2 | Switch-over | steps 9–12 on the TCAN2451 and the L9966s (`test_spi_aurix.c`); step 13 board bring-up (`BoardUp`); LSBC/LEE25 retired; SPC58 has no SPI steps (DSPI retired, NULL bench); a variant set is one MCU name; TCAN watchdog jumper in `config/aurix/board.json` | `2026-12-10-r3b2-switch-over-design.md` | ref 530/530 (aurix-1, aurix-2, aurix-fx-q1, seed 6), 436/436; seeds 20/20; dashboard 32/32, 23/23 |
 | R4 | CAN wake path | CAN bus model (wired-AND levels); a TJA1463 partner node on every board with the TCAN2451 (the variant `partner` field plans a wake); TCAN2451 wake-up pattern detection (tWK_FILTER, tWK_TIMEOUT); the MCU powers off with VCC1 and boots again at nRST release, drivers reset through `*_Lab_Reset`; step 14 `BoardUp_Sleep` / `BoardUp_WakeReason`; dashboard wake button and `wup` | `2026-12-10-r4-can-wake-design.md` | ref 587/587 (aurix-1, aurix-2, aurix-fx-q1), 469/469; seeds 20/20; dashboard 51/51, 31/31 |
 | R5-1 | Checker: ARXML and snapshot | `tools/chipspec.py` (chip SPI facts shared by the Requirements page and the checker); `build.py snapshot` (QSPI registers and the frames the wire measured); `tools/check_config.py` (frame, timing, CS line, pins, clock, source agreement; names the layer; `--reveal`); step 15 | `2026-12-10-r5-checker-design.md` | ref 661/661 (aurix-1, aurix-2, aurix-fx-q1, seed 6), 540/540; seeds 20/20; dashboard 51/51, 31/31 |
+| R5-2 | Checker: configuration image | `build.py image` (Spi_PBcfg.c cross-built for arm-none-eabi at 0x80000000: ELF, HEX, map, `config_layout.json` with static-assert check); `tools/image.py` (ELF32 and Intel HEX readers); the image as the checker's third source, ELF = HEX rule; step 15 with three sources | `2026-12-10-r5-checker-design.md` | ref 692/692 (aurix-1, aurix-2, aurix-fx-q1, seed 6), 571/571; seeds 20/20; dashboard 51/51, 31/31 |
 
 Learner builds fail the steps the starter code in `mcal/src` leaves to the learner: steps 1–5 on both flavours, and steps 8–15 on AURIX (the step 8 configuration, the Spi driver and `BoardUp`). After R3b-2 the SPC58 learner build passes 391/436. The AURIX count depends on the learner's own work in `mcal/src`.
 
 ## In progress
 
-R5-2: the configuration image (cross-built ELF/HEX, `config_layout.json`, `image.py`) as the checker's third source, and the ELF = HEX rule.
+None.
 
-The real-board track R1–R4 is done (2026-12-10).
+The real-board track R1–R4 and the checker R5 are done (2026-12-11). Next is M3.
 
 ## Next
 
