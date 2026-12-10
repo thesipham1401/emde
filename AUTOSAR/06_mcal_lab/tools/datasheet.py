@@ -352,59 +352,44 @@ def miso_choices(vs):
 
 
 def mcu(vs):
+    """The MCU page: the lab's SPI unit model of the flavour, and the board's pins. For a lab MCU (format 1) the
+    pins are the variant's; for a real chip (format 2) they are rows of its data sheet, each cited, with the
+    board's QSPI module in place of QSPI0 in the register text."""
     m, fl = vs["mcu"], vs["flavor"]
-    if "chip" in m:
-        return chip_mcu(vs)
-    u = UNIT[fl]
+    real = "chip" in m
+    if real:
+        chip, t = m["chip"], pintable.load(m["chip"])
+        name, q = t["doc"].split()[0], m["spiUnit"]
+        u = dict(UNIT["aurix"], unit=q)
+        for k in ("regs", "baud", "delays", "frame", "outputs", "miso"):   # the register text names QSPI0
+            u[k] = [[a, b.replace("QSPI0", q)] for a, b in u[k]] if k == "regs" else u[k].replace("QSPI0", q)
+        title, cols = "%s (lab model)" % name, ["Data sheet"]
+        unit = ("<p>The %s (%s) has several QSPI modules; this board wires <b>%s</b>. The lab models it as master with two "
+                "chip-select lines in use, CS0 and CS1, and a simplified register set (below; bit positions marked lab layout "
+                "in <code>vmcu/aurix/regs.h</code>).</p>\n" % (e(name), e(t["package"]), q))
+        cite = lambda pin: [e(pintable.cite(chip, pin))]
+        pin_note = " The %s data sheet names the functions O1..O7: On is ALTn. CSn is %s_SLSOn in the data sheet." % (e(name), q)
+        miso = ("<p>The MISO input of %s (MRST in the data sheet) can come from the pins below; %s picks one: input MRSTA is value 0, "
+                "MRSTB 1, and on. The pin itself is configured as a plain input (GPIO input function).</p>\n" % (q, u["miso"]))
+        note = "Pin rows from the %s, package %s (devices/mcu/pins/%s.json); registers follow the lab QSPI model." % (t["doc"], t["package"], chip)
+    else:
+        u = UNIT[fl]
+        title, cols, cite, pin_note, note = u["title"], [], lambda pin: [], "", LAB_PART
+        unit = "<p>%s is the only SPI unit of this MCU. The lab uses it as master with two chip-select lines, CS0 and CS1.</p>\n" % u["unit"]
+        miso = ("<p>The MISO input of %s can come from several pins; the select field %s picks one. The pin itself is configured as a "
+                "plain input (GPIO input function).</p>\n" % (u["unit"], u["miso"]))
     clock = "<p>%s, the module clock of %s, is <b>%s</b> on this board (%d Hz). It does not depend on the Mcu clock settings.</p>\n" % (
         u["clock"], u["unit"], hz(m["spiClockHz"]), m["spiClockHz"])
-    unit = ("<p>%s is the only SPI unit of this MCU. The lab uses it as master with two chip-select lines, CS0 and CS1.</p>\n" % u["unit"]
-            + table(["Register", "Fields and use"], u["regs"]))
+    unit += table(["Register", "Fields and use"], u["regs"])
     fifo = "<p>The TX and RX FIFOs hold <b>%d</b> frames each.</p>\n" % m["fifoDepth"]
-    outs = table(["Signal", "Pin", "Function", "Direction"],
-                 [[sig, m["pins"][k]["pin"], "ALT%d: %s %s" % (m["pins"][k]["alt"], u["unit"], sig), d]
+    outs = table(["Signal", "Pin", "Function", "Direction"] + cols,
+                 [[sig, m["pins"][k]["pin"], "ALT%d: %s %s" % (m["pins"][k]["alt"], u["unit"], sig), d] + cite(m["pins"][k]["pin"])
                   for k, sig, d in SIGNALS if k != "miso"])
-    outs += "<p>%s.</p>\n" % u["outputs"]
-    miso = ("<p>The MISO input of %s can come from several pins; the select field %s picks one. The pin itself is configured as a "
-            "plain input (GPIO input function).</p>\n" % (u["unit"], u["miso"])
-            + table(["Value", "MISO from pin"], [[str(v), p] for v, p in miso_choices(vs)], num=(0,))
-            + "<p>Values not listed select no pin.</p>\n")
+    outs += "<p>%s.%s</p>\n" % (u["outputs"], pin_note)
+    miso += (table(["Value", "MISO from pin"] + cols, [[str(v), p] + cite(p) for v, p in miso_choices(vs)], num=(0,))
+             + "<p>Values not listed select no pin.</p>\n")
     later = "<p>Reserved: this section is filled in with the interrupt and DMA exercises. The lab's Spi driver does not use it yet.</p>\n"
-    return page(vs, "mcu", "Lab datasheet · microcontroller", u["title"], m["name"], source_of(vs, "mcu"), [
-        section(1, "Clocks", sub("1.1", "SPI module clock", clock)),
-        section(2, "SPI unit", sub("2.1", "Registers", unit) + sub("2.2", "FIFO depth", fifo) + sub("2.3", "Baud rate", u["baud"]) +
-                sub("2.4", "Chip-select delays", u["delays"]) + sub("2.5", "Frame attributes", u["frame"])),
-        section(3, "Pin mux", sub("3.1", "SPI output pins", outs) + sub("3.2", "MISO input select", miso)),
-        section(4, "DMA", later),
-        section(5, "Interrupt sources", later)])
-
-
-def chip_mcu(vs):
-    """The MCU page of a real MCU (format 2): the lab's QSPI register model, with the pin rows of the data sheet."""
-    m = vs["mcu"]
-    chip, q, u = m["chip"], m["spiUnit"], dict(UNIT["aurix"], unit=m["spiUnit"])
-    t = pintable.load(chip)
-    name = t["doc"].split()[0]
-    for k in ("regs", "baud", "delays", "frame", "outputs", "miso"):   # the register text names QSPI0
-        u[k] = [[a, b.replace("QSPI0", q)] for a, b in u[k]] if k == "regs" else u[k].replace("QSPI0", q)
-    clock = "<p>%s, the module clock of %s, is <b>%s</b> on this board (%d Hz). It does not depend on the Mcu clock settings.</p>\n" % (
-        u["clock"], q, hz(m["spiClockHz"]), m["spiClockHz"])
-    unit = ("<p>The %s has several QSPI modules; this board wires <b>%s</b>. The lab models it as master with two chip-select "
-            "lines in use, CS0 and CS1, and a simplified register set (below; bit positions marked lab layout in "
-            "<code>vmcu/aurix/regs.h</code>).</p>\n" % (e(name), q) + table(["Register", "Fields and use"], u["regs"]))
-    fifo = "<p>The TX and RX FIFOs hold <b>%d</b> frames each.</p>\n" % m["fifoDepth"]
-    outs = table(["Signal", "Pin", "Function", "Direction", "Data sheet"],
-                 [[sig, m["pins"][k]["pin"], "ALT%d: %s %s" % (m["pins"][k]["alt"], q, sig), d, e(pintable.cite(chip, m["pins"][k]["pin"]))]
-                  for k, sig, d in SIGNALS if k != "miso"])
-    outs += "<p>%s. The %s data sheet names the functions O1..O7: On is ALTn. CSn is %s_SLSOn in the data sheet.</p>\n" % (u["outputs"], e(name), q)
-    miso = ("<p>The MISO input of %s (MRST in the data sheet) can come from the pins below; %s picks one: input MRSTA is value 0, "
-            "MRSTB 1, and on. The pin itself is configured as a plain input (GPIO input function).</p>\n" % (q, u["miso"])
-            + table(["Value", "MISO from pin", "Data sheet"],
-                    [[str(v), p, e(pintable.cite(chip, p))] for v, p in miso_choices(vs)], num=(0,))
-            + "<p>Values not listed select no pin.</p>\n")
-    later = "<p>Reserved: this section is filled in with the interrupt and DMA exercises. The lab's Spi driver does not use it yet.</p>\n"
-    note = "Pin rows from the %s, package %s (devices/mcu/pins/%s.json); registers follow the lab QSPI model." % (t["doc"], t["package"], chip)
-    return page(vs, "mcu", "Lab datasheet · microcontroller", "%s (lab model)" % name, m["name"], source_of(vs, "mcu"), [
+    return page(vs, "mcu", "Lab datasheet · microcontroller", title, m["name"], source_of(vs, "mcu"), [
         section(1, "Clocks", sub("1.1", "SPI module clock", clock)),
         section(2, "SPI unit", sub("2.1", "Registers", unit) + sub("2.2", "FIFO depth", fifo) + sub("2.3", "Baud rate", u["baud"]) +
                 sub("2.4", "Chip-select delays", u["delays"]) + sub("2.5", "Frame attributes", u["frame"])),

@@ -147,12 +147,24 @@ class Mcu(unittest.TestCase):
                      "this board wires QSPI3", "SCLK P22.3 ALT3: QSPI3 SCLK clock out TC33x/TC32x Table 2-43, page 168",
                      "CS1 P02.0 ALT3: QSPI3 CS1 chip select 1 out TC33x/TC32x Table 2-35, page 136",
                      "QSPI3 PISEL.MRIS (bits 2:0)", "0 P02.5 TC33x/TC32x Table 2-35, page 139",
-                     "3 P22.1 TC33x/TC32x Table 2-43, page 167", "package TQFP-144"):
+                     "3 P22.1 TC33x/TC32x Table 2-43, page 167", "package TQFP-144",
+                     "The TC33x/TC32x (TQFP-144) has several QSPI modules"):
             self.assertIn(want, t)
+
+    def test_one_builder_for_both_formats(self):
+        # the MCU page of a real chip and of a lab MCU come from the same builder: shared sections, word for word
+        self.assertFalse(hasattr(datasheet, "chip_mcu"))
+        real = text(datasheet.mcu(variants.load_set("SBC-A,EE-A,aurix-1")))
+        lab = text(datasheet.mcu(variants.load_set("seed:6:aurix")))
+        self.assertIn("The TC36x (LFBGA-292) has several QSPI modules; this board wires QSPI0", real)
+        self.assertIn("QSPI0 is the only SPI unit of this MCU", lab)
+        for t in (real, lab):
+            self.assertIn("It does not depend on the Mcu clock settings.", t)
+            self.assertIn("Values not listed select no pin.", t)
 
     def test_real_mcu_cites_its_data_sheet(self):
         t = text(datasheet.mcu(variants.load_set("SBC-A,EE-A,aurix-1")))
-        for want in ("TC36x (lab model)", "The TC36x has several QSPI modules; this board wires QSPI0",
+        for want in ("TC36x (lab model)", "The TC36x (LFBGA-292) has several QSPI modules; this board wires QSPI0",
                      "SCLK P20.11 ALT3: QSPI0 SCLK clock out TC36x Table 2-9, page 63", "CS1 P20.9 ALT3: QSPI0 CS1 chip select 1 out",
                      "input MRSTA is value 0", "0 P20.12 TC36x Table 2-9, page 63", "On is ALTn. CSn is QSPI0_SLSOn in the data sheet.",
                      "Pin rows from the TC36x AA-Step Data Sheet V1.1, 2021-03, package LFBGA-292"):
