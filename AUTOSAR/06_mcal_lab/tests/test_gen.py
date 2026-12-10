@@ -222,6 +222,11 @@ class InvalidConfigurations(unittest.TestCase):
         self.expect_error(Arxml(variant="SBC-A,EE-A,aurix-1").set("LockLed", "PortPinId", 322), "/LockLed/PortPinDirection",
                           "P20.2 is input-only (TC36x Table 2-9, page 59: no O0); it cannot be an output")
 
+    def test_input_on_an_input_only_pin_is_accepted(self):
+        # the check refuses outputs only: P20.2 (PortPinId 322) as PORT_PIN_IN is fine
+        _, lines, _ = Arxml(variant="SBC-A,EE-A,aurix-1").set("LockLed", "PortPinId", 322).set("LockLed", "PortPinDirection", "PORT_PIN_IN").generate()
+        self.assertFalse([l for l in lines if "input-only" in l or "PortPinDirection" in l], lines)   # other errors (the Dio channel) are not the point
+
     def test_output_without_level(self):
         self.expect_error(Arxml().remove("LockLed", "PortPinLevelValue"), "/LockLed/PortPinLevelValue", "needs PortPinLevelValue")
 

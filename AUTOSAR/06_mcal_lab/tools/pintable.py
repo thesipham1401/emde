@@ -36,9 +36,9 @@ SOURCES = {
               "package": "TQFP-144", "tables": ["2-%d" % n for n in range(34, 47)]},
 }
 
-_SYM = re.compile(r"^(--|\u2014|\u2013|P\d\d\.\d{1,2}|[A-Z][A-Z0-9]*_[A-Z0-9_]+)$")
+_SYM = re.compile(r"^(--|\u2014|\u2013|P\d\d\.\d{1,2}(?:/[A-Z0-9]+)?|[A-Z][A-Z0-9]*_[A-Z0-9_]+)$")
 _NONE = ("--", "\u2014", "\u2013")   # an On row with no function: "--" or a dash, by the text encoding
-_PIN = re.compile(r"^P\d\d\.\d{1,2}$")
+_PIN = re.compile(r"^(P\d\d\.\d{1,2})(?:/[A-Z0-9]+)?$")   # the first mention may carry a /NAME: P21.6/TDI
 _BALL = re.compile(r"^([A-Z]{1,2}\d{1,2}|\d{1,3})$")   # a BGA ball (K1) or a QFP pin number (11)
 _TABLE = re.compile(r"^\s*Table (\d+-\d+)\s+Port (\d+) Functions")
 _PAGE = re.compile(r"^Data Sheet\s+(\d+)\s")
@@ -147,7 +147,7 @@ def blocks(text):
             continue                       # a name in the Function column (e.g. CDTM0_DTM4), not a symbol
         if i == 1 and _PIN.match(toks[i]):
             cur = [[], None]
-            out[table][toks[i]] = cur
+            out[table][_PIN.match(toks[i]).group(1)] = cur
             pending.append(cur)
             continue
         if cur is not None:

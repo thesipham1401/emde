@@ -54,6 +54,14 @@ class Format(unittest.TestCase):
         self.assertEqual(pintable.row("tc33x", "P21.2")["in"][2:], ["SCU_EMGSTOP_PORT_B", "ASCLIN11_ARXE"])
         self.assertEqual(pintable.row("tc33x", "P33.8")["in"][3:], ["SCU_EMGSTOP_PORT_A"])
 
+    def test_the_jtag_named_pins_are_there(self):
+        # P21.6/TDI and P21.7/TDO carry a /NAME on their first mention: TC33x TQFP-144 pins 88 and 90, Table 2-42, page 166
+        r = pintable.row("tc33x", "P21.7")
+        self.assertEqual(r["out"], {"O1": "GTM_TOUT58", "O2": "ASCLIN3_ATX", "O3": "ASCLIN3_ASCLK", "O7": "GPT120_T6OUT"})
+        self.assertEqual(pintable.row("tc33x", "P21.6")["out"]["O2"], "ASCLIN3_ASLSO")
+        self.assertEqual(len(pintable.load("tc33x")["pins"]), 91)
+        self.assertEqual(pintable.load("tc33x")["ports"]["P21"], [2, 3, 4, 5, 6, 7])
+
     def test_the_test_mode_pin_is_input_only(self):
         # P20.2 (TESTMODE) has no O0 row in either data sheet: TC36x Table 2-9 page 59, TC33x Table 2-41 page 158
         for chip in ("tc36x", "tc33x"):
