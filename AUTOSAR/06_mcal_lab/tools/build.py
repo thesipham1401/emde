@@ -6,6 +6,7 @@
     python tools/build.py gen  --flavor aurix                      run the configuration generator only
     python tools/build.py app  --flavor aurix [--ref]              build build/<flavor>/app.exe only
     python tools/build.py sheets --flavor aurix [--seed N] [--out DIR]   write the datasheets of the variant set
+    python tools/build.py image [--ref] [--test-mcu M] [--out DIR]       configuration image (AURIX): build/aurix/image/config.elf|hex|map
     python tools/build.py snapshot [--ref] [--test-mcu M] [--out FILE]   register snapshot of the SPI unit (AURIX): build/aurix/snapshot.json
     python tools/build.py seeds [--count N] [--start S]          the reference suite on seed boards S..S+N-1 (default 20 from 0)
 
@@ -292,6 +293,113 @@ def check_config_step(ref, variant, test_mcu):
     return problems
 
 
+# ----------------------------------------------------------------------------- configuration image (R5-2)
+IMAGE_DIR = os.path.join(ROOT, "build", "aurix", "image")   # not step15/: step 15 keeps its snapshot there
+IMAGE_BASE = 0x80000000   # flash address of the configuration (the lab's stand-in for a TriCore PFLASH address)
+IMAGE_TOOLS = ("clang", "ld.lld", "llvm-objcopy")
+IMAGE_FILES = ("config.elf", "config.hex", "config.map", "config.ld", "config_layout.json", "config_layout_check.c",
+               "config_stubs.c", "Spi_PBcfg.o", "config_layout_check.o", "config_stubs.o")   # all the image build writes
+# ARM little-endian stands in for TriCore: 32-bit, natural alignment, 4-byte pointers, int-sized enums
+IMAGE_CFLAGS = ["--target=arm-none-eabi", "-nostdlib", "-ffreestanding", "-fno-common", "-fno-short-enums", "-std=c99", "-O0",
+                "-Wall", "-Wextra", "-Werror"]
+
+
+class ImageToolchainMissing(Exception):
+    pass
+
+
+def image_tools():
+    """{name: path} of the image toolchain; raises ImageToolchainMissing naming what is missing."""
+    found = {}
+    for t in IMAGE_TOOLS:
+        path = shutil.which(t)
+        if path is None:   # a Windows LLVM install that is not on PATH
+            for d in (r"C:\Program Files\LLVM\bin", "/usr/lib/llvm/bin"):
+                cand = os.path.join(d, t + (".exe" if os.name == "nt" else ""))
+                if os.path.exists(cand):
+                    path = cand
+        found[t] = path
+    missing = [t for t, v in found.items() if v is None]
+    if missing:
+        raise ImageToolchainMissing("the configuration image needs %s (LLVM: clang, ld.lld, llvm-objcopy), not found on PATH" % ", ".join(missing))
+    return found
+
+
+def image_run(cmd, what):
+    r = subprocess.run(cmd, cwd=ROOT, capture_output=True, encoding="utf-8", errors="replace")
+    if r.returncode != 0:
+        sys.exit("ERROR %s failed:\n%s" % (what, (r.stdout + r.stderr).strip()))
+    return r.stdout
+
+
+def build_image(ref, vset, outdir=None, test_mcu=None):
+    """Compiles Spi_PBcfg.c of the generated configuration (and only that file: the other *_PBcfg.c need the learner's Mcu.h, Port.h
+    and Gpt.h, which are exercise files; the Spi structs are all the checker reads) with config_layout_check.c, links them at
+    IMAGE_BASE and writes config.elf, config.hex and config.map to outdir. Returns the ELF path. Raises ImageToolchainMissing."""
+    tools = image_tools()
+    import gen_config
+    outdir = outdir or IMAGE_DIR
+    if ref:
+        gendir = gen("aurix", "test", vset, test_arxml("aurix", None if vset == default_set("aurix") else vset))
+    else:
+        gendir = gen("aurix", "app", vset)
+    os.makedirs(outdir, exist_ok=True)   # outdir may be the user's: only the files this build writes are replaced, nothing else is deleted
+    for n in IMAGE_FILES:
+        if os.path.exists(os.path.join(outdir, n)):
+            os.remove(os.path.join(outdir, n))
+    lay = gen_config.config_layout()
+    with open(os.path.join(outdir, "config_layout.json"), "w", encoding="utf-8", newline="\n") as f:
+        json.dump(lay, f, indent=1)
+        f.write("\n")
+    check_c = os.path.join(outdir, "config_layout_check.c")
+    with open(check_c, "w", encoding="utf-8", newline="\n") as f:
+        f.write(gen_config.config_layout_check_c(lay))
+    cc = [tools["clang"]] + IMAGE_CFLAGS + ["-I" + os.path.join(ROOT, "mcal", "include"), "-I" + gendir]
+    objs = []
+    for src in (os.path.join(gendir, "Spi_PBcfg.c"), check_c):
+        obj = os.path.join(outdir, os.path.basename(src)[:-2] + ".o")
+        image_run(cc + ["-c", src, "-o", obj], "compiling " + rel(src))
+        objs.append(obj)
+    # Weak stubs give the notification functions the configuration names (Spi_Cfg.h declares exactly those: Test_* of the fixture, or
+    # the application's) an address. Nothing else is stubbed: any other undefined symbol makes the link fail (a misspelled or missing
+    # function in a configuration is an error, not a silent stub).
+    with open(os.path.join(gendir, "Spi_Cfg.h"), encoding="utf-8") as f:
+        undef = re.findall(r"^void (\w+)\(void\);", f.read(), re.M)
+    stubs = os.path.join(outdir, "config_stubs.c")
+    with open(stubs, "w", encoding="utf-8", newline="\n") as f:
+        f.write("/* generated by tools/build.py: weak stand-ins for the notification functions the configuration names */\n")
+        f.write("".join("__attribute__((weak)) void %s(void) {}\n" % n for n in sorted(undef)))
+    obj = os.path.join(outdir, "config_stubs.o")
+    image_run(cc + ["-c", stubs, "-o", obj], "compiling config_stubs.c")
+    objs.append(obj)
+    ld = os.path.join(outdir, "config.ld")
+    with open(ld, "w", encoding="utf-8", newline="\n") as f:
+        f.write("/* generated by tools/build.py: the configuration sits at flash 0x%08X */\n" % IMAGE_BASE)
+        f.write("MEMORY { FLASH (rx) : ORIGIN = 0x%08X, LENGTH = 64K }\n" % IMAGE_BASE)
+        f.write("SECTIONS {\n  .rodata : { *(.rodata*) } > FLASH\n  .data : { *(.data*) } > FLASH\n  .text : { *(.text*) } > FLASH\n"
+                "  /DISCARD/ : { *(.comment) *(.ARM.attributes) *(.ARM.exidx*) *(.note*) }\n}\n")
+    elf = os.path.join(outdir, "config.elf")
+    image_run([tools["ld.lld"], "-T", ld, "-Map", os.path.join(outdir, "config.map"), "-e", "0", "-o", elf] + objs, "linking")
+    image_run([tools["llvm-objcopy"], "-O", "ihex", elf, os.path.join(outdir, "config.hex")], "llvm-objcopy")
+    return elf
+
+
+def cmd_image(args):
+    if args.flavor != "aurix":
+        print("SPC58 has no SPI steps: there is no configuration image to build")
+        return 0
+    vset = args.test_mcu or args.variant
+    outdir = os.path.abspath(args.out) if args.out else IMAGE_DIR
+    try:
+        elf = build_image(args.ref, vset, outdir)
+    except ImageToolchainMissing as e:
+        print("SKIPPED " + str(e))
+        return 2
+    print("configuration image of %s (%s): %s, config.hex, config.map in %s" % (
+        vset, "reference fixture" if args.ref else "your Mcal.arxml", rel(elf), rel(outdir)))
+    return 0
+
+
 # ----------------------------------------------------------------------------- source checks
 def strip_comments(text):
     text = re.sub(r"/\*.*?\*/", " ", text, flags=re.S)
@@ -501,11 +609,11 @@ def main():
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8")   # the step summary uses a middle dot
     ap = argparse.ArgumentParser(description="MCAL lab build driver")
-    ap.add_argument("command", choices=["test", "run", "gen", "app", "sheets", "seeds", "snapshot"])
+    ap.add_argument("command", choices=["test", "run", "gen", "app", "sheets", "seeds", "snapshot", "image"])
     ap.add_argument("--flavor", choices=["aurix", "spc58"])
     ap.add_argument("--variant", help="variant set (one MCU variant name) for the app build, e.g. aurix-2 or seed:7:aurix")
     ap.add_argument("--seed", type=int, help="random variant set seed:N:<flavor> instead of --variant")
-    ap.add_argument("--out", help="'sheets': folder for the datasheets (default build/<flavor>/datasheet); 'snapshot': the JSON file (default build/<flavor>/snapshot.json)")
+    ap.add_argument("--out", help="'sheets': folder for the datasheets (default build/<flavor>/datasheet); 'snapshot': the JSON file (default build/<flavor>/snapshot.json); 'image': the folder (default build/aurix/image)")
     ap.add_argument("--ref", action="store_true", help="link mcal/reference instead of mcal/src")
     ap.add_argument("--step", type=int, default=99, help="run tests of exercise steps 0..N only")
     ap.add_argument("--ms", type=int, default=2000, help="virtual milliseconds for 'run'")
@@ -518,8 +626,8 @@ def main():
             sys.exit("ERROR --count and --start must be 0 or more")
         return cmd_seeds(args)
     if args.test_mcu is not None:
-        if args.command not in ("test", "snapshot"):
-            sys.exit("ERROR --test-mcu belongs to the 'test' and 'snapshot' commands")
+        if args.command not in ("test", "snapshot", "image"):
+            sys.exit("ERROR --test-mcu belongs to the 'test', 'snapshot' and 'image' commands")
         try:
             vs = load_set(test_set(args.flavor or "aurix", args.test_mcu))
         except VariantError as e:
@@ -554,6 +662,8 @@ def main():
         return 0
     if args.command == "snapshot":
         return cmd_snapshot(args)
+    if args.command == "image":
+        return cmd_image(args)
     if args.command == "sheets":
         write_sheets(args.flavor, args.variant, args.out)
         return 0

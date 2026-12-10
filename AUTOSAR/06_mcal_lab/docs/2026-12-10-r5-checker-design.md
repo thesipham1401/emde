@@ -136,9 +136,10 @@ ERROR L9966 C  Frame  SPI mode (L9966 §13.3, p53)
 
 - `gen_config.py` also writes `config_layout.json`: offset, size and type of every field of the Spi configuration
   structs the checker reads, for a 32-bit little-endian target.
-- `build.py image` compiles the generated `*_PBcfg.c` with `clang --target=arm-none-eabi -nostdlib -ffreestanding`
+- `build.py image` compiles the generated `Spi_PBcfg.c` (the checker reads only the Spi structs; the other `*_PBcfg.c`
+  need the learner's exercise headers or host-side vmcu headers) with `clang --target=arm-none-eabi -nostdlib -ffreestanding`
   (ARM little-endian stands in for TriCore), links them with `ld.lld` and a linker script at a fixed flash address
-  (`0x80000000`, `-Map config.map`), and writes `config.hex` with `llvm-objcopy -O ihex`. Outputs in `build/aurix/`.
+  (`0x80000000`, `-Map config.map`), and writes `config.hex` with `llvm-objcopy -O ihex`. Outputs, with `config_layout.json`, in `build/aurix/image/`.
 - The target build includes a generated `config_layout_check.c` with `_Static_assert(offsetof(...) == N)` per field, so
   the layout file cannot drift from the real structs.
 - `tools/image.py`: a pure-Python ELF32 reader (section headers, symbol table, data by address) and Intel HEX reader. It
