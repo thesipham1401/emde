@@ -7,6 +7,7 @@
 #include "board.h"
 #include "dev_l9966.h"
 #include "dev_tcan2451.h"
+#include "dev_tja1463.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -492,8 +493,11 @@ static void a_wake_after_sleep_drops_nrst_but_does_not_reset_the_ecu(void)
     tcan_sleep_with_vcc1_on();
     EXPECT_EQ(DevTcan_Mode(), TCAN_MODE_SLEEP);
     EXPECT_EQ(DevTcan_Nrst(), 1);
-    DevTcan_InjectWake(TCAN_WAKE_CAN);
+    DevTja_Init();                                   /* the partner node's wake-up pattern reaches the TCAN through the board's bus */
+    DevTja_SendWup(Vmcu_Now() + 10u * US);
+    Vmcu_RunFor(100u * US);
     EXPECT_EQ(DevTcan_Mode(), TCAN_MODE_RESTART);
+    EXPECT_EQ(DevTcan_Reg(TCAN_REG_INT_1), TCAN_INT1_CANINT);
     EXPECT_EQ(DevTcan_Nrst(), 0);                    /* nRST falls in Restart... */
     EXPECT_TRUE(DevTcan_NrstCause() == NULL);
     Vmcu_RunFor(2u * 1000u * US);

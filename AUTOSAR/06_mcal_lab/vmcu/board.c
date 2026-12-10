@@ -7,6 +7,7 @@
 #include "board.h"
 #include "dev_l9966.h"
 #include "dev_tcan2451.h"
+#include "can_bus.h"
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
@@ -86,6 +87,7 @@ void Board_Reset(void)
     if (s_cb->cs[0] != VMCU_CS_NONE) {               /* the TCAN is there only when it is on a wire line */
         s_tcan = DevTcan_Init(s_cb->tcanWdJumper);
         SpiWire_Add(s_cb->cs[0], s_tcan);
+        (void)CanBus_AddListener(DevTcan_CanEdge);   /* its CAN bus wake-up detector */
         s_nint = (int8_t)DevTcan_Nint();
         s_nrst = (int8_t)DevTcan_Nrst();
     }

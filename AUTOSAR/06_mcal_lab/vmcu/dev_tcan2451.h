@@ -70,8 +70,17 @@
 #define TCAN_MODE_NORMAL        2u
 #define TCAN_MODE_RESTART       3u
 
-#define TCAN_WAKE_CAN           0u      /* CAN bus wake-up pattern: INT_1.CANINT_1 */
-#define TCAN_WAKE_LOCAL         1u      /* local wake: INT_1.LWU */
+#define TCAN_WAKE_LOCAL         1u      /* local wake: INT_1.LWU (a CAN wake comes from a wake-up pattern on the bus) */
+
+/* CAN wake-up pattern in Sleep (8.3.12.1, PDF page 52, Figure 8-16, PDF page 53): a filtered dominant, a filtered
+ * recessive and a filtered dominant bus, each at least tWK_FILTER, the whole pattern within tWK_TIMEOUT.
+ * Limits from 6.8 Timing Requirements (PDF page 21): tWK_FILTER 0.5 us min, 0.95 us max; tWK_TIMEOUT 0.8 ms min, 2 ms max.
+ * Below the min a phase is never detected, above the max always, between them it may be (8.3.12.1). The model
+ * takes the guaranteed side: a phase counts from the MAX filter time, and the pattern may last the MIN timeout. */
+#define TCAN_T_WK_FILTER_MIN_NS  500ull        /* 6.8: phases shorter than this are never part of a WUP */
+#define TCAN_T_WK_FILTER_MAX_NS  950ull        /* 6.8: phases longer than this always are; the model's filter time */
+#define TCAN_T_WK_TIMEOUT_MIN_NS 800000ull     /* 6.8: a WUP within this is always valid; the model's timeout */
+#define TCAN_T_WK_TIMEOUT_MAX_NS 2000000ull    /* 6.8: a WUP longer than this is never valid */
 
 /* power-up: Standby, PWRON set, initial long window. wdHeldOff = 1: the lab board's watchdog jumper holds the
  * watchdog off (it runs in no mode and WD_CONFIG_1.WD_CONFIG reads 00b, off, whatever is written); 0: as the chip. */
@@ -83,6 +92,7 @@ int     DevTcan_Nrst(void);                  /* level of nRST: 0 while in Restar
 const char *DevTcan_NrstCause(void);         /* text for the ECU reset a falling nRST causes; NULL after a wake (no ECU reset) */
 int     DevTcan_Nint(void);                  /* level of nINT: 0 = an enabled interrupt is pending */
 uint8_t DevTcan_Crc8(uint8_t poly, const uint8_t *data, unsigned n);   /* init FFh, final XOR FFh (Tables 8-5, 8-6) */
-void    DevTcan_InjectWake(uint8_t source);  /* R1 test hook: a wake event while in Sleep */
+void    DevTcan_InjectWake(uint8_t source);  /* R1 test hook: a local wake event (TCAN_WAKE_LOCAL) while in Sleep */
+void    DevTcan_CanEdge(uint64_t t, int level);   /* the CAN bus changed level (a CanBus_Listener; the board adds it); Sleep checks for a WUP */
 
 #endif /* DEV_TCAN2451_H */

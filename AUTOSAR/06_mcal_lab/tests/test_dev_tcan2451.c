@@ -2,6 +2,7 @@
  * Section numbers are those of the TI datasheet SLLSFO8C. */
 #include "spi_test.h"
 #include "dev_tcan2451.h"
+#include "dev_tja1463.h"
 #include <string.h>
 
 static Vmcu_SpiBench s_bench;
@@ -16,6 +17,8 @@ static void setup(void)
     Vmcu_Reset();
     SpiTest_RoutePins();
     SpiWire_Attach(0u, DevTcan_Init(0));
+    DevTja_Init();                                  /* the partner node and the chip's bus monitor, as the board wires them */
+    (void)CanBus_AddListener(DevTcan_CanEdge);
     s_cpol = s_cpha = 0u;
     s_halfNs = 250u;                                /* 2 MHz: inside both SCLK limits */
     s_leadNs = s_trailNs = 300u;
@@ -265,7 +268,8 @@ static void sleep_keeps_vcc1_when_vcc1_cfg_says_so(void)
 static void wake_goes_through_restart_to_standby(void)
 {
     (void)tcan(WR(TCAN_REG_SBC_CONFIG, MODE(TCAN_MODE_SEL_SLEEP)));
-    DevTcan_InjectWake(TCAN_WAKE_CAN);
+    DevTja_SendWup(Vmcu_Now());
+    Vmcu_RunFor(TJA_WUP_DOM_NS + TJA_WUP_REC_NS + TCAN_T_WK_FILTER_MAX_NS + 10u);   /* the 2nd dominant is filtered */
     EXPECT_EQ(DevTcan_Mode(), TCAN_MODE_RESTART);
     EXPECT_EQ(DevTcan_Nrst(), 0);                       /* nRST is low in Restart, but a wake gives the ECU no reset cause */
     EXPECT_TRUE(DevTcan_NrstCause() == NULL);
@@ -286,16 +290,119 @@ static void local_wake_sets_lwu(void)
 
 static void wake_is_ignored_outside_sleep(void)
 {
-    DevTcan_InjectWake(TCAN_WAKE_CAN);
+    DevTcan_InjectWake(TCAN_WAKE_LOCAL);
     EXPECT_EQ(DevTcan_Mode(), TCAN_MODE_STANDBY);
     EXPECT_EQ(DevTcan_Reg(TCAN_REG_INT_1), 0x00u);
+}
+
+/* ---------------------------------------------------------------- CAN wake-up pattern (8.3.12.1, Figure 8-16) */
+#define US 1000ull
+
+/* Sleep with VCC1 on (so the chip answers on SPI), then a pattern on the bus and time to see it through */
+static void sleep_then_pattern(uint64_t d1, uint64_t r, uint64_t d2, uint64_t settleNs)
+{
+    (void)tcan(WR(TCAN_REG_VREG_CONFIG1, TCAN_VCC1_ON_IN_SLEEP | 0x20u));
+    (void)tcan(WR(TCAN_REG_SBC_CONFIG, MODE(TCAN_MODE_SEL_SLEEP)));
+    EXPECT_EQ(DevTcan_Mode(), TCAN_MODE_SLEEP);
+    DevTja_SendPattern(d1, r, d2, Vmcu_Now() + 10u * US);
+    Vmcu_RunFor(10u * US + d1 + r + d2 + settleNs);
+}
+
+static void a_valid_wake_up_pattern_wakes_the_chip_through_restart_to_standby(void)
+{
+    sleep_then_pattern(TJA_WUP_DOM_NS, TJA_WUP_REC_NS, TJA_WUP_DOM_NS, 1u * US);
+    EXPECT_EQ(DevTcan_Mode(), TCAN_MODE_RESTART);
+    EXPECT_EQ(DevTcan_Reg(TCAN_REG_INT_1), TCAN_INT1_CANINT);
+    EXPECT_EQ(DevTcan_Nrst(), 0);
+    EXPECT_TRUE(DevTcan_NrstCause() == NULL);           /* a wake gives the ECU no reset cause */
+    Vmcu_RunFor(2u * MS);
+    EXPECT_EQ(DevTcan_Mode(), TCAN_MODE_STANDBY);
+    EXPECT_EQ(DevTcan_Vcc1On(), 1);
+    EXPECT_EQ(DevTcan_Nrst(), 1);
+}
+
+static void the_wake_comes_when_the_second_dominant_has_lasted_the_filter_time(void)
+{
+    uint64_t at;
+    (void)tcan(WR(TCAN_REG_SBC_CONFIG, MODE(TCAN_MODE_SEL_SLEEP)));
+    at = Vmcu_Now() + 10u * US;
+    DevTja_SendPattern(5u * US, 5u * US, 100u * US, at);             /* the second dominant outlasts the filter by far */
+    Vmcu_RunFor(10u * US + 10u * US + TCAN_T_WK_FILTER_MAX_NS - 100u);   /* 100 ns short of the filter time */
+    EXPECT_EQ(DevTcan_Mode(), TCAN_MODE_SLEEP);
+    Vmcu_RunFor(200u);
+    EXPECT_EQ(DevTcan_Mode(), TCAN_MODE_RESTART);                     /* woken inside the dominant phase, not at its end */
+}
+
+static void a_too_short_first_dominant_does_not_wake(void)
+{
+    sleep_then_pattern(TCAN_T_WK_FILTER_MIN_NS - 100u, 5u * US, 5u * US, 5u * US);
+    EXPECT_EQ(DevTcan_Mode(), TCAN_MODE_SLEEP);
+    EXPECT_EQ(DevTcan_Reg(TCAN_REG_INT_1), 0x00u);
+}
+
+static void a_too_short_recessive_does_not_wake(void)
+{
+    sleep_then_pattern(5u * US, TCAN_T_WK_FILTER_MIN_NS - 100u, 5u * US, 5u * US);
+    EXPECT_EQ(DevTcan_Mode(), TCAN_MODE_SLEEP);
+    EXPECT_EQ(DevTcan_Reg(TCAN_REG_INT_1), 0x00u);
+}
+
+static void a_too_short_second_dominant_does_not_wake(void)
+{
+    sleep_then_pattern(5u * US, 5u * US, TCAN_T_WK_FILTER_MIN_NS - 100u, 5u * US);
+    EXPECT_EQ(DevTcan_Mode(), TCAN_MODE_SLEEP);
+    EXPECT_EQ(DevTcan_Reg(TCAN_REG_INT_1), 0x00u);
+}
+
+static void a_pattern_slower_than_the_wake_timeout_does_not_wake(void)
+{
+    sleep_then_pattern(5u * US, TCAN_T_WK_TIMEOUT_MAX_NS + 100u * US, 5u * US, 5u * US);   /* a gap past tWK_TIMEOUT(MAX) */
+    EXPECT_EQ(DevTcan_Mode(), TCAN_MODE_SLEEP);
+    EXPECT_EQ(DevTcan_Reg(TCAN_REG_INT_1), 0x00u);
+}
+
+static void a_pattern_just_inside_the_wake_timeout_wakes(void)
+{
+    sleep_then_pattern(5u * US, TCAN_T_WK_TIMEOUT_MIN_NS - 200u * US, 5u * US, 5u * US);
+    EXPECT_EQ(DevTcan_Mode(), TCAN_MODE_RESTART);
+}
+
+static void a_valid_pattern_after_a_timed_out_one_wakes(void)
+{
+    (void)tcan(WR(TCAN_REG_SBC_CONFIG, MODE(TCAN_MODE_SEL_SLEEP)));
+    DevTja_SendPattern(5u * US, TCAN_T_WK_TIMEOUT_MAX_NS + 100u * US, 5u * US, Vmcu_Now() + 10u * US);
+    Vmcu_RunFor(3u * MS);
+    EXPECT_EQ(DevTcan_Mode(), TCAN_MODE_SLEEP);
+    DevTja_SendWup(Vmcu_Now() + 10u * US);
+    Vmcu_RunFor(100u * US);
+    EXPECT_EQ(DevTcan_Mode(), TCAN_MODE_RESTART);
+}
+
+static void a_wake_up_pattern_outside_sleep_is_ignored(void)
+{
+    DevTja_SendWup(Vmcu_Now() + 10u * US);
+    Vmcu_RunFor(100u * US);
+    EXPECT_EQ(DevTcan_Mode(), TCAN_MODE_STANDBY);
+    EXPECT_EQ(DevTcan_Reg(TCAN_REG_INT_1), 0x00u);
+}
+
+static void a_bus_stuck_dominant_into_sleep_does_not_wake(void)
+{
+    DevTja_SendPattern(1u * MS, 5u * US, 5u * US, Vmcu_Now() + 10u * US);   /* dominant when Sleep starts: no first phase */
+    Vmcu_RunFor(20u * US);
+    (void)tcan(WR(TCAN_REG_SBC_CONFIG, MODE(TCAN_MODE_SEL_SLEEP)));
+    Vmcu_RunFor(2u * MS);
+    EXPECT_EQ(DevTcan_Mode(), TCAN_MODE_SLEEP);
+    DevTja_SendWup(Vmcu_Now() + 10u * US);                                    /* a pattern after the bus went recessive does */
+    Vmcu_RunFor(100u * US);
+    EXPECT_EQ(DevTcan_Mode(), TCAN_MODE_RESTART);
 }
 
 static void sleep_is_refused_while_a_wake_flag_is_pending(void)
 {
     (void)tcan(WR(TCAN_REG_SBC_CONFIG, MODE(TCAN_MODE_SEL_SLEEP)));
-    DevTcan_InjectWake(TCAN_WAKE_CAN);
-    Vmcu_RunFor(2u * MS);
+    DevTja_SendWup(Vmcu_Now() + 10u * US);
+    Vmcu_RunFor(3u * MS);
     (void)tcan(WR(TCAN_REG_SBC_CONFIG, MODE(TCAN_MODE_SEL_SLEEP)));
     EXPECT_EQ(DevTcan_Mode(), TCAN_MODE_STANDBY);
     (void)tcan(WR(TCAN_REG_INT_1, TCAN_INT1_CANINT));
@@ -509,6 +616,16 @@ static const Tlib_Case s_cases[] = {
     TLIB_CASE(0, wake_goes_through_restart_to_standby),
     TLIB_CASE(0, local_wake_sets_lwu),
     TLIB_CASE(0, wake_is_ignored_outside_sleep),
+    TLIB_CASE(0, a_valid_wake_up_pattern_wakes_the_chip_through_restart_to_standby),
+    TLIB_CASE(0, the_wake_comes_when_the_second_dominant_has_lasted_the_filter_time),
+    TLIB_CASE(0, a_too_short_first_dominant_does_not_wake),
+    TLIB_CASE(0, a_too_short_recessive_does_not_wake),
+    TLIB_CASE(0, a_too_short_second_dominant_does_not_wake),
+    TLIB_CASE(0, a_pattern_slower_than_the_wake_timeout_does_not_wake),
+    TLIB_CASE(0, a_pattern_just_inside_the_wake_timeout_wakes),
+    TLIB_CASE(0, a_valid_pattern_after_a_timed_out_one_wakes),
+    TLIB_CASE(0, a_wake_up_pattern_outside_sleep_is_ignored),
+    TLIB_CASE(0, a_bus_stuck_dominant_into_sleep_does_not_wake),
     TLIB_CASE(0, sleep_is_refused_while_a_wake_flag_is_pending),
     TLIB_CASE(0, flags_clear_by_writing_one),
     TLIB_CASE(0, nint_follows_the_enabled_flags),

@@ -7,9 +7,11 @@
  * Modes (8.4): Standby, Normal, Sleep (SBC_CONFIG.SBC_MODE_SEL) and Restart (nRST low for 2 ms).
  * Watchdog (8.3.13.8): timeout or window, WD_TIMER x WD_PRE from Table 8-16 as printed, the initial
  * long window after Restart, the error counter and the configuration lock. Q&A behaves as disabled.
+ * CAN wake (8.3.12.1): in Sleep a wake-up pattern on the CAN bus (can_bus.h) sets INT_1.CANINT and goes to Restart.
  * Fail-safe, selective wake, high-side switches, PWM, WAKE pins and the regulators are not modelled:
  * their registers are plain storage. */
 #include "dev_tcan2451.h"
+#include "can_bus.h"
 #include <stdio.h>
 #include <string.h>
 
@@ -52,6 +54,14 @@ static uint8_t  s_badWindow;
 static uint8_t  s_nrst = 1u;              /* level of nRST */
 static char     s_nrstCause[128];         /* why nRST fell; empty when the ECU is not to reset (a wake) */
 static SpiWire_Slave s_slave;
+
+/* CAN wake-up pattern detector (Sleep only): each phase is filtered (the bus holds its level for tWK_FILTER), the
+ * pattern is dominant, recessive, dominant within tWK_TIMEOUT. A run of the wrong level shorter than the filter is
+ * ignored ("other bus traffic does not reset the bus monitor", 8.3.12.1). */
+enum { WUP_OFF, WUP_WAIT_REC, WUP_DOM1, WUP_REC, WUP_DOM2 };   /* DOMn/REC: waiting for that filtered phase */
+static uint8_t  s_wup = WUP_OFF;
+static uint64_t s_wupRun;                 /* when the bus took the level of the phase being waited for; NEVER = not yet */
+static uint64_t s_wupStart;               /* when the first filtered dominant began */
 
 uint8_t DevTcan_Crc8(uint8_t poly, const uint8_t *data, unsigned n)
 {
@@ -196,10 +206,13 @@ static void power_off(const char *why)
     Vmcu_PowerOff("TCAN2451", text);
 }
 
+static void wup_arm(void);
+
 static void enter_sleep(const char *why)
 {
     s_mode = TCAN_MODE_SLEEP;
     s_wd = WD_OFF;
+    wup_arm();
     if ((s_reg[TCAN_REG_VREG_CONFIG1] & TCAN_VCC1_CFG_MASK) != TCAN_VCC1_ON_IN_SLEEP && s_vcc1On) power_off(why);
 }
 
@@ -223,9 +236,68 @@ static void enter_restart(uint64_t now, int resetEcu, const char *why)
     }
     s_mode = TCAN_MODE_RESTART;
     s_wd = WD_OFF;
+    s_wup = WUP_OFF;                          /* the bus monitor runs in Sleep only */
+    s_wupRun = NEVER;
     s_restartEnd = now + RESTART_NS;
     s_vcc1On = 1u;
     nrst_fall(resetEcu, why);
+}
+
+/* ---------------------------------------------------------------- CAN wake-up pattern */
+static uint64_t wup_phase_deadline(void) { return s_wup >= WUP_DOM1 && s_wupRun != NEVER ? s_wupRun + TCAN_T_WK_FILTER_MAX_NS : NEVER; }
+static uint64_t wup_timeout_at(void) { return s_wup == WUP_REC || s_wup == WUP_DOM2 ? s_wupStart + TCAN_T_WK_TIMEOUT_MIN_NS : NEVER; }
+static uint64_t wup_deadline(void) { uint64_t p = wup_phase_deadline(), o = wup_timeout_at(); return o < p ? o : p; }
+
+static void wup_arm(void)                 /* Sleep entered: the bus monitor starts from the level the bus has now */
+{
+    s_wupRun = NEVER;
+    s_wup = CanBus_Level() == CANBUS_DOMINANT ? WUP_WAIT_REC : WUP_DOM1;   /* a bus already dominant is no pattern: wait for a recessive first */
+}
+
+/* the filtered phase being waited for has lasted tWK_FILTER: take it, wait for the next one */
+static void wup_phase_done(uint64_t t)
+{
+    uint64_t begin = s_wupRun;
+    s_wupRun = NEVER;
+    switch (s_wup) {
+    case WUP_DOM1: s_wupStart = begin; s_wup = WUP_REC; return;
+    case WUP_REC:  s_wup = WUP_DOM2; return;
+    case WUP_DOM2:
+        s_wup = WUP_OFF;
+        s_reg[TCAN_REG_INT_1] |= TCAN_INT1_CANINT;
+        enter_restart(t, 0, "wake");
+        return;
+    default: return;
+    }
+}
+
+/* the events due by t, in time order: a phase complete (an edge at exactly the filter time counts), or the
+ * pattern past tWK_TIMEOUT, so the monitor waits for the next recessive and then a new pattern (8.3.12.1) */
+static void wup_settle(uint64_t t)
+{
+    while (s_wup != WUP_OFF && wup_deadline() <= t) {
+        if (wup_phase_deadline() <= wup_timeout_at()) {
+            wup_phase_done(wup_phase_deadline());
+        } else {
+            s_wupRun = NEVER;
+            s_wup = CanBus_Level() == CANBUS_DOMINANT ? WUP_WAIT_REC : WUP_DOM1;
+        }
+    }
+}
+
+void DevTcan_CanEdge(uint64_t t, int level)
+{
+    if (s_wup == WUP_OFF || s_mode != TCAN_MODE_SLEEP) return;
+    wup_settle(t);
+    if (s_wup == WUP_OFF) return;
+    if (s_wup == WUP_WAIT_REC) {
+        if (level == CANBUS_RECESSIVE) s_wup = WUP_DOM1;
+        return;
+    }
+    {
+        int want = (s_wup == WUP_REC) ? CANBUS_RECESSIVE : CANBUS_DOMINANT;   /* level of the phase being waited for */
+        s_wupRun = level == want ? t : NEVER;                                  /* the other level: that run is too short */
+    }
 }
 
 static void request_mode(uint8_t sel, uint64_t now)
@@ -244,8 +316,8 @@ static void request_mode(uint8_t sel, uint64_t now)
 
 void DevTcan_InjectWake(uint8_t source)
 {
-    if (s_mode != TCAN_MODE_SLEEP) return;
-    s_reg[TCAN_REG_INT_1] |= source == TCAN_WAKE_CAN ? TCAN_INT1_CANINT : TCAN_INT1_LWU;
+    if (s_mode != TCAN_MODE_SLEEP || source != TCAN_WAKE_LOCAL) return;   /* a CAN wake needs a wake-up pattern on the bus */
+    s_reg[TCAN_REG_INT_1] |= TCAN_INT1_LWU;
     enter_restart(Vmcu_Now(), 0, "wake");
 }
 
@@ -355,6 +427,7 @@ static uint64_t next_event(void *ctx)
 {
     (void)ctx;
     if (s_mode == TCAN_MODE_RESTART) return s_restartEnd;
+    if (s_mode == TCAN_MODE_SLEEP) return wup_deadline();
     switch (s_wd) {
     case WD_LONG:    return s_wdStart + (uint64_t)s_longWindowMs[s_reg[TCAN_REG_WD_CONFIG_1] & TCAN_WD_LW_SEL_MASK] * MS;
     case WD_TIMEOUT:
@@ -366,6 +439,10 @@ static uint64_t next_event(void *ctx)
 static void process_event(void *ctx, uint64_t t)
 {
     (void)ctx;
+    if (s_mode == TCAN_MODE_SLEEP) {
+        wup_settle(t);
+        return;
+    }
     if (s_mode == TCAN_MODE_RESTART) {
         enter_standby(t);
         s_nrst = 1u;
@@ -388,6 +465,8 @@ const SpiWire_Slave *DevTcan_Init(int wdHeldOff)
     s_rsrtCnt = 0u;
     s_nrst = 1u;
     s_nrstCause[0] = '\0';
+    s_wup = WUP_OFF;
+    s_wupRun = NEVER;
     memset(&s_slave, 0, sizeof s_slave);
     s_slave.name = "TCAN2451";
     s_slave.leadMinNs = 100u;    /* tnCSS (6.9) */

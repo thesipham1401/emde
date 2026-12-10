@@ -2,6 +2,7 @@
 #include "vmcu.h"
 #include "spi_wire.h"
 #include "board.h"
+#include "can_bus.h"
 #include <stdio.h>
 #include <stdarg.h>
 #include <string.h>
@@ -147,8 +148,9 @@ static void stop_runaway(void)
 /* peripheral events (flavour models), chip events (SPI bench) and the chips beside it share one timeline */
 static uint64_t next_event(void)
 {
-    uint64_t a = VmcuF_NextEvent(), b = SpiWire_NextEvent(), c = Board_NextEvent();
+    uint64_t a = VmcuF_NextEvent(), b = SpiWire_NextEvent(), c = Board_NextEvent(), d = CanBus_NextEvent();
     if (b < a) a = b;
+    if (d < a) a = d;
     return c < a ? c : a;
 }
 
@@ -159,6 +161,7 @@ static void advance_to(uint64_t t)
     while ((e = next_event()) <= t) {
         if (e > s_now) s_now = e;
         VmcuF_ProcessEvent(s_now);
+        CanBus_ProcessEvent(s_now);
         SpiWire_ProcessEvent(s_now);
         Board_ProcessEvent(s_now);
         Board_Emit();
@@ -464,6 +467,7 @@ void Vmcu_Reset(void)
     s_powerOffCount = 0u;
     VmcuF_Reset();
     SpiBench_Reset();
+    CanBus_Reset();                                  /* before Board_Reset: the board's chips listen on it */
     for (i = 0u; i < s_boardCount; i++) {
         if (s_board[i].kind == VMCU_BOARD_SWITCH && s_board[i].pin < VMCU_MAX_PIN)
             s_switchClosed[s_board[i].pin] = s_board[i].closedAtReset;
