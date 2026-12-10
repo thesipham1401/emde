@@ -1,8 +1,8 @@
-/* dev_eeprom.c - LEE25: a lab SPI EEPROM that behaves like the common 25xx parts.
+/* legacy_eeprom_spc58.c - LEE25: a lab SPI EEPROM that behaves like the common 25xx parts (a wire partner of the SPC58 DSPI test only; see legacy_chips.h).
  * Mode 0 or 3 (it samples SI on rising SCLK edges, shifts SO on falling ones), MSB first, 8-bit words.
  * Command, address and data travel in one CS window. A WRITE is latched and programmed when CS rises
  * on a whole byte; the part is then busy for tWC and answers only RDSR. */
-#include "spi_wire.h"
+#include "legacy_chips.h"
 #include <string.h>
 
 #define EE_MAX_SIZE (128u * 1024u)

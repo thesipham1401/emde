@@ -1,8 +1,8 @@
 /* test_board_aurix.c - step 0: the chips beside the SPI bench (vmcu/board.c). Three L9966 wired to P33 pins:
  * RST_AB on P33.0 (L9966 0 and 1), RST_C on P33.1, SYNC on P33.2 (all three), INT on P33.3, P33.5, P33.6;
  * a switch to BAT on L9966 0 IO3, an NTC (10 kOhm, B 3435 K) on L9966 1 IO4, a pot on L9966 2 IO5.
- * The chips are off the SPI wire (Vmcu_ChipBoard.cs NONE) unless a case calls wire_up(): then SBC and EEPROM are off the
- * bench (sbcCs = eepromCs = NONE), the pair is on wire line 1 (SLSO1) and chip C on line 0 (SLSO0), the TCAN is not there. */
+ * The chips are off the SPI wire (Vmcu_ChipBoard.cs NONE) unless a case calls wire_up(): then the pair is on wire line 1
+ * (SLSO1) and chip C on line 0 (SLSO0), the TCAN is not there. */
 #include "spi_test.h"
 #include "board.h"
 #include "dev_l9966.h"
@@ -67,8 +67,6 @@ static void wire_up(void)
 {
     Vmcu_SetEventHook(NULL);
     s_bench = SpiTest_Bench;
-    s_bench.sbcCs = VMCU_CS_NONE;
-    s_bench.eepromCs = VMCU_CS_NONE;
     s_bench.chips = &s_wired;
     Vmcu_SetSpiBench(&s_bench);
     Vmcu_Reset();
@@ -415,8 +413,6 @@ static void tcan_up(const Vmcu_ChipBoard *cb)
 {
     Vmcu_SetEventHook(NULL);
     s_bench = SpiTest_Bench;
-    s_bench.sbcCs = VMCU_CS_NONE;
-    s_bench.eepromCs = VMCU_CS_NONE;
     s_bench.chips = cb;
     Vmcu_SetSpiBench(&s_bench);
     Vmcu_Reset();

@@ -1,15 +1,15 @@
 #!/usr/bin/env python3
 """refcfg.py - the reference configuration of a variant set, and the proof that the set can be solved.
 
-    python tools/refcfg.py SBC-B,EE-A,spc58-2 [--out FILE]     check the set; --out also writes its ARXML
+    python tools/refcfg.py aurix-2 [--out FILE]     check the set; --out also writes its ARXML
 
 fixture_arxml(vs) is the test fixture moved onto the board of vs (its SPI module, pins, MISO select and
 module clock, and on a real board every L9966 RST, SYNC and INT line), everything else kept: build.py test --test-mcu runs the whole suite on a fixture board with it.
 
 The reference configuration is the test fixture tests/config/<flavor>/Mcal.arxml with what the set's
 datasheets decide written into it: the SPI pins and their alternate functions, the MISO select, the
-SPI module clock, the chip select of each chip, its SPI mode, the fastest SCLK it allows, its shortest
-CS times, and the SBC frame width. The fixture's Dio test bus is left out, so its pins are free. A set is solvable when the generator accepts that configuration
+SPI module clock, the chip select of each chip, its SPI mode, the fastest SCLK it allows and its shortest
+CS times (the fixed facts of the TCAN2451 and the L9966). The fixture's Dio test bus is left out, so its pins are free. A set is solvable when the generator accepts that configuration
 and the step 8 wiring check finds nothing. Standard library only.
 """
 import copy
@@ -87,9 +87,8 @@ def _set(container, param, value):
 
 
 def device_values(chip, cs):
-    """ARXML values of one SpiExternalDevice for a chip (a dict: the SBC or EEPROM variant, or CHIP_FACTS of a chip of a
-    real board) on chip select cs."""
-    mode = chip.get("mode", 0)   # the LEE25 accepts modes 0 and 3: the reference uses mode 0
+    """ARXML values of one SpiExternalDevice for a chip (a dict of CHIP_FACTS) on chip select cs."""
+    mode = chip.get("mode", 0)
     return {
         "SpiBaudrate": chip["sclkMaxHz"],
         "SpiCsIdentifier": "CS%d" % cs,
@@ -121,7 +120,7 @@ def _fit_mcu(root, vs):
     _set(drv, "SpiLabModule", spi_module(mcu))
     _set(drv, "SpiLabMisoSelect", mcu["pins"]["miso"]["select"])
     _set(drv, "SpiLabModuleClockHz", mcu["spiClockHz"])
-    for cname in (DEVICE_OF_ROLE.values() if "chip" in mcu else ("Sbc", "Eeprom")):
+    for cname in (DEVICE_OF_ROLE.values() if "chip" in mcu else ("Sbc", "Eeprom")):   # the SPC58 fixture keeps its two lab devices until its SPI steps go
         _set(_container(spi, cname), "SpiHwUnit", mcu["spiUnit"])
     if "chip" in mcu:
         for role, _ in CS_ROLES:   # each chip's device on the wire line of its CS output
@@ -230,13 +229,7 @@ def reference_arxml(vs):
             cname = DEVICE_OF_ROLE[role]
             for param, value in device_values(CHIP_FACTS[cname], mcu["board"]["csLines"][role]).items():
                 _set(_container(spi, cname), param, value)
-        return _xml(root)
-    for cname, chip, cs in (("Sbc", vs["sbc"], mcu["board"]["sbcCs"]), ("Eeprom", vs["eeprom"], mcu["board"]["eepromCs"])):
-        c = _container(spi, cname)
-        for param, value in device_values(chip, cs).items():
-            _set(c, param, value)
-    _set(_container(spi, "SbcFrame"), "SpiDataWidth", vs["sbc"]["frameBits"])
-    return _xml(root)
+    return _xml(root)   # a lab board (SPC58): the fixture's devices stay as they are
 
 
 def solve(vs):

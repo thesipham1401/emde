@@ -10,8 +10,8 @@
 
 --ref links mcal/reference instead of your drivers in mcal/src.
 --step N runs only the tests of exercise steps 0..N.
---variant SBC,EEPROM,MCU picks the SPI chips and board (devices/*.json) of the app build; the MCU variant
-fixes the flavour, so --flavor may be left out. Default: SBC-A,EE-A,<flavor>-1. --seed N picks the random
+--variant MCU picks the board (devices/mcu/<name>.json) of the app build, for example aurix-2; the MCU variant
+fixes the flavour, so --flavor may be left out. Default: <flavor>-1. --seed N picks the random
 set seed:N:<flavor> instead. The tests always use the default set of their flavour; the step 8 check holds
 config/<flavor>/Mcal.arxml against --variant or --seed (with --ref: the fixture configuration against the
 default set). 'test --test-mcu NAME' runs the tests on MCU variant NAME instead of the default one (a test-only
@@ -69,8 +69,8 @@ def gen(flavor, kind, variant, arxml=None):
 
 
 def test_set(flavor, test_mcu):
-    """The variant set of the tests: the default one, or its SBC and EEPROM with MCU variant test_mcu."""
-    return default_set(flavor) if test_mcu is None else ",".join(default_set(flavor).split(",")[:2] + [test_mcu])
+    """The variant set of the tests: the default one, or the MCU variant test_mcu."""
+    return default_set(flavor) if test_mcu is None else test_mcu
 
 
 def test_arxml(flavor, test_mcu):
@@ -127,7 +127,7 @@ def write_sheets(flavor, variant, out=None):
     return index
 
 
-SUITE_ORDER = ["vmcu", "spi_wire", "dev_eeprom", "dev_sbc", "dev_tcan2451", "dev_l9966", "dspi", "qspi", "port", "dio", "mcu", "gpt", "app", "spi"]   # exercise-step order; other files follow
+SUITE_ORDER = ["vmcu", "spi_wire", "dev_tcan2451", "dev_l9966", "dspi", "qspi", "port", "dio", "mcu", "gpt", "app", "spi"]   # exercise-step order; other files follow
 
 
 def suite_rank(path):
@@ -155,7 +155,7 @@ def build_tests(flavor, ref, test_mcu=None):
     gendir = gen(flavor, "test", test_set(flavor, test_mcu), test_arxml(flavor, test_mcu))
     sources, includes = common(flavor, ref, gendir)
     other = "spc58" if flavor == "aurix" else "aurix"
-    tests = [f for f in sorted(glob.glob(os.path.join(ROOT, "tests", "test_*.c")))
+    tests = [f for f in sorted(glob.glob(os.path.join(ROOT, "tests", "test_*.c")) + glob.glob(os.path.join(ROOT, "tests", "legacy_*.c")))
              if os.path.basename(f) != "test_main.c" and not os.path.basename(f).endswith("_%s.c" % other)]
     sources += [os.path.join(ROOT, "app", "App.c"), os.path.join(ROOT, "app", "DoorLock.c"),
                 os.path.join(ROOT, "tests", "test_main.c")] + tests + [write_suites(flavor, tests)]
@@ -374,7 +374,7 @@ def main():
     ap = argparse.ArgumentParser(description="MCAL lab build driver")
     ap.add_argument("command", choices=["test", "run", "gen", "app", "sheets", "seeds"])
     ap.add_argument("--flavor", choices=["aurix", "spc58"])
-    ap.add_argument("--variant", help="variant set SBC,EEPROM,MCU for the app build, e.g. SBC-B,EE-A,spc58-2")
+    ap.add_argument("--variant", help="variant set (one MCU variant name) for the app build, e.g. aurix-2 or seed:7:aurix")
     ap.add_argument("--seed", type=int, help="random variant set seed:N:<flavor> instead of --variant")
     ap.add_argument("--out", help="folder for the datasheets of the 'sheets' command (default build/<flavor>/datasheet)")
     ap.add_argument("--ref", action="store_true", help="link mcal/reference instead of mcal/src")

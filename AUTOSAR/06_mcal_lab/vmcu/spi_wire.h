@@ -53,46 +53,6 @@ void     SpiWire_Add(uint8_t cs, const SpiWire_Slave *slave);      /* one more c
 void     SpiWire_Detach(uint8_t cs, const SpiWire_Slave *slave);   /* removes one chip */
 uint64_t SpiWire_NextEvent(void);
 void     SpiWire_ProcessEvent(uint64_t t);
-void     SpiBench_Reset(void);                       /* wire + chips from the bench set with Vmcu_SetSpiBench */
-
-/* ---------- the chips ---------- */
-const SpiWire_Slave *DevEeprom_Init(const Vmcu_EepromParams *p);
-const SpiWire_Slave *DevSbc_Init(const Vmcu_SbcParams *p);
-
-/* test access to chip state */
-uint8_t  DevEeprom_Peek(uint32_t addr);
-void     DevEeprom_Poke(uint32_t addr, uint8_t v);
-uint8_t  DevEeprom_Status(void);
-uint8_t  DevSbc_Reg(uint8_t addr);
-uint8_t  DevSbc_Crc8(uint8_t hi, uint8_t lo);
-
-/* SBC register map (LSBC datasheet section 5) */
-#define SBC_REG_DEV_ID  0x00u
-#define SBC_REG_MODE    0x01u
-#define SBC_REG_WD_CFG  0x02u
-#define SBC_REG_WD_TRIG 0x03u
-#define SBC_REG_STATUS  0x04u
-#define SBC_REG_RST_CNT 0x05u
-#define SBC_MODE_INIT    0u
-#define SBC_MODE_NORMAL  1u
-#define SBC_MODE_STANDBY 2u
-#define SBC_MODE_SLEEP   3u
-#define SBC_WD_CFG_EN    0x01u
-#define SBC_ST_SPIERR    0x01u
-#define SBC_ST_CRCERR    0x02u
-#define SBC_ST_WDFAIL    0x04u
-#define SBC_ST_WAKE      0x08u
-
-/* EEPROM commands and status (LEE25 datasheet sections 5 and 6) */
-#define EE_CMD_WRSR 0x01u
-#define EE_CMD_WRITE 0x02u
-#define EE_CMD_READ 0x03u
-#define EE_CMD_WRDI 0x04u
-#define EE_CMD_RDSR 0x05u
-#define EE_CMD_WREN 0x06u
-#define EE_ST_WIP 0x01u
-#define EE_ST_WEL 0x02u
-#define EE_ST_BP_SHIFT 2u
-#define EE_ST_BP_MASK  0x0Cu
+void     SpiBench_Reset(void);                       /* empties the wire (the chips attach in Board_Reset) */
 
 #endif /* SPI_WIRE_H */

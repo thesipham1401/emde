@@ -3,7 +3,7 @@
 
 Usage:
     python tools/gen_config.py --flavor aurix --arxml config/aurix/Mcal.arxml \
-        --board config/aurix/board.json --out build/aurix/gen/app [--variant SBC-A,EE-A,aurix-1]
+        --board config/aurix/board.json --out build/aurix/gen/app [--variant aurix-1]
 
 --variant also writes Bench_Cfg.c|h: the SPI chips and board wiring of that variant set (devices/*.json; board.json's tcanWatchdogJumper, default true, is
 the lab board's TCAN2451 watchdog jumper), and
@@ -1064,7 +1064,7 @@ def main(argv=None):
     ap.add_argument("--arxml", required=True)
     ap.add_argument("--board", required=True)
     ap.add_argument("--out", required=True)
-    ap.add_argument("--variant", help="variant set SBC,EEPROM,MCU: also write Bench_Cfg.c|h")
+    ap.add_argument("--variant", help="variant set (one MCU variant name): also write Bench_Cfg.c|h")
     args = ap.parse_args(argv)
     g = Gen(args.flavor, args.arxml, args.board, args.variant)
     g.run()

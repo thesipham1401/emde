@@ -116,11 +116,7 @@ void SpiWire_ProcessEvent(uint64_t t)
 
 void SpiBench_Reset(void)
 {
-    const Vmcu_SpiBench *b = Vmcu_GetSpiBench();
-    SpiWire_Reset();
-    if (b == NULL) return;
-    if (b->sbcCs != VMCU_CS_NONE) SpiWire_Attach(b->sbcCs, DevSbc_Init(&b->sbc));
-    if (b->eepromCs != VMCU_CS_NONE) SpiWire_Attach(b->eepromCs, DevEeprom_Init(&b->eeprom));
+    SpiWire_Reset();   /* the chips of a real board attach in Board_Reset; a bare bench has none */
 }
 
 uint64_t SpiWire_Duration(const SpiWire_Frame *f)

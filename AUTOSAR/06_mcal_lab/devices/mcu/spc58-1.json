@@ -27,8 +27,6 @@
     }
   },
   "board": {
-    "sbcCs": 0,
-    "eepromCs": 1,
     "misoPull": "UP"
   }
 }

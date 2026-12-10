@@ -166,7 +166,7 @@ class ChipFile(unittest.TestCase):
     """Chip_Cfg.c: the pins and ALT functions of the AURIX on the board."""
 
     def test_real_chip_from_its_pin_table(self):
-        rc, _, files, c = Arxml(variant="SBC-A,EE-A,aurix-1").generate("Chip_Cfg.c")
+        rc, _, files, c = Arxml(variant="aurix-1").generate("Chip_Cfg.c")
         self.assertEqual(rc, 0)
         self.assertIn('"tc36x",', c)
         self.assertIn("0x7FCFu", c)   # P20: pins 0..3 and 6..14
@@ -187,7 +187,7 @@ class ChipFile(unittest.TestCase):
         self.assertFalse(hasattr(gen_config, "LAB_PORTS"))
 
     def test_only_aurix_has_one(self):
-        rc, _, files = Arxml("spc58", variant="SBC-A,EE-A,spc58-1").generate()
+        rc, _, files = Arxml("spc58", variant="spc58-1").generate()
         self.assertEqual(rc, 0)
         self.assertNotIn("Chip_Cfg.c", files)
 
@@ -207,7 +207,7 @@ class WatchdogJumper(unittest.TestCase):
             out = io.StringIO()
             with contextlib.redirect_stdout(out):
                 rc = gen_config.main(["--flavor", "aurix", "--arxml", fixture("aurix"), "--board", path, "--out", os.path.join(tmp, "gen"),
-                                      "--variant", "SBC-A,EE-A,aurix-1"])
+                                      "--variant", "aurix-1"])
             text = ""
             if rc == 0:
                 with open(os.path.join(tmp, "gen", "Bench_Cfg.c"), encoding="utf-8") as f:
@@ -261,22 +261,22 @@ class InvalidConfigurations(unittest.TestCase):
                           "/LockLed/PortPinMode", "does not support PORT_PIN_MODE_ALT5")
 
     def test_alternate_mode_the_real_pin_does_not_have(self):
-        a = Arxml(variant="SBC-A,EE-A,aurix-1").set("SpiSclk", "PortPinMode", "PORT_PIN_MODE_ALT5")
+        a = Arxml(variant="aurix-1").set("SpiSclk", "PortPinMode", "PORT_PIN_MODE_ALT5")
         self.expect_error(a.set("SpiSclk", "PortPinInitialMode", "PORT_PIN_MODE_ALT5"), "/SpiSclk/PortPinMode",
                           "P20.11 has no ALT5 (TC36x Table 2-9, page 63: O1 GTM_TOUT67, O3 QSPI0_SCLK, O7 CCU61_COUT60)")
 
     def test_pin_the_real_package_does_not_have(self):
-        self.expect_error(Arxml(variant="SBC-A,EE-A,aurix-1").set("LockLed", "PortPinId", 324), "/LockLed/PortPinId",
+        self.expect_error(Arxml(variant="aurix-1").set("LockLed", "PortPinId", 324), "/LockLed/PortPinId",
                           "P20.4 (PortPinId 324) does not exist on the TC36x LFBGA-292")
 
     def test_output_on_an_input_only_pin(self):
         # P20.2 = PortPinId 322 (TESTMODE): no O0 in the data sheet
-        self.expect_error(Arxml(variant="SBC-A,EE-A,aurix-1").set("LockLed", "PortPinId", 322), "/LockLed/PortPinDirection",
+        self.expect_error(Arxml(variant="aurix-1").set("LockLed", "PortPinId", 322), "/LockLed/PortPinDirection",
                           "P20.2 is input-only (TC36x Table 2-9, page 59: no O0); it cannot be an output")
 
     def test_input_on_an_input_only_pin_is_accepted(self):
         # the check refuses outputs only: P20.2 (PortPinId 322) as PORT_PIN_IN is fine
-        _, lines, _ = Arxml(variant="SBC-A,EE-A,aurix-1").set("LockLed", "PortPinId", 322).set("LockLed", "PortPinDirection", "PORT_PIN_IN").generate()
+        _, lines, _ = Arxml(variant="aurix-1").set("LockLed", "PortPinId", 322).set("LockLed", "PortPinDirection", "PORT_PIN_IN").generate()
         self.assertFalse([l for l in lines if "input-only" in l or "PortPinDirection" in l], lines)   # other errors (the Dio channel) are not the point
 
     def test_output_without_level(self):

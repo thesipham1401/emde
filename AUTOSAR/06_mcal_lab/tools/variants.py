@@ -1,20 +1,21 @@
 #!/usr/bin/env python3
-"""variants.py - the variant set: one SBC, one EEPROM and one MCU variant from devices/*/<name>.json.
+"""variants.py - the variant set: one MCU variant from devices/mcu/<name>.json.
 
-    python tools/variants.py SBC-A,EE-A,aurix-1     validate a set and print its bench as C
-    python tools/variants.py seed:7:aurix           the same for a random set
+    python tools/variants.py aurix-1        validate a set and print its bench as C
+    python tools/variants.py seed:7:aurix   the same for a random set
 
-A variant file is the single source of truth for a chip or a board: the vmcu models (through the
-generated Bench_Cfg.c), the datasheets and the checker all read it. An MCU variant with a "chip" field
-(format 2) describes a board of real parts: its pins come from the chip's pin table
-(devices/mcu/pins/<chip>.json), and load() adds the format-1 keys (spiUnit, pins, board.sbcCs and
-board.eepromCs) the rest of the tools read, with the ALT numbers and the MISO select looked up there. AURIX
-MCU variants must be format 2 (format 1, a variant without a chip, is retired for AURIX; SPC58 keeps it).
-A random set `seed:N:<flavor>` draws every parameter from the ranges of the shipped files with a generator
-seeded by N (an AURIX board from the pin tables: chip, QSPI module, pin options, side pins, straps and sensors,
-see random_board), then proves the set solvable (refcfg.solve); a set that is not is drawn again. The MCU of
-a listed set may be a seed board: SBC-A,EE-A,seed:6:aurix. Test-only boards (fixtures, such as
-aurix-fx-q2 on QSPI2) live in tests/devices/<kind>/: load() finds them by name, the listings leave them out.
+A variant file is the single source of truth for a board: the vmcu models (through the generated Bench_Cfg.c),
+the datasheets and the checker all read it. The chips on the board, the TCAN2451 and the L9966, are real parts
+whose facts are fixed constants (refcfg.CHIP_FACTS, tools/datasheet.py), not variant files.
+An MCU variant with a "chip" field (format 2) describes a board of real parts: its pins come from the chip's pin
+table (devices/mcu/pins/<chip>.json), and load() adds the keys (spiUnit, pins, board.csLines) the rest of the
+tools read, with the ALT numbers and the MISO select looked up there. AURIX MCU variants must be format 2
+(format 1, a variant without a chip, is retired for AURIX; SPC58 keeps it until its SPI steps go).
+A variant set is one MCU variant name: aurix-1, aurix-2, spc58-1 or seed:N:<flavor>. A random set draws every
+parameter from the ranges of the shipped files with a generator seeded by N (an AURIX board from the pin tables:
+chip, QSPI module, pin options, side pins, straps and sensors, see random_board), then proves the set solvable
+(refcfg.solve); a set that is not is drawn again. Test-only boards (fixtures, such as aurix-fx-q2 on QSPI2)
+live in tests/devices/mcu/: load() finds them by name, the listings leave them out.
 Standard library only.
 """
 import json
@@ -29,7 +30,7 @@ import pintable  # noqa: E402
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DEVICES = os.path.join(ROOT, "devices")
 FIXTURE_DEVICES = os.path.join(ROOT, "tests", "devices")   # test-only variants, found by name only
-KINDS = ("sbc", "eeprom", "mcu")
+KINDS = ("mcu",)
 
 AURIX_PORTS = [0, 2, 10, 11, 12, 13, 14, 15, 20, 21, 22, 23, 32, 33, 34]   # the order of Vmcu_AurixPortNumbers (aurix.c)
 SPI_UNIT = {"aurix": "QSPI0", "spc58": "DSPI_0"}
@@ -47,7 +48,7 @@ class VariantError(Exception):
 
 
 def default_set(flavor):
-    return "SBC-A,EE-A,%s-1" % flavor
+    return "%s-1" % flavor
 
 
 def pin_by_name(flavor, name):
@@ -113,46 +114,6 @@ class Checker:
         return v
 
 
-def timing(c, d):
-    c.need(d, "sclkMaxHz", lo=100000, hi=50000000)
-    for k in ("csLeadMinNs", "csTrailMinNs", "csIdleMinNs"):
-        c.need(d, k, lo=0, hi=100000)
-
-
-def check_sbc(d, c):
-    c.need(d, "part", str, choices=["LSBC"])
-    c.need(d, "mode", lo=0, hi=3)
-    bits = c.need(d, "frameBits", choices=[16, 24])
-    crc = d.get("crc", "missing")
-    if crc == "missing":
-        c.bad("crc", "missing (null for no CRC)")
-    elif bits == 24 and not isinstance(crc, dict):
-        c.bad("crc", "a 24-bit frame needs {poly, init}")
-    elif bits == 16 and crc is not None:
-        c.bad("crc", "a 16-bit frame has no CRC: use null")
-    elif isinstance(crc, dict):
-        c.need(crc, "poly", lo=1, hi=255, prefix="crc.")
-        c.need(crc, "init", lo=0, hi=255, prefix="crc.")
-    timing(c, d)
-    lo = c.need(d, "wdOpenUs", lo=0, hi=1000000)
-    hi = c.need(d, "wdCloseUs", lo=1, hi=1000000)
-    if lo is not None and hi is not None and lo >= hi:
-        c.bad("wdCloseUs", "the window closes (%d us) before it opens (%d us)" % (hi, lo))
-    c.need(d, "wdFailLimit", lo=1, hi=15)
-    c.need(d, "devId", lo=0, hi=255)
-
-
-def check_eeprom(d, c):
-    c.need(d, "part", str, choices=["LEE25"])
-    c.need(d, "addressBytes", choices=[2, 3])
-    page = c.need(d, "pageSize", choices=[16, 32, 64, 128, 256])
-    size = c.need(d, "sizeBytes", lo=1024, hi=131072)
-    if page and size and size % page:
-        c.bad("sizeBytes", "%d is not a whole number of %d-byte pages" % (size, page))
-    c.need(d, "twcUs", lo=1, hi=20000)
-    timing(c, d)
-
-
 FORMAT_1_RETIRED = 'an AURIX MCU variant needs "chip" (format 1 is retired for AURIX; see devices/mcu/aurix-1.json)'
 
 
@@ -194,10 +155,6 @@ def check_mcu(d, c):
     if not isinstance(board, dict):
         c.bad("board", "missing")
         return
-    a = c.need(board, "sbcCs", choices=[0, 1], prefix="board.")
-    b = c.need(board, "eepromCs", choices=[0, 1], prefix="board.")
-    if a is not None and a == b:
-        c.bad("board.eepromCs", "the SBC and the EEPROM cannot share CS%d" % a)
     c.need(board, "misoPull", str, choices=["NONE", "UP", "DOWN"], prefix="board.")
 
 
@@ -370,7 +327,7 @@ def expand(d):
     return d
 
 
-CHECK = {"sbc": check_sbc, "eeprom": check_eeprom, "mcu": check_mcu}
+CHECK = {"mcu": check_mcu}
 
 
 def validate(kind, d, where):
@@ -408,29 +365,36 @@ def pin_text(flavor, pin):
     return "P%02d.%d" % (pin // 16, pin % 16) if flavor == "aurix" else "P%s%d" % (chr(ord("A") + pin // 16), pin % 16)
 
 
-def random_parts(rng, seed, flavor):
-    """One draw of (sbc, eeprom, mcu) variants for a random set, from the ranges of the shipped files."""
+def skip_retired_draws(rng):
+    """Consumes the draws of the LSBC and LEE25 that a random set made before they were retired (R3b-2), in their old order,
+    so that every seed still gives the MCU board it always gave."""
     bits = rng.choice([16, 24])
-    sbc = {
-        "name": "SBC-s%d" % seed, "part": "LSBC", "mode": rng.randrange(4), "frameBits": bits,
-        "crc": {"poly": "0x%02X" % rng.choice([0x1D, 0x2F, 0x07]), "init": "0x%02X" % rng.choice([0x00, 0xFF])} if bits == 24 else None,
-        "sclkMaxHz": rng.choice([2000000, 2500000, 3000000, 4000000, 5000000]),
-        "csLeadMinNs": rng.choice([100, 250, 500]), "csTrailMinNs": rng.choice([100, 250, 500]),
-        "csIdleMinNs": rng.choice([600, 1000, 2000]),
-    }
-    sbc["wdOpenUs"] = rng.randrange(8, 16) * 1000
-    sbc["wdCloseUs"] = sbc["wdOpenUs"] + rng.choice([4, 10, 15, 20]) * 1000
-    sbc["wdFailLimit"] = rng.randint(1, 3)
-    sbc["devId"] = "0x%02X" % rng.randrange(0x10, 0xF0)
-    abytes = rng.choice([2, 3])
-    eeprom = {
-        "name": "EE-s%d" % seed, "part": "LEE25", "addressBytes": abytes, "pageSize": rng.choice([32, 64]),
-        "sizeBytes": rng.choice([8192, 32768, 65536]) if abytes == 2 else 131072,
-        "twcUs": rng.choice([3000, 3500, 4000, 4500, 5000]), "sclkMaxHz": rng.choice([5000000, 8000000, 10000000]),
-        "csLeadMinNs": rng.choice([50, 100]), "csTrailMinNs": rng.choice([50, 100]), "csIdleMinNs": rng.choice([100, 200]),
-    }
+    rng.randrange(4)                                          # SBC mode
+    if bits == 24:
+        rng.choice([0x1D, 0x2F, 0x07])                        # CRC polynomial
+        rng.choice([0x00, 0xFF])                              # CRC init
+    rng.choice([2000000, 2500000, 3000000, 4000000, 5000000])
+    for choices in ([100, 250, 500], [100, 250, 500], [600, 1000, 2000]):
+        rng.choice(choices)                                   # CS lead, trail, idle
+    rng.randrange(8, 16)                                      # watchdog window
+    rng.choice([4, 10, 15, 20])
+    rng.randint(1, 3)                                         # fail limit
+    rng.randrange(0x10, 0xF0)                                 # DEV_ID
+    abytes = rng.choice([2, 3])                               # EEPROM
+    rng.choice([32, 64])
+    if abytes == 2:
+        rng.choice([8192, 32768, 65536])
+    rng.choice([3000, 3500, 4000, 4500, 5000])
+    rng.choice([5000000, 8000000, 10000000])
+    for choices in ([50, 100], [50, 100], [100, 200]):
+        rng.choice(choices)
+
+
+def random_parts(rng, seed, flavor):
+    """One draw of the MCU variant of a random set, from the ranges of the shipped files."""
+    skip_retired_draws(rng)
     if flavor == "aurix":
-        return sbc, eeprom, random_board(rng, seed)
+        return (random_board(rng, seed),)
     port = rng.choice(RANDOM_PORTS[flavor])
     idx = rng.sample(range(16), 5)
     pins = {}
@@ -441,13 +405,12 @@ def random_parts(rng, seed, flavor):
             pins[sig]["select"] = rng.randint(0, 7)   # the MCU datasheet lists select values 0..7
         else:
             pins[sig]["alt"] = rng.randint(1, max_alt(flavor, pin))
-    sbc_cs = rng.randint(0, 1)
-    mcu = {
+    rng.randint(0, 1)                                         # the retired SBC's chip select (it drew before the MISO pull)
+    return ({
         "name": "%s-s%d" % (flavor, seed), "flavor": flavor, "spiUnit": SPI_UNIT[flavor],
         "spiClockHz": rng.choice(RANDOM_CLOCKS[flavor]), "fifoDepth": rng.randint(4, 6), "pins": pins,
-        "board": {"sbcCs": sbc_cs, "eepromCs": 1 - sbc_cs, "misoPull": rng.choice(["NONE", "UP", "DOWN"])},
-    }
-    return sbc, eeprom, mcu
+        "board": {"misoPull": rng.choice(["NONE", "UP", "DOWN"])},
+    },)
 
 
 # ----------------------------------------------------------------------------- seeded real boards (format 2)
@@ -566,28 +529,23 @@ def random_set(seed, flavor):
     raise VariantError("seed:%d:%s: no solvable set in %d draws" % (seed, flavor, SEED_DRAWS))
 
 
+SET_FORM_RETIRED = ("a variant set is now one MCU variant name (for example aurix-1 or seed:7:aurix); "
+                    "the SBC and EEPROM are retired")
+
+
 def load_set(spec):
-    """'SBC-A,EE-A,aurix-1' or 'seed:7:aurix' -> {'name', 'sbc', 'eeprom', 'mcu', 'flavor'}; raises VariantError.
-    The MCU of a list may be a seed board: 'SBC-A,EE-A,seed:6:aurix' is the MCU of seed:6:aurix with SBC-A and EE-A."""
-    m = SEED_SET.match(spec.strip())
+    """'aurix-1', 'aurix-2', 'spc58-1' or 'seed:7:aurix' -> {'name', 'mcu', 'flavor'}; raises VariantError. A set of
+    several names (the old SBC,EEPROM,MCU form) is refused."""
+    name = spec.strip()
+    m = SEED_SET.match(name)
     if m:
         return random_set(int(m.group(1)), m.group(2))
-    names = [n.strip() for n in spec.split(",")]
-    if len(names) != 3:
-        raise VariantError("a variant set is SBC,EEPROM,MCU (for example %s) or seed:N:<flavor> (for example "
-                           "seed:7:aurix), got %r" % (default_set("aurix"), spec))
-    problems, parts = [], {}
-    for kind, name in zip(KINDS, names):
-        try:
-            seed = SEED_SET.match(name) if kind == "mcu" else None
-            parts[kind] = random_set(int(seed.group(1)), seed.group(2))["mcu"] if seed else load(kind, name)
-        except VariantError as e:
-            problems.append(str(e))
-    if problems:
-        raise VariantError("\n".join(problems))
-    parts["name"] = ",".join(names)
-    parts["flavor"] = parts["mcu"]["flavor"]
-    return parts
+    if "," in name:
+        raise VariantError(SET_FORM_RETIRED)
+    if name.startswith("seed:"):
+        raise VariantError("a random set is seed:N:<flavor> (for example seed:7:aurix), got %r" % spec)
+    mcu = load("mcu", name)
+    return {"mcu": mcu, "name": name, "flavor": mcu["flavor"]}
 
 
 def spi_module(mcu):
@@ -605,22 +563,20 @@ def cs_wiring(mcu):
 
 def bench_c(vs, wd_jumper=True):
     """Bench_Cfg.c: the Vmcu_SpiBench the vmcu models use for this variant set. On a real board (format 2) the chips
-    beside the bench sit on the wire (Vmcu_ChipBoard.cs) and the LSBC and LEE25 are off it; wd_jumper is the lab board's
-    TCAN2451 watchdog jumper (board.json tcanWatchdogJumper)."""
-    sbc, ee, mcu = vs["sbc"], vs["eeprom"], vs["mcu"]
+    beside the bench sit on the wire (Vmcu_ChipBoard.cs); wd_jumper is the lab board's
+    TCAN2451 watchdog jumper (board.json tcanWatchdogJumper). A lab board (format 1, SPC58) has no chip: its bench is the
+    SPI pins alone."""
+    mcu = vs["mcu"]
     fl, pins, board = mcu["flavor"], mcu["pins"], mcu["board"]
     pid = {s: pin_by_name(fl, pins[s]["pin"]) for s in ("sclk", "mosi", "miso")}
     cs_pin, cs_alt = ["VMCU_PIN_NONE"] * 16, [0] * 16
     for n, p, a in cs_wiring(mcu):
         cs_pin[n], cs_alt[n] = "%du" % p, a
-    real = "chip" in mcu
-    sbc_cs, ee_cs = ("VMCU_CS_NONE", "VMCU_CS_NONE") if real else ("%du" % board["sbcCs"], "%du" % board["eepromCs"])
-    crc = sbc["crc"] or {"poly": 0, "init": 0}
     lines = [
         "/* Bench_Cfg.c - generated by tools/gen_config.py from the variant set %s. Do not edit. */" % vs["name"],
         '#include "Bench_Cfg.h"',
         "",
-    ] + (chip_board_c(mcu, wd_jumper) if real else []) + [
+    ] + (chip_board_c(mcu, wd_jumper) if "chip" in mcu else []) + [
         "const Vmcu_SpiBench Bench_Config = {",
         '    "%s",' % vs["name"],
         "    /* %s: sclk, mosi, miso, the 16 CS line pins (%s, the rest VMCU_PIN_NONE), alts, MISO select, board pull on MISO, f%s, FIFO depth, module (%s) */" % (
@@ -630,17 +586,6 @@ def bench_c(vs, wd_jumper=True):
             pid["sclk"], pid["mosi"], pid["miso"], ", ".join(cs_pin), pins["sclk"]["alt"], pins["mosi"]["alt"],
             ", ".join("%du" % a for a in cs_alt[:max(n for n, _, _ in cs_wiring(mcu)) + 1]), pins["miso"]["select"], board["misoPull"], mcu["spiClockHz"],
             mcu["fifoDepth"], spi_module(mcu)),
-        "    /* %s: cpol, cpha, frame bits, crc, poly, init, DEV_ID, fail limit, fSCLK max, lead, trail, idle (ns), window (us) */" % sbc["name"],
-        "    { %du, %du, %du, %du, 0x%02Xu, 0x%02Xu, 0x%02Xu, %du, %du, %du, %du, %du, %du, %du }," % (
-            sbc["mode"] >> 1, sbc["mode"] & 1, sbc["frameBits"], 1 if sbc["crc"] else 0, number(crc["poly"]),
-            number(crc["init"]), number(sbc["devId"]), sbc["wdFailLimit"], sbc["sclkMaxHz"], sbc["csLeadMinNs"],
-            sbc["csTrailMinNs"], sbc["csIdleMinNs"], sbc["wdOpenUs"], sbc["wdCloseUs"]),
-        "    %s,   /* %s */" % (sbc_cs, "the LSBC is not on the wire of a real board" if real else "the board connects the SBC to CS%d" % board["sbcCs"]),
-        "    /* %s: address bytes, page, size, tWC (ns), fSCLK max, lead, trail, idle (ns) */" % ee["name"],
-        "    { %du, %du, %du, %du, %du, %du, %du, %du }," % (
-            ee["addressBytes"], ee["pageSize"], ee["sizeBytes"], ee["twcUs"] * 1000, ee["sclkMaxHz"], ee["csLeadMinNs"],
-            ee["csTrailMinNs"], ee["csIdleMinNs"]),
-        "    %s,   /* %s */" % (ee_cs, "the LEE25 is not on the wire of a real board" if real else "the board connects the EEPROM to CS%d" % board["eepromCs"]),
         "    &s_chips," if "chip" in mcu else "    NULL,   /* no chips beside the bench */",
         "};",
         "",

@@ -40,9 +40,11 @@ check('chips panel has a TCAN2451 row for mode, nINT and nRST', pageText.include
 
 const sheetIndex = await fetch(url + 'datasheet/');
 check('serves the datasheet index of the variant set', sheetIndex.status === 200 &&
-      (await sheetIndex.text()).includes(`SBC-A,EE-A,${flavor}-1`));
-const sheet = await fetch(url + 'datasheet/lsbc.html');
-check('serves a datasheet page', sheet.status === 200 && (await sheet.text()).includes('LSBC system basis chip'));
+      (await sheetIndex.text()).includes(`<code>${flavor}-1</code>`));
+const sheet = await fetch(url + 'datasheet/requirements.html');
+check('serves a datasheet page', sheet.status === 200 && (await sheet.text()).includes('Requirements'));
+const gone = await fetch(url + 'datasheet/lsbc.html');
+check('serves no LSBC page any more', gone.status === 404, String(gone.status));
 const outside = await Promise.all(['datasheet/..%2Fapp.exe', 'datasheet/%2e%2e/app.exe', 'datasheet/nope.html']
   .map((p) => fetch(url + p).then((r) => r.status)));
 check('refuses paths outside the datasheet pages', outside.every((s) => s === 404), outside.join(','));

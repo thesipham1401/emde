@@ -59,7 +59,7 @@ int  Vmcu_LedOn(uint16_t pin);
 /* ---------- SPI bench: the chips on the SPI bus and how the board wires them (generated Bench_Cfg.c) ---------- */
 #define VMCU_SPI_CS_LINES 16u        /* BACON.CS is 4 bits; the wire line is the SLSO number */
 #define VMCU_PIN_NONE     0xFFFFu    /* an unused cs[] entry (a 0 initializer would be P00.0) */
-#define VMCU_CS_NONE      0xFFu      /* a device that is not on the wire (sbcCs, eepromCs, Vmcu_ChipBoard.cs) */
+#define VMCU_CS_NONE      0xFFu      /* a device that is not on the wire (Vmcu_ChipBoard.cs) */
 
 typedef struct {
     uint16_t sclk, mosi, miso;           /* pin IDs of the SPI unit's signals on this board */
@@ -73,29 +73,8 @@ typedef struct {
     uint8_t  module;                     /* the SPI module on the wire: AURIX QSPIn (0..3); SPC58 0 (DSPI_0) */
 } Vmcu_SpiBenchMcu;
 
-typedef struct {
-    uint8_t  cpol, cpha;                 /* the SBC's SPI mode */
-    uint8_t  frameBits;                  /* 16, or 24 with CRC */
-    uint8_t  crc;                        /* 1: the last 8 bits are a CRC-8 over the first 16 */
-    uint8_t  crcPoly, crcInit;
-    uint8_t  devId;
-    uint8_t  wdFailLimit;                /* watchdog fails until the SBC resets the ECU */
-    uint32_t sclkMaxHz;
-    uint32_t leadMinNs, trailMinNs, idleMinNs;
-    uint32_t wdOpenUs, wdCloseUs;        /* a trigger must come inside [open, close] after the previous one */
-} Vmcu_SbcParams;
-
-typedef struct {
-    uint8_t  addrBytes;                  /* 2 or 3 */
-    uint16_t pageSize;
-    uint32_t sizeBytes;
-    uint32_t twcNs;                      /* write cycle time */
-    uint32_t sclkMaxHz;
-    uint32_t leadMinNs, trailMinNs, idleMinNs;
-} Vmcu_EepromParams;
-
 /* the chips beside the bench (real board, vmcu/board.c): nets between MCU pins and the L9966 side pins, and the
- * sensors on the L9966 IO pins. Until the switch-over the L9966s are not on the SPI wire. */
+ * sensors on the L9966 IO pins; the chips sit on the SPI wire lines in cs[]. */
 #define VMCU_NET_L9966_RST  0u   /* MCU pin -> RST of the chips in the mask; 10 kOhm pull-down on the board */
 #define VMCU_NET_L9966_SYNC 1u   /* MCU pin -> SYNC of the chips in the mask; 10 kOhm pull-down on the board */
 #define VMCU_NET_L9966_INT  2u   /* open-drain INT of the one chip in the mask -> MCU pin; 10 kOhm pull-up on the board */
@@ -138,12 +117,8 @@ int Board_SetSensor(const char *name, int32_t value);   /* changes a sensor at r
 int Board_SensorRange(const char *name, int32_t *lo, int32_t *hi);   /* the values Board_SetSensor takes; 0 if no such sensor */
 
 typedef struct {
-    const char        *name;             /* variant set, e.g. "SBC-A,EE-A,aurix-1" */
+    const char        *name;             /* variant set, e.g. "aurix-1" */
     Vmcu_SpiBenchMcu   mcu;
-    Vmcu_SbcParams     sbc;
-    uint8_t            sbcCs;            /* CS line the board connects the SBC to; VMCU_CS_NONE = no SBC on the wire */
-    Vmcu_EepromParams  eeprom;
-    uint8_t            eepromCs;         /* likewise; VMCU_CS_NONE = no EEPROM on the wire */
     const Vmcu_ChipBoard *chips;         /* NULL: no chips beside the bench */
 } Vmcu_SpiBench;
 

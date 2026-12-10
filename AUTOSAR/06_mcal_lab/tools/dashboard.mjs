@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // dashboard.mjs - local bridge between the virtual-MCU program and the browser dashboard.
 //
-//   node tools/dashboard.mjs [--flavor aurix|spc58] [--variant SBC,EEPROM,MCU | --seed N] [--ref] [--port 8090] [--no-build]
+//   node tools/dashboard.mjs [--flavor aurix|spc58] [--variant MCU | --seed N] [--ref] [--port 8090] [--no-build]
 //
 // Builds build/<flavor>/app.exe (python tools/build.py app), runs it with --events --pace 1,
 // serves tools/dashboard.html on 127.0.0.1 only, relays the program's JSON events to the page
@@ -21,9 +21,12 @@ const opt = (name, dflt) => { const i = args.indexOf(name); return i >= 0 && i +
 const variant = opt('--variant', null);
 const seed = opt('--seed', null);
 // a variant set names its MCU variant (aurix-1, spc58-2, ...), and that fixes the flavour
-// the MCU variant is the third name of a comma list, or the last field of seed:N:<flavour>
+// a variant set is one MCU variant name: the flavour is the part before the dash, or the last field of seed:N:<flavour>
+if (variant && variant.includes(',')) {
+  console.error('a variant set is now one MCU variant name (for example aurix-1 or seed:7:aurix); the SBC and EEPROM are retired'); process.exit(2);
+}
 const variantFlavor = !variant ? null
-  : variant.startsWith('seed:') ? (variant.split(':')[2] || '').trim() : (variant.split(',')[2] || '').trim().split('-')[0];
+  : variant.startsWith('seed:') ? (variant.split(':')[2] || '').trim() : variant.trim().split('-')[0];
 if (variant && seed !== null) { console.error('give --variant or --seed, not both'); process.exit(2); }
 const flavorArg = opt('--flavor', null);
 if (variantFlavor && flavorArg && flavorArg !== variantFlavor) {

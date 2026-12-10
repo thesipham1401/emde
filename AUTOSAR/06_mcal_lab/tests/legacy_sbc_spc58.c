@@ -1,11 +1,11 @@
-/* dev_sbc.c - LSBC: a lab system basis chip.
+/* legacy_sbc_spc58.c - LSBC: a lab system basis chip (a wire partner of the SPC58 DSPI test only; see legacy_chips.h).
  * Frame (MSB first): R/W (1 = write) | 7-bit address | 8-bit data, plus a CRC-8 byte in CRC variants.
  * The reply is ONE FRAME LATE: MISO in frame N carries the status byte and the data of frame N-1.
  * A frame with the wrong length, a bad CRC, too short a CS-high time before it or any SCLK/CS timing
  * violation (overclocking, short lead or trail) is ignored and flagged SPIERR (frame length or timing).
  * Window watchdog: from INIT -> NORMAL on, WD_TRIG writes must land inside [open, close] after the
  * previous trigger; after wdFailLimit fails the SBC resets the ECU. */
-#include "spi_wire.h"
+#include "legacy_chips.h"
 #include <stdio.h>
 #include <string.h>
 
@@ -199,4 +199,14 @@ const SpiWire_Slave *DevSbc_Init(const Vmcu_SbcParams *p)
     s_slave.nextEvent = next_event;
     s_slave.processEvent = process_event;
     return &s_slave;
+}
+
+/* the DSPI test's fixture chips: SBC-A (mode 1, 16 bits, no CRC, DEV_ID 0xA1) and EE-A (2 address bytes, 32-byte pages, 8 KiB) */
+const Vmcu_SbcParams Legacy_SbcA = { 0u, 1u, 16u, 0u, 0u, 0u, 0xA1u, 3u, 4000000u, 250u, 250u, 1000u, 10000u, 30000u };
+const Vmcu_EepromParams Legacy_EeA = { 2u, 32u, 8192u, 5000000u, 5000000u, 100u, 100u, 100u };
+
+void Legacy_Attach(const Vmcu_SbcParams *sbc, const Vmcu_EepromParams *ee)
+{
+    SpiWire_Attach(0u, DevSbc_Init(sbc));
+    SpiWire_Attach(1u, DevEeprom_Init(ee));
 }

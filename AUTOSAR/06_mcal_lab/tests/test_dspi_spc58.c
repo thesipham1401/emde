@@ -1,6 +1,7 @@
-/* test_dspi_spc58.c - step 0: the DSPI_0 model with the SBC on CS0 and the EEPROM on CS1.
+/* test_dspi_spc58.c - step 0: the DSPI_0 model with the legacy lab chips (legacy_chips.h): the SBC on CS0 and the EEPROM on CS1.
  * the fixture bench fixes fPER at 16 MHz: one module clock = 62.5 ns. */
 #include "spi_test.h"
+#include "legacy_chips.h"
 #include <string.h>
 
 /* the SPC58 fixture's Spi notifications; no SPC58 suite counts them */
@@ -25,9 +26,16 @@ static void setup_registers(void)
     VMCU_WRITE32(DSPI_0->CTAR[1], CTAR_EE);
 }
 
-static void setup(void)
+/* the fixture bench has no chip on the wire: SBC-A goes on CS0 and EE-A on CS1, after every Vmcu_Reset */
+static void fresh(void)
 {
     SpiTest_Fresh();
+    Legacy_Attach(&Legacy_SbcA, &Legacy_EeA);
+}
+
+static void setup(void)
+{
+    fresh();
     setup_registers();
 }
 
@@ -46,7 +54,7 @@ static void reset_values(void)
 {
     EXPECT_EQ(VMCU_READ32(DSPI_0->MCR), DSPI_MCR_MDIS | DSPI_MCR_HALT);
     EXPECT_EQ(sr(), DSPI_SR_TFFF);
-    SpiTest_Fresh();
+    fresh();
     EXPECT_EQ(VMCU_READ32(DSPI_0->CTAR[0]), 0x78000000u);
 }
 
@@ -96,6 +104,7 @@ static void module_clock_comes_from_the_variant(void)
     fast.mcu.clockHz = 32000000u;
     Vmcu_SetSpiBench(&fast);
     Vmcu_Reset();
+    Legacy_Attach(&Legacy_SbcA, &Legacy_EeA);
     setup_registers();
     start();
     push(TO_SBC(0u));
@@ -243,15 +252,15 @@ static void mode0_against_the_sbc_shifts_the_reply(void)
 /* SBC-B: 24-bit frames with a CRC-8 (poly 0x1D, init 0xFF), sent as three 8-bit CONT frames in mode 1 */
 static void sbc_crc_frame_as_three_8_bit_cont_frames(void)
 {
-    static Vmcu_SpiBench crcBench;
+    static Vmcu_SbcParams crcSbc;
     uint32_t frame[2][3], r[3] = { 0u, 0u, 0u }, i, k;
-    crcBench = SpiTest_Bench;
-    crcBench.sbc.crc = 1u;
-    crcBench.sbc.frameBits = 24u;
-    crcBench.sbc.crcPoly = 0x1Du;
-    crcBench.sbc.crcInit = 0xFFu;
-    Vmcu_SetSpiBench(&crcBench);
+    crcSbc = Legacy_SbcA;
+    crcSbc.crc = 1u;
+    crcSbc.frameBits = 24u;
+    crcSbc.crcPoly = 0x1Du;
+    crcSbc.crcInit = 0xFFu;
     Vmcu_Reset();                                /* resets the DSPI registers too: set them up again */
+    Legacy_Attach(&crcSbc, &Legacy_EeA);
     SpiTest_RoutePins();
     VMCU_WRITE32(SIUL2->IMCR[SIUL2_IMCR_DSPI0_SIN], T_MISO_SELECT);
     VMCU_WRITE32(DSPI_0->CTAR[0], (CTAR_SBC & ~(15u << DSPI_CTAR_FMSZ_SHIFT)) | (7u << DSPI_CTAR_FMSZ_SHIFT));

@@ -34,14 +34,10 @@
 #define T_NONE4 VMCU_PIN_NONE, VMCU_PIN_NONE, VMCU_PIN_NONE, VMCU_PIN_NONE
 #define T_CS_PINS { T_CS0, T_CS1, T_NONE4, T_NONE4, T_NONE4, VMCU_PIN_NONE, VMCU_PIN_NONE }
 
-/* SBC-A on CS0, EE-A on CS1, pull-up on MISO */
+/* the fixture bench: the SPI pins wired, a pull-up on MISO, no chip on the wire (a test attaches what it needs) */
 static const Vmcu_SpiBench SpiTest_Bench = {
-    "SBC-A,EE-A,test",
+    "test",
     { T_SCLK, T_MOSI, T_MISO, T_CS_PINS, T_ALT, T_ALT, { T_ALT, T_ALT1 }, T_MISO_SELECT, VMCU_PULL_UP, T_CLOCK_HZ, 4u, 0u },
-    { 0u, 1u, 16u, 0u, 0u, 0u, 0xA1u, 3u, 4000000u, 250u, 250u, 1000u, 10000u, 30000u },
-    0u,
-    { 2u, 32u, 8192u, 5000000u, 5000000u, 100u, 100u, 100u },
-    1u,
     NULL,
 };
 

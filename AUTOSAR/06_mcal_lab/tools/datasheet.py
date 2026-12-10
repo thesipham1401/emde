@@ -1,15 +1,16 @@
 #!/usr/bin/env python3
 """datasheet.py - the datasheet pages of a variant set, as printable HTML.
 
-    python tools/datasheet.py SBC-B,EE-A,spc58-2 --out DIR     write the pages of a set into DIR
-    python tools/datasheet.py seed:7:aurix --out DIR           the same for a random set
+    python tools/datasheet.py aurix-2 --out DIR         write the pages of a set into DIR
+    python tools/datasheet.py seed:7:aurix --out DIR    the same for a random set
 
-Pages: lsbc (system basis chip), lee25 (EEPROM), mcu (clocks, SPI unit, pin mux), board (schematic and
-nets), requirements (traffic and budgets), plus index.html. The SBC and EEPROM are made-up lab parts; an MCU
-variant with a "chip" (format 2) is a real MCU whose pin options come from its data sheet (tools/pintable.py),
-on a board with the real chips' side nets (§4 of the board page) and their needs (§3 of the requirements page). Section numbers are the same for every
-variant, so checker messages and hints can cite them ("LSBC §4.2").
-Every value comes from the variant files (devices/*/<name>.json) through variants.load_set.
+Pages: mcu (clocks, SPI unit, pin mux), board (schematic and nets), requirements (what the TCAN2451 and the
+L9966 need from the MCU), plus index.html. An MCU variant with a "chip" (format 2) is a real MCU whose pin
+options come from its data sheet (tools/pintable.py), on a board with the real chips' side nets (§4 of the board
+page) and their needs (the requirements page: §1 board chips, §2 the TCAN2451 watchdog service). Section numbers
+are the same for every variant, so checker messages and hints can cite them ("Board §4"). An SPC58 board (a lab
+MCU, until its SPI steps go) has no chip on its SPI wire.
+Every value comes from the variant files (devices/mcu/<name>.json) through variants.load_set.
 Standard library only.
 """
 import html
@@ -41,17 +42,13 @@ footer { margin-top: 36px; border-top: 1px solid #c9ced8; padding-top: 8px; font
 @media print { nav { display: none; } body { padding: 0; } h2 { break-after: avoid; } section { break-inside: avoid-page; } }
 """
 
-PAGES = [("lsbc", "LSBC"), ("lee25", "LEE25"), ("mcu", "MCU"), ("board", "Board"), ("requirements", "Requirements")]
+PAGES = [("mcu", "MCU"), ("board", "Board"), ("requirements", "Requirements")]
 e = html.escape
 
 
 def hz(v):
     """4000000 -> '4 MHz', 2500000 -> '2.5 MHz'."""
     return ("%g MHz" % (v / 1e6)) if v >= 1000000 else ("%g kHz" % (v / 1e3))
-
-
-def ms(us):
-    return "%g ms" % (us / 1000)
 
 
 def table(head, rows, num=()):
@@ -82,202 +79,13 @@ def page(vs, key, kind, title, variant_name, source, sections, note=LAB_PART):
         e(title), e(variant_name), CSS, e(kind), e(title), e(variant_name), e(vs["name"]), nav, "".join(sections), e(source), e(note))
 
 
-def source_of(vs, *kinds):
-    """The variant files a page is made from: 'devices/sbc/SBC-A.json and devices/eeprom/EE-A.json'."""
+def source_of(vs):
+    """The variant file a page is made from: 'devices/mcu/aurix-1.json' (a test-only board: 'tests/devices/mcu/...')."""
     if vs["name"].startswith("seed:"):
         return "the random set %s" % vs["name"]
-    files = []
-    for k in kinds:
-        n = vs[k]["name"]
-        fixture = not os.path.isfile(os.path.join(DEVICES, k, n + ".json")) and os.path.isfile(os.path.join(FIXTURE_DEVICES, k, n + ".json"))
-        files.append("%s/%s/%s.json" % ("tests/devices" if fixture else "devices", k, n))
-    return files[0] if len(files) == 1 else "%s and %s" % (", ".join(files[:-1]), files[-1])
-
-
-# ----------------------------------------------------------------------------- timing diagram
-def timing_svg(cpol, cpha, msb, lead_label, trail_label, idle_label):
-    """CS, SCLK and data lines of one frame (its first four bits, msb first) with the three CS times marked."""
-    x0, lead, half, n = 70, 60, 30, 4
-    xs = x0 + lead                        # first SCLK edge
-    xe = xs + 2 * half * n                # last SCLK edge
-    xc = xe + 60                          # CS rises
-    xi = xc + 70                          # next CS falls
-    yc, ys, yd = 30, 90, 150              # CS, SCLK, data rows (high level; low = +24)
-
-    def lvl(y, high):
-        return y if high else y + 24
-
-    cs = "M20,%d H%d V%d H%d V%d H%d V%d H%d" % (lvl(yc, 1), x0, lvl(yc, 0), xc, lvl(yc, 1), xi, lvl(yc, 0), xi + 40)
-    idle = cpol == 1
-    d = "M20,%d H%d" % (lvl(ys, idle), xs)
-    x = xs
-    for _ in range(2 * n):
-        idle = not idle
-        d += " V%d H%d" % (lvl(ys, idle), x + half)
-        x += half
-    d += " H%d" % (xi + 40)
-    # each bit is valid around its sampling edge: CPHA 0 samples on leading edges, CPHA 1 on trailing edges
-    first = xs - half if cpha == 0 else xs
-    cells = ""
-    for i in range(n):
-        a = first + i * 2 * half
-        cells += '<path d="M%d,%d L%d,%d H%d L%d,%d L%d,%d H%d Z" fill="#eef1f6" stroke="#1d2330"/>' % (
-            a, yd + 12, a + 5, yd, a + 2 * half - 5, a + 2 * half, yd + 12, a + 2 * half - 5, yd + 24, a + 5)
-        cells += '<text x="%d" y="%d" text-anchor="middle">bit %d</text>' % (a + half, yd + 16, msb - i)
-    sample = [xs + (0 if cpha == 0 else half) + 2 * half * i for i in range(n)]
-    marks = "".join('<line x1="%d" y1="%d" x2="%d" y2="%d" stroke="#c0392b" stroke-dasharray="3,3"/>' % (s, ys - 8, s, yd + 30) for s in sample)
-
-    def span(a, b, y, label):
-        return ('<line x1="%d" y1="%d" x2="%d" y2="%d" stroke="#1d2330" marker-start="url(#a)" marker-end="url(#a)"/>'
-                '<text x="%d" y="%d" text-anchor="middle">%s</text>' % (a, y, b, y, (a + b) // 2, y - 5, e(label)))
-
-    return ('<svg viewBox="0 0 %d 220" width="%d" height="220" role="img" aria-label="SPI frame timing">'
-            '<defs><marker id="a" viewBox="0 0 10 10" refX="5" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">'
-            '<path d="M0,0 L10,5 L0,10 z"/></marker></defs>'
-            '<text x="0" y="%d">CS</text><path d="%s" fill="none" stroke="#1d2330" stroke-width="2"/>'
-            '<text x="0" y="%d">SCLK</text><path d="%s" fill="none" stroke="#1d2330" stroke-width="2"/>'
-            '<text x="0" y="%d">data</text>%s%s%s%s%s'
-            '<text x="%d" y="214" fill="#c0392b">dashed: the receiver samples</text></svg>\n') % (
-        xi + 60, xi + 60, yc + 16, cs, ys + 16, d, yd + 16, cells, marks,
-        span(x0, xs, yc - 8 + 0, lead_label), span(xe, xc, yc - 8, trail_label), span(xc, xi, yc - 8, idle_label), xs)
-
-
-def mode_text(mode, receiver, driver):
-    cpol, cpha = mode >> 1, mode & 1
-    idle = "high" if cpol else "low"
-    lead_edge = "falling" if cpol else "rising"
-    trail_edge = "rising" if cpol else "falling"
-    sample = trail_edge if cpha else lead_edge
-    return ("<p><b>SPI mode %d</b> (CPOL = %d, CPHA = %d). SCLK is %s while CS is high. %s is sampled on the %s edge of SCLK; "
-            "%s changes on the %s edge%s.</p>\n") % (
-        mode, cpol, cpha, idle, receiver, sample, driver, lead_edge if cpha else trail_edge,
-        "" if cpha else ", and its first bit is valid as soon as CS falls")
-
-
-# ----------------------------------------------------------------------------- LSBC
-def lsbc(vs):
-    s = vs["sbc"]
-    bits, crc, mode = s["frameBits"], s["crc"], s["mode"]
-    feats = ["SPI slave, mode %d, MSB first, %d-bit frames%s" % (mode, bits, " with CRC-8" if crc else ""),
-             "Device ID <code>0x%02X</code> in register DEV_ID" % number(s["devId"]),
-             "Window watchdog: trigger between %s and %s after the previous trigger; reset after %d fail%s" % (
-                 ms(s["wdOpenUs"]), ms(s["wdCloseUs"]), s["wdFailLimit"], "" if s["wdFailLimit"] == 1 else "s"),
-             "Status register with SPI, CRC and watchdog error flags (read clears)",
-             "Each reply is one frame late: the answer to frame N comes in frame N+1"]
-    pins = table(["Pin", "Direction", "Function"], [
-        ["CSN", "input", "chip select, <b>active low</b>; a frame is the time CSN is low"],
-        ["SCLK", "input", "SPI clock from the master"],
-        ["SDI", "input", "serial data in (from the master's MOSI)"],
-        ["SDO", "output", "serial data out (to the master's MISO); high impedance while CSN is high"],
-        ["RSTN", "output", "reset output to the MCU, low after the watchdog fail limit"]])
-    timing = table(["Symbol", "Parameter", "Min", "Max"], [
-        ["f<sub>SCLK</sub>", "SCLK frequency", "", hz(s["sclkMaxHz"])],
-        ["t<sub>LEAD</sub>", "CSN falling to the first SCLK edge", "%d ns" % s["csLeadMinNs"], ""],
-        ["t<sub>TRAIL</sub>", "last SCLK edge to CSN rising", "%d ns" % s["csTrailMinNs"], ""],
-        ["t<sub>IDLE</sub>", "CSN high between two frames", "%d ns" % s["csIdleMinNs"], ""]], num=(2, 3))
-    fmt = [["15", "R/W", "1 = write the data byte to the register, 0 = read the register"],
-           ["14:8", "ADDR", "register address (§5)"],
-           ["7:0", "DATA", "data to write; ignored on a read"]]
-    if crc:
-        fmt = [["23", "R/W", fmt[0][2]], ["22:16", "ADDR", fmt[1][2]], ["15:8", "DATA", fmt[2][2]],
-               ["7:0", "CRC", "CRC-8 over bits 23:8 (§4.4)"]]
-    frame = ("<p>A frame is exactly <b>%d bits</b>, sent MSB first while CSN is low. A frame of any other length, a frame "
-             "with a wrong CRC, a frame that starts less than t<sub>IDLE</sub> after the previous one, a frame clocked faster than "
-             "f<sub>SCLK</sub> max and a frame with a CS lead or trail time shorter than its minimum are ignored, and "
-             "STATUS.SPIERR or STATUS.CRCERR is set. An ignored frame also makes the data byte of the next reply 0.</p>\n" % bits) + table(["Bits", "Field", "Meaning"], fmt)
-    reply = ("<p>SDO in frame N carries the global status byte (bits %s) and the DATA byte requested by frame N−1 (bits %s)%s. "
-             "To read a register, send the read frame, then any frame (for example the next command) to receive the answer.</p>\n") % (
-        "23:16" if crc else "15:8", "15:8" if crc else "7:0", ", followed by a CRC-8 over those 16 bits" if crc else "")
-    if crc:
-        crc_text = ("<p>Polynomial <code>0x%02X</code>, initial value <code>0x%02X</code>, computed MSB first over the two "
-                    "bytes before it (R/W + ADDR, then DATA), no final XOR. The SBC checks the CRC of every frame and "
-                    "sends one with every reply.</p>\n") % (number(crc["poly"]), number(crc["init"]))
-    else:
-        crc_text = "<p>This variant has no CRC: frames are 16 bits.</p>\n"
-    regs = table(["Address", "Name", "Access", "Description"], [
-        ["0x00", "DEV_ID", "R", "device identification: <code>0x%02X</code>" % number(s["devId"])],
-        ["0x01", "MODE", "R/W", "0 INIT (the reset state only), 1 NORMAL, 2 STANDBY, 3 SLEEP; "
-         "writable values are 1 to 3, writing 0 or any other value is refused and sets SPIERR"],
-        ["0x02", "WD_CFG", "R/W", "bit 0 EN: watchdog enabled (1 after reset); writable only in INIT"],
-        ["0x03", "WD_TRIG", "W", "any write triggers the watchdog (§6)"],
-        ["0x04", "STATUS", "R, clears on read", "bit 0 SPIERR (frame length, timing, or a bad register access), "
-         "bit 1 CRCERR, bit 2 WDFAIL, bit 3 WAKE (reserved in the lab part, always reads 0)"],
-        ["0x05", "RST_CNT", "R", "number of watchdog resets since power-up"]])
-    wd = ("<p>The watchdog starts when MODE goes from INIT to NORMAL with WD_CFG.EN = 1. Each write to WD_TRIG must come "
-          "<b>between %s and %s</b> after the previous one (the first one after the switch to NORMAL). A trigger before the "
-          "window opens, or no trigger before it closes, counts as a fail and sets STATUS.WDFAIL; after a missed "
-          "window the next trigger is accepted at any time, provided it comes within %s of the missed close, and it starts a fresh window. After <b>%d</b> fail%s the SBC pulls RSTN low and resets the MCU. Fails add up over the "
-          "run: a good trigger does not clear the count, only the reset does. Writing STANDBY or SLEEP to MODE stops the "
-          "watchdog, and a later return to NORMAL does not restart it; only a reset (which puts MODE back to INIT) arms it "
-          "again.</p>\n") % (
-        ms(s["wdOpenUs"]), ms(s["wdCloseUs"]), ms(s["wdCloseUs"]), s["wdFailLimit"], "" if s["wdFailLimit"] == 1 else "s")
-    return page(vs, "lsbc", "Lab datasheet · system basis chip", "LSBC system basis chip", s["name"], source_of(vs, "sbc"), [
-        section(1, "Features", "<ul>%s</ul>\n" % "".join("<li>%s</li>" % f for f in feats)),
-        section(2, "Pinout", pins),
-        section(3, "Timing", sub("3.1", "SPI timing", timing) + sub("3.2", "Timing diagram",
-                timing_svg(mode >> 1, mode & 1, bits - 1, "tLEAD", "tTRAIL", "tIDLE") +
-                "<p>First 4 bits of the frame shown.</p>\n")),
-        section(4, "SPI protocol and frame format", sub("4.1", "Frame format", frame) +
-                sub("4.2", "SPI mode", mode_text(mode, "SDI", "SDO")) +
-                sub("4.3", "Bit order", "<p>MSB first, in every frame and every field.</p>\n") +
-                sub("4.4", "CRC", crc_text) + sub("4.5", "Reply", reply)),
-        section(5, "Registers", regs),
-        section(6, "Watchdog", wd)])
-
-
-# ----------------------------------------------------------------------------- LEE25
-def lee25(vs):
-    d = vs["eeprom"]
-    ab = d["addressBytes"]
-    feats = ["%d bytes (%d KiB), %d-byte pages" % (d["sizeBytes"], d["sizeBytes"] // 1024, d["pageSize"]),
-             "%d-bit addresses (%d address bytes)" % (ab * 8, ab),
-             "Write cycle time t<sub>WC</sub> %s" % ms(d["twcUs"]),
-             "SPI modes 0 and 3, MSB first, 8-bit words, up to %s" % hz(d["sclkMaxHz"]),
-             "Block protection of the upper quarter, half or all of the array"]
-    pins = table(["Pin", "Direction", "Function"], [
-        ["CS", "input", "chip select, <b>active low</b>; every command is one CS-low period"],
-        ["SCK", "input", "SPI clock"],
-        ["SI", "input", "serial data in (from the master's MOSI)"],
-        ["SO", "output", "serial data out (to the master's MISO); high impedance while CS is high"]])
-    timing = table(["Symbol", "Parameter", "Min", "Max"], [
-        ["f<sub>SCK</sub>", "SCK frequency", "", hz(d["sclkMaxHz"])],
-        ["t<sub>CSS</sub>", "CS falling to the first SCK edge (lead)", "%d ns" % d["csLeadMinNs"], ""],
-        ["t<sub>CSH</sub>", "last SCK edge to CS rising (trail)", "%d ns" % d["csTrailMinNs"], ""],
-        ["t<sub>CSD</sub>", "CS high between two commands (idle)", "%d ns" % d["csIdleMinNs"], ""],
-        ["t<sub>WC</sub>", "write cycle time", "", ms(d["twcUs"])]], num=(2, 3))
-    proto = ("<p>The command byte, the %d address bytes and the data bytes of one command are sent in <b>one CS-low period</b>. "
-             "A command takes effect only when CS rises on a byte boundary, after a whole number of bytes; if CS rises in the "
-             "middle of a byte, the command is aborted and does nothing. A WRITE ended on a byte boundary programs the data "
-             "bytes received so far (within the page). The chip select must therefore stay low across the whole command, "
-             "including every data byte.</p>\n") % ab
-    modes = ("<p>Modes 0 (CPOL = 0, CPHA = 0) and 3 (CPOL = 1, CPHA = 1) are both accepted: SI is sampled on the rising edge "
-             "of SCK and SO changes on the falling edge.</p>\n")
-    addr = ("<p>Addresses are %d bytes, MSB first. A WRITE that runs past the end of a %d-byte page wraps to the start of the "
-            "same page. A READ continues to the next address until CS rises and wraps to address 0 after the last byte of the "
-            "array.</p>\n") % (ab, d["pageSize"])
-    status = table(["Bit", "Name", "Meaning"], [
-        ["0", "WIP", "write in progress: 1 for t<sub>WC</sub> after a WRITE or WRSR; every command except RDSR is ignored meanwhile"],
-        ["1", "WEL", "write enable latch: set by WREN; cleared by WRDI, by a WRSR, and by a WRITE that ends on a byte boundary after at least one data byte (even when the bytes fall in a protected area)"],
-        ["3:2", "BP1:BP0", "block protection: 0 none, 1 the upper quarter, 2 the upper half, 3 all; writes into a protected "
-         "area are ignored silently"],
-        ["7:4", "—", "read as 0"]])
-    cmds = table(["Opcode", "Name", "Then", "Description"], [
-        ["0x06", "WREN", "—", "set WEL when CS rises after exactly this one byte (8 bits); any other length does nothing, so WREN and WRITE in one CS-low period leave WEL clear and the WRITE does nothing"],
-        ["0x04", "WRDI", "—", "clear WEL when CS rises after exactly this one byte (8 bits)"],
-        ["0x05", "RDSR", "status byte out", "read the status register (§5)"],
-        ["0x01", "WRSR", "status byte in", "write BP1:BP0 when CS rises after exactly one status byte; needs WEL"],
-        ["0x03", "READ", "%d address bytes, data out" % ab, "read from the address on; wraps to address 0 after the last byte"],
-        ["0x02", "WRITE", "%d address bytes, 1..%d data bytes" % (ab, d["pageSize"]), "write within one page when CS rises on a "
-         "byte boundary; needs WEL; WIP is 1 for t<sub>WC</sub> afterwards"]])
-    return page(vs, "lee25", "Lab datasheet · SPI EEPROM", "LEE25 SPI EEPROM", d["name"], source_of(vs, "eeprom"), [
-        section(1, "Features", "<ul>%s</ul>\n" % "".join("<li>%s</li>" % f for f in feats)),
-        section(2, "Pinout", pins),
-        section(3, "Timing", sub("3.1", "SPI timing", timing) + sub("3.2", "Timing diagram (mode 0)",
-                timing_svg(0, 0, 7, "tCSS", "tCSH", "tCSD"))),
-        section(4, "SPI protocol", sub("4.1", "Commands and chip select", proto) + sub("4.2", "SPI modes", modes) +
-                sub("4.3", "Bit order and word size", "<p>MSB first, 8-bit words.</p>\n") + sub("4.4", "Addresses", addr)),
-        section(5, "Status register", status),
-        section(6, "Commands", cmds)])
+    n = vs["mcu"]["name"]
+    fixture = not os.path.isfile(os.path.join(DEVICES, "mcu", n + ".json")) and os.path.isfile(os.path.join(FIXTURE_DEVICES, "mcu", n + ".json"))
+    return "%s/mcu/%s.json" % ("tests/devices" if fixture else "devices", n)
 
 
 # ----------------------------------------------------------------------------- MCU
@@ -417,7 +225,7 @@ def mcu(vs):
         miso += table(["Value", "MISO from pin"] + cols, [[str(v), p] + cite(p) for v, p in miso_choices(vs)], num=(0,))
     miso += "<p>Values not listed select no pin.</p>\n"
     later = "<p>Reserved: this section is filled in with the interrupt and DMA exercises. The lab's Spi driver does not use it yet.</p>\n"
-    return page(vs, "mcu", "Lab datasheet · microcontroller", title, m["name"], source_of(vs, "mcu"), [
+    return page(vs, "mcu", "Lab datasheet · microcontroller", title, m["name"], source_of(vs), [
         section(1, "Clocks", sub("1.1", "SPI module clock", clock)),
         section(2, "SPI unit", sub("2.1", "Registers", unit) + sub("2.2", "FIFO depth", fifo) + sub("2.3", "Baud rate", u["baud"]) +
                 sub("2.4", "Chip-select delays", u["delays"]) + sub("2.5", "Frame attributes", u["frame"])),
@@ -427,9 +235,7 @@ def mcu(vs):
 
 
 # ----------------------------------------------------------------------------- board
-CHIP_PINS = {"sbc": {"sclk": "SCLK", "mosi": "SDI", "miso": "SDO", "cs": "CSN"},
-             "eeprom": {"sclk": "SCK", "mosi": "SI", "miso": "SO", "cs": "CS"},
-             "tcan": {"sclk": "SCK", "mosi": "SDI", "miso": "SDO", "cs": "nCS"},      # TCAN2451-Q1 Table 5-1, pins 17..20
+CHIP_PINS = {"tcan": {"sclk": "SCK", "mosi": "SDI", "miso": "SDO", "cs": "nCS"},      # TCAN2451-Q1 Table 5-1, pins 17..20
              "l9966ab": {"sclk": "SCLK", "mosi": "MOSI", "miso": "MISO", "cs": "CS"},   # L9966 pins 32..35
              "l9966c": {"sclk": "SCLK", "mosi": "MOSI", "miso": "MISO", "cs": "CS"}}
 NETS = {"sclk": "SPI_SCLK", "mosi": "SPI_MOSI", "miso": "SPI_MISO", "cs0": "SPI_CS0_N", "cs1": "SPI_CS1_N",
@@ -438,11 +244,11 @@ CS_OF_CHIP = {"tcan": "csTcan", "l9966ab": "csPair", "l9966c": "csC"}   # the ch
 
 
 def spi_chips(vs):
-    """[(key, label, short name)] of the chips on the SPI wire of the board, top to bottom: the SBC and the EEPROM on a lab
-    board, the TCAN2451 and the L9966 on a real one (A and B share a chip select)."""
+    """[(key, label, short name)] of the chips on the SPI wire of the board, top to bottom: the TCAN2451 and the L9966 on a
+    real board (A and B share a chip select), none on a lab board (SPC58)."""
     if "chip" in vs["mcu"]:
         return [("tcan", "TCAN2451", "TCAN2451"), ("l9966ab", "L9966 A and B", "L9966 A, B"), ("l9966c", "L9966 C", "L9966 C")]
-    return [("sbc", "LSBC %s" % vs["sbc"]["name"], "SBC"), ("eeprom", "LEE25 %s" % vs["eeprom"]["name"], "EEPROM")]
+    return []
 
 
 def board_nets(vs):
@@ -453,7 +259,7 @@ def board_nets(vs):
         on_cs = {CS_OF_CHIP[k]: k for k in chips}
         keys = ["sclk", "mosi", "miso"] + [CS_OF_CHIP[k] for k in chips]
     else:
-        on_cs = {"cs%d" % m["board"]["sbcCs"]: "sbc", "cs%d" % m["board"]["eepromCs"]: "eeprom"}
+        on_cs = {}
         keys = [k for k, _, _ in SIGNALS]
     nets = []
     for key in keys:
@@ -474,8 +280,8 @@ def board_svg(vs):
     step = 220 if len(chips) == 2 else 190   # distance of the chip boxes (170 high)
     chip_rows = {k: ["cs", "sclk", "mosi", "miso"] for k, _, _ in chips}
     chip_top = {k: 30 + step * i for i, (k, _, _) in enumerate(chips)}
-    total = 450 if len(chips) == 2 else 30 + step * len(chips)
     mcu_h = 250 if len(nets) <= 5 else 42 * len(nets) + 60
+    total = max(30 + step * len(chips), mcu_h + 60)
     out = ['<svg viewBox="0 0 760 %d" width="760" height="%d" role="img" aria-label="Board schematic">' % (total, total),
            '<rect x="30" y="30" width="190" height="%d" fill="#eef1f6" stroke="#1d2330"/>' % mcu_h,
            '<text x="45" y="52" font-weight="bold">%s %s</text>' % (e(vs["flavor"].upper()), e(vs["mcu"]["name"]))]
@@ -498,7 +304,7 @@ def board_svg(vs):
             out.append('<circle cx="%d" cy="%d" r="3"/>' % (x, cy))
         out.append('<line x1="%d" y1="%d" x2="%d" y2="%d" stroke="#1d2330"/>' % (x, min(ys + [y]), x, max(ys + [y])))
         out.append('<circle cx="%d" cy="%d" r="3"/>' % (x, y))
-    if pull != "NONE":
+    if pull != "NONE" and chips:
         # the pull resistor hangs from the first chip's SDO line, in the free space beside the chips
         first = chips[0][0]
         py = chip_top[first] + 50 + 32 * chip_rows[first].index("miso")
@@ -582,9 +388,8 @@ def board(vs):
               "ECON[n &amp; 7]). All are active low and have no pull resistor: the MCU must drive them high while a chip is "
               "not selected.</p>\n") % (lines["tcan"], lines["tcan"], lines["l9966Pair"], lines["l9966C"])
     else:
-        cs = ("<p>The SBC is on <b>CS%d</b> and the EEPROM on <b>CS%d</b>. Both chip selects are active low and have no pull "
-              "resistor: the MCU must drive them high while a chip is not selected.</p>\n") % (m["board"]["sbcCs"], m["board"]["eepromCs"])
-    return page(vs, "board", "Lab board", "Board %s" % m["name"], m["name"], source_of(vs, "mcu"), [
+        cs = "<p>This lab MCU board has no chip on its SPI wire: the chip-select lines go nowhere.</p>\n"
+    return page(vs, "board", "Lab board", "Board %s" % m["name"], m["name"], source_of(vs), [
         section(1, "Schematic", board_svg(vs)),
         section(2, "Nets", table(["Net", "MCU pin", "Chip pins"], rows) + cs),
         section(3, "Pull resistors", "<p>%s</p>\n" % pull),
@@ -593,19 +398,6 @@ def board(vs):
 
 
 # ----------------------------------------------------------------------------- requirements
-def requirements(vs):
-    """The traffic and budgets of the set: [(name, period ms, deadline text)] and {budget: percent}."""
-    s, d = vs["sbc"], vs["eeprom"]
-    traffic = [
-        ("SBC watchdog trigger: write WD_TRIG", (s["wdOpenUs"] + s["wdCloseUs"]) / 2000.0,
-         "inside the window: %s to %s after the previous trigger" % (ms(s["wdOpenUs"]), ms(s["wdCloseUs"]))),
-        ("SBC status poll: read STATUS", 10.0, "2 ms"),
-        ("EEPROM event log: one 32-byte record (WREN, WRITE, then RDSR until WIP = 0)", 100.0,
-         "%s (t<sub>WC</sub> + 5 ms)" % ms(d["twcUs"] + 5000)),
-    ]
-    return traffic, {"SPI bus load in any 10 ms window": 60, "CPU time in SPI interrupts": 5}
-
-
 TCAN_DS = "TCAN2451-Q1 data sheet (SLLSFO8C)"
 L9966_DS = "L9966 data sheet (DS12459 Rev 10)"
 
@@ -638,46 +430,87 @@ def chip_requirements(vs):
     ]
 
 
+def tcan_watchdog_requirements(vs):
+    """[(requirement, value, source)] of the TCAN2451 watchdog service on a real board, [] on a lab board. The window and
+    timeout facts are the data sheet's; the jumper row is the lab board's (Board §4)."""
+    if "chip" not in vs["mcu"]:
+        return []
+    return [
+        ("Initial long window", "after nRST rises (power-up, or after a Restart) the chip enters Standby and the first watchdog "
+         "trigger must arrive within the initial long window: 600 ms at reset (WD_LW_SEL = 10b), selectable as 150, 300, 600 or "
+         "1000 ms in WD_CONFIG_1",
+         "%s §8.3.13.8, page 81; §9.1.13 Table 9-15, page 128" % TCAN_DS),
+        ("Trigger", "write FFh to WD_INPUT_TRIG (address 15h); any other value is no trigger",
+         "%s §9.1.15 Table 9-17, page 130" % TCAN_DS),
+        ("Period after the long window", "once the long window is served, Standby runs a timeout watchdog (Normal runs the type "
+         "set in WD_CONFIG_1.WD_CONFIG). The period is t<sub>WD</sub> = WD_TIMER × WD_PRE, 4 ms to 20240 ms; a timeout "
+         "watchdog has an internal accuracy of ±15 %, so serve it well inside 0.85 × t<sub>WD</sub>",
+         "%s §8.3.13.8, page 81; §8.3.13.8.2 Table 8-16, pages 84 and 85; §8.3.13.8.3, page 86" % TCAN_DS),
+        ("Window watchdog", "a window watchdog is half closed, half open (an internal oscillator of ±10 %): a trigger in "
+         "the closed half is an error, as is none before the window ends. Serve it in the middle of the open half, about "
+         "0.72 × t<sub>WD</sub> (the data sheet's 64 ms example: 46.4 ms ± 11.2 ms)",
+         "%s §8.3.13.8.3, page 86; Figure 8-43, page 87" % TCAN_DS),
+        ("A missed or wrong trigger", "every missed window or wrong trigger counts up the watchdog error counter and every correct "
+         "trigger counts it down (not below 0); once the count exceeds WD_ERR_CNT_SET (16h[7:4], up to 15) the chip goes to Restart "
+         "and holds nRST low for t<sub>NRST_TOG</sub>, which resets the ECU through ESR0",
+         "%s §8.3.13.8.1, page 84" % TCAN_DS),
+        ("Switching it off", "WD_CONFIG_1.WD_CONFIG = 00b disables the watchdog, and the configuration can be written only in "
+         "Standby; WD_CONFIG_2.WD_STBY_DIS = 1 disables it in Standby",
+         "%s §8.3.13.8, pages 81 and 82; §9.1.14 Table 9-16, page 129" % TCAN_DS),
+        ("Lab watchdog jumper", "with the jumper on (<code>\"tcanWatchdogJumper\": true</code> in <code>config/&lt;flavour&gt;/board.json</code>, "
+         "the default) the lab board holds the watchdog off from power-up, so nothing has to serve it; with the jumper off the "
+         "application, or its board bring-up, must serve the watchdog within the initial long window or switch it off in "
+         "Standby, or the chip resets the ECU. A lab development-board aid, not a TCAN2451 feature",
+         "lab board (Board §4)"),
+    ]
+
+
 def requirements_page(vs):
-    traffic, budgets = requirements(vs)
-    rows = [[n, "%g ms" % p, dl] for n, p, dl in traffic]
-    body = table(["Traffic", "Period", "Deadline"], rows, num=(1,))
-    body += "<p>Periods are measured from the start of the application. The watchdog period is the middle of the SBC window (LSBC §6).</p>\n"
-    bud = table(["Budget", "At most"], [[n, "%d %%" % v] for n, v in budgets.items()], num=(1,))
-    bud += "<p>The lab measures both from the interrupt and DMA exercises on.</p>\n"
-    sections = [section(1, "Traffic", body), section(2, "Budgets", bud)]
     chips = chip_requirements(vs)
-    if chips:
-        sections.append(section(3, "Board chips", (
-            "<p>What the TCAN2451 and the L9966 need from the MCU. The chips join the SPI bus at the switch-over; the "
-            "RST and SYNC lines are wired now. Each chip figure is cited from its data sheet.</p>\n") +
-            table(["Chip", "Requirement", "Value", "Source"], [list(r) for r in chips])))
-    if chips:   # §3 quotes real data sheets and is built from the board file
-        return page(vs, "requirements", "Lab requirements sheet", "Requirements", vs["name"], source_of(vs, "sbc", "eeprom", "mcu"), sections,
-                    "§1 and §2 are made-up lab parts (the SBC and the EEPROM); §3 quotes the real TCAN2451 and L9966 data sheets.")
-    return page(vs, "requirements", "Lab requirements sheet", "Requirements", vs["name"], source_of(vs, "sbc", "eeprom"), sections)
+    if not chips:   # a lab MCU board (SPC58): no chip on its SPI wire
+        return page(vs, "requirements", "Lab requirements sheet", "Requirements", vs["name"], source_of(vs), [
+            section(1, "Board chips", "<p>This lab MCU board has no chip on its SPI wire, so there is nothing to request from the MCU.</p>\n")],
+            "A lab MCU board: no chips.")
+    sections = [
+        section(1, "Board chips", (
+            "<p>What the TCAN2451 and the L9966 need from the MCU. Each chip figure is cited from its data sheet.</p>\n") +
+            table(["Chip", "Requirement", "Value", "Source"], [list(r) for r in chips])),
+        section(2, "TCAN2451 watchdog service", (
+            "<p>The TCAN2451 watchdog resets the ECU when it is not served. What the application (or its board bring-up) "
+            "must do, from the data sheet, and what the lab board's jumper changes.</p>\n") +
+            table(["Requirement", "Value", "Source"], [list(r) for r in tcan_watchdog_requirements(vs)]))]
+    return page(vs, "requirements", "Lab requirements sheet", "Requirements", vs["name"], source_of(vs), sections,
+                "Every chip figure quotes the real TCAN2451 and L9966 data sheets; the lab facts (the board's lines and the "
+                "watchdog jumper) come from the board file.")
 
 
 def index(vs):
+    chips = "chip" in vs["mcu"]
     rows = [['<a href="%s.html">%s</a>' % (k, label), what] for (k, label), what in zip(PAGES, [
-        "system basis chip %s" % e(vs["sbc"]["name"]), "SPI EEPROM %s" % e(vs["eeprom"]["name"]),
         "%s: clocks, SPI unit, pin mux" % e(vs["mcu"]["name"]), "schematic and nets of %s" % e(vs["mcu"]["name"]),
-        "traffic, budgets and the board chips' needs" if chip_requirements(vs) else "traffic and budgets"])]
-    return page(vs, "index", "Lab datasheets", "Datasheets of the variant set", vs["name"], source_of(vs, "sbc", "eeprom", "mcu"), [
+        "what the TCAN2451 and the L9966 need, with the TCAN2451 watchdog service" if chips else "no chips on this board"])]
+    return page(vs, "index", "Lab datasheets", "Datasheets of the variant set", vs["name"], source_of(vs), [
         section(1, "Pages", table(["Page", "Content"], rows) +
-                "<p>Configure <code>config/%s/Mcal.arxml</code> from these pages alone.</p>\n" % e(vs["flavor"]))])
+                "<p>Configure <code>config/%s/Mcal.arxml</code> from these pages alone.</p>\n" % e(vs["flavor"]))],
+        "A lab MCU board: no chips." if not chips else "A lab board: the MCU, TCAN2451 and L9966 are real parts.")
 
 
-BUILDERS = {"lsbc": lsbc, "lee25": lee25, "mcu": mcu, "board": board, "requirements": requirements_page, "index": index}
+BUILDERS = {"mcu": mcu, "board": board, "requirements": requirements_page, "index": index}
 
 
 def pages(vs):
-    """{page key: HTML text} for a variant set: the five pages and index."""
+    """{page key: HTML text} for a variant set: the three pages and index."""
     return {k: BUILDERS[k](vs) for k in BUILDERS}
+
+
+RETIRED_PAGES = ("lsbc.html", "lee25.html")   # pages of the LSBC and LEE25: an older build may have left them in out
 
 
 def write_pages(vs, out):
     os.makedirs(out, exist_ok=True)
+    for name in RETIRED_PAGES:
+        if os.path.isfile(os.path.join(out, name)):
+            os.remove(os.path.join(out, name))
     texts = pages(vs)
     for k, text in texts.items():
         with open(os.path.join(out, k + ".html"), "w", encoding="utf-8", newline="\n") as f:

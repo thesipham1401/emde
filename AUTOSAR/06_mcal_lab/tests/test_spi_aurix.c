@@ -188,8 +188,6 @@ static void fixture_fits_the_board(void)
     EXPECT_EQ(Spi_Config.Channels[SpiConf_SpiChannel_TcanWide].DataWidth, 24u);     /* two-byte access */
     EXPECT_EQ(Spi_Config.Channels[SpiConf_SpiChannel_L9966Frame].DataWidth, 32u);   /* the in-frame protocol */
     EXPECT_EQ(Spi_Config.Channels[SpiConf_SpiChannel_L9966Burst].DataWidth, 16u);   /* burst words */
-    EXPECT_EQ(Bench_Config.sbcCs, VMCU_CS_NONE);       /* the LSBC and LEE25 are on no generated board */
-    EXPECT_EQ(Bench_Config.eepromCs, VMCU_CS_NONE);
 }
 
 static void ib_channels_get_their_own_part_of_the_pool(void)
