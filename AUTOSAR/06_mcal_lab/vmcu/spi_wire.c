@@ -118,8 +118,8 @@ void SpiBench_Reset(void)
     const Vmcu_SpiBench *b = Vmcu_GetSpiBench();
     SpiWire_Reset();
     if (b == NULL) return;
-    SpiWire_Attach(b->sbcCs, DevSbc_Init(&b->sbc));
-    SpiWire_Attach(b->eepromCs, DevEeprom_Init(&b->eeprom));
+    if (b->sbcCs != VMCU_CS_NONE) SpiWire_Attach(b->sbcCs, DevSbc_Init(&b->sbc));
+    if (b->eepromCs != VMCU_CS_NONE) SpiWire_Attach(b->eepromCs, DevEeprom_Init(&b->eeprom));
 }
 
 uint64_t SpiWire_Duration(const SpiWire_Frame *f)
@@ -219,7 +219,7 @@ uint32_t SpiWire_Transfer(const SpiWire_Frame *f)
                 lowAfter = f->cont ? lowDuring : !f->csIdleHigh;
             }                                              /* else the unit's CS output stays passive (high) */
         } else {
-            lowDuring = lowAfter = Vmcu_PinLevel(b->mcu.cs[cs]) == 0;   /* GPIO level, pull or floating */
+            lowDuring = lowAfter = b->mcu.cs[cs] != VMCU_PIN_NONE && Vmcu_PinLevel(b->mcu.cs[cs]) == 0;   /* GPIO level, pull or floating; an unwired line stays high */
         }
     }
     if (firstK >= 0) {

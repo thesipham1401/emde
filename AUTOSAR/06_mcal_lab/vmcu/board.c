@@ -14,6 +14,7 @@ static const Vmcu_ChipBoard *s_cb;
 static const SpiWire_Slave  *s_chip[VMCU_L9966_MAX];
 static int32_t               s_value[255];          /* sensor values now */
 static int8_t                s_int[VMCU_L9966_MAX]; /* INT level last shown on the pins */
+static uint8_t               s_onWire[VMCU_L9966_MAX];   /* the chip is on the SPI wire: the wire runs its events */
 static int8_t                s_rst[VMCU_L9966_MAX], s_sync[VMCU_L9966_MAX];   /* levels the chip pins see */
 static int8_t                s_shown[VMCU_L9966_MAX][4];   /* mode, RST, SYNC, INT last emitted; -1 = not yet */
 
@@ -65,9 +66,10 @@ static void apply_sensor(uint8_t i)
 void Board_Reset(void)
 {
     const Vmcu_SpiBench *b = Vmcu_GetSpiBench();
-    uint8_t i;
+    uint8_t i, line;
     s_cb = b != NULL ? b->chips : NULL;
     memset(s_chip, 0, sizeof s_chip);
+    memset(s_onWire, 0, sizeof s_onWire);
     memset(s_rst, 0, sizeof s_rst);
     memset(s_sync, 0, sizeof s_sync);
     memset(s_shown, -1, sizeof s_shown);
@@ -75,6 +77,11 @@ void Board_Reset(void)
     for (i = 0u; i < s_cb->l9966Count && i < VMCU_L9966_MAX; i++) {
         s_chip[i] = DevL9966_Init(i, s_cb->ctrlCfgHigh[i]);
         s_int[i] = 1;
+        line = i < 2u ? s_cb->cs[1] : s_cb->cs[2];   /* chips 0 and 1 share the pair's line, chip 2 has its own */
+        if (line != VMCU_CS_NONE) {
+            SpiWire_Add(line, s_chip[i]);
+            s_onWire[i] = 1u;
+        }
     }
     for (i = 0u; i < s_cb->sensorCount; i++) {
         s_value[i] = s_cb->sensors[i].value;
@@ -129,7 +136,7 @@ uint64_t Board_NextEvent(void)
     uint64_t e = UINT64_MAX, x;
     uint8_t i;
     for (i = 0u; i < VMCU_L9966_MAX; i++) {
-        if (s_chip[i] == NULL) continue;
+        if (s_chip[i] == NULL || s_onWire[i]) continue;   /* the wire schedules the chips on it */
         x = s_chip[i]->nextEvent(s_chip[i]->ctx);
         if (x < e) e = x;
     }
@@ -140,13 +147,14 @@ void Board_ProcessEvent(uint64_t t)
 {
     uint8_t i;
     int changed = 0;
-    for (i = 0u; i < VMCU_L9966_MAX; i++) {
-        if (s_chip[i] == NULL || s_chip[i]->nextEvent(s_chip[i]->ctx) > t) continue;
+    for (i = 0u; i < VMCU_L9966_MAX; i++) {          /* the events of the chips off the wire; the wire has run the others */
+        if (s_chip[i] == NULL || s_onWire[i] || s_chip[i]->nextEvent(s_chip[i]->ctx) > t) continue;
         s_chip[i]->processEvent(s_chip[i]->ctx, t);
-        if (DevL9966_Int(i) != s_int[i]) {
-            s_int[i] = (int8_t)DevL9966_Int(i);
-            changed = 1;
-        }
+    }
+    for (i = 0u; i < VMCU_L9966_MAX; i++) {          /* then every chip's INT against the level the pins last showed */
+        if (s_chip[i] == NULL || DevL9966_Int(i) == s_int[i]) continue;
+        s_int[i] = (int8_t)DevL9966_Int(i);
+        changed = 1;
     }
     if (changed) Vmcu_PinsChanged();
 }

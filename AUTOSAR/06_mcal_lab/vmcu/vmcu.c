@@ -421,7 +421,7 @@ void Vmcu_PinsChanged(void)
     Vmcu_PinCfg c;
     Board_PinsChanged();   /* the chips' input pins follow the MCU pins, events or not */
     Board_Emit();
-    if (!s_events) return;
+    if (!Vmcu_EventsOn()) return;   /* the event hook sees pin events too (tests) */
     for (pin = 0u; pin < VMCU_MAX_PIN; pin++) {
         int st, dir;
         if (!VmcuF_PinInfo(pin, &c)) continue;

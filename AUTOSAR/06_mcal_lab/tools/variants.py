@@ -592,10 +592,10 @@ def bench_c(vs):
     ] + (chip_board_c(mcu) if "chip" in mcu else []) + [
         "const Vmcu_SpiBench Bench_Config = {",
         '    "%s",' % vs["name"],
-        "    /* %s: sclk, mosi, miso, cs0/cs1, alts, MISO select, board pull on MISO, f%s, FIFO depth, module (%s) */" % (
+        "    /* %s: sclk, mosi, miso, the 16 CS line pins (lines 0/1 wired, the rest VMCU_PIN_NONE), alts, MISO select, board pull on MISO, f%s, FIFO depth, module (%s) */" % (
             mcu["name"], "QSPI" if fl == "aurix" else "PER", mcu["spiUnit"]),
-        "    { %du, %du, %du, { %du, %du }, %du, %du, { %du, %du }, %du, VMCU_PULL_%s, %du, %du, %du }," % (
-            pid["sclk"], pid["mosi"], pid["miso"], pid["cs0"], pid["cs1"], pins["sclk"]["alt"], pins["mosi"]["alt"],
+        "    { %du, %du, %du, { %du, %du, %s }, %du, %du, { %du, %du }, %du, VMCU_PULL_%s, %du, %du, %du }," % (
+            pid["sclk"], pid["mosi"], pid["miso"], pid["cs0"], pid["cs1"], ", ".join(["VMCU_PIN_NONE"] * 14), pins["sclk"]["alt"], pins["mosi"]["alt"],
             pins["cs0"]["alt"], pins["cs1"]["alt"], pins["miso"]["select"], board["misoPull"], mcu["spiClockHz"],
             mcu["fifoDepth"], spi_module(mcu)),
         "    /* %s: cpol, cpha, frame bits, crc, poly, init, DEV_ID, fail limit, fSCLK max, lead, trail, idle (ns), window (us) */" % sbc["name"],
@@ -624,7 +624,7 @@ def chip_nets(mcu):
     for i, p in enumerate(side["l9966Rst"]):
         rst.setdefault(p, []).append(i)
     nets = [("L9966_RST_" + "".join(L9966_NAMES[i] for i in chips), p, "RST", chips) for p, chips in rst.items()]
-    nets.append(("L9966_SYNC", side["l9966Sync"], "SYNC", [0, 1, 2]))
+    nets.append(("L9966_SYNC", side["l9966Sync"], "SYNC", list(range(len(side["l9966Rst"])))))
     nets += [("L9966_INT_" + L9966_NAMES[i], p, "INT", [i]) for i, p in enumerate(side["l9966Int"])]
     return nets
 
@@ -664,8 +664,9 @@ def chip_board_c(mcu):
         lines.append("static const Vmcu_BoardSensor s_sensors[] = {")
         lines += [sensor_row(s) for s in sensors]
         lines.append("};")
-    lines.append("static const Vmcu_ChipBoard s_chips = { 3u, { %s }, s_nets, %du, %s, %du };   /* CTRL_CFG %s */" % (
-        ", ".join("%du" % (0 if x["ctrlCfg"] == "LOW" else 1) for x in b["l9966"]), len(nets),
+    lines.append("static const Vmcu_ChipBoard s_chips = { %du, { %s }, s_nets, %du, %s, %du, { VMCU_CS_NONE, VMCU_CS_NONE, VMCU_CS_NONE } };"
+                 "   /* CTRL_CFG %s; the chips stay off the wire */" % (
+        len(b["l9966"]), ", ".join("%du" % (0 if x["ctrlCfg"] == "LOW" else 1) for x in b["l9966"]), len(nets),
         "s_sensors" if sensors else "NULL", len(sensors), ", ".join(x["ctrlCfg"] for x in b["l9966"])))
     lines.append("")
     return lines

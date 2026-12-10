@@ -57,11 +57,13 @@ int  Vmcu_PinState(uint16_t pin);   /* 0, 1, or -1 when floating (no randomness;
 int  Vmcu_LedOn(uint16_t pin);
 
 /* ---------- SPI bench: the chips on the SPI bus and how the board wires them (generated Bench_Cfg.c) ---------- */
-#define VMCU_SPI_CS_LINES 2u
+#define VMCU_SPI_CS_LINES 16u        /* BACON.CS is 4 bits; the wire line is the SLSO number */
+#define VMCU_PIN_NONE     0xFFFFu    /* an unused cs[] entry (a 0 initializer would be P00.0) */
+#define VMCU_CS_NONE      0xFFu      /* a device that is not on the wire (sbcCs, eepromCs, Vmcu_ChipBoard.cs) */
 
 typedef struct {
     uint16_t sclk, mosi, miso;           /* pin IDs of the SPI unit's signals on this board */
-    uint16_t cs[VMCU_SPI_CS_LINES];      /* pin of chip-select line 0 and 1 */
+    uint16_t cs[VMCU_SPI_CS_LINES];      /* pin of each chip-select line; VMCU_PIN_NONE = line not wired */
     uint8_t  sclkAlt, mosiAlt;           /* alternate function that connects the pin to the SPI unit */
     uint8_t  csAlt[VMCU_SPI_CS_LINES];
     uint8_t  misoSelect;                 /* SPC58 IMCR / AURIX PISEL.MRIS value that selects the MISO pin */
@@ -125,6 +127,7 @@ typedef struct {
     uint8_t                 netCount;
     const Vmcu_BoardSensor *sensors;
     uint8_t                 sensorCount;
+    uint8_t                 cs[3];                         /* wire line of the TCAN, the L9966 pair (0 and 1) and L9966 C; VMCU_CS_NONE = off the wire */
 } Vmcu_ChipBoard;
 
 int Board_SetSensor(const char *name, int32_t value);   /* changes a sensor at run time; 0 (no change) if there is no
@@ -135,9 +138,9 @@ typedef struct {
     const char        *name;             /* variant set, e.g. "SBC-A,EE-A,aurix-1" */
     Vmcu_SpiBenchMcu   mcu;
     Vmcu_SbcParams     sbc;
-    uint8_t            sbcCs;            /* CS line the board connects the SBC to */
+    uint8_t            sbcCs;            /* CS line the board connects the SBC to; VMCU_CS_NONE = no SBC on the wire */
     Vmcu_EepromParams  eeprom;
-    uint8_t            eepromCs;
+    uint8_t            eepromCs;         /* likewise; VMCU_CS_NONE = no EEPROM on the wire */
     const Vmcu_ChipBoard *chips;         /* NULL: no chips beside the bench */
 } Vmcu_SpiBench;
 

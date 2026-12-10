@@ -18,6 +18,8 @@ import tempfile
 import unittest
 from unittest import mock
 
+NONE14 = ", ".join(["VMCU_PIN_NONE"] * 14)   # CS lines 2..15 of a generated bench are not wired
+
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "tools"))
 import gen_config  # noqa: E402
@@ -98,7 +100,7 @@ class BenchFile(unittest.TestCase):
         c = variants.bench_c(variants.load_set("SBC-A,EE-A,aurix-1"))
         self.assertIn('"SBC-A,EE-A,aurix-1",', c)
         # P20.11, P20.14, P20.12, CS0 P20.8, CS1 P20.9, ALT3 (TC36x pin table), MRIS 0 (MRSTA), pull-up, 100 MHz, FIFO 4
-        self.assertIn("{ 331u, 334u, 332u, { 328u, 329u }, 3u, 3u, { 3u, 3u }, 0u, VMCU_PULL_UP, 100000000u, 4u, 0u },", c)
+        self.assertIn("{ 331u, 334u, 332u, { 328u, 329u, " + NONE14 + " }, 3u, 3u, { 3u, 3u }, 0u, VMCU_PULL_UP, 100000000u, 4u, 0u },", c)
         # SBC-A: mode 1 = CPOL 0, CPHA 1
         self.assertIn("{ 0u, 1u, 16u, 0u, 0x00u, 0x00u, 0xA1u, 3u, 4000000u, 250u, 250u, 1000u, 10000u, 30000u },", c)
         self.assertIn("{ 2u, 32u, 8192u, 5000000u, 5000000u, 100u, 100u, 100u },", c)
@@ -115,21 +117,21 @@ class BenchFile(unittest.TestCase):
                      '{ "CoolantTemp", 1u, 4u, VMCU_SENSOR_NTC, 0u, 25, 10000u, 3435u },   '
                      '/* L9966 B IO4, NTC to GND, R25 10000 ohm, beta 3435 K, 25 deg C at reset */',
                      '{ "PedalPos", 2u, 5u, VMCU_SENSOR_POT, 0u, 2500, 0u, 0u },   /* L9966 C IO5, pot, 2500 mV at reset */',
-                     "static const Vmcu_ChipBoard s_chips = { 3u, { 0u, 1u, 1u }, s_nets, 6u, s_sensors, 3u };   /* CTRL_CFG LOW, HIGH, OPEN */",
+                     "static const Vmcu_ChipBoard s_chips = { 3u, { 0u, 1u, 1u }, s_nets, 6u, s_sensors, 3u, { VMCU_CS_NONE, VMCU_CS_NONE, VMCU_CS_NONE } };   /* CTRL_CFG LOW, HIGH, OPEN; the chips stay off the wire */",
                      "    &s_chips,\n};"):
             self.assertIn(want, c)
 
     def test_board_without_sensors(self):
         vs = variants.load_set("SBC-A,EE-A,aurix-1")
         vs["mcu"]["board"]["sensors"] = []
-        self.assertIn("s_nets, 6u, NULL, 0u };", variants.bench_c(vs))
+        self.assertIn("s_nets, 6u, NULL, 0u, { VMCU_CS_NONE", variants.bench_c(vs))
 
     def test_lab_board_has_no_chips(self):
         self.assertIn("    NULL,   /* no chips beside the bench */\n};", variants.bench_c(variants.load_set("SBC-A,EE-A,spc58-1")))   # a lab board (format 1)
 
     def test_crc_variant_and_swapped_chip_selects(self):
         c = variants.bench_c(variants.load_set("SBC-B,EE-B,spc58-2"))
-        self.assertIn("{ 32u, 33u, 34u, { 35u, 36u }, 1u, 1u, { 2u, 2u }, 3u, VMCU_PULL_NONE, 40000000u, 5u, 0u },", c)
+        self.assertIn("{ 32u, 33u, 34u, { 35u, 36u, " + NONE14 + " }, 1u, 1u, { 2u, 2u }, 3u, VMCU_PULL_NONE, 40000000u, 5u, 0u },", c)
         self.assertIn("{ 0u, 0u, 24u, 1u, 0x1Du, 0xFFu, 0xB2u, 2u,", c)
         self.assertIn("    1u,   /* the board connects the SBC to CS1 */", c)
         self.assertIn("    0u,   /* the board connects the EEPROM to CS0 */", c)
@@ -353,7 +355,7 @@ class FixtureBoards(unittest.TestCase):
 
     def test_bench_names_the_module(self):
         c = variants.bench_c(variants.load_set("SBC-A,EE-A,aurix-fx-q2"))
-        self.assertIn("{ 243u, 245u, 247u, { 242u, 226u }, 3u, 3u, { 3u, 3u }, 1u, VMCU_PULL_UP, 100000000u, 4u, 2u },", c)
+        self.assertIn("{ 243u, 245u, 247u, { 242u, 226u, " + NONE14 + " }, 3u, 3u, { 3u, 3u }, 1u, VMCU_PULL_UP, 100000000u, 4u, 2u },", c)
 
     def test_each_fixture_board_is_solvable(self):
         for name in self.WANT:

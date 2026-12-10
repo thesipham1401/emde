@@ -1,10 +1,13 @@
 /* test_board_aurix.c - step 0: the chips beside the SPI bench (vmcu/board.c). Three L9966 wired to P33 pins:
  * RST_AB on P33.0 (L9966 0 and 1), RST_C on P33.1, SYNC on P33.2 (all three), INT on P33.3, P33.5, P33.6;
  * a switch to BAT on L9966 0 IO3, an NTC (10 kOhm, B 3435 K) on L9966 1 IO4, a pot on L9966 2 IO5.
- * The chips are not on the SPI wire unless a test puts one there. */
+ * The chips are off the SPI wire (Vmcu_ChipBoard.cs NONE) unless a case calls wire_up(): then SBC and EEPROM are off the
+ * bench (sbcCs = eepromCs = NONE), the pair is on wire line 1 (SLSO1) and chip C on line 0 (SLSO0), the TCAN is not there. */
 #include "spi_test.h"
 #include "board.h"
 #include "dev_l9966.h"
+#include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #define US 1000ull
@@ -27,7 +30,8 @@ static const Vmcu_BoardSensor s_sensors[] = {
     { "CoolantTemp", 1u, 4u, VMCU_SENSOR_NTC, 0u, 25, 10000u, 3435u },
     { "PedalPos", 2u, 5u, VMCU_SENSOR_POT, 0u, 2500, 0u, 0u },
 };
-static const Vmcu_ChipBoard s_chips = { 3u, { 0u, 1u, 1u }, s_nets, 6u, s_sensors, 3u };
+static const Vmcu_ChipBoard s_chips = { 3u, { 0u, 1u, 1u }, s_nets, 6u, s_sensors, 3u, { VMCU_CS_NONE, VMCU_CS_NONE, VMCU_CS_NONE } };
+static const Vmcu_ChipBoard s_wired = { 3u, { 0u, 1u, 1u }, s_nets, 6u, s_sensors, 3u, { VMCU_CS_NONE, 1u, 0u } };
 static Vmcu_SpiBench s_bench;
 
 /* the "chip" and "sensor" lines the board emits, through the vmcu's event hook */
@@ -55,6 +59,19 @@ static void setup(void)
     Vmcu_SetBoard(NULL, 0u);
     Vmcu_SetSpiBench(&s_bench);
     Vmcu_Reset();
+}
+
+/* the chips on real wire lines, nothing else on the bench */
+static void wire_up(void)
+{
+    Vmcu_SetEventHook(NULL);
+    s_bench = SpiTest_Bench;
+    s_bench.sbcCs = VMCU_CS_NONE;
+    s_bench.eepromCs = VMCU_CS_NONE;
+    s_bench.chips = &s_wired;
+    Vmcu_SetSpiBench(&s_bench);
+    Vmcu_Reset();
+    SpiTest_RoutePins();
 }
 
 static void set_pc(Vmcu_PortRegs *p, unsigned pin, uint32_t code)
@@ -108,29 +125,50 @@ static void int_lines_idle_high_through_the_pull_up(void)
     EXPECT_EQ((int)((VMCU_READ32(P33->IN) >> 3) & 1u), 1);
 }
 
-/* L9966 0 on CS1 of the wire: one frame starts a single conversion, which ends 41.5 us later with an INT pulse of 16 us (14.3) */
-static void start_a_conversion_on_chip_0(void)
+/* L9966 frames (13.4): odd parity over the instruction word (bit 0) and the data word (bit 15) */
+static int odd16(uint32_t w)
+{
+    unsigned n = 0u;
+    for (w &= 0xFFFFu; w; w >>= 1) n += w & 1u;
+    return (int)(n & 1u);
+}
+static uint32_t instr_word(uint8_t addr, int write, uint8_t reg)
+{
+    uint16_t ins = L9966_INSTR(addr, write, 1u, reg);
+    return odd16(ins) ? ins : (uint32_t)(ins | 1u);
+}
+static uint32_t data_word(uint16_t v)
+{
+    v &= 0x7FFFu;
+    return odd16(v) ? v : (uint32_t)(v | 0x8000u);
+}
+
+/* one 32-bit frame on a wire line, run to its end; returns what the master read */
+static uint32_t xfer(uint8_t line, uint32_t mosi)
 {
     SpiWire_Frame f;
-    uint16_t ins = L9966_INSTR(0u, 1u, 1u, L9966_REG_SC_CONF), d = (uint16_t)(L9966_SC_ADC_RUN | (1u << L9966_SC_MUX_SHIFT) | 1u);
-    unsigned n = 0u, b;
-    SpiWire_Attach(1u, Board_Chip(0u));
-    SpiTest_RoutePins();
-    for (b = 0u; b < 16u; b++) n += (ins >> b) & 1u;
-    if (!(n & 1u)) ins |= 1u;                        /* PAR_MOSI_INSTR: odd parity */
-    for (n = 0u, b = 0u; b < 15u; b++) n += (d >> b) & 1u;
-    if (!(n & 1u)) d |= 0x8000u;                     /* PAR_MOSI_DATA */
+    uint32_t w;
     memset(&f, 0, sizeof f);
-    f.cs = 1u; f.cpha = 1u; f.bits = 32u; f.csDriven = 1u; f.csIdleHigh = 1u; f.misoRouted = 1u;
+    f.cs = line; f.cpha = 1u; f.bits = 32u; f.csDriven = 1u; f.csIdleHigh = 1u; f.misoRouted = 1u;
     f.halfPeriodNs = 100u; f.leadNs = 300u; f.trailNs = 100u;
     f.startNs = Vmcu_Now();
-    f.mosi = ((uint32_t)ins << 16) | d;
+    f.mosi = mosi;
     Vmcu_RunFor(SpiWire_Duration(&f));
-    (void)SpiWire_Transfer(&f);
+    w = SpiWire_Transfer(&f);
+    Vmcu_RunFor(1000u);                               /* CS stays high long enough for the next frame (idle time) */
+    return w;
+}
+
+/* L9966 0 on the pair's line: one frame starts a single conversion, which ends 41.5 us later with an INT pulse of 16 us (14.3) */
+static void start_a_conversion_on_chip_0(void)
+{
+    uint16_t d = (uint16_t)(L9966_SC_ADC_RUN | (1u << L9966_SC_MUX_SHIFT) | 1u);
+    (void)xfer(1u, (instr_word(0u, 1, L9966_REG_SC_CONF) << 16) | data_word(d));
 }
 
 static void an_int_pulse_shows_on_the_mcu_pin_while_it_lasts(void)
 {
+    wire_up();
     drive(0u, 1);
     Vmcu_RunFor(200u * US);
     start_a_conversion_on_chip_0();
@@ -214,6 +252,7 @@ static void values_outside_the_range_change_nothing(void)
 static void chip_events_follow_mode_rst_and_int(void)
 {
     const char *wake, *init, *normal, *low, *high;
+    wire_up();
     Vmcu_SetEventHook(collect);
     Board_EmitInfo();                                /* what Vmcu_Start emits after meta */
     drive(0u, 1);
@@ -264,6 +303,103 @@ static void a_bench_without_chips_has_no_board(void)
     EXPECT_EQ(Board_NextEvent(), UINT64_MAX);
 }
 
+/* ---------------------------------------------------------------- the chips on the wire (R3b-1 section 2) */
+static char   s_pinEvents[2048];
+static size_t s_pinLen;
+
+static void collect_int_a(const char *line)
+{
+    size_t n = strlen(line);
+    if (strstr(line, "\"type\":\"pin\"") == NULL || strstr(line, "\"pin\":\"P33.3\"") == NULL) return;
+    if (s_pinLen + n + 2u >= sizeof s_pinEvents) return;
+    memcpy(s_pinEvents + s_pinLen, line, n);
+    s_pinLen += n;
+    s_pinEvents[s_pinLen++] = '\n';
+    s_pinEvents[s_pinLen] = '\0';
+}
+
+static uint32_t reply_of(uint8_t reg, uint16_t v)   /* Table 38: undriven 11b, 10101b, TRANS_F 0, address echo, data */
+{
+    return 0xC0000000u | 0x2A000000u | ((uint32_t)reg << 16) | data_word(v);
+}
+
+static void the_pair_on_one_line_answers_by_chip_address(void)
+{
+    wire_up();
+    drive(0u, 1);
+    Vmcu_RunFor(200u * US);
+    (void)xfer(1u, (instr_word(0u, 1, L9966_REG_CURR_SRC_CTRL(1)) << 16) | data_word(0x0111u));
+    (void)xfer(1u, (instr_word(1u, 1, L9966_REG_CURR_SRC_CTRL(1)) << 16) | data_word(0x0222u));
+    EXPECT_EQ(DevL9966_Reg(0u, L9966_REG_CURR_SRC_CTRL(1)), 0x0111u);
+    EXPECT_EQ(DevL9966_Reg(1u, L9966_REG_CURR_SRC_CTRL(1)), 0x0222u);
+    EXPECT_EQ(xfer(1u, (instr_word(0u, 0, L9966_REG_CURR_SRC_CTRL(1)) << 16) | data_word(0u)), reply_of(L9966_REG_CURR_SRC_CTRL(1), 0x0111u));
+    EXPECT_EQ(xfer(1u, (instr_word(1u, 0, L9966_REG_CURR_SRC_CTRL(1)) << 16) | data_word(0u)), reply_of(L9966_REG_CURR_SRC_CTRL(1), 0x0222u));
+    EXPECT_EQ(Vmcu_WarnCount(), 0u);
+}
+
+static void chip_c_answers_on_its_own_line(void)
+{
+    wire_up();
+    drive(1u, 1);
+    Vmcu_RunFor(200u * US);
+    EXPECT_EQ(xfer(0u, (instr_word(1u, 0, L9966_REG_DEV_ID) << 16) | data_word(0u)), reply_of(L9966_REG_DEV_ID, 0x5Au));
+    EXPECT_EQ(xfer(0u, (instr_word(0u, 0, L9966_REG_DEV_ID) << 16) | data_word(0u)), 0xFFFFFFFFu);   /* no chip 10b on this line */
+    EXPECT_EQ(xfer(1u, (instr_word(1u, 0, L9966_REG_DEV_ID) << 16) | data_word(0u)), 0xFFFFFFFFu);   /* the pair is in reset: nobody answers */
+}
+
+/* t of the first collected pin event after `from` (NULL: from the start) whose level is `level`; 0 if there is none */
+static unsigned long long t_of_level(const char *from, int level, const char **next)
+{
+    const char *p = from != NULL ? from : s_pinEvents;
+    while (*p != '\0') {
+        const char *eol = strchr(p, '\n');
+        char want[16];
+        const char *t;
+        (void)snprintf(want, sizeof want, "\"level\":%d", level);
+        t = strstr(p, "\"t\":");
+        if (eol != NULL && t != NULL && t < eol && strstr(p, want) != NULL && strstr(p, want) < eol) {
+            *next = eol + 1;
+            return strtoull(t + 4, NULL, 10);
+        }
+        if (eol == NULL) break;
+        p = eol + 1;
+    }
+    *next = NULL;
+    return 0u;
+}
+
+static void an_on_wire_conversion_emits_the_int_pin_events(void)
+{
+    const char *next;
+    unsigned long long tLow, tHigh;
+    wire_up();
+    drive(0u, 1);
+    Vmcu_RunFor(200u * US);
+    s_pinLen = 0u;
+    s_pinEvents[0] = '\0';
+    Vmcu_SetEventHook(collect_int_a);
+    start_a_conversion_on_chip_0();
+    Vmcu_RunFor(70u * US);
+    Vmcu_SetEventHook(NULL);
+    tLow = t_of_level(NULL, 0, &next);                /* INT falls when the conversion ends... */
+    EXPECT_TRUE(next != NULL);
+    tHigh = t_of_level(next, 1, &next);               /* ...and rises again after the 16 us pulse */
+    EXPECT_TRUE(next != NULL);
+    EXPECT_EQ(tHigh - tLow, 16u * US);
+}
+
+static void with_cs_none_the_chips_still_run_off_the_wire(void)
+{
+    drive(0u, 1);
+    Vmcu_RunFor(200u * US);
+    EXPECT_EQ(DevL9966_Mode(0u), L9966_MODE_NORMAL);
+    EXPECT_TRUE(Board_NextEvent() == UINT64_MAX || Board_NextEvent() > Vmcu_Now());
+    EXPECT_EQ(SpiWire_NextEvent(), UINT64_MAX);      /* none of the chips is on the wire */
+    DevL9966_SetRst(0u, 0);
+    DevL9966_SetRst(0u, 1);
+    EXPECT_TRUE(Board_NextEvent() != UINT64_MAX);    /* the board schedules the chip's event itself */
+}
+
 static const Tlib_Case s_cases[] = {
     TLIB_CASE(0, chips_wait_in_wake_with_rst_pulled_down),
     TLIB_CASE(0, a_shared_rst_releases_both_chips),
@@ -279,6 +415,10 @@ static const Tlib_Case s_cases[] = {
     TLIB_CASE(0, sensor_events_at_start_and_on_each_change),
     TLIB_CASE(0, sensor_ranges_by_kind),
     TLIB_CASE(0, a_bench_without_chips_has_no_board),
+    TLIB_CASE(0, the_pair_on_one_line_answers_by_chip_address),
+    TLIB_CASE(0, chip_c_answers_on_its_own_line),
+    TLIB_CASE(0, an_on_wire_conversion_emits_the_int_pin_events),
+    TLIB_CASE(0, with_cs_none_the_chips_still_run_off_the_wire),
 };
 
 const Tlib_Suite Suite_Board = { "Board", setup, s_cases, TLIB_COUNT(s_cases) };

@@ -324,6 +324,38 @@ static void each_chip_checks_its_own_limits(void)
     EXPECT_EQ(Vmcu_WarnCount(), 1u);
 }
 
+static void an_unwired_line_with_pin_none_selects_nothing(void)
+{
+    SpiWire_Frame f = frame(0xB4u);
+    f.cs = 5u;                                  /* the fixture leaves line 5 at VMCU_PIN_NONE */
+    EXPECT_EQ(SpiTest_Bench.mcu.cs[5], VMCU_PIN_NONE);
+    SpiWire_Attach(5u, &s_probeSlave);          /* even a chip attached to it never sees CS */
+    (void)run(&f);
+    EXPECT_EQ(s_probe.selects, 0u);
+    EXPECT_EQ(s_probe.rxBits, 0u);
+    EXPECT_EQ(Vmcu_WarnCount(), 0u);
+}
+
+static void a_line_above_7_is_wired_like_any_other(void)
+{
+    static Vmcu_SpiBench wide;
+    SpiWire_Frame f = frame(0xB4u);
+    wide = SpiTest_Bench;
+    wide.mcu.cs[12] = T_CS12;
+    wide.mcu.csAlt[12] = T_ALT1;
+    Vmcu_SetSpiBench(&wide);
+    Vmcu_Reset();
+    SpiTest_RoutePins();
+    SpiTest_PinFunction(T_CS12, T_ALT1);
+    memset(&s_probe, 0, sizeof s_probe);
+    s_probe.txByte = 0x2Du;
+    SpiWire_Attach(12u, &s_probeSlave);
+    f.cs = 12u;
+    EXPECT_EQ(run(&f), 0x2Du);
+    EXPECT_EQ(s_probe.selects, 1u);
+    EXPECT_EQ(s_probe.rx, 0xB4u);
+}
+
 static const Tlib_Case s_cases[] = {
     TLIB_CASE(0, matching_modes_carry_both_directions),
     TLIB_CASE(0, all_sixteen_mode_pairs),
@@ -346,6 +378,8 @@ static const Tlib_Case s_cases[] = {
     TLIB_CASE(0, detach_leaves_the_other_chip),
     TLIB_CASE(0, attach_replaces_every_chip_on_the_line),
     TLIB_CASE(0, each_chip_checks_its_own_limits),
+    TLIB_CASE(0, an_unwired_line_with_pin_none_selects_nothing),
+    TLIB_CASE(0, a_line_above_7_is_wired_like_any_other),
 };
 
 const Tlib_Suite Suite_SpiWire = { "SpiWire", setup, s_cases, TLIB_COUNT(s_cases) };

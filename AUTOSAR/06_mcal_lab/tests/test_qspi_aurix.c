@@ -303,6 +303,39 @@ static void qspi2_pisel_not_selecting_miso_reads_zero(void)
     EXPECT_EQ(pop(), 0x0000u);                   /* the SBC answered 0x00A1; MRIS picks another input */
 }
 
+/* a chip on wire line 12: BACON.CS = 12 is a line of its own (16 lines), and the frame uses ECON[12 & 7] = ECON[4] */
+static struct { uint32_t rx, rxBits, selects; } s_probe12;
+static void probe12_select(void *ctx, int selected, uint32_t flags) { (void)ctx; (void)flags; if (selected) s_probe12.selects++; }
+static void probe12_rx(void *ctx, int bit) { (void)ctx; s_probe12.rx = (s_probe12.rx << 1) | (uint32_t)bit; s_probe12.rxBits++; }
+static int  probe12_tx(void *ctx) { (void)ctx; return -1; }
+static SpiWire_Slave s_slave12 = { "probe12", 0u, 0u, 0u, 10000000u, 50u, 50u, 100u, probe12_select, probe12_rx, probe12_tx, NULL, NULL, NULL };
+
+static void bacon_cs_12_reaches_wire_line_12_with_econ_4(void)
+{
+    static Vmcu_SpiBench wide;
+    wide = SpiTest_Bench;
+    wide.mcu.cs[12] = T_CS12;
+    wide.mcu.csAlt[12] = T_ALT1;
+    Vmcu_SetSpiBench(&wide);
+    Vmcu_Reset();
+    s_q = QSPI0;
+    setup_registers();
+    SpiTest_PinFunction(T_CS12, T_ALT1);
+    memset(&s_probe12, 0, sizeof s_probe12);
+    SpiWire_Attach(12u, &s_slave12);
+    VMCU_WRITE32(s_q->ECON[0], ECON_SBC);                    /* mode 1: a frame that took this one would miss the chip's mode 0 */
+    VMCU_WRITE32(s_q->ECON[4], ECON_EE);                     /* mode 0 */
+    VMCU_WRITE32(s_q->SSOC, QSPI_SSOC_OEN(12u));
+    start();
+    VMCU_WRITE32(s_q->BACONENTRY, (7u << QSPI_BACON_DL_SHIFT) | QSPI_BACON_MSB | QSPI_BACON_LAST | (12u << QSPI_BACON_CS_SHIFT));
+    VMCU_WRITE32(s_q->DATAENTRY, 0xB4u);
+    Vmcu_RunFor(30000u);
+    EXPECT_EQ(s_probe12.selects, 1u);
+    EXPECT_EQ(s_probe12.rxBits, 8u);
+    EXPECT_EQ(s_probe12.rx, 0xB4u);
+    EXPECT_EQ(Vmcu_WarnCount(), 0u);
+}
+
 static const Tlib_Case s_cases[] = {
     TLIB_CASE(0, reset_values),
     TLIB_CASE(0, disabled_unit_keeps_frames_queued),
@@ -324,6 +357,7 @@ static const Tlib_Case s_cases[] = {
     TLIB_CASE(0, a_bench_on_qspi2_runs_frames_on_qspi2),
     TLIB_CASE(0, qspi2_sclk_off_its_alt_clocks_nothing),
     TLIB_CASE(0, qspi2_pisel_not_selecting_miso_reads_zero),
+    TLIB_CASE(0, bacon_cs_12_reaches_wire_line_12_with_econ_4),
 };
 
 const Tlib_Suite Suite_Qspi = { "Qspi", setup, s_cases, TLIB_COUNT(s_cases) };
