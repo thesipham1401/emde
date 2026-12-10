@@ -54,7 +54,7 @@ typedef enum { SPI_IB = 0, SPI_EB = 1 } Spi_BufferType;
 /* SpiExternalDevice: how the unit talks to one chip. The generator turns SpiBaudrate and the
  * CS times into the unit's prescaler fields (HwTiming, HwDelays); the driver adds the frame format. */
 typedef struct {
-    uint8   CsId;           /* SpiCsIdentifier: chip-select line 0 or 1 */
+    uint8   CsId;           /* SpiCsIdentifier: chip-select line 0..15 (AURIX: BACON.CS is 4 bits, ECON[CsId & 7]; SPC58: 0 or 1) */
     boolean CsEnabled;      /* SpiEnableCs: the unit drives the CS line */
     boolean CsActiveHigh;   /* SpiCsPolarity HIGH */
     uint8   Cpol;           /* SpiShiftClockIdleLevel: 1 = SCLK idles high */

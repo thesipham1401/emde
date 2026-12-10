@@ -73,7 +73,9 @@
 #define TCAN_WAKE_CAN           0u      /* CAN bus wake-up pattern: INT_1.CANINT_1 */
 #define TCAN_WAKE_LOCAL         1u      /* local wake: INT_1.LWU */
 
-const SpiWire_Slave *DevTcan_Init(void);     /* power-up: Standby, PWRON set, initial long window */
+/* power-up: Standby, PWRON set, initial long window. wdHeldOff = 1: the lab board's watchdog jumper holds the
+ * watchdog off (it runs in no mode and WD_CONFIG_1.WD_CONFIG reads 00b, off, whatever is written); 0: as the chip. */
+const SpiWire_Slave *DevTcan_Init(int wdHeldOff);
 uint8_t DevTcan_Reg(uint8_t addr);           /* register as an SPI read would return it */
 uint8_t DevTcan_Mode(void);                  /* TCAN_MODE_... */
 int     DevTcan_Vcc1On(void);

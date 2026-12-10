@@ -19,7 +19,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import pintable  # noqa: E402
-from variants import DEVICES, FIXTURE_DEVICES, L9966_NAMES, VariantError, chip_nets, load_set, number, pin_by_name, pin_text  # noqa: E402
+from variants import CS_ROLES, DEVICES, FIXTURE_DEVICES, L9966_NAMES, VariantError, chip_nets, load_set, number, pin_by_name, pin_text  # noqa: E402
 
 CSS = """
 body { font: 15px/1.5 system-ui, sans-serif; color: #1d2330; max-width: 980px; margin: 0 auto; padding: 24px; }
@@ -380,8 +380,8 @@ def mcu(vs):
         for k in ("regs", "baud", "delays", "frame", "outputs", "miso"):   # the register text names QSPI0
             u[k] = [[a, b.replace("QSPI0", q)] for a, b in u[k]] if k == "regs" else u[k].replace("QSPI0", q)
         title, cols = "%s (lab model)" % name, ["Data sheet"]
-        unit = ("<p>The %s (%s) has several QSPI modules; this board wires <b>%s</b>. The lab models it as master with two "
-                "chip-select lines in use, CS0 and CS1, and a simplified register set (below; bit positions marked lab layout "
+        unit = ("<p>The %s (%s) has several QSPI modules; this board wires <b>%s</b>. The lab models it as master with up to 16 "
+                "chip-select lines (CS0..CS15 = SLSO0..SLSO15; ECON[n & 7] holds the settings of line n, so lines 8 apart share one) and a simplified register set (below; bit positions marked lab layout "
                 "in <code>vmcu/aurix/regs.h</code>).</p>\n" % (e(name), e(t["package"]), q))
         cite = lambda pin: [e(pintable.cite(chip, pin))]
         pin_note = " The %s data sheet names the functions O1..O7: On is ALTn. CSn is %s_SLSOn in the data sheet." % (e(name), q)
@@ -428,41 +428,64 @@ def mcu(vs):
 
 # ----------------------------------------------------------------------------- board
 CHIP_PINS = {"sbc": {"sclk": "SCLK", "mosi": "SDI", "miso": "SDO", "cs": "CSN"},
-             "eeprom": {"sclk": "SCK", "mosi": "SI", "miso": "SO", "cs": "CS"}}
-NETS = {"sclk": "SPI_SCLK", "mosi": "SPI_MOSI", "miso": "SPI_MISO", "cs0": "SPI_CS0_N", "cs1": "SPI_CS1_N"}
+             "eeprom": {"sclk": "SCK", "mosi": "SI", "miso": "SO", "cs": "CS"},
+             "tcan": {"sclk": "SCK", "mosi": "SDI", "miso": "SDO", "cs": "nCS"},      # TCAN2451-Q1 Table 5-1, pins 17..20
+             "l9966ab": {"sclk": "SCLK", "mosi": "MOSI", "miso": "MISO", "cs": "CS"},   # L9966 pins 32..35
+             "l9966c": {"sclk": "SCLK", "mosi": "MOSI", "miso": "MISO", "cs": "CS"}}
+NETS = {"sclk": "SPI_SCLK", "mosi": "SPI_MOSI", "miso": "SPI_MISO", "cs0": "SPI_CS0_N", "cs1": "SPI_CS1_N",
+        "csTcan": "SPI_CS_TCAN_N", "csPair": "SPI_CS_L9966AB_N", "csC": "SPI_CS_L9966C_N"}
+CS_OF_CHIP = {"tcan": "csTcan", "l9966ab": "csPair", "l9966c": "csC"}   # the chip-select output of each chip of a real board
+
+
+def spi_chips(vs):
+    """[(key, label, short name)] of the chips on the SPI wire of the board, top to bottom: the SBC and the EEPROM on a lab
+    board, the TCAN2451 and the L9966 on a real one (A and B share a chip select)."""
+    if "chip" in vs["mcu"]:
+        return [("tcan", "TCAN2451", "TCAN2451"), ("l9966ab", "L9966 A and B", "L9966 A, B"), ("l9966c", "L9966 C", "L9966 C")]
+    return [("sbc", "LSBC %s" % vs["sbc"]["name"], "SBC"), ("eeprom", "LEE25 %s" % vs["eeprom"]["name"], "EEPROM")]
 
 
 def board_nets(vs):
-    """[(net, MCU signal key, MCU pin, [(chip, chip pin)])] of the board."""
+    """[(net, MCU signal key, MCU pin, [(chip, chip pin)], MCU signal text)] of the board."""
     m = vs["mcu"]
-    on_cs = {m["board"]["sbcCs"]: "sbc", m["board"]["eepromCs"]: "eeprom"}
+    chips = [k for k, _, _ in spi_chips(vs)]
+    if "chip" in m:
+        on_cs = {CS_OF_CHIP[k]: k for k in chips}
+        keys = ["sclk", "mosi", "miso"] + [CS_OF_CHIP[k] for k in chips]
+    else:
+        on_cs = {"cs%d" % m["board"]["sbcCs"]: "sbc", "cs%d" % m["board"]["eepromCs"]: "eeprom"}
+        keys = [k for k, _, _ in SIGNALS]
     nets = []
-    for key, _, _ in SIGNALS:
-        if key.startswith("cs"):
-            chip = on_cs[int(key[2])]
-            ends = [(chip, CHIP_PINS[chip]["cs"])]
+    for key in keys:
+        if key in on_cs:
+            ends = [(on_cs[key], CHIP_PINS[on_cs[key]]["cs"])]
         else:
-            ends = [("sbc", CHIP_PINS["sbc"][key]), ("eeprom", CHIP_PINS["eeprom"][key])]
-        nets.append((NETS[key], key, m["pins"][key]["pin"], ends))
+            ends = [(c, CHIP_PINS[c][key]) for c in chips]
+        role = {k: r for r, k in CS_ROLES}.get(key)
+        label = "SLSO%d" % m["board"]["csLines"][role] if role else key.upper()
+        nets.append((NETS[key], key, m["pins"][key]["pin"], ends, label))
     return nets
 
 
 def board_svg(vs):
     nets = board_nets(vs)
     pull = vs["mcu"]["board"]["misoPull"]
-    label = {"sbc": "LSBC %s" % vs["sbc"]["name"], "eeprom": "LEE25 %s" % vs["eeprom"]["name"]}
-    chip_rows = {"sbc": ["cs", "sclk", "mosi", "miso"], "eeprom": ["cs", "sclk", "mosi", "miso"]}
-    chip_top = {"sbc": 30, "eeprom": 250}
-    out = ['<svg viewBox="0 0 760 450" width="760" height="450" role="img" aria-label="Board schematic">',
-           '<rect x="30" y="30" width="190" height="250" fill="#eef1f6" stroke="#1d2330"/>',
+    chips = spi_chips(vs)
+    step = 220 if len(chips) == 2 else 190   # distance of the chip boxes (170 high)
+    chip_rows = {k: ["cs", "sclk", "mosi", "miso"] for k, _, _ in chips}
+    chip_top = {k: 30 + step * i for i, (k, _, _) in enumerate(chips)}
+    total = 450 if len(chips) == 2 else 30 + step * len(chips)
+    mcu_h = 250 if len(nets) <= 5 else 42 * len(nets) + 60
+    out = ['<svg viewBox="0 0 760 %d" width="760" height="%d" role="img" aria-label="Board schematic">' % (total, total),
+           '<rect x="30" y="30" width="190" height="%d" fill="#eef1f6" stroke="#1d2330"/>' % mcu_h,
            '<text x="45" y="52" font-weight="bold">%s %s</text>' % (e(vs["flavor"].upper()), e(vs["mcu"]["name"]))]
-    for chip in ("sbc", "eeprom"):
-        out.append('<rect x="560" y="%d" width="170" height="170" fill="#eef1f6" stroke="#1d2330"/>' % chip_top[chip])
-        out.append('<text x="575" y="%d" font-weight="bold">%s</text>' % (chip_top[chip] + 22, e(label[chip])))
-    for i, (net, key, pin, ends) in enumerate(nets):
+    for key, label, _ in chips:
+        out.append('<rect x="560" y="%d" width="170" height="170" fill="#eef1f6" stroke="#1d2330"/>' % chip_top[key])
+        out.append('<text x="575" y="%d" font-weight="bold">%s</text>' % (chip_top[key] + 22, e(label)))
+    for i, (net, key, pin, ends, label) in enumerate(nets):
         y = 80 + 42 * i
         x = 290 + 40 * i
-        out.append('<text x="212" y="%d" text-anchor="end">%s %s</text>' % (y - 4, e(pin), key.upper()))
+        out.append('<text x="212" y="%d" text-anchor="end">%s %s</text>' % (y - 4, e(pin), e(label)))
         out.append('<line x1="220" y1="%d" x2="%d" y2="%d" stroke="#1d2330"/>' % (y, x, y))
         out.append('<text x="%d" y="%d" font-size="11">%s</text>' % (226, y + 14, e(net)))
         ys = []
@@ -476,8 +499,9 @@ def board_svg(vs):
         out.append('<line x1="%d" y1="%d" x2="%d" y2="%d" stroke="#1d2330"/>' % (x, min(ys + [y]), x, max(ys + [y])))
         out.append('<circle cx="%d" cy="%d" r="3"/>' % (x, y))
     if pull != "NONE":
-        # the pull resistor hangs from the SBC's SDO line, in the free space between the two chips
-        py = chip_top["sbc"] + 50 + 32 * chip_rows["sbc"].index("miso")
+        # the pull resistor hangs from the first chip's SDO line, in the free space beside the chips
+        first = chips[0][0]
+        py = chip_top[first] + 50 + 32 * chip_rows[first].index("miso")
         out.append('<circle cx="500" cy="%d" r="3"/><line x1="500" y1="%d" x2="500" y2="%d" stroke="#1d2330"/>' % (py, py, py + 64))
         out.append('<rect x="495" y="%d" width="10" height="34" fill="#fff" stroke="#1d2330"/>' % (py + 15))
         out.append('<line x1="490" y1="%d" x2="510" y2="%d" stroke="#1d2330" stroke-width="2"/>' % (py + 64, py + 64))
@@ -518,18 +542,23 @@ def chip_board(vs):
     b = vs["mcu"].get("board", {})
     if "pins" not in b:
         return "<p>This board has no other chips.</p>\n"
-    body = ("<p>Beside the SPI bench sit a TCAN2451 and three L9966 (A, B, C). Until the switch-over they are not on the "
-            "SPI bus. The side pins are wired now: the L9966 lines, the TCAN2451's nINT (an MCU pin) and its nRST, which goes "
+    body = ("<p>Beside the SPI bench sit a TCAN2451 and three L9966 (A, B, C); §2 shows their SPI lines. The side pins "
+            "are wired too: the L9966 lines, the TCAN2451's nINT (an MCU pin) and its nRST, which goes "
             "to the MCU reset input ESR0 (no pin of the table: a low nRST resets the ECU). "
             "Outputs of the MCU (out) drive the chip pins; the INT and nINT pins are open-drain outputs of the chips (in): the "
             "board's pull-up makes a released line read 1.</p>\n")
     body += table(["Net", "MCU pin", "Direction", "Chip pins", "Board resistor"], [list(n) for n in side_nets(vs)])
+    body += ("<p><b>TCAN2451 watchdog jumper</b> (a lab development-board aid, not a TCAN2451 feature). The chip's watchdog "
+             "starts at power-up with an initial long window (600 ms at the reset value of WD_CONFIG_1) and a missed window resets the ECU "
+             "through nRST and ESR0. While nothing serves the watchdog, the lab board can hold it off: with the jumper on "
+             "(<code>\"tcanWatchdogJumper\": true</code> in <code>config/&lt;flavour&gt;/board.json</code>, the default) the watchdog does not run "
+             "from power-up and WD_CONFIG_1.WD_CONFIG reads 00b (off); with it off the chip behaves as its data sheet says.</p>\n")
     cs = [b["cs"]["l9966Pair"], b["cs"]["l9966Pair"], b["cs"]["l9966C"]]
     straps = [["L9966 %s" % L9966_NAMES[i], x["ctrlCfg"], "10b" if x["ctrlCfg"] == "LOW" else "11b",
                cs[i] + (", shared with L9966 %s" % L9966_NAMES[1 - i] if i < 2 else "")]
               for i, x in enumerate(b["l9966"])]
     body += ("<p>CTRL_CFG straps (an open pin reads high), the chip addresses they give (L9966 Table 32) and the chip-select "
-             "pins the chips use from the switch-over:</p>\n")
+             "pins the chips use:</p>\n")
     body += table(["Chip", "CTRL_CFG", "Address", "Chip select"], straps)
     sensors = [[e(s["name"]), "L9966 %s IO%d" % (L9966_NAMES[s["chip"]], s["io"])] + sensor_cells(s) for s in b["sensors"]]
     body += ("<p>Sensors on the L9966 inputs. An NTC is a resistor to GND, R = R25 · e<sup>β (1/T − 1/298.15 K)</sup>; "
@@ -540,19 +569,27 @@ def chip_board(vs):
 
 def board(vs):
     m = vs["mcu"]
-    rows = [[net, "%s (%s)" % (pin, key.upper()), ", ".join("%s %s" % ("SBC" if c == "sbc" else "EEPROM", p) for c, p in ends)]
-            for net, key, pin, ends in board_nets(vs)]
+    short = {k: n for k, _, n in spi_chips(vs)}
+    rows = [[net, "%s (%s)" % (pin, label), ", ".join("%s %s" % (short[c], p) for c, p in ends)]
+            for net, key, pin, ends, label in board_nets(vs)]
     pull = {"UP": "SPI_MISO has a <b>10 kΩ pull-up</b> to VDD: it reads 1 while no chip drives it.",
             "DOWN": "SPI_MISO has a <b>10 kΩ pull-down</b> to GND: it reads 0 while no chip drives it.",
             "NONE": "SPI_MISO has <b>no pull resistor</b>: it floats while no chip drives it, and, unless the MISO pin's own pull is on, the MCU reads noise."}[m["board"]["misoPull"]]
-    cs = ("<p>The SBC is on <b>CS%d</b> and the EEPROM on <b>CS%d</b>. Both chip selects are active low and have no pull "
-          "resistor: the MCU must drive them high while a chip is not selected.</p>\n") % (m["board"]["sbcCs"], m["board"]["eepromCs"])
+    if "chip" in m:
+        lines = m["board"]["csLines"]
+        cs = ("<p>The TCAN2451 is on <b>CS%d</b> (SLSO%d), the L9966 pair (A and B, told apart by their chip address) on <b>CS%d</b> "
+              "and L9966 C on <b>CS%d</b>. The three chip selects differ modulo 8 (the QSPI keeps one ECON register per "
+              "ECON[n &amp; 7]). All are active low and have no pull resistor: the MCU must drive them high while a chip is "
+              "not selected.</p>\n") % (lines["tcan"], lines["tcan"], lines["l9966Pair"], lines["l9966C"])
+    else:
+        cs = ("<p>The SBC is on <b>CS%d</b> and the EEPROM on <b>CS%d</b>. Both chip selects are active low and have no pull "
+              "resistor: the MCU must drive them high while a chip is not selected.</p>\n") % (m["board"]["sbcCs"], m["board"]["eepromCs"])
     return page(vs, "board", "Lab board", "Board %s" % m["name"], m["name"], source_of(vs, "mcu"), [
         section(1, "Schematic", board_svg(vs)),
         section(2, "Nets", table(["Net", "MCU pin", "Chip pins"], rows) + cs),
         section(3, "Pull resistors", "<p>%s</p>\n" % pull),
         section(4, "Other chips", chip_board(vs))],
-        "A lab board: the MCU, TCAN2451 and L9966 are real parts, the SBC and EEPROM made-up." if "chip" in m else LAB_PART)
+        "A lab board: the MCU, TCAN2451 and L9966 are real parts." if "chip" in m else LAB_PART)
 
 
 # ----------------------------------------------------------------------------- requirements

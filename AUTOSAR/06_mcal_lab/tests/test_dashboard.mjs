@@ -76,9 +76,11 @@ if (flavor === 'aurix') {
         chips.chips.map((c) => c.addr).join() === '10b,11b,11b' &&
         chips.sensors.map((s) => `${s.name}:${s.kind}:${s.min}..${s.max}`).join() === 'BrakeSw:switch:0..1,CoolantTemp:ntc:-40..150,PedalPos:pot:0..5000',
         JSON.stringify(chips));
-  const states = early.filter((e) => e.type === 'chip');
+  const states = early.filter((e) => e.type === 'chip' && typeof e.idx === 'number');
+  const tcan = early.find((e) => e.type === 'chip' && e.idx === 'TCAN2451');
   check('sends each chip waiting in WAKE with RST low', states.length === 3 &&
         states.every((s) => s.mode === 'WAKE' && s.rst === 0 && s.sync === 0 && s.int === 1), JSON.stringify(states));
+  check('sends the TCAN2451 in Standby with nINT low and nRST high', tcan && tcan.mode === 'Standby' && tcan.nint === 0 && tcan.nrst === 1, JSON.stringify(tcan));
   const temp = early.find((e) => e.type === 'sensor' && e.name === 'CoolantTemp');
   check('sends each sensor value at the start', temp && temp.value === 25);
   const r = await fetch(url + 'cmd', { method: 'POST', body: JSON.stringify({ cmd: 'sensor', name: 'CoolantTemp', value: 85 }) });

@@ -220,7 +220,9 @@ class PinOptions(unittest.TestCase):
             m, t = vs["mcu"], self.section(vs)
             with self.subTest(spec):
                 q, chip = m["spiUnit"], m["chip"]
-                for key, sig in (("sclk", "SCLK"), ("mosi", "MTSR"), ("cs0", "SLSO0"), ("cs1", "SLSO1")):
+                lines = m["board"]["csLines"]
+                for key, sig in (("sclk", "SCLK"), ("mosi", "MTSR"), ("csTcan", "SLSO%d" % lines["tcan"]),
+                                 ("csPair", "SLSO%d" % lines["l9966Pair"]), ("csC", "SLSO%d" % lines["l9966C"])):
                     pin = m["pins"][key]["pin"]
                     self.assertIn("%s_%s %s ALT%d %s" % (q, sig, pin, m["pins"][key]["alt"], pintable.cite(chip, pin)), t)
                 self.assertIn("§3.1 %s pin options" % q, t)
@@ -293,6 +295,23 @@ class Board(unittest.TestCase):
                      "IntakeAirTemp L9966 A IO2 NTC thermistor to GND R25 10 kΩ, β 3435 K −40 to 150 °C 40 °C",
                      "ThrottlePos L9966 B IO9 potentiometer (wiper voltage) – 0 to 5000 mV 900 mV"):
             self.assertIn(want, t)
+
+    def test_the_spi_nets_of_a_real_board_go_to_its_three_chips(self):
+        t = text(datasheet.board(variants.load_set("SBC-A,EE-A,aurix-1")))
+        for want in ("SPI_CS_TCAN_N P20.8 (SLSO0) TCAN2451 nCS", "SPI_CS_L9966AB_N P20.9 (SLSO1) L9966 A, B CS",
+                     "SPI_CS_L9966C_N P20.13 (SLSO2) L9966 C CS", "SPI_SCLK P20.11 (SCLK) TCAN2451 SCK, L9966 A, B SCLK, L9966 C SCLK",
+                     "SPI_MISO P20.12 (MISO) TCAN2451 SDO, L9966 A, B MISO, L9966 C MISO",
+                     "The TCAN2451 is on CS0 (SLSO0), the L9966 pair (A and B, told apart by their chip address) on CS1 and L9966 C on CS2"):
+            self.assertIn(want, t)
+        for gone in ("The SBC is on", "SPI_CS0_N", "SBC CSN", "EEPROM CS"):
+            self.assertNotIn(gone, t)
+        t = text(datasheet.board(variants.load_set("SBC-A,EE-A,aurix-2")))   # the CS lines need not be 0, 1, 2
+        self.assertIn("SPI_CS_L9966C_N P22.2 (SLSO12) L9966 C CS", t)
+
+    def test_the_board_names_the_watchdog_jumper_as_a_lab_aid(self):
+        t = text(datasheet.board(variants.load_set("SBC-A,EE-A,aurix-1")))
+        self.assertIn("TCAN2451 watchdog jumper (a lab development-board aid, not a TCAN2451 feature)", t)
+        self.assertIn("tcanWatchdogJumper", t)
 
     def test_pull_resistor_is_drawn_only_when_fitted(self):
         self.assertIn("10 kΩ to VDD", datasheet.board(variants.load_set("SBC-A,EE-A,aurix-1")))

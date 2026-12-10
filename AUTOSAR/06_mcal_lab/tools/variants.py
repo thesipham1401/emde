@@ -212,6 +212,14 @@ L9966_IO_MAX = 12                                  # sensors on IO1..IO12
 L9966_NAMES = "ABC"                                # the board's names of L9966 0, 1, 2
 
 
+CS_ROLES = (("tcan", "csTcan"), ("l9966Pair", "csPair"), ("l9966C", "csC"))   # (board.cs key, mcu.pins key) of a format-2 board
+
+
+def cs_keys(mcu):
+    """The mcu.pins keys of the chip-select outputs: csTcan, csPair, csC on a real board (format 2), cs0 and cs1 on a lab board."""
+    return tuple(k for _, k in CS_ROLES) if "chip" in mcu else ("cs0", "cs1")
+
+
 def slso_of(chip, pin, module):
     """n of the QSPIx_SLSOn output the pin has for module, None if it has none."""
     for sig in pintable.alts(chip, pin).values():
@@ -274,10 +282,6 @@ def check_board_mcu(d, c):
                 elif n is not None:
                     seen[n] = key
                     econ[n % 8] = (key, n)
-            pair = sorted(n for n, k in seen.items() if k in ("tcan", "l9966Pair"))
-            if len(pair) == 2 and pair != [0, 1]:
-                c.bad("board.cs", "the LSBC/LEE25 bench stays on CS0 and CS1 until the switch-over: cs.tcan and "
-                                  "cs.l9966Pair must be %s_SLSO0 and %s_SLSO1" % (q, q))
     side = b.get("pins")
     if not isinstance(side, dict):
         c.bad("board.pins", "missing")
@@ -346,22 +350,23 @@ def check_board_mcu(d, c):
 
 
 def expand(d):
-    """Adds the format-1 keys to a valid format-2 MCU variant: spiUnit, pins (with ALT numbers and the MISO
-    select from the pin table) and board.sbcCs/eepromCs (the SLSO numbers of the TCAN and L9966-pair lines)."""
+    """Adds to a valid format-2 MCU variant the keys the rest of the tools read: spiUnit, pins (sclk, mosi, miso and
+    the chip-select pins csTcan, csPair, csC, with ALT numbers and the MISO select from the pin table) and
+    board.csLines (the SLSOn number, the CS line of the SPI wire, of each chip-select role)."""
     chip, b = d["chip"], d["board"]
     q = b["qspi"]
-    cs = {slso_of(chip, b["cs"][k], q): k for k in ("tcan", "l9966Pair")}
     d["spiUnit"] = q
     d["pins"] = {
         "sclk": {"pin": b["sclk"], "alt": pintable.alt_of(chip, b["sclk"], q + "_SCLK")},
         "mosi": {"pin": b["mtsr"], "alt": pintable.alt_of(chip, b["mtsr"], q + "_MTSR")},
         "miso": {"pin": b["mrst"], "select": ord(pintable.input_letter(chip, b["mrst"], q + "_MRST")) - ord("A")},
     }
-    for n in (0, 1):
-        p = b["cs"][cs[n]]
-        d["pins"]["cs%d" % n] = {"pin": p, "alt": pintable.alt_of(chip, p, "%s_SLSO%d" % (q, n))}
-    b["sbcCs"] = slso_of(chip, b["cs"]["tcan"], q)
-    b["eepromCs"] = slso_of(chip, b["cs"]["l9966Pair"], q)
+    b["csLines"] = {}
+    for role, key in CS_ROLES:
+        p = b["cs"][role]
+        n = slso_of(chip, p, q)
+        d["pins"][key] = {"pin": p, "alt": pintable.alt_of(chip, p, "%s_SLSO%d" % (q, n))}
+        b["csLines"][role] = n
     return d
 
 
@@ -461,48 +466,50 @@ SEED_NTC = {"r25": [2200, 4700, 10000], "beta": [3380, 3435, 3950]}
 
 
 def seed_options(chip, q):
-    """[(slot, [pins])] of module q on chip, the reserved pins left out: MRST, SCLK, MTSR, SLSO0, SLSO1 and the other
-    SLSOn (cs.l9966C, n mod 8 not 0 or 1: the QSPI selects ECON[n & 7]). Outputs never use an input-only pin."""
+    """([(slot, [pins])], {pin: n mod 8}) of module q on chip, the reserved pins left out: MRST, SCLK, MTSR and
+    three chip-select slots that each take any SLSOn pin (the QSPI selects ECON[n & 7]: the three differ modulo 8, see
+    _assign). Outputs never use an input-only pin."""
     pins = [p for p in pintable.load(chip)["pins"] if p not in SEED_RESERVED]
     out = [p for p in pins if not pintable.input_only(chip, p)]
     slso = {p: slso_of(chip, p, q) for p in out}
     return [("mrst", [p for p in pins if pintable.input_letter(chip, p, q + "_MRST")]),
             ("sclk", [p for p in out if pintable.alt_of(chip, p, q + "_SCLK")]),
             ("mtsr", [p for p in out if pintable.alt_of(chip, p, q + "_MTSR")]),
-            ("cs0", [p for p in out if slso[p] == 0]),
-            ("cs1", [p for p in out if slso[p] == 1]),
-            ("csC", [p for p in out if slso[p] is not None and slso[p] % 8 > 1])]   # its own ECON: not that of SLSO0/1
+            ("csTcan", [p for p in out if slso[p] is not None]),
+            ("csPair", [p for p in out if slso[p] is not None]),
+            ("csC", [p for p in out if slso[p] is not None])], {p: n % 8 for p, n in slso.items() if n is not None}
 
 
-def _assign(rng, slots, used):
-    """One pin per slot, no pin twice, each slot's pin picked at random among those that leave the later slots a pin;
-    None if there is no such assignment. rng is None: only whether one exists (no randomness used)."""
+def _assign(rng, slots, mods, used=frozenset(), econ=frozenset()):
+    """One pin per slot, no pin twice, the chip-select slots (cs...) on pins whose SLSO numbers differ modulo 8 (mods),
+    each slot's pin picked at random among those that leave the later slots a pin; None if there is no such
+    assignment. rng is None: only whether one exists (no randomness used)."""
     if not slots:
         return []
     name, options = slots[0]
-    options = [p for p in options if p not in used]
+    cs = name.startswith("cs")
+    options = [p for p in options if p not in used and not (cs and mods[p] in econ)]
     if rng is not None:
         rng.shuffle(options)
     for p in options:
-        rest = _assign(rng, slots[1:], used | {p})
+        rest = _assign(rng, slots[1:], mods, used | {p}, econ | {mods[p]} if cs else econ)
         if rest is not None:
             return [(name, p)] + rest
     return None
 
 
 def seed_modules(chip):
-    """The QSPI modules of chip a seed may draw: those with an SCLK, an MTSR, an MRST and SLSO0, SLSO1 and one more
-    SLSO, all on distinct pins (the bench stays on SLSO0 and SLSO1 until the switch-over)."""
-    return [q for q in QSPI_MODULES if _assign(None, seed_options(chip, q), frozenset()) is not None]
+    """The QSPI modules of chip a seed may draw: those with an SCLK, an MTSR, an MRST and three SLSO outputs that differ
+    modulo 8, all on distinct pins."""
+    return [q for q in QSPI_MODULES if _assign(None, *seed_options(chip, q)) is not None]
 
 
 def random_board(rng, seed):
     """One draw of a format 2 AURIX MCU variant (a board of real parts) from the pin tables."""
     chip = rng.choice(SEED_CHIPS)
     q = rng.choice(seed_modules(chip))
-    spi = dict(_assign(rng, seed_options(chip, q), frozenset()))
+    spi = dict(_assign(rng, *seed_options(chip, q)))
     used = set(spi.values())
-    tcan, pair = spi["cs0"], spi["cs1"]   # the LSBC/LEE25 bench and the test fixture keep the SBC on CS0 until the switch-over
     free = [p for p in pintable.load(chip)["pins"] if p not in SEED_RESERVED and p not in used]
     outs = [p for p in free if not pintable.input_only(chip, p)]
     shared = rng.random() < 0.5                       # L9966 A and B share one RST line, or each chip has its own
@@ -534,7 +541,7 @@ def random_board(rng, seed):
         "spiClockHz": rng.choice(RANDOM_CLOCKS["aurix"]), "fifoDepth": rng.randint(4, 6),
         "board": {
             "qspi": q, "sclk": spi["sclk"], "mtsr": spi["mtsr"], "mrst": spi["mrst"],
-            "cs": {"tcan": tcan, "l9966Pair": pair, "l9966C": spi["csC"]},
+            "cs": {"tcan": spi["csTcan"], "l9966Pair": spi["csPair"], "l9966C": spi["csC"]},
             "pins": {"l9966Rst": rst, "l9966Sync": sync, "l9966Int": ints,
                      "tcanNint": nint, "tcanNrst": "ESR0"},
             "l9966": l9966, "sensors": sensors, "misoPull": rng.choice(["NONE", "UP", "DOWN"]),
@@ -588,36 +595,52 @@ def spi_module(mcu):
     return int(mcu["spiUnit"][-1])
 
 
-def bench_c(vs):
-    """Bench_Cfg.c: the Vmcu_SpiBench the vmcu models use for this variant set."""
+def cs_wiring(mcu):
+    """[(wire line, pin, alt)] of the chip-select outputs of mcu, one per line: the SLSOn numbers of the three chips of a
+    real board (format 2), lines 0 and 1 of a lab board."""
+    fl, pins = mcu["flavor"], mcu["pins"]
+    lines = [mcu["board"]["csLines"][role] for role, _ in CS_ROLES] if "chip" in mcu else [0, 1]
+    return [(n, pin_by_name(fl, pins[k]["pin"]), pins[k]["alt"]) for n, k in zip(lines, cs_keys(mcu))]
+
+
+def bench_c(vs, wd_jumper=True):
+    """Bench_Cfg.c: the Vmcu_SpiBench the vmcu models use for this variant set. On a real board (format 2) the chips
+    beside the bench sit on the wire (Vmcu_ChipBoard.cs) and the LSBC and LEE25 are off it; wd_jumper is the lab board's
+    TCAN2451 watchdog jumper (board.json tcanWatchdogJumper)."""
     sbc, ee, mcu = vs["sbc"], vs["eeprom"], vs["mcu"]
     fl, pins, board = mcu["flavor"], mcu["pins"], mcu["board"]
-    pid = {s: pin_by_name(fl, pins[s]["pin"]) for s in ("sclk", "mosi", "miso", "cs0", "cs1")}
+    pid = {s: pin_by_name(fl, pins[s]["pin"]) for s in ("sclk", "mosi", "miso")}
+    cs_pin, cs_alt = ["VMCU_PIN_NONE"] * 16, [0] * 16
+    for n, p, a in cs_wiring(mcu):
+        cs_pin[n], cs_alt[n] = "%du" % p, a
+    real = "chip" in mcu
+    sbc_cs, ee_cs = ("VMCU_CS_NONE", "VMCU_CS_NONE") if real else ("%du" % board["sbcCs"], "%du" % board["eepromCs"])
     crc = sbc["crc"] or {"poly": 0, "init": 0}
     lines = [
         "/* Bench_Cfg.c - generated by tools/gen_config.py from the variant set %s. Do not edit. */" % vs["name"],
         '#include "Bench_Cfg.h"',
         "",
-    ] + (chip_board_c(mcu) if "chip" in mcu else []) + [
+    ] + (chip_board_c(mcu, wd_jumper) if real else []) + [
         "const Vmcu_SpiBench Bench_Config = {",
         '    "%s",' % vs["name"],
-        "    /* %s: sclk, mosi, miso, the 16 CS line pins (lines 0/1 wired, the rest VMCU_PIN_NONE), alts, MISO select, board pull on MISO, f%s, FIFO depth, module (%s) */" % (
-            mcu["name"], "QSPI" if fl == "aurix" else "PER", mcu["spiUnit"]),
-        "    { %du, %du, %du, { %du, %du, %s }, %du, %du, { %du, %du }, %du, VMCU_PULL_%s, %du, %du, %du }," % (
-            pid["sclk"], pid["mosi"], pid["miso"], pid["cs0"], pid["cs1"], ", ".join(["VMCU_PIN_NONE"] * 14), pins["sclk"]["alt"], pins["mosi"]["alt"],
-            pins["cs0"]["alt"], pins["cs1"]["alt"], pins["miso"]["select"], board["misoPull"], mcu["spiClockHz"],
+        "    /* %s: sclk, mosi, miso, the 16 CS line pins (%s, the rest VMCU_PIN_NONE), alts, MISO select, board pull on MISO, f%s, FIFO depth, module (%s) */" % (
+            mcu["name"], ", ".join("line %d %s" % (n, pin_text(fl, p)) for n, p, _ in cs_wiring(mcu)),
+            "QSPI" if fl == "aurix" else "PER", mcu["spiUnit"]),
+        "    { %du, %du, %du, { %s }, %du, %du, { %s }, %du, VMCU_PULL_%s, %du, %du, %du }," % (
+            pid["sclk"], pid["mosi"], pid["miso"], ", ".join(cs_pin), pins["sclk"]["alt"], pins["mosi"]["alt"],
+            ", ".join("%du" % a for a in cs_alt[:max(n for n, _, _ in cs_wiring(mcu)) + 1]), pins["miso"]["select"], board["misoPull"], mcu["spiClockHz"],
             mcu["fifoDepth"], spi_module(mcu)),
         "    /* %s: cpol, cpha, frame bits, crc, poly, init, DEV_ID, fail limit, fSCLK max, lead, trail, idle (ns), window (us) */" % sbc["name"],
         "    { %du, %du, %du, %du, 0x%02Xu, 0x%02Xu, 0x%02Xu, %du, %du, %du, %du, %du, %du, %du }," % (
             sbc["mode"] >> 1, sbc["mode"] & 1, sbc["frameBits"], 1 if sbc["crc"] else 0, number(crc["poly"]),
             number(crc["init"]), number(sbc["devId"]), sbc["wdFailLimit"], sbc["sclkMaxHz"], sbc["csLeadMinNs"],
             sbc["csTrailMinNs"], sbc["csIdleMinNs"], sbc["wdOpenUs"], sbc["wdCloseUs"]),
-        "    %du,   /* the board connects the SBC to CS%d */" % (board["sbcCs"], board["sbcCs"]),
+        "    %s,   /* %s */" % (sbc_cs, "the LSBC is not on the wire of a real board" if real else "the board connects the SBC to CS%d" % board["sbcCs"]),
         "    /* %s: address bytes, page, size, tWC (ns), fSCLK max, lead, trail, idle (ns) */" % ee["name"],
         "    { %du, %du, %du, %du, %du, %du, %du, %du }," % (
             ee["addressBytes"], ee["pageSize"], ee["sizeBytes"], ee["twcUs"] * 1000, ee["sclkMaxHz"], ee["csLeadMinNs"],
             ee["csTrailMinNs"], ee["csIdleMinNs"]),
-        "    %du,   /* the board connects the EEPROM to CS%d */" % (board["eepromCs"], board["eepromCs"]),
+        "    %s,   /* %s */" % (ee_cs, "the LEE25 is not on the wire of a real board" if real else "the board connects the EEPROM to CS%d" % board["eepromCs"]),
         "    &s_chips," if "chip" in mcu else "    NULL,   /* no chips beside the bench */",
         "};",
         "",
@@ -661,8 +684,9 @@ def sensor_row(s):
         s["name"], s["chip"], s["io"], SENSOR_CODE[s["kind"]], arg, sensor_value(s), r25, beta, where, what)
 
 
-def chip_board_c(mcu):
-    """The C lines of the Vmcu_ChipBoard of a format-2 board (s_chips), before Bench_Config."""
+def chip_board_c(mcu, wd_jumper=True):
+    """The C lines of the Vmcu_ChipBoard of a format-2 board (s_chips), before Bench_Config: the chips are on the wire
+    lines of their CS outputs; the TCAN2451 watchdog jumper is as board.json says."""
     fl, b = mcu["flavor"], mcu["board"]
     nets = chip_nets(mcu)
     lines = ["/* the chips beside the bench: side-pin nets of the L9966 and the TCAN2451 (MCU pin, kind, chips) and the sensors on their IO pins */",
@@ -680,10 +704,11 @@ def chip_board_c(mcu):
         lines.append("static const Vmcu_BoardSensor s_sensors[] = {")
         lines += [sensor_row(s) for s in sensors]
         lines.append("};")
-    lines.append("static const Vmcu_ChipBoard s_chips = { %du, { %s }, s_nets, %du, %s, %du, { VMCU_CS_NONE, VMCU_CS_NONE, VMCU_CS_NONE } };"
-                 "   /* CTRL_CFG %s; the chips stay off the wire */" % (
+    lines.append("static const Vmcu_ChipBoard s_chips = { %du, { %s }, s_nets, %du, %s, %du, { %s }, %du };"
+                 "   /* CTRL_CFG %s; wire lines of the TCAN2451, the L9966 pair and L9966 C; TCAN2451 watchdog jumper %s */" % (
         len(b["l9966"]), ", ".join("%du" % (0 if x["ctrlCfg"] == "LOW" else 1) for x in b["l9966"]), len(nets),
-        "s_sensors" if sensors else "NULL", len(sensors), ", ".join(x["ctrlCfg"] for x in b["l9966"])))
+        "s_sensors" if sensors else "NULL", len(sensors), ", ".join("%du" % b["csLines"][role] for role, _ in CS_ROLES),
+        1 if wd_jumper else 0, ", ".join(x["ctrlCfg"] for x in b["l9966"]), "on" if wd_jumper else "off"))
     lines.append("")
     return lines
 

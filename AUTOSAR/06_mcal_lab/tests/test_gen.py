@@ -7,6 +7,7 @@ Each test takes a valid fixture ARXML, breaks one value, and checks the error. R
 """
 import contextlib
 import io
+import json
 import os
 import sys
 import tempfile
@@ -130,10 +131,13 @@ class ValidConfigurations(unittest.TestCase):
         self.assertEqual(gen_config.pll_spc58(160e6)[1], {"Prediv": 1, "Mfd": 16, "Rfdphi": 4})
 
     def test_spi_prescalers_are_computed(self):
-        # AURIX, fQSPI 100 MHz: SBC 4 MHz = Q 24 (unit 250 ns), IDLE 3 (4 units = 1000 ns)
+        # AURIX, fQSPI 100 MHz: TCAN2451 (mode 0, CPHA 0) 2 MHz = Q 4 (unit 50 ns), A = B = C = 3 (SCLK = 100 MHz / (5 x 10));
+        # lead and trail 2 units = 100 ns, idle 1 unit = 50 ns. L9966 (CPHA 1) 10 MHz = Q 4, A = 1, B = C = 0; lead 4 units = 200 ns,
+        # trail 1 = 50 ns, idle 8 = 400 ns
         rc, _, _, c = Arxml().generate("Spi_PBcfg.c")
         self.assertEqual(rc, 0)
-        self.assertIn("{ 0u, TRUE, FALSE, 0u, 1u, 4000000u, 0x00000018u, 0x00000030u },", c)
+        self.assertIn("{ 0u, TRUE, FALSE, 0u, 0u, 2000000u, 0x00000FC4u, 0x00010400u },", c)
+        self.assertIn("{ 1u, TRUE, FALSE, 0u, 1u, 10000000u, 0x00000044u, 0x00000C70u },", c)
         # SPC58, fPER 80 MHz: PBR 5, BR 4; lead and trail 5 x 4 = 20 clocks = 250 ns, idle 5 x 16 = 80 clocks = 1000 ns
         rc, _, _, c = Arxml("spc58").generate("Spi_PBcfg.c")
         self.assertEqual(rc, 0)
@@ -143,8 +147,8 @@ class ValidConfigurations(unittest.TestCase):
         rc, _, _, c = Arxml().generate("Spi_PBcfg.c")
         self.assertEqual(rc, 0)
         self.assertIn("    0u,   /* SpiLabModule: QSPI0 */", c)
-        rc, _, _, c = (Arxml().set("SpiDriver", "SpiLabModule", 2).set("Sbc", "SpiHwUnit", "QSPI2")
-                       .set("Eeprom", "SpiHwUnit", "QSPI2").generate("Spi_PBcfg.c"))
+        rc, _, _, c = (Arxml().set("SpiDriver", "SpiLabModule", 2).set("Tcan", "SpiHwUnit", "QSPI2")
+                       .set("L9966Pair", "SpiHwUnit", "QSPI2").set("L9966C", "SpiHwUnit", "QSPI2").generate("Spi_PBcfg.c"))
         self.assertEqual(rc, 0)
         self.assertIn("    2u,   /* SpiLabModule: QSPI2 */", c)
         rc, _, _, c = Arxml("spc58").generate("Spi_PBcfg.c")
@@ -186,6 +190,51 @@ class ChipFile(unittest.TestCase):
         rc, _, files = Arxml("spc58", variant="SBC-A,EE-A,spc58-1").generate()
         self.assertEqual(rc, 0)
         self.assertNotIn("Chip_Cfg.c", files)
+
+
+class WatchdogJumper(unittest.TestCase):
+    """board.json tcanWatchdogJumper: the lab board's TCAN2451 watchdog jumper, carried into Bench_Cfg.c."""
+
+    def run_gen(self, jumper):
+        with tempfile.TemporaryDirectory() as tmp:
+            with open(board("aurix"), encoding="utf-8") as f:
+                data = json.load(f)
+            if jumper is not None:
+                data["tcanWatchdogJumper"] = jumper
+            path = os.path.join(tmp, "board.json")
+            with open(path, "w", encoding="utf-8") as f:
+                json.dump(data, f)
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                rc = gen_config.main(["--flavor", "aurix", "--arxml", fixture("aurix"), "--board", path, "--out", os.path.join(tmp, "gen"),
+                                      "--variant", "SBC-A,EE-A,aurix-1"])
+            text = ""
+            if rc == 0:
+                with open(os.path.join(tmp, "gen", "Bench_Cfg.c"), encoding="utf-8") as f:
+                    text = f.read()
+            return rc, out.getvalue(), text
+
+    def test_default_on(self):
+        rc, _, c = self.run_gen(None)
+        self.assertEqual(rc, 0)
+        self.assertIn("{ 0u, 1u, 2u }, 1u };", c)
+        self.assertIn("TCAN2451 watchdog jumper on", c)
+
+    def test_explicit_values(self):
+        self.assertIn("{ 0u, 1u, 2u }, 1u };", self.run_gen(True)[2])
+        rc, _, c = self.run_gen(False)
+        self.assertEqual(rc, 0)
+        self.assertIn("{ 0u, 1u, 2u }, 0u };", c)
+        self.assertIn("TCAN2451 watchdog jumper off", c)
+
+    def test_only_true_or_false(self):
+        rc, out, _ = self.run_gen("yes")
+        self.assertEqual(rc, 1)
+        self.assertIn("board.json/tcanWatchdogJumper: must be true or false, got 'yes'", out)
+
+    def test_the_shipped_app_board_sets_it(self):
+        with open(os.path.join(ROOT, "config", "aurix", "board.json"), encoding="utf-8") as f:
+            self.assertIs(json.load(f)["tcanWatchdogJumper"], True)
 
 
 class InvalidConfigurations(unittest.TestCase):
@@ -278,49 +327,75 @@ class InvalidSpiConfigurations(InvalidConfigurations):
         self.expect_error(Arxml().remove("SpiGeneral", "SpiLevelDelivered"), "/SpiGeneral/SpiLevelDelivered", "missing parameter SpiLevelDelivered")
 
     def test_unreachable_baud_rate(self):
-        self.expect_error(Arxml().set("Sbc", "SpiBaudrate", "100.0"), "/Sbc/SpiBaudrate", "cannot be reached")
+        self.expect_error(Arxml().set("Tcan", "SpiBaudrate", "100.0"), "/Tcan/SpiBaudrate", "cannot be reached")
         self.expect_error(Arxml("spc58").set("Sbc", "SpiBaudrate", "100.0"), "/Sbc/SpiBaudrate", "cannot be reached")
 
     def test_cs_times_longer_than_the_qspi_can_delay_at_this_rate(self):
-        self.expect_error(Arxml().set("Sbc", "SpiLabTimeCsIdleNs", 50000), "/Sbc/SpiBaudrate", "at most 8 units")
+        self.expect_error(Arxml().set("Tcan", "SpiLabTimeCsIdleNs", 50000), "/Tcan/SpiBaudrate", "at most 8 units")
 
     def test_unknown_chip_select(self):
-        self.expect_error(Arxml().set("Sbc", "SpiCsIdentifier", "CS2"), "/Sbc/SpiCsIdentifier", "must be CS0 or CS1")
+        # AURIX: CS0..CS15 (BACON.CS is 4 bits); the identifier is CS and the number, written without a sign or a leading zero
+        for bad in ("CS16", "CS99", "CS-1", "CS01", "CS", "cs1", "CS1x", "SLSO1"):
+            self.expect_error(Arxml().set("L9966C", "SpiCsIdentifier", bad), "/L9966C/SpiCsIdentifier",
+                              "SpiCsIdentifier must be CS0..CS15 on AURIX, got '%s'" % bad)
+        # SPC58: CS0 and CS1 only
+        self.expect_error(Arxml("spc58").set("Sbc", "SpiCsIdentifier", "CS2"), "/Sbc/SpiCsIdentifier",
+                          "SpiCsIdentifier must be CS0..CS1 on SPC58, got 'CS2'")
+        self.expect_error(Arxml("spc58").set("Sbc", "SpiCsIdentifier", "CS15"), "/Sbc/SpiCsIdentifier", "must be CS0..CS1 on SPC58")
+
+    def test_every_aurix_chip_select_up_to_cs15_is_accepted(self):
+        for n in (3, 7, 8, 12, 15):
+            arxml = Arxml().set("L9966C", "SpiCsIdentifier", "CS%d" % n)
+            if n == 8:
+                arxml.set("Tcan", "SpiCsIdentifier", "CS5")   # CS8 would share ECON0 with Tcan's CS0 (next test)
+            rc, lines, _, h = arxml.generate("Spi_Cfg.h")
+            self.assertEqual(rc, 0, lines)
+            self.assertIn("SpiConf_SpiExternalDevice_L9966C 2u   /* CS%d */" % n, h)
+
+    def test_chip_selects_that_differ_by_8_share_one_econ(self):
+        # the QSPI keeps one configuration per ECON[n & 7]: CS0 and CS8 would overwrite each other's baud and mode
+        self.expect_error(Arxml().set("L9966C", "SpiCsIdentifier", "CS8"), "/L9966C/SpiCsIdentifier",
+                          "CS8 shares the QSPI configuration ECON0 (ECON[n & 7]) with CS0 of Tcan: the chip-select lines of the devices must differ modulo 8")
+        self.expect_error(Arxml().set("L9966Pair", "SpiCsIdentifier", "CS15").set("L9966C", "SpiCsIdentifier", "CS7"),
+                          "/L9966C/SpiCsIdentifier", "shares the QSPI configuration ECON7")
+        # the same line twice is not that problem (the SPC58 fixture keeps its two devices on CS0 and CS1)
+        rc, lines, _ = Arxml().set("L9966C", "SpiCsIdentifier", "CS1").generate()
+        self.assertEqual(rc, 0, lines)
 
     def test_hardware_unit_of_the_other_chip(self):
-        self.expect_error(Arxml().set("Sbc", "SpiHwUnit", "DSPI_0"), "/Sbc/SpiHwUnit", "is not the SPI unit of this aurix")
+        self.expect_error(Arxml().set("Tcan", "SpiHwUnit", "DSPI_0"), "/Tcan/SpiHwUnit", "is not the SPI unit of this aurix")
 
     def test_data_width_the_unit_cannot_send(self):
-        self.expect_error(Arxml().set("SbcFrame", "SpiDataWidth", 33), "/SbcFrame/SpiDataWidth", "QSPI frames are 2..32 bits")
+        self.expect_error(Arxml().set("TcanFrame", "SpiDataWidth", 33), "/TcanFrame/SpiDataWidth", "QSPI frames are 2..32 bits")
         self.expect_error(Arxml("spc58").set("SbcFrame", "SpiDataWidth", 18), "/SbcFrame/SpiDataWidth", "DSPI frames are 4..16 bits")
 
     def test_default_data_wider_than_the_frame(self):
-        self.expect_error(Arxml().set("EeWren", "SpiDefaultData", 256), "/EeWren/SpiDefaultData", "does not fit 8 bits")
+        self.expect_error(Arxml().set("TcanFrame", "SpiDefaultData", 65536), "/TcanFrame/SpiDefaultData", "does not fit 16 bits")
 
     def test_ib_buffers_beyond_the_pool(self):
-        self.expect_error(Arxml().set("EeCmd", "SpiIbNBuffers", 63), "/SpiDriver", "the IB channels need 67 buffer elements")
+        self.expect_error(Arxml().set("TcanFrame", "SpiIbNBuffers", 63), "/SpiDriver", "the IB channels need 65 buffer elements")
 
     def test_more_containers_than_the_driver_tables_hold(self):
-        for name, kind in (("SbcJob", "SpiJob"), ("EeWren", "SpiChannel")):
+        for name, kind in (("TcanJob", "SpiJob"), ("TcanWide", "SpiChannel")):
             self.expect_error(Arxml().clone(name, 16), "/SpiDriver", "at most 16 SpiChannel / SpiJob / SpiSequence containers")
 
     def test_channel_id_gap(self):
-        self.expect_error(Arxml().set("EeWren", "SpiChannelId", 7), "/SpiChannelId", "without gaps")
+        self.expect_error(Arxml().set("L9966Burst", "SpiChannelId", 7), "/SpiChannelId", "without gaps")
 
     def test_job_refers_to_something_that_is_not_a_channel(self):
-        self.expect_error(Arxml().set_ref("SbcJob", "SpiChannelAssignment", 0, "Sbc"), "/SbcJob/SpiChannelAssignment",
+        self.expect_error(Arxml().set_ref("TcanJob", "SpiChannelAssignment", 0, "Tcan"), "/TcanJob/SpiChannelAssignment",
                           "which is not a SpiChannel")
 
     def test_job_priority_above_3(self):
-        self.expect_error(Arxml().set("SbcJob", "SpiJobPriority", 4), "/SbcJob/SpiJobPriority", "outside 0..3")
+        self.expect_error(Arxml().set("TcanJob", "SpiJobPriority", 4), "/TcanJob/SpiJobPriority", "outside 0..3")
 
     def test_job_twice_in_a_sequence(self):
-        self.expect_error(Arxml().set_ref("EeWriteSeq", "SpiJobAssignment", 2, "EeWrenJob"), "/EeWriteSeq/SpiJobAssignment",
+        self.expect_error(Arxml().set_ref("BoardSeq", "SpiJobAssignment", 2, "PairJob"), "/BoardSeq/SpiJobAssignment",
                           "only once in a sequence")
 
     def test_interruptible_sequence_not_allowed(self):
         self.expect_error(Arxml().set("SpiGeneral", "SpiInterruptibleSeqAllowed", "false"),
-                          "/EeWriteSeq/SpiInterruptibleSequence", "not allowed")
+                          "/BoardSeq/SpiInterruptibleSequence", "not allowed")
 
     def test_spi_module_missing_or_out_of_range(self):
         self.expect_error(Arxml().remove("SpiDriver", "SpiLabModule"), "/SpiDriver/SpiLabModule", "missing parameter SpiLabModule")
@@ -329,7 +404,7 @@ class InvalidSpiConfigurations(InvalidConfigurations):
                           "1, SPC58 has DSPI_0 only")
 
     def test_device_on_another_qspi_than_the_module(self):
-        self.expect_error(Arxml().set("SpiDriver", "SpiLabModule", 2), "/Sbc/SpiHwUnit",
+        self.expect_error(Arxml().set("SpiDriver", "SpiLabModule", 2), "/Tcan/SpiHwUnit",
                           "'QSPI0' is not the SPI unit of this aurix (QSPI2)")
 
     def test_module_clock_out_of_range(self):

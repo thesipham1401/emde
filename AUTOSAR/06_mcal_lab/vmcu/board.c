@@ -84,7 +84,7 @@ void Board_Reset(void)
     s_nint = s_nrst = 1;
     if (s_cb == NULL) return;
     if (s_cb->cs[0] != VMCU_CS_NONE) {               /* the TCAN is there only when it is on a wire line */
-        s_tcan = DevTcan_Init();
+        s_tcan = DevTcan_Init(s_cb->tcanWdJumper);
         SpiWire_Add(s_cb->cs[0], s_tcan);
         s_nint = (int8_t)DevTcan_Nint();
         s_nrst = (int8_t)DevTcan_Nrst();

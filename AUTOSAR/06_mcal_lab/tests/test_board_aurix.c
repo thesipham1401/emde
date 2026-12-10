@@ -31,8 +31,8 @@ static const Vmcu_BoardSensor s_sensors[] = {
     { "CoolantTemp", 1u, 4u, VMCU_SENSOR_NTC, 0u, 25, 10000u, 3435u },
     { "PedalPos", 2u, 5u, VMCU_SENSOR_POT, 0u, 2500, 0u, 0u },
 };
-static const Vmcu_ChipBoard s_chips = { 3u, { 0u, 1u, 1u }, s_nets, 6u, s_sensors, 3u, { VMCU_CS_NONE, VMCU_CS_NONE, VMCU_CS_NONE } };
-static const Vmcu_ChipBoard s_wired = { 3u, { 0u, 1u, 1u }, s_nets, 6u, s_sensors, 3u, { VMCU_CS_NONE, 1u, 0u } };
+static const Vmcu_ChipBoard s_chips = { 3u, { 0u, 1u, 1u }, s_nets, 6u, s_sensors, 3u, { VMCU_CS_NONE, VMCU_CS_NONE, VMCU_CS_NONE }, 0u };
+static const Vmcu_ChipBoard s_wired = { 3u, { 0u, 1u, 1u }, s_nets, 6u, s_sensors, 3u, { VMCU_CS_NONE, 1u, 0u }, 0u };
 static Vmcu_SpiBench s_bench;
 
 /* the "chip" and "sensor" lines the board emits, through the vmcu's event hook */
@@ -406,8 +406,9 @@ static const Vmcu_BoardNet s_tcanNets[] = {
     { INT_A, VMCU_NET_TCAN_NINT, 0u, "TCAN_NINT" },
     { VMCU_PIN_NONE, VMCU_NET_TCAN_ESR0, 0u, "TCAN_ESR0" },
 };
-static const Vmcu_ChipBoard s_tcanOnWire = { 0u, { 0u, 0u, 0u }, s_tcanNets, 2u, NULL, 0u, { 1u, VMCU_CS_NONE, VMCU_CS_NONE } };
-static const Vmcu_ChipBoard s_tcanOff = { 0u, { 0u, 0u, 0u }, s_tcanNets, 2u, NULL, 0u, { VMCU_CS_NONE, VMCU_CS_NONE, VMCU_CS_NONE } };
+static const Vmcu_ChipBoard s_tcanOnWire = { 0u, { 0u, 0u, 0u }, s_tcanNets, 2u, NULL, 0u, { 1u, VMCU_CS_NONE, VMCU_CS_NONE }, 0u };
+static const Vmcu_ChipBoard s_tcanOff = { 0u, { 0u, 0u, 0u }, s_tcanNets, 2u, NULL, 0u, { VMCU_CS_NONE, VMCU_CS_NONE, VMCU_CS_NONE }, 0u };
+static const Vmcu_ChipBoard s_tcanJumper = { 0u, { 0u, 0u, 0u }, s_tcanNets, 2u, NULL, 0u, { 1u, VMCU_CS_NONE, VMCU_CS_NONE }, 1u };
 #define TCAN_WR(a, d) (((uint32_t)(a) << 9) | 0x100u | (uint32_t)(d))
 
 static void tcan_up(const Vmcu_ChipBoard *cb)
@@ -530,6 +531,25 @@ static void with_cs_none_there_is_no_tcan(void)
     EXPECT_EQ(Vmcu_PinState(INT_A), 1);
 }
 
+/* the lab's development-board jumper holds the watchdog off (not a TCAN2451 feature): no 600 ms reset */
+static void jumper_on_the_watchdog_never_resets_the_ecu(void)
+{
+    tcan_up(&s_tcanJumper);
+    Vmcu_RunFor(2000u * 1000u * US);
+    EXPECT_EQ(DevTcan_Nrst(), 1);
+    EXPECT_EQ(Vmcu_ResetCount(), 0u);
+    EXPECT_EQ(DevTcan_Reg(TCAN_REG_WD_CONFIG_1) >> TCAN_WD_CONFIG_SHIFT, 0u);   /* the chip reads as watchdog off */
+}
+
+static void jumper_off_the_same_bench_resets_at_600_ms(void)
+{
+    tcan_up(&s_tcanOnWire);
+    Vmcu_RunFor(599u * 1000u * US);
+    EXPECT_EQ(Vmcu_ResetCount(), 0u);
+    Vmcu_RunFor(2u * 1000u * US);
+    EXPECT_EQ(Vmcu_ResetCount(), 1u);
+}
+
 static const Tlib_Case s_cases[] = {
     TLIB_CASE(0, chips_wait_in_wake_with_rst_pulled_down),
     TLIB_CASE(0, a_shared_rst_releases_both_chips),
@@ -554,6 +574,8 @@ static const Tlib_Case s_cases[] = {
     TLIB_CASE(0, a_wake_after_sleep_drops_nrst_but_does_not_reset_the_ecu),
     TLIB_CASE(0, the_restart_counter_past_its_limit_resets_the_ecu_through_esr0_then_the_chip_sleeps),
     TLIB_CASE(0, with_cs_none_there_is_no_tcan),
+    TLIB_CASE(0, jumper_on_the_watchdog_never_resets_the_ecu),
+    TLIB_CASE(0, jumper_off_the_same_bench_resets_at_600_ms),
 };
 
 const Tlib_Suite Suite_Board = { "Board", setup, s_cases, TLIB_COUNT(s_cases) };

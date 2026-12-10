@@ -1,4 +1,5 @@
 {
+  "tcanWatchdogJumper": true,
   "leds": [
     {
       "name": "LockLed",

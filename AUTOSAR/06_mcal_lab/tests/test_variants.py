@@ -18,7 +18,8 @@ import tempfile
 import unittest
 from unittest import mock
 
-NONE14 = ", ".join(["VMCU_PIN_NONE"] * 14)   # CS lines 2..15 of a generated bench are not wired
+NONE14 = ", ".join(["VMCU_PIN_NONE"] * 14)   # CS lines 2..15 of a lab bench are not wired
+NONE13 = ", ".join(["VMCU_PIN_NONE"] * 13)   # CS lines 3..15 of the aurix-1 bench (lines 0, 1, 2) are not wired
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "tools"))
@@ -99,8 +100,12 @@ class BenchFile(unittest.TestCase):
     def test_aurix_default_set(self):
         c = variants.bench_c(variants.load_set("SBC-A,EE-A,aurix-1"))
         self.assertIn('"SBC-A,EE-A,aurix-1",', c)
-        # P20.11, P20.14, P20.12, CS0 P20.8, CS1 P20.9, ALT3 (TC36x pin table), MRIS 0 (MRSTA), pull-up, 100 MHz, FIFO 4
-        self.assertIn("{ 331u, 334u, 332u, { 328u, 329u, " + NONE14 + " }, 3u, 3u, { 3u, 3u }, 0u, VMCU_PULL_UP, 100000000u, 4u, 0u },", c)
+        # P20.11, P20.14, P20.12, CS lines 0 P20.8 (TCAN2451), 1 P20.9 (L9966 pair), 2 P20.13 (L9966 C), ALT3 (TC36x pin table),
+        # MRIS 0 (MRSTA), pull-up, 100 MHz, FIFO 4
+        self.assertIn("{ 331u, 334u, 332u, { 328u, 329u, 333u, " + NONE13 + " }, 3u, 3u, { 3u, 3u, 3u }, 0u, VMCU_PULL_UP, 100000000u, 4u, 0u },", c)
+        # the LSBC and the LEE25 are not on the wire of a real board
+        self.assertIn("    VMCU_CS_NONE,   /* the LSBC is not on the wire of a real board */", c)
+        self.assertIn("    VMCU_CS_NONE,   /* the LEE25 is not on the wire of a real board */", c)
         # SBC-A: mode 1 = CPOL 0, CPHA 1
         self.assertIn("{ 0u, 1u, 16u, 0u, 0x00u, 0x00u, 0xA1u, 3u, 4000000u, 250u, 250u, 1000u, 10000u, 30000u },", c)
         self.assertIn("{ 2u, 32u, 8192u, 5000000u, 5000000u, 100u, 100u, 100u },", c)
@@ -119,14 +124,29 @@ class BenchFile(unittest.TestCase):
                      '{ "CoolantTemp", 1u, 4u, VMCU_SENSOR_NTC, 0u, 25, 10000u, 3435u },   '
                      '/* L9966 B IO4, NTC to GND, R25 10000 ohm, beta 3435 K, 25 deg C at reset */',
                      '{ "PedalPos", 2u, 5u, VMCU_SENSOR_POT, 0u, 2500, 0u, 0u },   /* L9966 C IO5, pot, 2500 mV at reset */',
-                     "static const Vmcu_ChipBoard s_chips = { 3u, { 0u, 1u, 1u }, s_nets, 8u, s_sensors, 3u, { VMCU_CS_NONE, VMCU_CS_NONE, VMCU_CS_NONE } };   /* CTRL_CFG LOW, HIGH, OPEN; the chips stay off the wire */",
+                     "static const Vmcu_ChipBoard s_chips = { 3u, { 0u, 1u, 1u }, s_nets, 8u, s_sensors, 3u, { 0u, 1u, 2u }, 1u };   "
+                     "/* CTRL_CFG LOW, HIGH, OPEN; wire lines of the TCAN2451, the L9966 pair and L9966 C; TCAN2451 watchdog jumper on */",
                      "    &s_chips,\n};"):
             self.assertIn(want, c)
 
     def test_board_without_sensors(self):
         vs = variants.load_set("SBC-A,EE-A,aurix-1")
         vs["mcu"]["board"]["sensors"] = []
-        self.assertIn("s_nets, 8u, NULL, 0u, { VMCU_CS_NONE", variants.bench_c(vs))
+        self.assertIn("s_nets, 8u, NULL, 0u, { 0u, 1u, 2u }, 1u };", variants.bench_c(vs))
+
+    def test_the_watchdog_jumper_is_a_bench_argument(self):
+        vs = variants.load_set("SBC-A,EE-A,aurix-1")
+        self.assertIn("{ 0u, 1u, 2u }, 1u };", variants.bench_c(vs))               # on by default
+        off = variants.bench_c(vs, wd_jumper=False)
+        self.assertIn("{ 0u, 1u, 2u }, 0u };", off)
+        self.assertIn("TCAN2451 watchdog jumper off", off)
+
+    def test_the_chips_sit_on_the_wire_lines_of_their_cs_outputs(self):
+        vs = variants.load_set("SBC-A,EE-A,aurix-2")   # TC33x QSPI3: P02.4 SLSO0, P02.0 SLSO1, P22.2 SLSO12
+        c = variants.bench_c(vs)
+        self.assertIn("{ 0u, 1u, 12u }, 1u };", c)
+        self.assertIn("line 0 P02.4, line 1 P02.0, line 12 P22.2", c)
+        self.assertIn("{ 3u, 3u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 3u }", c)   # csAlt up to line 12
 
     def test_lab_board_has_no_chips(self):
         self.assertIn("    NULL,   /* no chips beside the bench */\n};", variants.bench_c(variants.load_set("SBC-A,EE-A,spc58-1")))   # a lab board (format 1)
@@ -223,13 +243,14 @@ class BoardVariants(unittest.TestCase):
                 variants.load("mcu", "aurix-1")
         self.assertIn("devices/mcu/aurix-1.json: " + message, str(e.exception))
 
-    def test_load_adds_the_format_1_keys(self):
+    def test_load_adds_the_derived_keys(self):
         m = variants.load("mcu", "aurix-1")
         self.assertEqual(m["spiUnit"], "QSPI0")
         self.assertEqual(m["pins"], {"sclk": {"pin": "P20.11", "alt": 3}, "mosi": {"pin": "P20.14", "alt": 3},
-                                     "miso": {"pin": "P20.12", "select": 0}, "cs0": {"pin": "P20.8", "alt": 3},
-                                     "cs1": {"pin": "P20.9", "alt": 3}})
-        self.assertEqual((m["board"]["sbcCs"], m["board"]["eepromCs"]), (0, 1))
+                                     "miso": {"pin": "P20.12", "select": 0}, "csTcan": {"pin": "P20.8", "alt": 3},
+                                     "csPair": {"pin": "P20.9", "alt": 3}, "csC": {"pin": "P20.13", "alt": 3}})
+        self.assertEqual(m["board"]["csLines"], {"tcan": 0, "l9966Pair": 1, "l9966C": 2})   # the SLSOn numbers: wire lines
+        self.assertNotIn("sbcCs", m["board"])   # the LSBC and the LEE25 are not on a real board
 
     def test_format_1_is_retired_for_aurix(self):
         msg = ('devices/mcu/aurix-1.json: an AURIX MCU variant needs "chip" (format 1 is retired for AURIX; '
@@ -277,10 +298,15 @@ class BoardVariants(unittest.TestCase):
     def test_a_chip_entry_must_be_an_object(self):
         self.expect(lambda b: b["l9966"].__setitem__(1, "HIGH"), "board.l9966[1]: must be an object")
 
-    def test_the_bench_needs_slso0_and_slso1(self):
-        self.expect(lambda b: b["cs"].update(l9966Pair="P20.13", l9966C="P20.9"),
-                    "board.cs: the LSBC/LEE25 bench stays on CS0 and CS1 until the switch-over: cs.tcan and cs.l9966Pair must be "
-                    "QSPI0_SLSO0 and QSPI0_SLSO1")
+    def test_the_chips_may_use_any_valid_slso_order(self):
+        # the old rule (cs.tcan = SLSO0, cs.l9966Pair = SLSO1) is gone: swapped, shifted and high lines all load
+        for tcan, pair, c, lines in (("P20.9", "P20.8", "P20.13", (1, 0, 2)), ("P20.13", "P20.9", "P20.8", (2, 1, 0))):
+            with Broken("mcu", "aurix-1", lambda d: d["board"]["cs"].update(tcan=tcan, l9966Pair=pair, l9966C=c)):
+                m = variants.load("mcu", "aurix-1")
+            self.assertEqual(tuple(m["board"]["csLines"][k] for k in ("tcan", "l9966Pair", "l9966C")), lines)
+            self.assertEqual(m["pins"]["csTcan"]["pin"], tcan)
+        with Broken("mcu", "aurix-2", lambda d: d["board"]["cs"].update(tcan="P22.2", l9966C="P02.4")):
+            self.assertEqual(variants.load("mcu", "aurix-2")["board"]["csLines"], {"tcan": 12, "l9966Pair": 1, "l9966C": 0})
 
     def test_the_cs_lines_differ_modulo_8(self):
         # the QSPI model picks the per-CS configuration as ECON[cs & 7]: SLSO8 shares ECON0 with SLSO0
@@ -359,7 +385,7 @@ class BoardVariants(unittest.TestCase):
 
 class FixtureBoards(unittest.TestCase):
     """The test-only boards in tests/devices/mcu: one on each of QSPI1..QSPI3, real TC36x pin options."""
-    WANT = {   # module, pins (sclk, mosi, miso, cs0, cs1), ALTs (sclk, mosi, cs0, cs1), MRST letter as the MISO select
+    WANT = {   # module, pins (sclk, mosi, miso, csTcan, csPair), ALTs (sclk, mosi, csTcan, csPair), MRST letter as the MISO select
         "aurix-fx-q1": ("QSPI1", ("P10.2", "P10.3", "P10.1", "P20.8", "P20.9"), (3, 3, 4, 4), 0),   # MRSTA
         "aurix-fx-q2": ("QSPI2", ("P15.3", "P15.5", "P15.7", "P15.2", "P14.2"), (3, 3, 3, 3), 1),   # MRSTB
         "aurix-fx-q3": ("QSPI3", ("P02.7", "P02.6", "P22.1", "P02.4", "P02.0"), (3, 3, 3, 3), 3),   # MRSTD
@@ -369,8 +395,8 @@ class FixtureBoards(unittest.TestCase):
         for name, (q, pins, alts, select) in self.WANT.items():
             m = variants.load("mcu", name)
             self.assertEqual(m["spiUnit"], q, name)
-            self.assertEqual(tuple(m["pins"][s]["pin"] for s in ("sclk", "mosi", "miso", "cs0", "cs1")), pins, name)
-            self.assertEqual(tuple(m["pins"][s]["alt"] for s in ("sclk", "mosi", "cs0", "cs1")), alts, name)
+            self.assertEqual(tuple(m["pins"][s]["pin"] for s in ("sclk", "mosi", "miso", "csTcan", "csPair")), pins, name)
+            self.assertEqual(tuple(m["pins"][s]["alt"] for s in ("sclk", "mosi", "csTcan", "csPair")), alts, name)
             self.assertEqual(m["pins"]["miso"]["select"], select, name)
             self.assertEqual(variants.spi_module(m), int(q[-1]), name)
 
@@ -381,7 +407,7 @@ class FixtureBoards(unittest.TestCase):
 
     def test_bench_names_the_module(self):
         c = variants.bench_c(variants.load_set("SBC-A,EE-A,aurix-fx-q2"))
-        self.assertIn("{ 243u, 245u, 247u, { 242u, 226u, " + NONE14 + " }, 3u, 3u, { 3u, 3u }, 1u, VMCU_PULL_UP, 100000000u, 4u, 2u },", c)
+        self.assertIn("{ 243u, 245u, 247u, { 242u, 226u, 230u, " + NONE13 + " }, 3u, 3u, { 3u, 3u, 3u }, 1u, VMCU_PULL_UP, 100000000u, 4u, 2u },", c)
 
     def test_each_fixture_board_is_solvable(self):
         for name in self.WANT:
@@ -560,7 +586,8 @@ def spi_container(modules, name):
 
 
 def c_def(name):
-    return {"Sbc": "SpiExternalDevice", "Eeprom": "SpiExternalDevice", "SbcFrame": "SpiChannel", "SpiDriver": "SpiDriver"}[name]
+    return {"Sbc": "SpiExternalDevice", "Eeprom": "SpiExternalDevice", "Tcan": "SpiExternalDevice", "L9966Pair": "SpiExternalDevice",
+            "L9966C": "SpiExternalDevice", "SbcFrame": "SpiChannel", "SpiDriver": "SpiDriver"}[name]
 
 
 class ReferenceConfiguration(unittest.TestCase):
@@ -604,16 +631,29 @@ class ReferenceConfiguration(unittest.TestCase):
                          ("35", "PORT_PIN_MODE_ALT2", "PORT_PIN_MODE_ALT2"))
         self.assertEqual([c for c in gen_config.walk(m["Dio"], "DioPort") if c.name == "BusPort"], [])
 
+    def test_the_chips_of_a_real_board_come_from_their_fixed_facts(self):
+        m = reference("SBC-A,EE-A,aurix-1")   # the SBC and EEPROM variants have no part in a real board's configuration
+        tcan, pair, c = (spi_container(m, n) for n in ("Tcan", "L9966Pair", "L9966C"))
+        self.assertEqual([x.value("SpiCsIdentifier") for x in (tcan, pair, c)], ["CS0", "CS1", "CS2"])
+        # TCAN2451: mode 0 (shift on the trailing edge, SCLK idles low), 2 MHz serves both frame formats (4 MHz one-byte mode)
+        self.assertEqual((tcan.value("SpiDataShiftEdge"), tcan.value("SpiShiftClockIdleLevel"), float(tcan.value("SpiBaudrate"))),
+                         ("TRAILING", "LOW", 2e6))
+        # L9966: CPOL 0, CPHA 1, 10 MHz
+        for x in (pair, c):
+            self.assertEqual((x.value("SpiDataShiftEdge"), x.value("SpiShiftClockIdleLevel"), float(x.value("SpiBaudrate"))),
+                             ("LEADING", "LOW", 10e6))
+        self.assertEqual([port_pin(m, n).value("PortPinId") for n in ("SpiCsTcan", "SpiCsPair", "SpiCsC")], ["328", "329", "333"])
+        self.assertEqual(gen_config.spi_wiring_problems(m, variants.load_set("SBC-A,EE-A,aurix-1")), [])
+
     def test_mode_3_shifts_data_on_the_leading_edge_with_a_high_idle_clock(self):
-        sbc = spi_container(reference("SBC-C,EE-A,aurix-1"), "Sbc")
+        sbc = spi_container(reference("SBC-C,EE-A,spc58-1"), "Sbc")
         self.assertEqual((sbc.value("SpiDataShiftEdge"), sbc.value("SpiShiftClockIdleLevel")), ("LEADING", "HIGH"))
 
     def test_a_set_the_generator_cannot_serve_is_not_solvable(self):
-        def slow(d):
-            d["sclkMaxHz"] = 100000   # below the slowest QSPI clock at 100 MHz
-        with Broken("sbc", "SBC-A", slow):
+        facts = {"Tcan": dict(refcfg.CHIP_FACTS["Tcan"], sclkMaxHz=100000)}   # below the slowest QSPI clock at 100 MHz
+        with mock.patch.dict(refcfg.CHIP_FACTS, facts):
             p = refcfg.solve(variants.load_set("SBC-A,EE-A,aurix-1"))
-        self.assertIn("/Sbc/SpiBaudrate: 100000 Hz with these CS times cannot be reached", p[0])
+        self.assertIn("/Tcan/SpiBaudrate: 100000 Hz with these CS times cannot be reached", p[0])
 
 
 def digest(x):
@@ -703,9 +743,15 @@ class SeededRealBoards(unittest.TestCase):
                 self.assertIn(b["misoPull"], ("NONE", "UP", "DOWN"))
                 self.assertIn(m["spiClockHz"], variants.RANDOM_CLOCKS["aurix"])
                 self.assertTrue(4 <= m["fifoDepth"] <= 6)
-                self.assertEqual((b["sbcCs"], b["eepromCs"]), (0, 1))   # the bench and the fixture keep the SBC on CS0
                 ns = [variants.slso_of(m["chip"], b["cs"][k], b["qspi"]) for k in ("tcan", "l9966Pair", "l9966C")]
                 self.assertEqual(len({n % 8 for n in ns}), 3, ns)   # one ECON each (ECON[cs & 7])
+                self.assertEqual([b["csLines"][k] for k in ("tcan", "l9966Pair", "l9966C")], ns)
+                self.assertNotIn("sbcCs", b)
+
+    def test_the_cs_lines_are_drawn_in_any_order(self):
+        orders = {tuple(vs["mcu"]["board"]["csLines"][k] for k in ("tcan", "l9966Pair", "l9966C")) for vs in self.sets.values()}
+        self.assertGreater(len(orders), 20, orders)
+        self.assertTrue(any(o[0] != 0 for o in orders) and any(o[1] != 1 for o in orders) and any(max(o) > 7 for o in orders))
 
     def test_kinds_and_switch_wiring_vary(self):
         sensors = [s for vs in self.sets.values() for s in vs["mcu"]["board"]["sensors"]]
@@ -748,19 +794,21 @@ class RandomSets(unittest.TestCase):
         vs = variants.load_set("seed:7:aurix")
         m = vs["mcu"]
         self.assertEqual((vs["name"], vs["draw"], vs["sbc"]["mode"], m["chip"], m["spiClockHz"], m["fifoDepth"]),
-                         ("seed:7:aurix", 0, 2, "tc36x", 80000000, 6))
+                         ("seed:7:aurix", 0, 2, "tc36x", 100000000, 4))
         b = m["board"]
-        self.assertEqual((b["qspi"], b["sclk"], b["mtsr"], b["mrst"], b["cs"]), ("QSPI2", "P33.1", "P15.6", "P15.7",
-                         {"tcan": "P15.2", "l9966Pair": "P14.2", "l9966C": "P14.3"}))
-        self.assertEqual(b["pins"], {"l9966Rst": ["P23.2", "P11.3", "P14.7"], "l9966Sync": "P20.11",
-                                     "l9966Int": ["P10.0", "P11.7", "P14.10"], "tcanNint": "P33.0", "tcanNrst": "ESR0"})
-        self.assertEqual(([x["ctrlCfg"] for x in b["l9966"]], b["misoPull"]), (["OPEN", "LOW", "LOW"], "NONE"))
+        self.assertEqual((b["qspi"], b["sclk"], b["mtsr"], b["mrst"], b["cs"]), ("QSPI2", "P15.3", "P15.5", "P15.2",
+                         {"tcan": "P14.6", "l9966Pair": "P14.7", "l9966C": "P20.6"}))
+        self.assertEqual(b["pins"], {"l9966Rst": ["P11.11", "P11.11", "P20.3"], "l9966Sync": "P11.14",
+                                     "l9966Int": ["P14.0", "P10.0", "P02.4"], "tcanNint": "P21.4", "tcanNrst": "ESR0"})
+        self.assertEqual(([x["ctrlCfg"] for x in b["l9966"]], b["misoPull"]), (["HIGH", "LOW", "LOW"], "DOWN"))
         self.assertEqual([(s["chip"], s["io"], s["kind"], s["name"]) for s in b["sensors"]],
-                         [(2, 7, "ntc", "OilTemp"), (0, 10, "ntc", "OutsideTemp"), (1, 7, "pot", "FuelLevel"), (1, 8, "pot", "SeatPos")])
-        # the format-1 keys load() adds: ALT numbers and the MISO select (P15.7 is QSPI2_MRSTB) from the TC36x pin table
+                         [(1, 3, "ntc", "CoolantTemp"), (1, 4, "ntc", "FuelTemp"), (2, 7, "switch", "HoodSw"), (2, 2, "switch", "TrunkSw")])
+        # the keys load() adds: ALT numbers, the MISO select (P15.2 is QSPI2_MRSTE) and the CS lines
+        # (SLSO2, SLSO4 and SLSO8: any order, three different ECON registers 2, 4 and 0)
         self.assertEqual({k: (p["pin"], p.get("alt", p.get("select"))) for k, p in m["pins"].items()},
-                         {"sclk": ("P33.1", 3), "mosi": ("P15.6", 3), "miso": ("P15.7", 1), "cs0": ("P15.2", 3), "cs1": ("P14.2", 3)})
-        self.assertEqual((b["sbcCs"], b["eepromCs"]), (0, 1))
+                         {"sclk": ("P15.3", 3), "mosi": ("P15.5", 3), "miso": ("P15.2", 4), "csTcan": ("P14.6", 3),
+                          "csPair": ("P14.7", 3), "csC": ("P20.6", 4)})
+        self.assertEqual(b["csLines"], {"tcan": 2, "l9966Pair": 4, "l9966C": 8})
 
     def test_seeds_and_flavors_give_different_sets(self):
         a, b, c = (variants.load_set(s) for s in ("seed:7:aurix", "seed:8:aurix", "seed:7:spc58"))

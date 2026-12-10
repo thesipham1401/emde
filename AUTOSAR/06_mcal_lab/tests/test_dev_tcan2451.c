@@ -15,7 +15,7 @@ static void setup(void)
     Vmcu_SetSpiBench(&s_bench);
     Vmcu_Reset();
     SpiTest_RoutePins();
-    SpiWire_Attach(0u, DevTcan_Init());
+    SpiWire_Attach(0u, DevTcan_Init(0));
     s_cpol = s_cpha = 0u;
     s_halfNs = 250u;                                /* 2 MHz: inside both SCLK limits */
     s_leadNs = s_trailNs = 300u;
@@ -163,7 +163,7 @@ static void crc_with_two_byte_mode_stops_the_spi_until_reset(void)
     EXPECT_EQ(xfer(RD(TCAN_REG_SCRATCH_PAD) << 8, 24u), 0xFFFFFFu);   /* SDO undriven: the MISO pull-up */
     (void)xfer((WR(TCAN_REG_SCRATCH_PAD, 0x33u) << 8) | 0x44u, 24u);
     EXPECT_EQ(DevTcan_Reg(TCAN_REG_SCRATCH_PAD), 0x00u);
-    SpiWire_Attach(0u, DevTcan_Init());                 /* a power cycle recovers */
+    SpiWire_Attach(0u, DevTcan_Init(0));                 /* a power cycle recovers */
     EXPECT_EQ(tcan(RD(TCAN_REG_DEVICE_ID)), 0x2043u);
 }
 

@@ -20,11 +20,22 @@ import xml.etree.ElementTree as ET
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from gen_config import Gen, read_arxml, spi_wiring_problems, strip_ns  # noqa: E402
-from variants import VariantError, chip_nets, load_set, pin_by_name, spi_module  # noqa: E402
+from variants import CS_ROLES, VariantError, chip_nets, load_set, pin_by_name, spi_module  # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 NS = "http://autosar.org/schema/r4.0"
-PIN_CONTAINERS = {"sclk": "SpiSclk", "mosi": "SpiMosi", "miso": "SpiMiso", "cs0": "SpiCs0", "cs1": "SpiCs1"}
+PIN_CONTAINERS = {"sclk": "SpiSclk", "mosi": "SpiMosi", "miso": "SpiMiso", "cs0": "SpiCs0", "cs1": "SpiCs1",   # lab board (SPC58)
+                  "csTcan": "SpiCsTcan", "csPair": "SpiCsPair", "csC": "SpiCsC"}                           # real board: one per chip
+# the fixed facts of the chips on a real board (data sheets, see the Requirements page): SPI mode (CPOL << 1 | CPHA),
+# the fastest SCLK, the shortest CS-to-SCLK, SCLK-to-CS and CS-high times in ns. The TCAN2451's one SpiExternalDevice
+# serves both frame formats, so it takes the two-byte limit (2 MHz; one-byte mode allows 4 MHz).
+CHIP_FACTS = {
+    "Tcan": {"mode": 0, "sclkMaxHz": 2000000, "csLeadMinNs": 100, "csTrailMinNs": 100, "csIdleMinNs": 50},
+    "L9966Pair": {"mode": 1, "sclkMaxHz": 10000000, "csLeadMinNs": 180, "csTrailMinNs": 45, "csIdleMinNs": 400},
+    "L9966C": {"mode": 1, "sclkMaxHz": 10000000, "csLeadMinNs": 180, "csTrailMinNs": 45, "csIdleMinNs": 400},
+}
+# the SpiExternalDevice container of each chip-select role of a board (board.cs key)
+DEVICE_OF_ROLE = {"tcan": "Tcan", "l9966Pair": "L9966Pair", "l9966C": "L9966C"}
 
 
 def fixture_dir(flavor):
@@ -76,7 +87,8 @@ def _set(container, param, value):
 
 
 def device_values(chip, cs):
-    """ARXML values of one SpiExternalDevice for a chip (SBC or EEPROM variant) on chip select cs."""
+    """ARXML values of one SpiExternalDevice for a chip (a dict: the SBC or EEPROM variant, or CHIP_FACTS of a chip of a
+    real board) on chip select cs."""
     mode = chip.get("mode", 0)   # the LEE25 accepts modes 0 and 3: the reference uses mode 0
     return {
         "SpiBaudrate": chip["sclkMaxHz"],
@@ -97,6 +109,8 @@ def _fit_mcu(root, vs):
     mcu, fl = vs["mcu"], vs["flavor"]
     port = _module(root, "Port")
     for sig, cname in PIN_CONTAINERS.items():
+        if sig not in mcu["pins"]:   # csTcan.. on a real board, cs0 and cs1 on a lab board
+            continue
         c = _container(port, cname)
         _set(c, "PortPinId", pin_by_name(fl, mcu["pins"][sig]["pin"]))
         if sig != "miso":
@@ -107,9 +121,11 @@ def _fit_mcu(root, vs):
     _set(drv, "SpiLabModule", spi_module(mcu))
     _set(drv, "SpiLabMisoSelect", mcu["pins"]["miso"]["select"])
     _set(drv, "SpiLabModuleClockHz", mcu["spiClockHz"])
-    for cname in ("Sbc", "Eeprom"):
+    for cname in (DEVICE_OF_ROLE.values() if "chip" in mcu else ("Sbc", "Eeprom")):
         _set(_container(spi, cname), "SpiHwUnit", mcu["spiUnit"])
     if "chip" in mcu:
+        for role, _ in CS_ROLES:   # each chip's device on the wire line of its CS output
+            _set(_container(spi, DEVICE_OF_ROLE[role]), "SpiCsIdentifier", "CS%d" % mcu["board"]["csLines"][role])
         _fit_side_pins(root, vs)
 
 
@@ -209,6 +225,12 @@ def reference_arxml(vs):
         _remove(_module(root, "Dio"), "L9966Port")
     _fit_mcu(root, vs)
     spi = _module(root, "Spi")
+    if "chip" in mcu:   # the chips of a real board come from their fixed facts, not from variant files
+        for role, _ in CS_ROLES:
+            cname = DEVICE_OF_ROLE[role]
+            for param, value in device_values(CHIP_FACTS[cname], mcu["board"]["csLines"][role]).items():
+                _set(_container(spi, cname), param, value)
+        return _xml(root)
     for cname, chip, cs in (("Sbc", vs["sbc"], mcu["board"]["sbcCs"]), ("Eeprom", vs["eeprom"], mcu["board"]["eepromCs"])):
         c = _container(spi, cname)
         for param, value in device_values(chip, cs).items():
@@ -224,7 +246,7 @@ def solve(vs):
         path = os.path.join(tmp, "Mcal.arxml")
         with open(path, "w", encoding="utf-8", newline="\n") as f:
             f.write(reference_arxml(vs))
-        g = Gen(vs["flavor"], path, os.path.join(fixture_dir(vs["flavor"]), "board.json"), None)
+        g = Gen(vs["flavor"], path, os.path.join(fixture_dir(vs["flavor"]), "board.json"), None, vs)
         g.run()
         if g.errors:
             return list(g.errors)

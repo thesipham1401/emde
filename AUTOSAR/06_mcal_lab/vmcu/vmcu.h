@@ -130,6 +130,7 @@ typedef struct {
     const Vmcu_BoardSensor *sensors;
     uint8_t                 sensorCount;
     uint8_t                 cs[3];                         /* wire line of the TCAN, the L9966 pair (0 and 1) and L9966 C; VMCU_CS_NONE = off the wire */
+    uint8_t                 tcanWdJumper;                  /* lab aid, not a TCAN2451 feature: 1 = the board holds the TCAN watchdog off from power-up (a literal without this field: 0 = off) */
 } Vmcu_ChipBoard;
 
 int Board_SetSensor(const char *name, int32_t value);   /* changes a sensor at run time; 0 (no change) if there is no

@@ -1,6 +1,6 @@
 /* aurix/Spi_Hw.c - SPI driver, AURIX part (reference): QSPIn as master, n = cfg->Module (SpiLabModule).
  * A frame is one BACON entry (length, bit order, CS, delays, LAST) followed by its data in DATAENTRY.
- * ECONz holds the baud fields and the clock mode of the device on CS z. */
+ * ECONz holds the baud fields and the clock mode of the device on CS z (z = CsId & 7: CS8..CS15 share ECON0..ECON7). */
 #include "Mcal_Hw.h"
 #include "vmcu.h"
 
@@ -15,7 +15,8 @@ void Spi_Hw_Init(const Spi_ConfigType *cfg)
     for (i = 0u; i < cfg->DeviceCount; i++) {
         const Spi_ExternalDeviceConfigType *d = &cfg->Devices[i];
         /* CPH = 1 latches on the leading edge: that is SPI CPHA 0 */
-        VMCU_WRITE32(s_q->ECON[d->CsId], d->HwTiming | (d->Cpha == 0u ? QSPI_ECON_CPH : 0u) | (d->Cpol != 0u ? QSPI_ECON_CPOL : 0u));
+        /* the unit has 8 ECON registers: line n (SLSOn, CS0..CS15) uses ECON[n & 7] */
+        VMCU_WRITE32(s_q->ECON[d->CsId & 7u], d->HwTiming | (d->Cpha == 0u ? QSPI_ECON_CPH : 0u) | (d->Cpol != 0u ? QSPI_ECON_CPOL : 0u));
         if (d->CsEnabled) ssoc |= QSPI_SSOC_OEN(d->CsId);
         if (d->CsActiveHigh) ssoc |= QSPI_SSOC_AOL(d->CsId);
     }

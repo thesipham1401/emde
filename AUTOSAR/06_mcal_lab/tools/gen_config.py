@@ -5,7 +5,8 @@ Usage:
     python tools/gen_config.py --flavor aurix --arxml config/aurix/Mcal.arxml \
         --board config/aurix/board.json --out build/aurix/gen/app [--variant SBC-A,EE-A,aurix-1]
 
---variant also writes Bench_Cfg.c|h: the SPI chips and board wiring of that variant set (devices/*.json), and
+--variant also writes Bench_Cfg.c|h: the SPI chips and board wiring of that variant set (devices/*.json; board.json's tcanWatchdogJumper, default true, is
+the lab board's TCAN2451 watchdog jumper), and
 on AURIX Chip_Cfg.c: the pins and alternate functions of the MCU on the board. With a real MCU (an MCU
 variant with a chip), the Port configuration is checked against the chip's pin table.
 
@@ -15,11 +16,12 @@ and no file is written. Standard library only.
 import argparse
 import json
 import os
+import re
 import sys
 import xml.etree.ElementTree as ET
 
 import pintable  # noqa: E402
-from variants import AURIX_PORTS, VariantError, bench_c, bench_h, chip_nets, load_set, max_alt, pin_by_name, spi_module
+from variants import AURIX_PORTS, VariantError, bench_c, bench_h, chip_nets, cs_keys, load_set, max_alt, pin_by_name, spi_module
 
 # ----------------------------------------------------------------------------- flavour data
 GPT_HW = {
@@ -176,7 +178,10 @@ def walk(c, definition):
 
 
 # ----------------------------------------------------------------------------- SPI wiring (exercise step 8)
-SPI_OUTPUTS = ("sclk", "mosi", "cs0", "cs1")
+def spi_outputs(mcu):
+    """The mcu.pins keys of the SPI outputs step 8 checks: SCLK, MOSI and the chip-select outputs (on a real board the
+    three chips' CS roles csTcan, csPair, csC; on a lab board cs0, cs1)."""
+    return ("sclk", "mosi") + cs_keys(mcu)
 
 
 def spi_wiring_problems(modules, vs):
@@ -198,7 +203,7 @@ def spi_wiring_problems(modules, vs):
     def first(c, param):
         return c.values(param)[0] if c.values(param) else "(not set)"
 
-    for sig in SPI_OUTPUTS + ("miso",):
+    for sig in spi_outputs(mcu) + ("miso",):
         name = pins[sig]["pin"]
         pid = pin_by_name(fl, name)
         what = "%s pin %s (PortPinId %d)" % (sig.upper(), name, pid)
@@ -272,13 +277,17 @@ def side_pin_problems(modules, port_pins, mcu):
 
 # ----------------------------------------------------------------------------- generator
 class Gen:
-    def __init__(self, flavor, arxml, board, variant=None):
+    def __init__(self, flavor, arxml, board, variant=None, vs=None):
+        """variant: the variant set spec, which also writes Bench_Cfg.c; vs: an already loaded set to check the
+        configuration against (the pin capabilities of its chip) without writing the bench (refcfg.solve)."""
+        self.preset = vs
         self.flavor = flavor
         self.arxml = arxml
         self.board_path = board
         self.variant = variant
         self.errors = []
         self.files = {}
+        self.wd_jumper = True   # board.json tcanWatchdogJumper
 
     def error(self, path, msg):
         self.errors.append("ERROR %s: %s" % (path, msg))
@@ -710,7 +719,7 @@ class Gen:
         for c in drv.children("SpiExternalDevice"):
             d = {"name": c.name, "path": c.path}
             baud = self.need_float(c, "SpiBaudrate")
-            cs = self.need_choice(c, "SpiCsIdentifier", ["CS0", "CS1"])
+            cs = self.spi_cs(c)
             pol = self.need_choice(c, "SpiCsPolarity", ["LOW", "HIGH"])
             edge = self.need_choice(c, "SpiDataShiftEdge", ["LEADING", "TRAILING"])
             idle = self.need_choice(c, "SpiShiftClockIdleLevel", ["LOW", "HIGH"])
@@ -724,10 +733,17 @@ class Gen:
             if unit != unit_name:
                 self.error(c.path + "/SpiHwUnit", "'%s' is not the SPI unit of this %s (%s)" % (unit, self.flavor, unit_name))
                 continue
-            d.update(cs=int(cs[2]), en=en, high=pol == "HIGH", cpol=1 if idle == "HIGH" else 0, cpha=1 if edge == "LEADING" else 0,
+            d.update(cs=int(cs[2:]), en=en, high=pol == "HIGH", cpol=1 if idle == "HIGH" else 0, cpha=1 if edge == "LEADING" else 0,
                      baud=baud, lead=lead, trail=int(round(trail * 1e9)), idle=gap)
             if self.spi_timing(d):
                 devices.append(d)
+        if self.flavor == "aurix":   # the QSPI keeps one configuration per ECON[n & 7]: CS lines 8 apart would share it
+            econ = {}
+            for d in devices:
+                other = econ.setdefault(d["cs"] % 8, d)
+                if other["cs"] != d["cs"]:
+                    self.error(d["path"] + "/SpiCsIdentifier", "CS%d shares the QSPI configuration ECON%d (ECON[n & 7]) with CS%d of %s: "
+                               "the chip-select lines of the devices must differ modulo 8" % (d["cs"], d["cs"] % 8, other["cs"], other["name"]))
         dev_index = {d["name"]: i for i, d in enumerate(devices)}
 
         channels = []
@@ -815,6 +831,16 @@ class Gen:
         if self.errors:
             return
         self.write_spi(devices, channels, jobs, seqs, miso, module, level, buffers, inter_ok, hw_api, cancel_api)
+
+    def spi_cs(self, c):
+        """The device's SpiCsIdentifier: CS0..CS15 on AURIX (BACON.CS is 4 bits), CS0 or CS1 on SPC58."""
+        last = 15 if self.flavor == "aurix" else 1
+        v = self.need(c, "SpiCsIdentifier")
+        m = re.fullmatch(r"CS(0|[1-9][0-9]?)", v) if v is not None else None
+        if v is not None and (m is None or int(m.group(1)) > last):
+            self.error(c.path + "/SpiCsIdentifier", "SpiCsIdentifier must be CS0..CS%d on %s, got '%s'" % (last, self.flavor.upper(), v))
+            return None
+        return v
 
     def spi_timing(self, d):
         """Prescaler fields for the device's baud rate and CS times, as a configuration tool computes them:
@@ -936,6 +962,11 @@ class Gen:
     def gen_board(self):
         with open(self.board_path, encoding="utf-8") as f:
             board = json.load(f)
+        jumper = board.get("tcanWatchdogJumper", True)   # a lab development-board aid, default on: see the README
+        if isinstance(jumper, bool):
+            self.wd_jumper = jumper
+        else:
+            self.error(self.board_path + "/tcanWatchdogJumper", "must be true or false, got %r" % (jumper,))
         items = []
         for led in board.get("leds", []):
             pin = pin_by_name(self.flavor, led["pin"])
@@ -967,7 +998,9 @@ class Gen:
             self.error(self.arxml, "cannot read the ARXML: %s" % e)
             return
         self.mcu, self.port_pins = [], {}
-        self.chip, self.vs = None, None
+        self.chip, self.vs = None, self.preset
+        if self.preset is not None:
+            self.chip = self.preset["mcu"].get("chip") if self.preset["flavor"] == self.flavor else None
         if self.variant is not None:
             try:
                 self.vs = load_set(self.variant)
@@ -1000,7 +1033,7 @@ class Gen:
             self.error("variant " + self.variant, "%s is a %s board; this configuration is for %s" % (vs["mcu"]["name"], vs["flavor"], self.flavor))
             return
         self.files["Bench_Cfg.h"] = bench_h(vs)
-        self.files["Bench_Cfg.c"] = bench_c(vs)
+        self.files["Bench_Cfg.c"] = bench_c(vs, self.wd_jumper)
         if self.flavor == "aurix":
             self.files["Chip_Cfg.c"] = chip_c(vs["mcu"])
 

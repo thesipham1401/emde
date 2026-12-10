@@ -42,6 +42,7 @@ static uint8_t  s_reg[128];
 static uint8_t  s_mode;
 static uint8_t  s_vcc1On, s_spiDead;
 static uint8_t  s_wd, s_wdErr, s_rsrtCnt;
+static uint8_t  s_wdHeldOff;              /* the board's watchdog jumper (lab aid): no watchdog runs, WD_CONFIG reads off */
 static uint64_t s_wdStart, s_restartEnd;
 static uint8_t  s_writesLeft;             /* bit 0: 13h, bit 1: 14h, bit 2: 16h may be written once more */
 static uint8_t  s_global;                 /* INT_GLOBAL latched at CS fall */
@@ -94,6 +95,7 @@ uint8_t DevTcan_Reg(uint8_t addr)
         return (uint8_t)((s_reg[addr] & ~TCAN_MODE_SEL_MASK) |
                          ((s_mode == TCAN_MODE_RESTART ? TCAN_MODE_SEL_STANDBY : s_mode) << TCAN_MODE_SEL_SHIFT));
     case TCAN_REG_WD_CONFIG_2:   return (uint8_t)((s_reg[addr] & ~TCAN_WD_ERR_CNT_MASK) | (s_wdErr << 1));
+    case TCAN_REG_WD_CONFIG_1:   return s_wdHeldOff ? (uint8_t)(s_reg[addr] & ~(3u << TCAN_WD_CONFIG_SHIFT)) : s_reg[addr];
     case TCAN_REG_WD_RST_PULSE:  return (uint8_t)((s_reg[addr] & 0xF0u) | s_rsrtCnt);
     case TCAN_REG_INT_GLOBAL:    return global();
     default:                     return s_reg[addr];
@@ -135,6 +137,7 @@ static uint8_t wd_type(void)
 {
     uint8_t cfg = (uint8_t)(s_reg[TCAN_REG_WD_CONFIG_1] >> TCAN_WD_CONFIG_SHIFT);
     uint8_t normal = cfg == 1u ? WD_TIMEOUT : cfg == 2u ? WD_WINDOW : WD_OFF;   /* Q&A: not modelled */
+    if (s_wdHeldOff) return WD_OFF;
     if (s_mode == TCAN_MODE_NORMAL) return normal;
     if (s_mode != TCAN_MODE_STANDBY || (s_reg[TCAN_REG_WD_CONFIG_2] & TCAN_WD_STBY_DIS)) return WD_OFF;
     if (s_reg[TCAN_REG_WD_CONFIG_1] & TCAN_WD_STBY_TYPE) return normal;
@@ -373,9 +376,10 @@ static void process_event(void *ctx, uint64_t t)
     wd_error(t, s_wd == WD_LONG ? "not triggered in the initial long window" : "not triggered before the window closed");
 }
 
-const SpiWire_Slave *DevTcan_Init(void)
+const SpiWire_Slave *DevTcan_Init(int wdHeldOff)
 {
     unsigned i;
+    s_wdHeldOff = wdHeldOff ? 1u : 0u;
     for (i = 0u; i < 128u; i++) s_reg[i] = s_resetValue[i] < 0 ? 0u : (uint8_t)s_resetValue[i];
     s_reg[TCAN_REG_SBC_CONFIG] &= (uint8_t)~TCAN_MODE_SEL_MASK;
     s_vcc1On = 1u;

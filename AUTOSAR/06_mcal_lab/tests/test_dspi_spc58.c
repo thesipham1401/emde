@@ -3,6 +3,11 @@
 #include "spi_test.h"
 #include <string.h>
 
+/* the SPC58 fixture's Spi notifications; no SPC58 suite counts them */
+void Test_SpiSbcJobEnd(void) { }
+void Test_SpiSbcSeqEnd(void) { }
+void Test_SpiEeSeqEnd(void) { }
+
 /* SBC: mode 1, 16 bits, SCK 16 MHz / 2 / 4 = 2 MHz, lead and trail 8 clocks = 500 ns, idle 32 clocks = 2000 ns */
 #define CTAR_SBC  ((15u << DSPI_CTAR_FMSZ_SHIFT) | DSPI_CTAR_CPHA | (1u << DSPI_CTAR_BR_SHIFT) | \
                    (2u << DSPI_CTAR_CSSCK_SHIFT) | (2u << DSPI_CTAR_ASC_SHIFT) | (4u << DSPI_CTAR_DT_SHIFT))
