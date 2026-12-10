@@ -15,6 +15,7 @@ Status on 2026-12-10, branch `feat/mcal-lab`. Each milestone has a design (spec)
 | R2b | L9966 model, part 2 | ADCs, single conversion, INT pin, sequencer, SYNC | `-l9966-r2b-plan.md` | L9966 72/72; ref 397/397, 398/398 |
 | R3a-0 | Real board: walking skeleton | TC36x pin table from the data sheet, variant format 2, `aurix-1` on real QSPI0 pins, port model on real pins, L9966 RST/SYNC/INT nets and a switch sensor, Board page, step 8 checks one RST/INT pair | `2026-12-09-real-board-design.md`, `-real-board-r3a0-plan.md` | ref 447/447, 438/438 |
 | R3a-1 slice 1 | QSPI array, sensor kinds, chips panel | QSPI0..QSPI3 and `SpiLabModule`, test boards on QSPI1–3 and `build.py test --test-mcu`, NTC and pot sensors (`aurix-1`: CoolantTemp, PedalPos), `chips`/`chip`/`sensor` events, the `sensor` command, the dashboard chips panel | `2026-12-09-r3a1-qspi-sensors-panel-design.md`, `-plan.md` | ref 473/473, 454/454; dashboard 29/29, 24/24 |
+| R3a-1 slice 2 | TC33x and real-board formats | TC33x TQFP-144 pin table (91 port pins); `aurix-2` on the TC33x, QSPI3; input-only pins (P20.2) refused as outputs; ports P12, P32, P34; one MCU page builder | `2026-12-10-r3a1-s2-tc33x-design.md`, `-plan.md` | ref 491/491 (aurix-1, aurix-2), 470/470; dashboard 29/29, 24/24 |
 
 Learner builds keep 69 failing cases in each flavour: the starter code in `mcal/src` fails the tests of steps 1–5 and 8–12 until the learner writes the drivers and the step 8 configuration.
 
@@ -22,7 +23,7 @@ Learner builds keep 69 failing cases in each flavour: the starter code in `mcal/
 
 | # | Milestone | Scope | Spec / plan | State |
 |---|---|---|---|---|
-| R3a-1 slice 2 | TC33x and real-board formats | TC33x TQFP-144 pin table; `aurix-2` on the TC33x, QSPI3; input-only pins; ports P12, P32, P34; one MCU page builder | `2026-12-10-r3a1-s2-tc33x-design.md`, `-plan.md` | plan committed, pre-built and replayed: ref 488/488, 467/467 |
+| R3a-1 slice 3 | Real board fill-in | see Next | not yet designed | brainstorming |
 
 After slice 2 the remaining work is cut into three more slices: R3a-1 slice 3 (seeded real boards and format 1 retired for AURIX, the full step 8 check, the Requirements page, the MCU pin-option extract), R3b-1 (chips on the SPI wire, TCAN2451 nINT and nRST/ESR0) and R3b-2 (steps 9–12 retargeted, step 13, LSBC and LEE25 retired).
 
