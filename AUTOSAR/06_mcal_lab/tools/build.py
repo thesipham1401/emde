@@ -248,6 +248,12 @@ def cmd_snapshot(args):
 
 
 STEP15_DIR = os.path.join(ROOT, "build", "aurix", "step15")   # step 15's own snapshot: build/aurix/snapshot.json is the learner's
+STEP15_IMAGE_DIR = os.path.join(STEP15_DIR, "image")   # and its own image: build/aurix/image/ is the one you built yourself
+
+
+class Problems(list):
+    """The problems of a source check; .note is appended to its PASS or FAIL line (step 15: 'image skipped')."""
+    note = ""
 
 
 def step15_hint(ref, vset, snap):
@@ -257,39 +263,53 @@ def step15_hint(ref, vset, snap):
         board = ("--variant %s " % vset if vset == default_set("aurix") else "") + board
     else:     # your run checks config/aurix/Mcal.arxml on the board
         board = "--variant " + vset
-    return "full report: python tools/check_config.py %s --snapshot %s" % (board, rel(snap))
+    return "full report: python tools/check_config.py %s --snapshot %s --image %s" % (
+        board, rel(snap), rel(os.path.join(STEP15_IMAGE_DIR, "config.elf")))
 
 
 def check_config_step(ref, variant, test_mcu):
     """Step 15: the configuration passes the checker. The snapshot is built with the drivers and configuration of the test build,
     in build/aurix/step15/ (never over a snapshot you took yourself). Returns the list of problems (empty: pass). Never raises for
-    a learner build that does not compile."""
+    a learner build that does not compile. The configuration image is built too (build/aurix/step15/image/) and is the checker's third
+    source; without the LLVM toolchain the step still checks ARXML and snapshot and its line says 'image skipped'."""
     import check_config
+    import image as imagemod
     vset = test_mcu or variant
     out = os.path.join(STEP15_DIR, "snapshot.json")
+    img, note, image_problem = None, "", None
     try:
         if os.path.exists(out):
             os.remove(out)
         exe = build_snapshot("aurix", ref, vset, quiet=True, outdir=STEP15_DIR)
         why = run_snapshot(exe, ref, vset, out)
         if why:
-            return ["snapshot: " + why]
+            return Problems(["snapshot: " + why])
         with open(out, encoding="utf-8") as f:
             snap = json.load(f)
         arxml = test_arxml("aurix", None if vset == default_set("aurix") else vset) if ref else os.path.join(ROOT, "config", "aurix", "Mcal.arxml")
-        findings = check_config.check({"vs": load_set(vset), "arxml": read_arxml(arxml), "snapshot": snap, "image": None})
+        try:
+            shutil.rmtree(STEP15_IMAGE_DIR, ignore_errors=True)
+            img = imagemod.Image.load(build_image(ref, vset, STEP15_IMAGE_DIR))
+        except ImageToolchainMissing:
+            note = " (image skipped: no clang, ld.lld or llvm-objcopy)"
+        except SystemExit as e:   # the image does not compile or link: an error of its own, the snapshot findings still count
+            image_problem = "image: cannot build the configuration image: %s" % str(e).replace("ERROR ", "", 1).splitlines()[0]
+        findings = check_config.check({"vs": load_set(vset), "arxml": read_arxml(arxml), "snapshot": snap, "image": img})
     except SystemExit as e:   # compile_exe / gen: a learner build that does not compile
-        return ["cannot build the snapshot: %s" % e]
+        return Problems(["cannot build the snapshot or the image: %s" % e])
     except Exception as e:   # noqa: BLE001 - a broken file or driver is a finding, not a crash
-        return ["checker could not run: %s %s" % (type(e).__name__, e)]
-    problems = []
+        return Problems(["checker could not run: %s %s" % (type(e).__name__, e)])
+    problems = Problems([image_problem] if image_problem else [])
+    problems.note = note
     for f in findings:
         if f.severity != "error":
             continue
         row = next((r for r in f.rows if r.status in ("bad", "nm")), None)
         problems.append("%s / %s / %s: %s [%s: %s]" % (f.device, f.area, f.title, row.text if row else "", row.source if row else "?", f.layer))
     if problems:
-        problems = problems[:3] + (["... %d more findings" % (len(problems) - 3)] if len(problems) > 3 else []) + [step15_hint(ref, vset, out)]
+        shown = Problems(problems[:3] + (["... %d more findings" % (len(problems) - 3)] if len(problems) > 3 else []) + [step15_hint(ref, vset, out)])
+        shown.note = problems.note
+        problems = shown
     return problems
 
 
@@ -473,18 +493,18 @@ def run_checks(step, ref, flavor, variant, test_mcu=None):
     passed = 0
     for s, name, problems in checks:
         if problems:
-            print("FAIL  [%d] Src   %s: %s" % (s, name, problems[0]))
+            print("FAIL  [%d] Src   %s%s: %s" % (s, name, getattr(problems, "note", ""), problems[0]))
             for p in problems[1:]:
                 print("                  %s" % p)
         else:
             passed += 1
-            print("PASS  [%d] Src   %s" % (s, name))
+            print("PASS  [%d] Src   %s%s" % (s, name, getattr(problems, "note", "")))
     return passed, len(checks)
 
 
 # Python test files: (exercise step, suite name, file)
 PY_TESTS = [(0, "Variants", "test_variants.py"), (0, "Pintable", "test_pintable.py"), (0, "Datasheet", "test_datasheet.py"),
-            (0, "Chipspec", "test_chipspec.py"), (0, "Checker", "test_checker.py"), (7, "Gen", "test_gen.py")]
+            (0, "Chipspec", "test_chipspec.py"), (0, "Checker", "test_checker.py"), (0, "Image", "test_image.py"), (7, "Gen", "test_gen.py")]
 
 
 def run_py_tests(step, name, script):

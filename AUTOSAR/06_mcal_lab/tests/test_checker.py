@@ -496,7 +496,11 @@ class Report(unittest.TestCase):
 
 
 class CommandLine(unittest.TestCase):
+    NO_IMAGE = os.path.join(tempfile.gettempdir(), "no-such-dir", "config.elf")   # the default build/aurix/image is not these tests' business
+
     def main(self, *args):
+        if "--image" not in args:
+            args += ("--image", self.NO_IMAGE)
         out = io.StringIO()
         with contextlib.redirect_stdout(out):
             code = cc.main(list(args))
@@ -513,12 +517,12 @@ class CommandLine(unittest.TestCase):
         code, out = self.main("--arxml", ARXML, "--snapshot", self.write(snapshot()))
         self.assertEqual(code, 0, out)
         last = out.strip().splitlines()[-1]
-        self.assertRegex(last, r"^RESULT checker \(aurix-1\): 0 errors, \d+ warnings$")
+        self.assertRegex(last, r"^RESULT checker \(aurix-1\) \(partial: image skipped\): 0 errors, \d+ warnings$")
         s = snapshot()
         s["regs"]["ECON2"]["fields"]["CPH"] = 1   # the L9966 needs CPHA 1, which is CPH 0
         code, out = self.main("--arxml", ARXML, "--snapshot", self.write(s))
         self.assertEqual(code, 1)
-        self.assertRegex(out.strip().splitlines()[-1], r"^RESULT checker \(aurix-1\): [1-9]\d* errors, \d+ warnings$")
+        self.assertRegex(out.strip().splitlines()[-1], r"^RESULT checker \(aurix-1\) \(partial: image skipped\): [1-9]\d* errors, \d+ warnings$")
         self.assertNotIn("expected", out)
         code, out = self.main("--arxml", ARXML, "--snapshot", self.write(s), "--reveal")
         self.assertIn("expected     CPOL 0, CPHA 1", out)
@@ -528,24 +532,36 @@ class CommandLine(unittest.TestCase):
         self.assertEqual(code, 0, out)
         self.assertIn("NOTE snapshot skipped", out)
 
-    def test_image_is_not_available_yet(self):
+    def test_a_missing_image_is_a_note_and_the_result_says_partial(self):
         code, out = self.main("--arxml", ARXML, "--snapshot", self.write(snapshot()), "--image", "x.elf")
         self.assertEqual(code, 0)
-        self.assertIn("not available until R5-2", out)
+        self.assertIn("NOTE image skipped: no such file x.elf", out)
+        self.assertIn("(partial: image skipped)", out)
 
-    def test_corrupt_arxml_is_a_note_not_a_traceback(self):
+    def test_corrupt_arxml_is_an_error_finding_not_a_skip(self):
         d = tempfile.mkdtemp()
         bad = os.path.join(d, "bad.arxml")
         with open(bad, "w", encoding="utf-8") as f:
             f.write("<AUTOSAR><not closed")
         code, out = self.main("--arxml", bad, "--snapshot", self.write(snapshot()))
-        self.assertEqual(code, 0, out)
-        self.assertIn("NOTE ARXML skipped", out)
-        self.assertIn("(partial: ARXML skipped)", out.strip().splitlines()[-1])
+        self.assertEqual(code, 1, out)
+        self.assertIn("ERROR Board  Sources  ARXML cannot be read", out)
+        self.assertIn("bad.arxml", out)
+        self.assertNotIn("NOTE ARXML skipped", out)
+        self.assertIn("(partial: image skipped)", out.strip().splitlines()[-1])
+
+    def test_corrupt_snapshot_json_is_an_error_finding(self):
+        d = tempfile.mkdtemp()
+        bad = os.path.join(d, "s.json")
+        with open(bad, "w", encoding="utf-8") as f:
+            f.write("{not json")
+        code, out = self.main("--arxml", ARXML, "--snapshot", bad)
+        self.assertEqual(code, 1, out)
+        self.assertIn("snapshot cannot be read", out)
 
     def test_partial_result_line(self):
         code, out = self.main("--arxml", ARXML, "--snapshot", os.path.join(tempfile.mkdtemp(), "none.json"))
-        self.assertIn("RESULT checker (aurix-1) (partial: snapshot skipped): 0 errors", out)
+        self.assertIn("RESULT checker (aurix-1) (partial: snapshot, image skipped): 0 errors", out)
 
     def test_a_snapshot_of_the_wrong_shape_exits_1(self):
         code, out = self.main("--arxml", ARXML, "--snapshot", self.write([]))

@@ -2,17 +2,19 @@
 """check_config.py - the configuration checker (R5-1): what was configured (ARXML), what the Spi driver wrote into the QSPI
 registers and what the SPI wire carried (snapshot.json), against the data sheets of the chips on the board (tools/chipspec.py).
 
-    python tools/check_config.py [--variant SET] [--test-mcu M] [--arxml F] [--snapshot F] [--image F] [--reveal]
+    python tools/check_config.py [--variant SET] [--test-mcu M] [--arxml F] [--snapshot F] [--image F] [--hex F] [--reveal]
 
 Defaults, as in build.py: the variant set is the default one (aurix-1), the sources are config/aurix/Mcal.arxml and
 build/aurix/snapshot.json (python tools/build.py snapshot). --test-mcu M is the reference test setup: the fixture configuration
 moved onto board M (the ARXML 'build.py test --test-mcu M' uses) and set M. --reveal prints the expected values too.
---image (R5-2, the configuration image of the flash) is accepted and reported as not available yet.
-A missing source is skipped with a note. Exit code 1 if any error was found.
+--image F is the configuration image of the flash (config.elf of python tools/build.py image; default build/aurix/image/config.elf); the Intel
+HEX is config.hex next to it, or --hex F. The checker decodes Spi_Config from the ELF (tools/image.py) as its third source and checks
+that the HEX holds exactly the ELF's bytes. A missing source is skipped with a note and the RESULT line says partial. Exit code 1 if any error was found.
 
 Layers. Every finding lists each source on its own line. The first source that is wrong names the layer: the ARXML is
-wrong -> "configuration"; the ARXML is right but the snapshot registers are wrong -> "the driver wrote ..."; the registers are
-right but the wire differs -> "the driver sent ...".
+wrong -> "configuration"; the ARXML is right but the image (ELF) is wrong -> "image built from another configuration"; the ARXML
+is right but the snapshot registers are wrong -> "the driver wrote ..."; the registers are right but the wire differs -> "the
+driver sent ..."; the HEX differs from the ELF -> "stale HEX".
 
 Severity. A broken limit or a disagreement between sources is an error; a value at or inside a data-sheet limit is ok (the
 limit already holds the chip maker's margin). The warning category is kept for notes that do not fail a rule. A value the snapshot could not measure (null: a CS driven by a GPIO, no second window, no frame) is an
@@ -30,6 +32,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import chipspec  # noqa: E402
+import image as imagemod  # noqa: E402
 from gen_config import Gen, read_arxml, spi_wiring_problems, walk  # noqa: E402
 from variants import VariantError, default_set, load_set, spi_module  # noqa: E402
 
@@ -38,7 +41,6 @@ FLAVOR = "aurix"
 LABEL = {"tcan": "TCAN2451", "l9966ab": "L9966 A/B", "l9966c": "L9966 C"}
 CHIP_OF_DEVICE = {v: k for k, v in chipspec.DEVICE_OF_CHIP.items()}
 PIN_CITE = "MCU §1, §3; Board §4"
-SRC_ORDER = ("ARXML", "snapshot", "wire", "image")
 
 
 # ----------------------------------------------------------------------------- findings
@@ -82,11 +84,13 @@ def render(findings, reveal=False):
         out.append("%s %s  %s  %s%s" % (f.severity.upper(), f.device, f.area, f.title, " (%s)" % f.cite if f.cite else ""))
         if reveal and f.expected:
             out.append("  %-12s %s" % ("expected", f.expected))
-        for r in f.rows:
+        texts = [r.text + (" [%s]" % r.detail if reveal and r.detail else "") for r in f.rows]
+        width = max([62] + [len(t) for t in texts])   # image rows are longer than the others: the status column still lines up
+        for r, text in zip(f.rows, texts):
             tag = {"ok": "ok", "warn": "note", "bad": "MISMATCH", "nm": "NOT MEASURED"}[r.status]
             if r.note:
                 tag += ": " + r.note
-            out.append("  %-12s %-62s %s" % (r.source, r.text + (" [%s]" % r.detail if reveal and r.detail else ""), tag))
+            out.append("  %-12s %-*s %s" % (r.source, width, text, tag))
     return "\n".join(out)
 
 
@@ -169,6 +173,7 @@ def decode_arxml(modules, vs):
             continue
         unit = ((d["timing"] & 0x3F) + 1) * 1e9 / f
         r = record(d["cs"])
+        r["idx"] = cap["devices"].index(d)
         r.update(cpol=d["cpol"], cpha=d["cpha"], hz=d["hz"], lead=(((d["delays"] >> 10) & 7) + 1) * unit,
                  trail=(((d["delays"] >> 16) & 7) + 1) * unit, idle=(((d["delays"] >> 4) & 7) + 1) * unit)
         idx = cap["devices"].index(d)
@@ -190,6 +195,38 @@ def decode_arxml(modules, vs):
         t["idle"] = "SpiLabTimeCsIdleNs %d gives %s" % (d["idle"], ns_text(r["idle"]))
         t["cs"] = "SpiCsIdentifier = CS%d" % d["cs"]
         out["devices"][chip] = r
+    return out
+
+
+def decode_image(img, vs):
+    """The image as {"module", "miso", "faddr", "devices": [record per Spi_Devices entry, in table order]}: Spi_Config read from the ELF
+    by the layout, the real SCLK and CS times through the MCU formula with the module clock of the variant set (an image does not
+    hold it). Raises imagemod.ImageError for an image that cannot be read."""
+    d = img.decode(vs["mcu"]["spiClockHz"])
+    nm = img.elf.name
+    out = {"module": d["module"], "miso": d["miso"], "faddr": d["faddr"], "devices": []}
+    for dev in d["devices"]:
+        fa = dev["faddr"]
+        r = record(dev["cs"])
+        chans = [c for j in dev["jobs"] for c in j["chans"]]
+        r.update(cpol=dev["cpol"], cpha=dev["cpha"], hz=dev["hz"], lead=dev["lead"], trail=dev["trail"], idle=dev["idle"],
+                 widths=sorted({c["width"] for c in chans}), lsb=int(any(c["lsb"] for c in chans)) if chans else None,
+                 windows=[("job %d" % j["idx"], window_options(j["chans"])) for j in dev["jobs"]], idx=dev["idx"])
+        t = r["txt"]
+        first = chans[0]["faddr"] if chans else {}
+        sd = "Spi_Devices[%d]" % dev["idx"]
+        t["mode"] = "%s 0x%08X: %s.Cpol = %d, 0x%08X: Cpha = %d" % (nm, fa["Cpol"], sd, dev["cpol"], fa["Cpha"], dev["cpha"])
+        t["order"] = ("%s 0x%08X: %s jobs: LsbFirst = %d" % (nm, first["LsbFirst"], sd, r["lsb"])) if chans else "%s: no channel on this device's jobs" % nm
+        t["width"] = "%s 0x%08X: %s jobs: DataWidth = %s" % (nm, first.get("DataWidth", dev["addr"]), sd, ", ".join(str(w) for w in r["widths"]) or "(no channel)")
+        t["window"] = "%s 0x%08X: %s jobs: %s" % (nm, dev["jobs"][0]["addr"] if dev["jobs"] else dev["addr"], sd,
+                                         ", ".join("%s: %s" % (n, options_text(o)) for n, o in r["windows"]) or "no job uses this device")
+        t["sclk"] = "%s 0x%08X: %s.BaudrateHz %d, HwTiming 0x%X gives %s" % (nm, fa["HwTiming"], sd, dev["baud"], dev["timing"], hz_text(dev["hz"]))
+        dl = dev["delays"]
+        t["lead"] = "%s 0x%08X: %s.HwDelays 0x%X, lead field %d gives %s" % (nm, fa["HwDelays"], sd, dl, (dl >> 10) & 7, ns_text(dev["lead"]))
+        t["trail"] = "%s 0x%08X: %s.HwDelays 0x%X, trail field %d gives %s" % (nm, fa["HwDelays"], sd, dl, (dl >> 16) & 7, ns_text(dev["trail"]))
+        t["idle"] = "%s 0x%08X: %s.HwDelays 0x%X, idle field %d gives %s" % (nm, fa["HwDelays"], sd, dl, (dl >> 4) & 7, ns_text(dev["idle"]))
+        t["cs"] = "%s 0x%08X: %s.CsId = CS%d" % (nm, fa["CsId"], sd, dev["cs"])
+        out["devices"].append(r)
     return out
 
 
@@ -354,7 +391,7 @@ def snapshot_findings(snap, vs):
     return F
 
 
-def board_findings(vs, modules, arx, snap):
+def board_findings(vs, modules, arx, snap, idec=None, imgname="config.elf"):
     """Pins and Clock: the SPI module, MISO select and module clock, and the other step 8 rules."""
     F, mcu = [], vs["mcu"]
     wanted = {"SpiLabModule": spi_module(mcu), "SpiLabMisoSelect": mcu["pins"]["miso"]["select"], "SpiLabModuleClockHz": mcu["spiClockHz"]}
@@ -368,6 +405,9 @@ def board_findings(vs, modules, arx, snap):
                                          "no register values: module %s is not a QSPI of the chip" % snap.get("module")),
                     "SpiLabModuleClockHz": (snap.get("fQspiHz") or None, "fQSPI = %s" % (hz_text(snap["fQspiHz"]) if snap.get("fQspiHz") else "0 (not set)"),
                                             "the snapshot reports no module clock")}
+    imgvals = {}
+    if idec is not None:
+        imgvals = {"SpiLabModule": ("Module", idec["module"]), "SpiLabMisoSelect": ("MisoSelect", idec["miso"])}
     for param, area, title in (("SpiLabModule", "Pins", "SPI module"), ("SpiLabMisoSelect", "Pins", "MISO select (PISEL.MRIS)"),
                                ("SpiLabModuleClockHz", "Clock", "SPI module clock")):
         rows = []
@@ -378,6 +418,9 @@ def board_findings(vs, modules, arx, snap):
             v, text, why = snapvals[param]
             rows.append(Row("snapshot", text, "ok" if v == wanted[param] else "nm" if v is None else "bad",
                             {"SpiLabModule": "Spi_Config.Module", "SpiLabMisoSelect": "PISEL.MRIS", "SpiLabModuleClockHz": "the module clock"}[param], why=why))
+        if param in imgvals:
+            fld, v = imgvals[param]
+            rows.append(Row("image", "%s 0x%08X: Spi_Config.%s = %d" % (imgname, idec["faddr"][fld], fld, v), "ok" if v == wanted[param] else "bad"))
         if rows:
             exp = "%d" % wanted[param] if param != "SpiLabModuleClockHz" else "%d Hz" % wanted[param]
             F.append(Finding("Board", area, title, PIN_CITE, "%s on %s" % (exp, mcu["name"]), rows))
@@ -391,12 +434,28 @@ def board_findings(vs, modules, arx, snap):
     return F
 
 
+def hex_findings(img):
+    """The ELF = HEX rule: every byte of the ELF's loadable data is in the HEX at the same address, and the HEX has nothing else."""
+    diff = img.compare()
+    en, hn = img.elf.name, img.hex.name
+    if diff is None:
+        row = Row("image", "%s: %d bytes, identical to %s" % (hn, len(img.hex.mem), en), "ok")
+    else:
+        a, e, h, n = diff
+        show = lambda v: "0x%02X" % v if v is not None else "no byte"
+        row = Row("image", "%s 0x%08X: %s, %s has %s (%d byte%s differ%s)" % (hn, a, show(h), en, show(e), n, "" if n == 1 else "s", "s" if n == 1 else ""), "bad", layer="stale HEX")
+    return [Finding("Board", "Image", "ELF and HEX contents identical", "", "every byte of %s in %s, and no other byte" % (en, hn), [row])]
+
+
 def check(sources):
-    """sources: {"vs": the variant set, "arxml": read_arxml result or None, "snapshot": the snapshot dict or None, "image": None
-    (R5-2)}. Returns the list of Findings (ok ones included), in report order: the board (pins, clock, snapshot header), the
+    """sources: {"vs": the variant set, "arxml": read_arxml result or None, "snapshot": the snapshot dict or None, "image": an
+    image.Image (the ELF, its HEX or None, the layout) or None}. Returns the list of Findings (ok ones included), in report order: the board (pins, clock, snapshot header), the
     generator's rejection, then the devices."""
     vs, modules, snap = sources["vs"], sources.get("arxml"), sources.get("snapshot")
     F = []
+    for source, path, why in sources.get("damaged", []):   # a file that exists but cannot be read is an error, not a skipped source
+        F.append(Finding("Board", "Sources", "%s cannot be read" % source, "", "a readable %s file" % source,
+                         [Row(source, "%s: %s" % (path, why), "bad", layer="the %s file" % source)]))
     chips = chipspec.chips_of(vs)
     board_cs = {k: cs for k, _, cs in chips}
     arx = decode_arxml(modules, vs) if modules is not None else None
@@ -414,7 +473,20 @@ def check(sources):
             F.append(Finding("Board", "Sources", "snapshot malformed: %s %s" % (type(e).__name__, e), "", "a snapshot of the format in tools/snapshot/main.c",
                              [Row("snapshot", "cannot read the snapshot (%s)" % e, "bad", layer="the snapshot file")]))
             snap = sn = None
-    F += board_findings(vs, modules, arx, snap)
+    img, idec = sources.get("image"), None
+    if img is not None:
+        try:
+            idec = decode_image(img, vs)
+        except imagemod.ImageError as e:
+            F.append(Finding("Board", "Sources", "image cannot be read", "", "an image of the format in tools/image.py",
+                             [Row("image", "%s: %s" % (img.elf.name, e), "bad", layer="the image file")]))
+        if img.hex_error:   # a HEX that exists but cannot be read cannot be shown equal to the ELF
+            hname = os.path.basename(img.hex_path) if img.hex_path else "config.hex"
+            F.append(Finding("Board", "Image", "ELF and HEX contents identical", "", "every byte of %s in %s, and no other byte" % (img.elf.name, hname),
+                             [Row("image", "%s cannot be read: %s" % (hname, img.hex_error), "bad", layer="stale HEX")]))
+        elif img.hex is not None and img.elf.segments:
+            F += hex_findings(img)
+    F += board_findings(vs, modules, arx, snap, idec, img.elf.name if img is not None else "config.elf")
     if snap is not None:
         F += snapshot_findings(snap, vs)
     if arx is not None and arx["errors"]:
@@ -424,6 +496,15 @@ def check(sources):
         label = LABEL[key]
         A = arx["devices"].get(key) if arx is not None else None
         S, W = sn["devices"][key] if sn is not None else (None, None)
+        I = None
+        if idec is not None:
+            if A is not None:
+                I = idec["devices"][A["idx"]] if A["idx"] < len(idec["devices"]) else None
+            else:
+                I = next((d for d in idec["devices"] if d["cs"] == cs), None)
+            if I is None:
+                F.append(Finding(label, "Wiring", "device not in the image", "Board §4", "a Spi_Devices entry for the device",
+                                 [Row("image", "%s: no Spi_Devices entry for the device (the image holds %d devices)" % (img.elf.name, len(idec["devices"])), "bad")]))
         if arx is not None and A is None:
             F.append(Finding(label, "Wiring", "device %s is not configured" % chipspec.DEVICE_OF_CHIP[key], "Board §4",
                              "a SpiExternalDevice %s on CS%d" % (chipspec.DEVICE_OF_CHIP[key], cs),
@@ -445,6 +526,8 @@ def check(sources):
         rows = []
         if A is not None:
             rows.append(Row("ARXML", A["txt"]["cs"], "ok" if A["cs"] == cs else "bad"))
+        if I is not None:
+            rows.append(Row("image", I["txt"]["cs"], "ok" if I["cs"] == cs else "bad"))
         if S is not None:
             rows.append(Row("snapshot", S["txt"]["cs"], "ok" if S["bacon_cs"] == cs else "bad", "BACONENTRY.CS"))
         if W is not None:
@@ -454,22 +537,26 @@ def check(sources):
         # Frame and Timing
         for rkey, area, title, ck, expected, judge in rules(spec):
             rows = [Row(sname, rec["txt"][rkey], judge(rec, sname), rec["where"].get(rkey, ""))
-                    for sname, rec in (("ARXML", A), ("snapshot", S), ("wire", W)) if rec is not None and rkey in rec["txt"]]
+                    for sname, rec in (("ARXML", A), ("image", I), ("snapshot", S), ("wire", W)) if rec is not None and rkey in rec["txt"]]
             if rows:
                 F.append(Finding(label, area, title, short_cite(spec, ck), expected, rows))
         # Sources: the registers agree with the measured frame, the ARXML agrees with the snapshot
         for rkey, title in AGREE:
-            present = [(n, r) for n, r in (("ARXML", A), ("snapshot", S), ("wire", W)) if r is not None and rkey in r["txt"]]
+            present = [(n, r) for n, r in (("ARXML", A), ("image", I), ("snapshot", S), ("wire", W)) if r is not None and rkey in r["txt"]]
             if len(present) < 2:
                 continue
-            rows, prev = [], None
-            for n, r in present:   # the registers are compared with the ARXML, the wire with the registers (else the ARXML)
-                v = value_of(r, rkey)
+            rows, vals = [], {}
+            for n, r in present:   # the image and the registers are compared with the ARXML (else the image), the wire with the registers
+                v = vals[n] = value_of(r, rkey)
+                order = {"image": ("ARXML",), "snapshot": ("ARXML", "image"), "wire": ("snapshot", "ARXML", "image")}.get(n, ())
+                prev = next((vals[o] for o in order if vals.get(o) is not None), None)
                 st = "nm" if v is None else "ok" if prev is None else agree(rkey, n, v, prev)
                 rows.append(Row(n, r["txt"][rkey], st, r["where"].get(rkey, "")))
-                if v is not None:
-                    prev = v
             F.append(Finding(label, "Sources", "%s agrees across the sources" % title, "", "the same value in every source", rows))
+        if A is not None and I is not None and A["windows"]:   # the jobs of the device, in table order
+            same = [a[1] for a in A["windows"]] == [i[1] for i in I["windows"]]
+            F.append(Finding(label, "Sources", "job window sizes agree across the sources", "", "the same windows per job in every source",
+                             [Row("ARXML", A["txt"]["window"], "ok"), Row("image", I["txt"]["window"], "ok" if same else "bad")]))
         for n, r in (("ARXML", A), ("wire", W)):
             if r is not None and "window" in r["txt"] and n == "wire" and A is not None and A["windows"]:
                 ok = any(r["windows"][0][1][0] in o for _, o in A["windows"])
@@ -493,6 +580,13 @@ def build_module():
     return build
 
 
+def rel_path(p):
+    try:
+        return os.path.relpath(p, ROOT) if os.path.abspath(p).startswith(ROOT) else p
+    except ValueError:   # another drive
+        return p
+
+
 def load_sources(args):
     notes, skipped = [], []
     try:
@@ -504,20 +598,45 @@ def load_sources(args):
         arxml = build_module().test_arxml(FLAVOR, args.test_mcu) if args.test_mcu else os.path.join(ROOT, "config", FLAVOR, "Mcal.arxml")
     snapf = args.snapshot or os.path.join(ROOT, "build", FLAVOR, "snapshot.json")
     src = {"vs": vs, "arxml": None, "snapshot": None, "image": None}
-    try:
-        src["arxml"] = read_arxml(arxml)
-    except Exception as e:   # noqa: BLE001 - any unreadable file is a skipped source with its reason
-        notes.append("NOTE ARXML skipped: cannot read %s (%s)" % (arxml, e))
+    src["damaged"] = []
+
+    def damaged(source, path, why):
+        src["damaged"].append((source, rel_path(path), why))
+
+    if not os.path.exists(arxml):
+        notes.append("NOTE ARXML skipped: no such file %s" % arxml)
         skipped.append("ARXML")
-    try:
-        with open(snapf, encoding="utf-8") as f:
-            src["snapshot"] = json.load(f)
-    except (OSError, ValueError) as e:   # ValueError includes JSON errors and bad encodings
-        notes.append("NOTE snapshot skipped: cannot read %s (%s); run: python tools/build.py snapshot" % (snapf, e))
+    else:
+        try:
+            src["arxml"] = read_arxml(arxml)
+        except Exception as e:   # noqa: BLE001 - any unreadable file is an error finding with its reason
+            damaged("ARXML", arxml, "%s: %s" % (type(e).__name__, e))
+    if not os.path.exists(snapf):
+        notes.append("NOTE snapshot skipped: no such file %s; run: python tools/build.py snapshot" % snapf)
         skipped.append("snapshot")
-    if args.image:
-        notes.append("NOTE image skipped: not available until R5-2 (--image is accepted and ignored)")
+    else:
+        try:
+            with open(snapf, encoding="utf-8") as f:
+                src["snapshot"] = json.load(f)
+        except (OSError, ValueError) as e:   # ValueError includes JSON errors and bad encodings
+            damaged("snapshot", snapf, str(e))
+    elf = args.image or os.path.join(ROOT, "build", FLAVOR, "image", "config.elf")
+    if not os.path.exists(elf):
+        notes.append("NOTE image skipped: no such file %s; run: python tools/build.py image" % rel_path(elf))
         skipped.append("image")
+    else:
+        try:
+            img = imagemod.Image.load(elf, args.hex)
+            src["image"] = img
+            if img.hex_error:
+                notes.append("NOTE image: %s (the HEX %s is reported by the ELF = HEX rule)" % (rel_path(elf), "named by --hex" if args.hex else "next to it"))
+            elif img.hex is None:
+                notes.append("NOTE config.hex not found next to %s (or give --hex F): ELF = HEX not checked; run: python tools/build.py image" % rel_path(elf))
+                skipped.append("HEX")
+            else:
+                notes.append("NOTE image: %s with %s%s" % (rel_path(elf), rel_path(img.hex_path), " (--hex)" if args.hex else " next to it"))
+        except (OSError, ValueError, imagemod.ImageError) as e:
+            damaged("image", elf, str(e))
     return src, notes, skipped
 
 
@@ -529,7 +648,9 @@ def main(argv=None):
     ap.add_argument("--test-mcu", help="the reference test setup on this MCU variant: the fixture configuration moved onto it")
     ap.add_argument("--arxml", help="default config/aurix/Mcal.arxml (with --test-mcu: the fixture of that board)")
     ap.add_argument("--snapshot", help="default build/aurix/snapshot.json")
-    ap.add_argument("--image", help="the configuration image: not available until R5-2")
+    ap.add_argument("--image", help="the configuration image, config.elf; the HEX is config.hex next to it unless --hex says otherwise "
+                    "(default build/aurix/image/config.elf: python tools/build.py image)")
+    ap.add_argument("--hex", help="the Intel HEX of the image (default: config.hex next to the ELF)")
     ap.add_argument("--reveal", action="store_true", help="also print the expected values")
     args = ap.parse_args(argv)
     if args.test_mcu and args.variant:
@@ -537,7 +658,7 @@ def main(argv=None):
     src, notes, skipped = load_sources(args)
     for n in notes:
         print(n)
-    if src["arxml"] is None and src["snapshot"] is None:
+    if src["arxml"] is None and src["snapshot"] is None and src["image"] is None and not src["damaged"]:
         print("RESULT checker (%s): no source to check" % src["vs"]["name"])
         return 2
     findings = check(src)

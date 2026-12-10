@@ -74,11 +74,12 @@ A driver that never transmits on a device gives an entry without a frame; the ch
 ## 4. The checker: `tools/check_config.py` (R5-1)
 
 ```
-check_config.py [--variant SET] [--arxml F] [--snapshot F] [--image F] [--reveal]
+check_config.py [--variant SET] [--test-mcu M] [--arxml F] [--snapshot F] [--image ELF] [--hex HEX] [--reveal]
 ```
 
 With no source given it reads the default build outputs (`config/aurix/Mcal.arxml`, `build/aurix/snapshot.json`, and
-from R5-2 `build/aurix/config.elf` / `config.hex`). Missing sources are skipped with a note.
+from R5-2 `build/aurix/image/config.elf` / `config.hex`). An absent source is skipped with a note and RESULT says
+partial; a source that is present but unreadable (corrupt ARXML, ELF or HEX) is an error.
 
 **Decoders.** Each source becomes the same record per device: CPOL, CPHA, bit order, frame width, real SCLK, real
 lead/trail/idle in ns, CS line; plus module, module clock and MISO select.
@@ -98,7 +99,8 @@ lead/trail/idle in ns, CS line; plus module, module clock and MISO select.
 | Wiring | each device on the CS line the board gives it | Board §4 |
 | Pins, clock | the step 8 rules (`spi_wiring_problems`), reported under their own areas | MCU §1, §3; Board §4 |
 | Sources | snapshot registers agree with the measured frame; ARXML, image and snapshot agree | — |
-| Image (R5-2) | ELF and HEX contents identical | — |
+| Image (R5-2) | the image's devices, job windows and board rows, as for the other sources (image device i is ARXML device i, as the generator numbers them) | chip table, Board §4 |
+| Image (R5-2) | ELF and HEX contents identical (a missing, extra or changed byte names the first address) | — |
 
 **Output.** Each finding is an error or a warning and lists every source side by side:
 
@@ -145,7 +147,7 @@ ERROR L9966 C  Frame  SPI mode (L9966 §13.3, p53)
 - `tools/image.py`: a pure-Python ELF32 reader (section headers, symbol table, data by address) and Intel HEX reader. It
   resolves `Spi_Config`, follows its pointers and decodes the devices by the layout file (`HwTiming`, `HwDelays` into
   real SCLK and delays).
-- The checker adds the image source and the ELF = HEX rule; `tests/test_image.py` covers both readers on a built image
+- The checker adds the image source (rows read `config.elf 0xADDR: Spi_Devices[i].Field`) and the ELF = HEX rule; `tests/test_image.py` covers both readers on a built image
   and on hand-made bytes.
 - If clang or ld.lld is missing, `build.py image` stops with a clear message and step 15 reports the image source as
   skipped (not failed).
