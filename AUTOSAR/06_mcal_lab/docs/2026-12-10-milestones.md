@@ -19,20 +19,20 @@ Status on 2026-12-10, branch `feat/mcal-lab`. Each milestone has a design (spec)
 | R3a-1 slice 3 | Real board fill-in | seeded real boards (`seed:N:aurix` on TC36x/TC33x, `build.py seeds`); format 1 retired for AURIX; step 8 checks every RST/SYNC/INT line; Requirements §3 board chips; MCU page pin-option extract | `2026-12-10-r3a1-s3-real-fill-in-design.md` | ref 526/526 (aurix-1, aurix-2, seed 6), 505/505; seeds 20/20; dashboard 29/29, 24/24 |
 | R3b-1 | Chips on the SPI wire | 16 CS lines; board.c attaches its chips to the wire (generated benches keep them off); INT edges of on-wire chips reach the MCU pin; TCAN2451 nINT net and nRST → ESR0; `tcanNint`/`tcanNrst` in the variants, step 8 and the Board page | `2026-12-10-r3b1-chips-on-wire-design.md` | ref 546/546 (aurix-1, aurix-2, seed 6), 515/515; seeds 20/20; dashboard 30/30, 25/25 |
 | R3b-2 | Switch-over | steps 9–12 on the TCAN2451 and the L9966s (`test_spi_aurix.c`); step 13 board bring-up (`BoardUp`); LSBC/LEE25 retired; SPC58 has no SPI steps (DSPI retired, NULL bench); a variant set is one MCU name; TCAN watchdog jumper in `config/aurix/board.json` | `2026-12-10-r3b2-switch-over-design.md` | ref 530/530 (aurix-1, aurix-2, aurix-fx-q1, seed 6), 436/436; seeds 20/20; dashboard 32/32, 23/23 |
+| R4 | CAN wake path | CAN bus model (wired-AND levels); a TJA1463 partner node on every board with the TCAN2451 (the variant `partner` field plans a wake); TCAN2451 wake-up pattern detection (tWK_FILTER, tWK_TIMEOUT); the MCU powers off with VCC1 and boots again at nRST release, drivers reset through `*_Lab_Reset`; step 14 `BoardUp_Sleep` / `BoardUp_WakeReason`; dashboard wake button and `wup` | `2026-12-10-r4-can-wake-design.md` | ref 587/587 (aurix-1, aurix-2, aurix-fx-q1), 469/469; seeds 20/20; dashboard 51/51, 31/31 |
 
-Learner builds fail the steps the starter code in `mcal/src` leaves to the learner: steps 1–5 on both flavours, and steps 8–13 on AURIX (the step 8 configuration, the Spi driver and `BoardUp`). After R3b-2 the SPC58 learner build passes 391/436. The AURIX count depends on the learner's own work in `mcal/src`.
+Learner builds fail the steps the starter code in `mcal/src` leaves to the learner: steps 1–5 on both flavours, and steps 8–14 on AURIX (the step 8 configuration, the Spi driver and `BoardUp`). After R3b-2 the SPC58 learner build passes 391/436. The AURIX count depends on the learner's own work in `mcal/src`.
 
 ## In progress
 
 None.
 
-The real-board track R3 is done (2026-12-10). Next is R4.
+The real-board track R1–R4 is done (2026-12-10). Next is R5.
 
 ## Next
 
 | # | Milestone | Scope |
 |---|---|---|
-| R4 | CAN wake path | a TJA1463 on a partner ECU wakes the TCAN2451 over CAN (wake-up pattern only) |
 | R5 | Checker (former M2b) | `image.py`, `--snapshot`, `check_config.py`, the checker exercise step |
 | M3 | Interrupts, DMA, bus load | priority dispatch, interrupt mode, eDMA/DMAMUX and AURIX DMA, `load.c`, the SPI dashboard tab, `app/Comms.c`; open items: DSPI CTAR per frame, an async hang timeout |
 | M4 | Scenarios | the scenario format and commands, the 21 scenarios and their tests |
