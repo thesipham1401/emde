@@ -8,7 +8,9 @@
 #include "Dio.h"
 #include "Mcu.h"
 #include "Gpt.h"
+#ifdef VMCU_AURIX   /* SPC58 has no SPI driver (R3b-2) */
 #include "Spi.h"
+#endif
 
 /* fixture board wired, registers at reset, every driver uninitialised */
 static inline void Lab_Fresh(void)
@@ -19,7 +21,9 @@ static inline void Lab_Fresh(void)
     Port_Lab_Reset();
     Mcu_Lab_Reset();
     Gpt_Lab_Reset();
-    Spi_Lab_Reset();
+#ifdef VMCU_AURIX
+    Spi_Lab_Reset();   /* SPC58 has no SPI driver (R3b-2) */
+#endif
 }
 
 /* runs virtual time up to an absolute time in milliseconds */

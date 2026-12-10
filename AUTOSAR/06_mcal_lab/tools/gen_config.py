@@ -31,9 +31,7 @@ GPT_HW = {
 TOLERANCE = 0.005   # PLL target frequency must be reached within +/- 0.5 %
 SPI_IB_POOL = 64    # IB buffer elements in the driver (SPI_LAB_IB_POOL in Spi.h)
 SPI_MAX_TABLE = 16  # SpiChannel / SpiJob / SpiSequence containers the driver's tables hold (SPI_LAB_MAX_* in reference/Spi.c)
-DSPI_PBR = [2, 3, 5, 7]
-DSPI_BR = [2, 4, 6, 8, 16, 32, 64, 128, 256, 512, 1024, 2048, 4096, 8192, 16384, 32768]
-DSPI_PRE = [1, 3, 5, 7]   # PCSSCK, PASC, PDT; the scaler is 2^(n+1)
+SPC58_NO_SPI = "SPC58 has no SPI steps"   # the generator refuses a Spi module in an SPC58 configuration
 
 
 def pin_name(flavor, pin):
@@ -179,8 +177,7 @@ def walk(c, definition):
 
 # ----------------------------------------------------------------------------- SPI wiring (exercise step 8)
 def spi_outputs(mcu):
-    """The mcu.pins keys of the SPI outputs step 8 checks: SCLK, MOSI and the chip-select outputs (on a real board the
-    three chips' CS roles csTcan, csPair, csC; on a lab board cs0, cs1)."""
+    """The mcu.pins keys of the SPI outputs step 8 checks: SCLK, MOSI and the three chips' chip-select roles csTcan, csPair, csC."""
     return ("sclk", "mosi") + cs_keys(mcu)
 
 
@@ -229,9 +226,7 @@ def spi_wiring_problems(modules, vs):
         got = first(drv, param)
         if got != str(want):
             problems.append("%s/%s: %s, %s needs %d" % (drv.path, param, got, mcu["name"], want))
-    if "chip" in mcu:
-        problems += side_pin_problems(modules, port_pins, mcu)
-    return problems
+    return problems + side_pin_problems(modules, port_pins, mcu)
 
 
 def side_pin_problems(modules, port_pins, mcu):
@@ -694,11 +689,8 @@ class Gen:
         cancel_api = self.need_bool(g, "SpiCancelApi")
         miso = self.need_int(drv, "SpiLabMisoSelect")
         module = self.need_int(drv, "SpiLabModule")
-        if module is not None and self.flavor == "aurix" and not 0 <= module <= 3:
+        if module is not None and not 0 <= module <= 3:
             self.error(drv.path + "/SpiLabModule", "%d is outside 0..3" % module)
-            module = None
-        elif module is not None and self.flavor != "aurix" and module != 0:
-            self.error(drv.path + "/SpiLabModule", "%d, SPC58 has DSPI_0 only" % module)
             module = None
         self.spi_clock_hz = self.need_int(drv, "SpiLabModuleClockHz")
         if self.spi_clock_hz is not None and not 1000000 <= self.spi_clock_hz <= 300000000:
@@ -706,10 +698,9 @@ class Gen:
             self.spi_clock_hz = None
         if self.spi_clock_hz is None or module is None:
             return
-        miso_max = 7 if self.flavor == "aurix" else 15
-        if miso is not None and not 0 <= miso <= miso_max:
-            self.error(drv.path + "/SpiLabMisoSelect", "%d is outside 0..%d" % (miso, miso_max))
-        unit_name = "QSPI%d" % module if self.flavor == "aurix" else "DSPI_0"
+        if miso is not None and not 0 <= miso <= 7:
+            self.error(drv.path + "/SpiLabMisoSelect", "%d is outside 0..7" % miso)
+        unit_name = "QSPI%d" % module
         for kind in ("SpiChannel", "SpiJob", "SpiSequence"):
             if len(drv.children(kind)) > SPI_MAX_TABLE:
                 self.error(drv.path, "at most %d SpiChannel / SpiJob / SpiSequence containers (the lab driver's tables), got %d %s" % (
@@ -737,13 +728,12 @@ class Gen:
                      baud=baud, lead=lead, trail=int(round(trail * 1e9)), idle=gap)
             if self.spi_timing(d):
                 devices.append(d)
-        if self.flavor == "aurix":   # the QSPI keeps one configuration per ECON[n & 7]: CS lines 8 apart would share it
-            econ = {}
-            for d in devices:
-                other = econ.setdefault(d["cs"] % 8, d)
-                if other["cs"] != d["cs"]:
-                    self.error(d["path"] + "/SpiCsIdentifier", "CS%d shares the QSPI configuration ECON%d (ECON[n & 7]) with CS%d of %s: "
-                               "the chip-select lines of the devices must differ modulo 8" % (d["cs"], d["cs"] % 8, other["cs"], other["name"]))
+        econ = {}   # the QSPI keeps one configuration per ECON[n & 7]: CS lines 8 apart would share it
+        for d in devices:
+            other = econ.setdefault(d["cs"] % 8, d)
+            if other["cs"] != d["cs"]:
+                self.error(d["path"] + "/SpiCsIdentifier", "CS%d shares the QSPI configuration ECON%d (ECON[n & 7]) with CS%d of %s: "
+                           "the chip-select lines of the devices must differ modulo 8" % (d["cs"], d["cs"] % 8, other["cs"], other["name"]))
         dev_index = {d["name"]: i for i, d in enumerate(devices)}
 
         channels = []
@@ -759,12 +749,8 @@ class Gen:
             if length is None:
                 continue
             ok = True
-            if self.flavor == "aurix" and not 2 <= width <= 32:
+            if not 2 <= width <= 32:
                 self.error(c.path + "/SpiDataWidth", "QSPI frames are 2..32 bits, got %d" % width)
-                ok = False
-            if self.flavor == "spc58" and not (4 <= width <= 16 or 20 <= width <= 32):
-                self.error(c.path + "/SpiDataWidth", "DSPI frames are 4..16 bits; wider data is sent as two frames, "
-                           "so 20..32 bits also work; got %d" % width)
                 ok = False
             if not 0 <= dflt < (1 << max(width, 1)):
                 self.error(c.path + "/SpiDefaultData", "0x%X does not fit %d bits" % (dflt, width))
@@ -833,8 +819,8 @@ class Gen:
         self.write_spi(devices, channels, jobs, seqs, miso, module, level, buffers, inter_ok, hw_api, cancel_api)
 
     def spi_cs(self, c):
-        """The device's SpiCsIdentifier: CS0..CS15 on AURIX (BACON.CS is 4 bits), CS0 or CS1 on SPC58."""
-        last = 15 if self.flavor == "aurix" else 1
+        """The device's SpiCsIdentifier: CS0..CS15 (BACON.CS is 4 bits)."""
+        last = 15
         v = self.need(c, "SpiCsIdentifier")
         m = re.fullmatch(r"CS(0|[1-9][0-9]?)", v) if v is not None else None
         if v is not None and (m is None or int(m.group(1)) > last):
@@ -846,57 +832,31 @@ class Gen:
         """Prescaler fields for the device's baud rate and CS times, as a configuration tool computes them:
         the highest SCLK not above SpiBaudrate, then the shortest CS times not below the requested ones."""
         f = self.spi_clock_hz
-        if self.flavor == "spc58":
-            best = None
-            for dbr in (0, 1):
-                for pi, pbr in enumerate(DSPI_PBR):
-                    for bi, br in enumerate(DSPI_BR):
-                        hz = f * (1 + dbr) / (pbr * br)
-                        if hz <= d["baud"] * (1 + 1e-9) and (best is None or hz > best[0]):
-                            best = (hz, dbr, pi, bi)
-            if best is None or best[0] < d["baud"] * 0.5:
-                self.error(d["path"] + "/SpiBaudrate", "%.0f Hz cannot be reached from fPER %d Hz within 50 %% (nearest below: %s)" % (
-                    d["baud"], f, "none" if best is None else "%.0f Hz" % best[0]))
-                return False
-            hz, dbr, pi, bi = best
-            fields, notes = [], []
-            for key, ps, ss in (("lead", 22, 12), ("trail", 20, 8), ("idle", 18, 4)):
-                need = -(-d[key] * f // 1000000000)   # module clocks, rounded up
-                pick = min(((p * (2 << s), i, s) for i, p in enumerate(DSPI_PRE) for s in range(16) if p * (2 << s) >= need),
-                           default=None)
-                if pick is None:
-                    self.error(d["path"], "%s time %d ns is longer than the DSPI can delay" % (key, d[key]))
-                    return False
-                fields.append((pick[1] << ps) | (pick[2] << ss))
-                notes.append("%s %d ns" % (key, round(pick[0] * 1e9 / f)))
-            d["timing"] = (dbr << 31) | (pi << 16) | (bi << 0) | fields[0] | fields[1] | fields[2]
-            d["delays"] = 0
-        else:
-            best = None
-            for q in range(64):
-                for s in range(1, 11):
-                    hz = f / ((q + 1) * s)
-                    if hz > d["baud"] * (1 + 1e-9):
-                        continue
-                    unit_ns = (q + 1) * 1e9 / f
-                    # module clocks each time needs (rounded up), then whole units of (Q + 1) clocks, at least 1
-                    units = [max(1, -(-(-(-d[k] * f // 1000000000)) // (q + 1))) for k in ("lead", "trail", "idle")]
-                    if max(units) > 8:
-                        continue
-                    key = (hz, -sum(units) * unit_ns)
-                    if best is None or key > best[0]:
-                        best = (key, q, s, units)
-            if best is None or best[0][0] < d["baud"] * 0.5:
-                self.error(d["path"] + "/SpiBaudrate", "%.0f Hz with these CS times cannot be reached from fQSPI %d Hz "
-                           "(the CS times share the time unit (Q+1) with the baud rate and may be at most 8 units)" % (d["baud"], f))
-                return False
-            (hz, _), q, s, units = best
-            a = min(s - 1, 3)
-            b = min(s - 1 - a, 3)
-            c = s - 1 - a - b
-            d["timing"] = (q << 0) | (a << 6) | (b << 8) | (c << 10)
-            d["delays"] = ((units[0] - 1) << 10) | ((units[1] - 1) << 16) | ((units[2] - 1) << 4)
-            notes = ["%s %d ns" % (k, round(u * (q + 1) * 1e9 / f)) for k, u in zip(("lead", "trail", "idle"), units)]
+        best = None
+        for q in range(64):
+            for s in range(1, 11):
+                hz = f / ((q + 1) * s)
+                if hz > d["baud"] * (1 + 1e-9):
+                    continue
+                unit_ns = (q + 1) * 1e9 / f
+                # module clocks each time needs (rounded up), then whole units of (Q + 1) clocks, at least 1
+                units = [max(1, -(-(-(-d[k] * f // 1000000000)) // (q + 1))) for k in ("lead", "trail", "idle")]
+                if max(units) > 8:
+                    continue
+                key = (hz, -sum(units) * unit_ns)
+                if best is None or key > best[0]:
+                    best = (key, q, s, units)
+        if best is None or best[0][0] < d["baud"] * 0.5:
+            self.error(d["path"] + "/SpiBaudrate", "%.0f Hz with these CS times cannot be reached from fQSPI %d Hz "
+                       "(the CS times share the time unit (Q+1) with the baud rate and may be at most 8 units)" % (d["baud"], f))
+            return False
+        (hz, _), q, s, units = best
+        a = min(s - 1, 3)
+        b = min(s - 1 - a, 3)
+        c = s - 1 - a - b
+        d["timing"] = (q << 0) | (a << 6) | (b << 8) | (c << 10)
+        d["delays"] = ((units[0] - 1) << 10) | ((units[1] - 1) << 16) | ((units[2] - 1) << 4)
+        notes = ["%s %d ns" % (k, round(u * (q + 1) * 1e9 / f)) for k, u in zip(("lead", "trail", "idle"), units)]
         d["hz"] = int(round(hz))
         d["note"] = "%d Hz (asked %.0f), %s" % (d["hz"], d["baud"], ", ".join(notes))
         return True
@@ -922,9 +882,7 @@ class Gen:
             h += "void %s(void);\n" % n
         h += "\nextern const Spi_ConfigType Spi_Config;\n\n#endif\n"
         c = self.header("Spi_PBcfg.c") + '#include "Spi.h"\n\n'
-        reg = "CTAR" if self.flavor == "spc58" else "ECON"
-        c += "/* CsId, CsEnabled, CsActiveHigh, Cpol, Cpha, BaudrateHz, HwTiming (%s fields), HwDelays%s */\n" % (
-            reg, "" if self.flavor == "spc58" else " (BACON fields)")
+        c += "/* CsId, CsEnabled, CsActiveHigh, Cpol, Cpha, BaudrateHz, HwTiming (ECON fields), HwDelays (BACON fields) */\n"
         c += "static const Spi_ExternalDeviceConfigType Spi_Devices[] = {\n"
         for d in devices:
             c += "    { %du, %s, %s, %du, %du, %du, 0x%08Xu, 0x%08Xu },   /* %s: %s */\n" % (
@@ -953,8 +911,8 @@ class Gen:
         c += "};\n\nconst Spi_ConfigType Spi_Config = {\n"
         c += "    Spi_Channels, %du, Spi_Jobs, %du, Spi_Sequences, %du, Spi_Devices, %du,\n" % (
             len(channels), len(jobs), len(seqs), len(devices))
-        c += "    %du,   /* SpiLabMisoSelect */\n    0u,    /* %s */\n    %du,   /* SpiLabModule: %s */\n};\n" % (
-            miso, "GLOBALCON.TQ" if self.flavor == "aurix" else "unused on SPC58", module, "QSPI%d" % module if self.flavor == "aurix" else "DSPI_0")
+        c += "    %du,   /* SpiLabMisoSelect */\n    0u,    /* GLOBALCON.TQ */\n    %du,   /* SpiLabModule: QSPI%d */\n};\n" % (
+            miso, module, module)
         self.files["Spi_Cfg.h"] = h
         self.files["Spi_PBcfg.c"] = c
 
@@ -1000,26 +958,32 @@ class Gen:
         self.mcu, self.port_pins = [], {}
         self.chip, self.vs = None, self.preset
         if self.preset is not None:
-            self.chip = self.preset["mcu"].get("chip") if self.preset["flavor"] == self.flavor else None
+            self.chip = self.preset["mcu"]["chip"] if self.preset["flavor"] == self.flavor else None
         if self.variant is not None:
             try:
                 self.vs = load_set(self.variant)
-                self.chip = self.vs["mcu"].get("chip") if self.vs["flavor"] == self.flavor else None
+                self.chip = self.vs["mcu"]["chip"] if self.vs["flavor"] == self.flavor else None
             except VariantError:
                 pass   # gen_bench reports it
-        for name in ("Mcu", "Port", "Dio", "Gpt", "Spi"):
+        spi = self.flavor == "aurix"   # SPC58 has no Spi module (R3b-2)
+        for name in ("Mcu", "Port", "Dio", "Gpt") + (("Spi",) if spi else ()):
             if name not in modules:
                 self.error(self.arxml, "no ECUC-MODULE-CONFIGURATION-VALUES with SHORT-NAME %s" % name)
+        if not spi and "Spi" in modules:
+            self.error(modules["Spi"].path, SPC58_NO_SPI)
         if self.errors:
             return
         self.gen_mcu(modules["Mcu"])
         self.gen_port(modules["Port"])
         self.gen_dio(modules["Dio"])
         self.gen_gpt(modules["Gpt"])
-        self.gen_spi(modules["Spi"])
+        if spi:
+            self.gen_spi(modules["Spi"])
         self.gen_board()
         if self.variant is not None:
             self.gen_bench()
+        elif not spi:
+            self.files["Bench_Cfg.h"] = bench_h(None)   # the application's NULL bench pointer
 
     # ---------------------------------------------------------------- SPI bench (variant set)
     def gen_bench(self):
@@ -1034,8 +998,7 @@ class Gen:
             return
         self.files["Bench_Cfg.h"] = bench_h(vs)
         self.files["Bench_Cfg.c"] = bench_c(vs, self.wd_jumper)
-        if self.flavor == "aurix":
-            self.files["Chip_Cfg.c"] = chip_c(vs["mcu"])
+        self.files["Chip_Cfg.c"] = chip_c(vs["mcu"])
 
 
 def chip_c(mcu):

@@ -33,21 +33,27 @@ check('listens on 127.0.0.1', url.startsWith('http://127.0.0.1:'));
 const page = await fetch(url);
 const pageText = await page.text();
 check('serves the page', page.status === 200 && pageText.includes('MCAL lab dashboard'));
-check('page links to the datasheets', pageText.includes('href="/datasheet/"'));
+check('page links to the datasheets (shown for AURIX only)', pageText.includes('href="/datasheet/"') && pageText.includes("'sheets').hidden"));
 // the generated benches keep the TCAN2451 off the wire (R3b-1), so the app sends no TCAN row: check that the page has one to draw
 check('chips panel has a TCAN2451 row for mode, nINT and nRST', pageText.includes('chip-TCAN2451-mode') &&
       pageText.includes('chip-TCAN2451-${s}') && pageText.includes('ev.tcan') && pageText.includes('nINT ${ev.nint}, nRST ${ev.nrst}'));
 
-const sheetIndex = await fetch(url + 'datasheet/');
-check('serves the datasheet index of the variant set', sheetIndex.status === 200 &&
-      (await sheetIndex.text()).includes(`<code>${flavor}-1</code>`));
-const sheet = await fetch(url + 'datasheet/requirements.html');
-check('serves a datasheet page', sheet.status === 200 && (await sheet.text()).includes('Requirements'));
-const gone = await fetch(url + 'datasheet/lsbc.html');
-check('serves no LSBC page any more', gone.status === 404, String(gone.status));
-const outside = await Promise.all(['datasheet/..%2Fapp.exe', 'datasheet/%2e%2e/app.exe', 'datasheet/nope.html']
-  .map((p) => fetch(url + p).then((r) => r.status)));
-check('refuses paths outside the datasheet pages', outside.every((s) => s === 404), outside.join(','));
+if (flavor === 'aurix') {
+  const sheetIndex = await fetch(url + 'datasheet/');
+  check('serves the datasheet index of the variant set', sheetIndex.status === 200 &&
+        (await sheetIndex.text()).includes(`<code>${flavor}-1</code>`));
+  const sheet = await fetch(url + 'datasheet/requirements.html');
+  check('serves a datasheet page', sheet.status === 200 && (await sheet.text()).includes('Requirements'));
+  const gone = await fetch(url + 'datasheet/lsbc.html');
+  check('serves no LSBC page any more', gone.status === 404, String(gone.status));
+  const outside = await Promise.all(['datasheet/..%2Fapp.exe', 'datasheet/%2e%2e/app.exe', 'datasheet/nope.html']
+    .map((p) => fetch(url + p).then((r) => r.status)));
+  check('refuses paths outside the datasheet pages', outside.every((s) => s === 404), outside.join(','));
+} else {
+  // SPC58 has no SPI board: no datasheets
+  const sheetIndex = await fetch(url + 'datasheet/');
+  check('serves no datasheets for a flavour without an SPI board', sheetIndex.status === 404, String(sheetIndex.status));
+}
 
 // read the event stream until a predicate matches
 const stream = (await fetch(url + 'events')).body.getReader();

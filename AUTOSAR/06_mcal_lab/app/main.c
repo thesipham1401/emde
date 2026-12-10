@@ -8,7 +8,7 @@
 int main(int argc, char **argv)
 {
     Vmcu_SetBoard(Board_Items, Board_Count);
-    Vmcu_SetSpiBench(&Bench_Config);   /* the SPI chips of the variant set (build.py --variant) */
+    Vmcu_SetSpiBench(BENCH_CONFIG);   /* the SPI chips of the variant set (build.py --variant); NULL on SPC58 */
     Vmcu_Start(argc, argv);
     App_Init();
     while (Vmcu_Running()) {

@@ -6,7 +6,8 @@
 // Builds build/<flavor>/app.exe (python tools/build.py app), runs it with --events --pace 1,
 // serves tools/dashboard.html on 127.0.0.1 only, relays the program's JSON events to the page
 // with Server-Sent Events (GET /events) and the page's commands to the program's stdin (POST /cmd).
-// GET /datasheet/ serves the datasheets of the variant set that the build wrote to build/<flavor>/datasheet/.
+// GET /datasheet/ serves the datasheets of the variant set that the build wrote to build/<flavor>/datasheet/ (AURIX only:
+// SPC58 has no SPI board, so no datasheets).
 // Node 22, no npm packages.
 import http from 'node:http';
 import { spawn, spawnSync } from 'node:child_process';
@@ -20,7 +21,7 @@ const args = process.argv.slice(2);
 const opt = (name, dflt) => { const i = args.indexOf(name); return i >= 0 && i + 1 < args.length ? args[i + 1] : dflt; };
 const variant = opt('--variant', null);
 const seed = opt('--seed', null);
-// a variant set names its MCU variant (aurix-1, spc58-2, ...), and that fixes the flavour
+// a variant set names its MCU variant (aurix-1, aurix-2, seed:N:aurix), and that fixes the flavour
 // a variant set is one MCU variant name: the flavour is the part before the dash, or the last field of seed:N:<flavour>
 if (variant && variant.includes(',')) {
   console.error('a variant set is now one MCU variant name (for example aurix-1 or seed:7:aurix); the SBC and EEPROM are retired'); process.exit(2);
@@ -171,6 +172,10 @@ const page = () => readFileSync(join(ROOT, 'tools', 'dashboard.html'));
 const SHEETS = join(ROOT, 'build', flavor, 'datasheet');
 // /datasheet/ and /datasheet/<page>.html: only plain page names, so no path can leave the folder
 function datasheet(req, res) {
+  if (flavor !== 'aurix') {
+    res.writeHead(404, { 'content-type': 'text/plain; charset=utf-8' }).end('SPC58 has no SPI board, so it has no datasheets');
+    return;
+  }
   if (req.url === '/datasheet') { res.writeHead(301, { location: '/datasheet/' }).end(); return; }
   const m = /^\/datasheet\/([a-z0-9]+\.html)?$/.exec(req.url);
   const file = m && join(SHEETS, m[1] || 'index.html');

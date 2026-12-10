@@ -100,7 +100,7 @@
   <span id="time">t = 0.000 ms</span>
   <span id="status">connecting…</span>
   <span class="spacer"></span>
-  <a href="/datasheet/" target="_blank" rel="noopener">Datasheets</a>
+  <a id="sheets" href="/datasheet/" target="_blank" rel="noopener">Datasheets</a>
   <button id="pause">Pause</button>
   <label>Speed <select id="speed"><option value="1">×1</option><option value="10">×10</option><option value="100">×100</option></select></label>
   <button id="restart">Restart</button>
@@ -167,6 +167,7 @@ function onMeta(ev) {
   $('flavor').textContent = ev.flavor === 'aurix' ? 'AURIX TC3xx-style' : 'SPC58-style';
   $('timlabel').textContent = ev.flavor === 'aurix' ? 'fSTM (Gpt timer)' : 'fPER (PIT clock)';
   document.title = `MCAL lab · ${ev.flavor}`;
+  $('sheets').hidden = ev.flavor !== 'aurix';   // SPC58 has no SPI board, so no datasheets
   for (const p of ev.periphs) for (const r of p.regs) if (!regs.has(`${p.name}.${r.name}`)) regs.set(`${p.name}.${r.name}`, { new: r.value });
   // pins grouped by port
   const ports = new Map();

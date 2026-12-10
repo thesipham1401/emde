@@ -24,8 +24,8 @@ from variants import CS_ROLES, VariantError, chip_nets, load_set, pin_by_name, s
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 NS = "http://autosar.org/schema/r4.0"
-PIN_CONTAINERS = {"sclk": "SpiSclk", "mosi": "SpiMosi", "miso": "SpiMiso", "cs0": "SpiCs0", "cs1": "SpiCs1",   # lab board (SPC58)
-                  "csTcan": "SpiCsTcan", "csPair": "SpiCsPair", "csC": "SpiCsC"}                           # real board: one per chip
+PIN_CONTAINERS = {"sclk": "SpiSclk", "mosi": "SpiMosi", "miso": "SpiMiso",
+                  "csTcan": "SpiCsTcan", "csPair": "SpiCsPair", "csC": "SpiCsC"}   # one chip select per chip
 # the fixed facts of the chips on a real board (data sheets, see the Requirements page): SPI mode (CPOL << 1 | CPHA),
 # the fastest SCLK, the shortest CS-to-SCLK, SCLK-to-CS and CS-high times in ns. The TCAN2451's one SpiExternalDevice
 # serves both frame formats, so it takes the two-byte limit (2 MHz; one-byte mode allows 4 MHz).
@@ -108,8 +108,6 @@ def _fit_mcu(root, vs):
     mcu, fl = vs["mcu"], vs["flavor"]
     port = _module(root, "Port")
     for sig, cname in PIN_CONTAINERS.items():
-        if sig not in mcu["pins"]:   # csTcan.. on a real board, cs0 and cs1 on a lab board
-            continue
         c = _container(port, cname)
         _set(c, "PortPinId", pin_by_name(fl, mcu["pins"][sig]["pin"]))
         if sig != "miso":
@@ -120,12 +118,11 @@ def _fit_mcu(root, vs):
     _set(drv, "SpiLabModule", spi_module(mcu))
     _set(drv, "SpiLabMisoSelect", mcu["pins"]["miso"]["select"])
     _set(drv, "SpiLabModuleClockHz", mcu["spiClockHz"])
-    for cname in (DEVICE_OF_ROLE.values() if "chip" in mcu else ("Sbc", "Eeprom")):   # the SPC58 fixture keeps its two lab devices until its SPI steps go
+    for cname in DEVICE_OF_ROLE.values():
         _set(_container(spi, cname), "SpiHwUnit", mcu["spiUnit"])
-    if "chip" in mcu:
-        for role, _ in CS_ROLES:   # each chip's device on the wire line of its CS output
-            _set(_container(spi, DEVICE_OF_ROLE[role]), "SpiCsIdentifier", "CS%d" % mcu["board"]["csLines"][role])
-        _fit_side_pins(root, vs)
+    for role, _ in CS_ROLES:   # each chip's device on the wire line of its CS output
+        _set(_container(spi, DEVICE_OF_ROLE[role]), "SpiCsIdentifier", "CS%d" % mcu["board"]["csLines"][role])
+    _fit_side_pins(root, vs)
 
 
 def _fit_side_pins(root, vs):
@@ -213,23 +210,18 @@ def reference_arxml(vs):
     ET.register_namespace("", NS)
     tree = ET.parse(os.path.join(fixture_dir(vs["flavor"]), "Mcal.arxml"))
     root = tree.getroot()
-    mcu, fl = vs["mcu"], vs["flavor"]
+    mcu = vs["mcu"]
     port = _module(root, "Port")
     # the fixture's Dio test bus is not part of an application configuration: its pins are free for SPI
     _remove(port, "PortContainer_Bus")
     _remove(_module(root, "Dio"), "BusPort")
-    if fl == "aurix" and "chip" not in mcu:
-        # the fixture's L9966 pins belong to the real board of aurix-1; a lab board has no L9966
-        _remove(port, "PortContainer_L9966")
-        _remove(_module(root, "Dio"), "L9966Port")
     _fit_mcu(root, vs)
     spi = _module(root, "Spi")
-    if "chip" in mcu:   # the chips of a real board come from their fixed facts, not from variant files
-        for role, _ in CS_ROLES:
-            cname = DEVICE_OF_ROLE[role]
-            for param, value in device_values(CHIP_FACTS[cname], mcu["board"]["csLines"][role]).items():
-                _set(_container(spi, cname), param, value)
-    return _xml(root)   # a lab board (SPC58): the fixture's devices stay as they are
+    for role, _ in CS_ROLES:   # the chips come from their fixed facts, not from variant files
+        cname = DEVICE_OF_ROLE[role]
+        for param, value in device_values(CHIP_FACTS[cname], mcu["board"]["csLines"][role]).items():
+            _set(_container(spi, cname), param, value)
+    return _xml(root)
 
 
 def solve(vs):

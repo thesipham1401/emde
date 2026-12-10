@@ -1,5 +1,5 @@
 /* spi_wire.h - vmcu-internal: the SPI wire and the chips on it.
- * The flavour models (DSPI, QSPI) hand each frame to SpiWire_Transfer; the wire clocks it bit by bit
+ * The AURIX QSPI model hands each frame to SpiWire_Transfer; the wire clocks it bit by bit
  * into the selected chip as that chip's own SPI mode samples it. Tests include this header too. */
 #ifndef SPI_WIRE_H
 #define SPI_WIRE_H
@@ -33,7 +33,7 @@ typedef struct {
     uint8_t  bits;                   /* 1..32 */
     uint8_t  cont;                   /* keep CS asserted after this frame */
     uint8_t  csDriven;               /* the unit drives the CS output (AURIX SSOC.OEN) */
-    uint8_t  csIdleHigh;             /* level the unit drives while CS is inactive (SPC58 MCR.PCSIS, AURIX !SSOC.AOL) */
+    uint8_t  csIdleHigh;             /* level the unit drives while CS is inactive (AURIX !SSOC.AOL) */
     uint8_t  misoRouted;             /* the unit's MISO input selects the board's MISO pin */
     uint32_t halfPeriodNs;           /* half an SCLK period */
     uint32_t leadNs, trailNs;        /* CS to first edge, last edge to CS */

@@ -54,15 +54,14 @@ typedef enum { SPI_IB = 0, SPI_EB = 1 } Spi_BufferType;
 /* SpiExternalDevice: how the unit talks to one chip. The generator turns SpiBaudrate and the
  * CS times into the unit's prescaler fields (HwTiming, HwDelays); the driver adds the frame format. */
 typedef struct {
-    uint8   CsId;           /* SpiCsIdentifier: chip-select line 0..15 (AURIX: BACON.CS is 4 bits, ECON[CsId & 7]; SPC58: 0 or 1) */
+    uint8   CsId;           /* SpiCsIdentifier: chip-select line 0..15 (BACON.CS is 4 bits, the unit's settings are ECON[CsId & 7]) */
     boolean CsEnabled;      /* SpiEnableCs: the unit drives the CS line */
     boolean CsActiveHigh;   /* SpiCsPolarity HIGH */
     uint8   Cpol;           /* SpiShiftClockIdleLevel: 1 = SCLK idles high */
     uint8   Cpha;           /* SpiDataShiftEdge: LEADING = shift on the leading edge, sample on the trailing (CPHA 1) */
     uint32  BaudrateHz;     /* the baud rate the prescalers give (not above SpiBaudrate) */
-    uint32  HwTiming;       /* SPC58: CTAR baud and delay fields (PBR BR DBR PCSSCK CSSCK PASC ASC PDT DT)
-                               AURIX: ECON baud fields (Q A B C) */
-    uint32  HwDelays;       /* AURIX: BACON LEAD TRAIL IDLE fields; SPC58: 0 (the delays are in CTAR) */
+    uint32  HwTiming;       /* ECON baud fields (Q A B C) */
+    uint32  HwDelays;       /* BACON LEAD TRAIL IDLE fields */
 } Spi_ExternalDeviceConfigType;
 
 typedef struct {
@@ -98,9 +97,9 @@ typedef struct {
     Spi_SequenceType                    SequenceCount;
     const Spi_ExternalDeviceConfigType *Devices;
     uint8                               DeviceCount;
-    uint8                               MisoSelect;   /* lab SpiLabMisoSelect: SPC58 IMCR SSS / AURIX PISEL.MRIS */
-    uint8                               TimeQuantum;  /* AURIX GLOBALCON.TQ (shared by all devices); SPC58: 0 */
-    uint8                               Module;       /* lab SpiLabModule: AURIX n of QSPIn; SPC58: 0 (DSPI_0) */
+    uint8                               MisoSelect;   /* lab SpiLabMisoSelect: PISEL.MRIS */
+    uint8                               TimeQuantum;  /* GLOBALCON.TQ (shared by all devices) */
+    uint8                               Module;       /* lab SpiLabModule: n of QSPIn */
 } Spi_ConfigType;
 
 #define SPI_LAB_IB_POOL 64u   /* IB buffer elements of all channels together */

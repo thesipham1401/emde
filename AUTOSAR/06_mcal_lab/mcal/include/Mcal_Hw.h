@@ -1,5 +1,5 @@
 /* Mcal_Hw.h - lab-internal interface between the generic part of each driver (Port.c, Dio.c, ...)
- * and its chip-specific part (aurix/Port_Hw.c or spc58/Port_Hw.c, ...).
+ * and its chip-specific part (aurix/Port_Hw.c or spc58/Port_Hw.c, ...; Spi has an AURIX part only).
  * The generic part does parameter checks, DET reports and state; the Hw part touches registers.
  * Only the Hw part may include vmcu.h. */
 #ifndef MCAL_HW_H
@@ -9,7 +9,9 @@
 #include "Dio.h"
 #include "Mcu.h"
 #include "Gpt.h"
+#ifdef VMCU_AURIX   /* SPC58 has no SPI driver (R3b-2) */
 #include "Spi.h"
+#endif
 
 /* ---- Port ---- */
 void Port_Hw_InitPin(const Port_PinConfigType *pin);   /* output level first, then InitReg */
@@ -35,6 +37,7 @@ Gpt_ValueType Gpt_Hw_Elapsed(const Gpt_ChannelConfigType *ch);              /* t
 void          Gpt_Hw_Expired(const Gpt_ChannelConfigType *ch, Gpt_ValueType value);   /* ISR: ack, re-arm or stop */
 void          Gpt_Lab_Isr(uint8 hwChannel);   /* generic part, called by the Hw part's ISRs */
 
+#ifdef VMCU_AURIX
 /* ---- Spi ---- */
 void    Spi_Hw_Init(const Spi_ConfigType *cfg);   /* unit on as master, MISO input select, CS outputs, per-device timing */
 void    Spi_Hw_DeInit(void);                      /* unit off, registers as after reset */
@@ -42,5 +45,6 @@ void    Spi_Hw_DeInit(void);                      /* unit off, registers as afte
 void    Spi_Hw_StartFrame(const Spi_ExternalDeviceConfigType *dev, const Spi_ChannelConfigType *ch,
                           Spi_DataBufferType data, boolean last);
 boolean Spi_Hw_FrameDone(Spi_DataBufferType *rx);   /* TRUE once the frame's reply is in *rx; FALSE while it runs */
+#endif
 
 #endif /* MCAL_HW_H */

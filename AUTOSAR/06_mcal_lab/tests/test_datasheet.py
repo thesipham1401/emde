@@ -21,10 +21,9 @@ import variants  # noqa: E402
 SECTIONS = {
     "mcu": ["s1", "s1-1", "s2", "s2-1", "s2-2", "s2-3", "s2-4", "s2-5", "s3", "s3-1", "s3-2", "s4", "s5"],
     "board": ["s1", "s2", "s3", "s4"],
-    "requirements": ["s1"],      # a lab MCU board (SPC58): no chip on its SPI wire
+    "requirements": ["s1", "s2"],   # §1 Board chips, §2 TCAN2451 watchdog service
     "index": ["s1"],
 }
-REAL_SECTIONS = dict(SECTIONS, requirements=["s1", "s2"])   # a real board (format 2): §1 Board chips, §2 TCAN2451 watchdog service
 
 
 def text(page):
@@ -38,15 +37,15 @@ def ids(page):
 
 class Sections(unittest.TestCase):
     def test_every_shipped_variant_has_the_fixed_sections(self):
-        for mcu in ("aurix-1", "aurix-2", "spc58-1", "spc58-2"):
+        for mcu in ("aurix-1", "aurix-2"):
             pages = datasheet.pages(variants.load_set(mcu))
             self.assertEqual(sorted(pages), sorted(SECTIONS))
-            for key, want in (REAL_SECTIONS if mcu.startswith("aurix") else SECTIONS).items():
+            for key, want in SECTIONS.items():
                 with self.subTest(set=mcu, page=key):
                     self.assertEqual(ids(pages[key]), want)
 
     def test_there_are_no_lsbc_or_lee25_pages(self):
-        for spec in ("aurix-1", "spc58-1", "seed:7:aurix"):
+        for spec in ("aurix-1", "seed:7:aurix"):
             pages = datasheet.pages(variants.load_set(spec))
             self.assertEqual(sorted(pages), ["board", "index", "mcu", "requirements"])
             self.assertEqual([k for k, _ in datasheet.PAGES], ["mcu", "board", "requirements"])
@@ -63,17 +62,17 @@ class Sections(unittest.TestCase):
 
     def test_random_set_has_the_same_sections(self):
         pages = datasheet.pages(variants.load_set("seed:7:aurix"))
-        for key, want in REAL_SECTIONS.items():
+        for key, want in SECTIONS.items():
             self.assertEqual(ids(pages[key]), want)
 
     def test_pages_are_repeatable(self):
-        vs = variants.load_set("seed:7:spc58")
+        vs = variants.load_set("seed:7:aurix")
         self.assertEqual(datasheet.pages(vs), datasheet.pages(vs))
 
 
 class Mcu(unittest.TestCase):
     def test_aurix(self):
-        t = text(datasheet.mcu(variants.load_set("aurix-1")))   # AURIX boards are real boards (format 2)
+        t = text(datasheet.mcu(variants.load_set("aurix-1")))   # every board is a real board
         for want in ("f QSPI , the module clock of QSPI0, is 100 MHz", "hold 4 frames",
                      "ECON.CPH = 1 latches data on the leading edge, which is SPI CPHA 0", "QSPI0_SCLK P20.11 ALT3",
                      "QSPI0 PISEL.MRIS (bits 2:0)", "(TQ + 1) × (Q + 1) × (A + B + C + 1)"):
@@ -98,17 +97,6 @@ class Mcu(unittest.TestCase):
                      "The TC33x/TC32x (TQFP-144) has several QSPI modules"):
             self.assertIn(want, t)
 
-    def test_one_builder_for_both_formats(self):
-        # the MCU page of a real chip and of a lab MCU come from the same builder: shared sections, word for word
-        self.assertFalse(hasattr(datasheet, "chip_mcu"))
-        real = text(datasheet.mcu(variants.load_set("aurix-1")))
-        lab = text(datasheet.mcu(variants.load_set("spc58-1")))   # the lab branch stays for SPC58
-        self.assertIn("The TC36x (LFBGA-292) has several QSPI modules; this board wires QSPI0", real)
-        self.assertIn("DSPI_0 is the only SPI unit of this MCU", lab)
-        for t in (real, lab):
-            self.assertIn("It does not depend on the Mcu clock settings.", t)
-            self.assertIn("Values not listed select no pin.", t)
-
     def test_real_mcu_cites_its_data_sheet(self):
         t = text(datasheet.mcu(variants.load_set("aurix-1")))
         for want in ("TC36x (lab model)", "The TC36x (LFBGA-292) has several QSPI modules; this board wires QSPI0",
@@ -124,25 +112,6 @@ class Mcu(unittest.TestCase):
         self.assertIn("PT1F (11, end of a LAST frame)", t)
         self.assertIn("DL + 1 bytes (1..4 bytes: the total is limited to 32 bits) when BACON.BYTE = 1", t)
         self.assertNotIn("PT1F (frame finished)", t)
-
-    def test_spc58(self):
-        t = text(datasheet.mcu(variants.load_set("spc58-2")))
-        for want in ("SPC58-style lab MCU", "f PER , the module clock of DSPI_0, is 40 MHz", "hold 5 frames", "CS0 PC3 ALT2: DSPI_0 CS0",
-                     "SIUL2 IMCR40 (DSPI_0 SIN)", "3 PC2", "f PER × (1 + DBR) / (PBR × BR)", "MSCR: SSS = n with OBE = 1"):
-            self.assertIn(want, t)
-
-    def test_miso_table_names_the_board_pin_once_and_no_other_spi_pin(self):
-        for spec in ("seed:6:spc58", "spc58-1", "spc58-2", "seed:5:spc58"):
-            vs = variants.load_set(spec)
-            rows = datasheet.miso_choices(vs)
-            pins = vs["mcu"]["pins"]
-            with self.subTest(spec):
-                self.assertEqual([v for v, p in rows], list(range(8)))
-                self.assertEqual(dict(rows)[pins["miso"]["select"]], pins["miso"]["pin"])
-                names = [p for v, p in rows]
-                self.assertEqual(len(set(names)), 8)
-                self.assertFalse({pins[k]["pin"] for k in ("sclk", "mosi", "cs0", "cs1")} & set(names))
-
 
 class PinOptions(unittest.TestCase):
     """MCU §3.1 of a real chip: every output option of the board's QSPI module, not a table of the board's own pins"""
@@ -181,9 +150,6 @@ class PinOptions(unittest.TestCase):
                 for gone in ("SPI output pins", "clock out", "chip select 0 out"):
                     self.assertNotIn(gone, page)
                 self.assertIn("The board's own pins are on the Board page", text(page))
-        lab = datasheet.mcu(variants.load_set("spc58-1"))   # the lab page keeps its table of the board's pins
-        self.assertIn("§3.1 SPI output pins", lab)
-        self.assertIn("<th>Signal</th><th>Pin</th><th>Function</th><th>Direction</th>", lab)
 
     def test_rows_are_the_data_sheet_sorted_by_function_then_pin(self):
         for chip in ("tc36x", "tc33x"):
@@ -205,13 +171,12 @@ class PinOptions(unittest.TestCase):
 
 
 class Board(unittest.TestCase):
-    def test_nets_follow_the_board(self):
-        t = text(datasheet.board(variants.load_set("spc58-2")))   # a lab MCU board: no chip on its SPI wire
-        for want in ("SPI_CS0_N PC3 (CS0)", "SPI_CS1_N PC4 (CS1)", "SPI_MISO PC2 (MISO)",
-                     "This lab MCU board has no chip on its SPI wire", "no pull resistor"):
-            self.assertIn(want, t)
-        for gone in ("SBC", "EEPROM", "LSBC", "LEE25"):
-            self.assertNotIn(gone, t)
+    def test_no_lab_board_without_chips(self):
+        for gone in ("lab MCU board", "This board has no other chips", "SPI_CS0_N", "SPI_CS1_N"):
+            for spec in ("aurix-1", "aurix-2"):
+                self.assertNotIn(gone, text(datasheet.board(variants.load_set(spec))), (spec, gone))
+        self.assertFalse(hasattr(datasheet, "SIGNALS"))
+        self.assertEqual(sorted(datasheet.UNIT), ["aurix"])
 
     def test_other_chips_of_a_real_board(self):
         t = text(datasheet.board(variants.load_set("aurix-1")))
@@ -224,7 +189,6 @@ class Board(unittest.TestCase):
                      "the MCU, TCAN2451 and L9966 are real parts"):
             self.assertIn(want, t)
         self.assertNotIn("wired at the switch-over", t)
-        self.assertIn("This board has no other chips.", text(datasheet.board(variants.load_set("spc58-1"))))
         t = text(datasheet.board(variants.load_set("aurix-2")))
         for want in ("L9966_RST_A P00.0 out L9966 A RST 10 kΩ to GND", "L9966_RST_C P00.3 out L9966 C RST",
                      "L9966_SYNC P00.4 out L9966 A SYNC, L9966 B SYNC, L9966 C SYNC", "L9966_INT_C P33.7 in L9966 C INT 10 kΩ to VDD",
@@ -254,7 +218,6 @@ class Board(unittest.TestCase):
     def test_pull_resistor_is_drawn_only_when_fitted(self):
         self.assertIn("10 kΩ to VDD", datasheet.board(variants.load_set("aurix-1")))
         self.assertIn("10 kΩ pull-up", text(datasheet.board(variants.load_set("aurix-1"))))
-        self.assertNotIn("10 kΩ to", datasheet.board(variants.load_set("spc58-2")))   # no pull, no chips
         down = variants.load_set("aurix-1")
         down["mcu"]["board"]["misoPull"] = "DOWN"
         self.assertIn("10 kΩ to GND", datasheet.board(down))
@@ -262,7 +225,7 @@ class Board(unittest.TestCase):
 
 class Requirements(unittest.TestCase):
     def test_no_sbc_or_eeprom_traffic_or_budgets(self):
-        for spec in ("aurix-1", "spc58-1"):
+        for spec in ("aurix-1",):
             t = text(datasheet.requirements_page(variants.load_set(spec)))
             for gone in ("Traffic", "Budgets", "WD_TRIG", "STATUS", "EEPROM", "SBC watchdog", "SPI bus load", "LSBC"):
                 self.assertNotIn(gone, t, (spec, gone))
@@ -280,7 +243,24 @@ class Requirements(unittest.TestCase):
                      "WD_CONFIG_1.WD_CONFIG = 00b disables the watchdog",
                      "Lab watchdog jumper with the jumper on", "tcanWatchdogJumper", "A lab development-board aid, not a TCAN2451 feature"):
             self.assertIn(want, t)
-        self.assertEqual(datasheet.tcan_watchdog_requirements(variants.load_set("spc58-1")), [])
+
+    def test_the_trigger_row_says_only_what_the_data_sheet_says(self):
+        rows = {need: (value, source) for need, value, source in datasheet.tcan_watchdog_requirements(variants.load_set("aurix-1"))}
+        self.assertEqual(rows["Trigger"][0], "write FFh to WD_INPUT_TRIG (address 15h)")
+        self.assertNotIn("any other value", rows["Trigger"][0])
+        self.assertIn("A missed or wrong trigger", rows)   # row 5 keeps the data sheet's words
+
+    def test_the_switch_off_row_has_the_lock_rule(self):
+        value, source = {n: (v, s) for n, v, s in datasheet.tcan_watchdog_requirements(variants.load_set("aurix-1"))}["Switching it off"]
+        self.assertIn("one write to each of the four registers before the first trigger", value)
+        self.assertIn("13h, 14h, 16h, 2Dh", value)
+        self.assertIn("§8.3.13.8.2.1 and Figure 8-41, page 85", source)
+
+    def test_the_esr0_wire_is_a_board_fact_cited_to_the_board(self):
+        value, source = {n: (v, s) for n, v, s in datasheet.tcan_watchdog_requirements(variants.load_set("aurix-1"))}["A missed or wrong trigger"]
+        self.assertIn("On this board nRST is wired to the MCU reset input ESR0", value)
+        self.assertIn("lab board (Board §4", source)
+        self.assertIn("§8.3.13.8.1, page 84", source)
 
     def test_every_watchdog_row_cites_a_page_except_the_lab_jumper(self):
         for need, value, source in datasheet.tcan_watchdog_requirements(variants.load_set("aurix-1")):
@@ -334,20 +314,6 @@ class BoardChips(unittest.TestCase):
                 self.assertNotIn("made-up", t)
                 self.assertIn("Every chip figure quotes the real TCAN2451 and L9966 data sheets", t)
                 self.assertRegex(t, r"from devices/mcu/aurix-\d\.json\.")
-        t = text(datasheet.requirements_page(variants.load_set("spc58-1")))
-        self.assertIn("A lab MCU board: no chips.", t)
-        self.assertIn("from devices/mcu/spc58-1.json.", t)
-
-    def test_no_line_on_spc58(self):
-        for spec in ("spc58-1", "spc58-2", "seed:6:spc58"):
-            vs = variants.load_set(spec)
-            t = text(datasheet.requirements_page(vs))
-            with self.subTest(spec):
-                self.assertEqual(datasheet.chip_requirements(vs), [])
-                self.assertIn("§1 Board chips This lab MCU board has no chip on its SPI wire", t)
-                for word in ("TCAN2451", "L9966", "RST", "SYNC", "watchdog"):
-                    self.assertNotIn(word, t)
-                self.assertIn("no chips on this board", text(datasheet.index(vs)))
 
     def test_every_chip_figure_cites_a_page(self):
         for chip, need, value, source in datasheet.chip_requirements(variants.load_set("aurix-1")):
@@ -379,7 +345,6 @@ class Output(unittest.TestCase):
         self.assertIn("from devices/mcu/aurix-1.json", datasheet.requirements_page(variants.load_set("aurix-1")))
         self.assertIn("from the random set seed:7:aurix", datasheet.board(variants.load_set("seed:7:aurix")))
         self.assertIn("from devices/mcu/aurix-1.json", datasheet.index(variants.load_set("aurix-1")))
-        self.assertIn("from devices/mcu/spc58-1.json", datasheet.requirements_page(variants.load_set("spc58-1")))
 
     def test_footer_names_a_fixture_board_file(self):
         self.assertIn("from tests/devices/mcu/aurix-fx-q2.json", datasheet.mcu(variants.load_set("aurix-fx-q2")))
@@ -393,9 +358,9 @@ class Output(unittest.TestCase):
     def test_command_line_writes_the_pages(self):
         with tempfile.TemporaryDirectory() as out:
             with contextlib.redirect_stdout(io.StringIO()) as o:
-                self.assertEqual(datasheet.main(["spc58-2", "--out", out]), 0)
+                self.assertEqual(datasheet.main(["aurix-2", "--out", out]), 0)
             self.assertEqual(sorted(os.listdir(out)), ["board.html", "index.html", "mcu.html", "requirements.html"])
-            self.assertIn("for spc58-2", o.getvalue())
+            self.assertIn("for aurix-2", o.getvalue())
 
     def test_pages_of_the_retired_chips_are_removed_from_the_output_folder(self):
         with tempfile.TemporaryDirectory() as out:
@@ -435,11 +400,21 @@ class ModelWording(unittest.TestCase):
 class BuildCommand(unittest.TestCase):
     def test_sheets_of_a_seed_set(self):
         with tempfile.TemporaryDirectory() as d:
-            code, out = build("sheets", "--flavor", "spc58", "--seed", "7", "--out", d)
+            code, out = build("sheets", "--flavor", "aurix", "--seed", "7", "--out", d)
             self.assertEqual(code, 0, out)
-            self.assertIn("datasheets of seed:7:spc58: ", out)
+            self.assertIn("datasheets of seed:7:aurix: ", out)
             with open(os.path.join(d, "mcu.html"), encoding="utf-8") as f:
-                self.assertIn("seed:7:spc58", f.read())
+                self.assertIn("seed:7:aurix", f.read())
+
+    def test_spc58_has_no_sheets(self):
+        with tempfile.TemporaryDirectory() as d:
+            code, out = build("sheets", "--flavor", "spc58", "--out", d)
+            self.assertEqual(code, 0, out)
+            self.assertIn("SPC58 has no SPI board", out)
+            self.assertEqual(os.listdir(d), [])
+            code, out = build("sheets", "--flavor", "spc58", "--seed", "7", "--out", d)
+            self.assertNotEqual(code, 0)
+            self.assertIn("SPC58 has no SPI steps and no board variants", out)
 
     def test_sheets_of_a_shipped_set_without_flavor(self):
         with tempfile.TemporaryDirectory() as d:

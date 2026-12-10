@@ -7,7 +7,6 @@ generator accepts, and random sets (seed:N:<flavor>) are repeatable, valid and s
 """
 import contextlib
 import copy
-import hashlib
 import io
 import json
 import os
@@ -18,7 +17,6 @@ import tempfile
 import unittest
 from unittest import mock
 
-NONE14 = ", ".join(["VMCU_PIN_NONE"] * 14)   # CS lines 2..15 of a lab bench are not wired
 NONE13 = ", ".join(["VMCU_PIN_NONE"] * 13)   # CS lines 3..15 of the aurix-1 bench (lines 0, 1, 2) are not wired
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -29,7 +27,7 @@ import refcfg  # noqa: E402
 import variants  # noqa: E402
 
 SHIPPED = {
-    "mcu": ["aurix-1", "aurix-2", "spc58-1", "spc58-2"],
+    "mcu": ["aurix-1", "aurix-2"],
 }
 
 
@@ -80,7 +78,7 @@ class ShippedVariants(unittest.TestCase):
 
     def test_default_set_per_flavor(self):
         self.assertEqual(variants.default_set("aurix"), "aurix-1")
-        self.assertEqual(variants.default_set("spc58"), "spc58-1")
+        self.assertIsNone(variants.default_set("spc58"))   # SPC58 has no SPI board: no variant set
 
 
 class PortOrder(unittest.TestCase):
@@ -91,10 +89,10 @@ class PortOrder(unittest.TestCase):
         with open(os.path.join(ROOT, "vmcu", "aurix", "regs.h"), encoding="utf-8") as f:
             self.assertIn("#define VMCU_NUM_PORTS %du" % len(variants.AURIX_PORTS), f.read())
 
-    def test_the_lab_chip_is_gone_from_aurix(self):
-        # format 1 is retired for AURIX: no lab ports, no random lab pins
-        self.assertFalse(hasattr(variants, "LAB_PORTS"))
-        self.assertNotIn("aurix", variants.RANDOM_PORTS)
+    def test_the_lab_boards_are_gone(self):
+        # format 1 is retired: no lab ports, no random lab pins, no seed draws of retired chips
+        for name in ("LAB_PORTS", "RANDOM_PORTS", "SPI_UNIT", "random_parts", "skip_retired_draws"):
+            self.assertFalse(hasattr(variants, name), name)
 
 
 class BenchFile(unittest.TestCase):
@@ -146,13 +144,6 @@ class BenchFile(unittest.TestCase):
         self.assertIn("line 0 P02.4, line 1 P02.0, line 12 P22.2", c)
         self.assertIn("{ 3u, 3u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 3u }", c)   # csAlt up to line 12
 
-    def test_lab_board_has_no_chips(self):
-        self.assertIn("    NULL,   /* no chips beside the bench */\n};", variants.bench_c(variants.load_set("spc58-1")))   # a lab board (format 1)
-
-    def test_lab_board_bench_is_its_pins_alone(self):
-        c = variants.bench_c(variants.load_set("spc58-2"))
-        self.assertIn("{ 32u, 33u, 34u, { 35u, 36u, " + NONE14 + " }, 1u, 1u, { 2u, 2u }, 3u, VMCU_PULL_NONE, 40000000u, 5u, 0u },\n    NULL,", c)
-
     def test_generator_writes_the_bench_only_with_a_variant(self):
         for variant, expect in ((None, False), ("aurix-1", True)):
             with tempfile.TemporaryDirectory() as tmp:
@@ -164,14 +155,25 @@ class BenchFile(unittest.TestCase):
                     self.assertEqual(gen_config.main(argv), 0)
                 self.assertEqual("Bench_Cfg.c" in os.listdir(tmp), expect)
 
-    def test_generator_rejects_a_set_of_the_other_flavor(self):
+    def test_spc58_has_no_variant_sets(self):
+        for spec in ("spc58-1", "spc58-2", "seed:7:spc58"):
+            with self.assertRaises(variants.VariantError) as e:
+                variants.load_set(spec)
+            self.assertIn("SPC58 has no SPI steps and no board variants", str(e.exception), spec)
+
+    def test_generator_rejects_a_spc58_variant(self):
         out = io.StringIO()
         with tempfile.TemporaryDirectory() as tmp, contextlib.redirect_stdout(out):
             rc = gen_config.main(["--flavor", "aurix", "--arxml", os.path.join(ROOT, "tests", "config", "aurix", "Mcal.arxml"),
                                   "--board", os.path.join(ROOT, "tests", "config", "aurix", "board.json"), "--out", tmp,
                                   "--variant", "spc58-1"])
         self.assertEqual(rc, 1)
-        self.assertIn("ERROR variant spc58-1: spc58-1 is a spc58 board", out.getvalue())
+        self.assertIn("ERROR variant spc58-1: SPC58 has no SPI steps", out.getvalue())
+
+    def test_the_spc58_bench_is_a_null_pointer(self):
+        self.assertIn("#define BENCH_CONFIG NULL", variants.bench_h(None))
+        self.assertNotIn("Bench_Config", variants.bench_h(None))
+        self.assertIn("#define BENCH_CONFIG (&Bench_Config)", variants.bench_h(variants.load_set("aurix-1")))
 
 
 class BrokenVariants(unittest.TestCase):
@@ -184,7 +186,7 @@ class BrokenVariants(unittest.TestCase):
     def test_unknown_variant_lists_the_known_ones(self):
         with self.assertRaises(variants.VariantError) as e:
             variants.load_set("aurix-9")
-        self.assertIn("devices/mcu/aurix-9.json: no such mcu variant (have aurix-1, aurix-2, spc58-1, spc58-2)", str(e.exception))
+        self.assertIn("devices/mcu/aurix-9.json: no such mcu variant (have aurix-1, aurix-2)", str(e.exception))
 
     def test_a_set_of_several_names_is_refused_with_the_new_form(self):
         msg = ("a variant set is now one MCU variant name (for example aurix-1 or seed:7:aurix); "
@@ -205,22 +207,8 @@ class BrokenVariants(unittest.TestCase):
             self.assertFalse(hasattr(variants, name), name)
         self.assertEqual(sorted(variants.CHECK), ["mcu"])
 
-    def test_pin_that_does_not_exist(self):
-        self.expect("mcu", "spc58-1", lambda d: d["pins"]["sclk"].update(pin="PJ3"), "pins.sclk.pin: 'PJ3' is not a pin of this spc58")
-
-    def test_alternate_function_the_pin_does_not_have(self):
-        self.expect("mcu", "spc58-2", lambda d: d["pins"]["cs0"].update(alt=5), "pins.cs0.alt: 5 is outside 1..4")
-
-    def test_pin_used_twice(self):
-        self.expect("mcu", "spc58-1", lambda d: d["pins"]["cs1"].update(pin="PB5"), "pins.cs1.pin: PB5 is already used by cs0")
-
-    def test_a_lab_board_has_no_chip_selects_of_chips(self):
-        self.expect("mcu", "spc58-1", lambda d: d["board"].pop("misoPull"), "board.misoPull: missing")
-        for name in ("spc58-1", "spc58-2"):
-            self.assertEqual(sorted(variants.load("mcu", name)["board"]), ["misoPull"])
-
     def test_name_must_match_the_file(self):
-        self.expect("mcu", "spc58-2", lambda d: d.update(name="spc58-X"), "name: must be 'spc58-2' (the file name)")
+        self.expect("mcu", "aurix-2", lambda d: d.update(name="aurix-X"), "name: must be 'aurix-2' (the file name)")
 
 
 def fixture(flavor):
@@ -250,23 +238,22 @@ class BoardVariants(unittest.TestCase):
         self.assertNotIn("sbcCs", m["board"])   # no SBC or EEPROM chip select on any board
         self.assertNotIn("eepromCs", m["board"])
 
-    def test_format_1_is_retired_for_aurix(self):
-        msg = ('devices/mcu/aurix-1.json: an AURIX MCU variant needs "chip" (format 1 is retired for AURIX; '
-               'see devices/mcu/aurix-1.json)')
+    def test_format_1_is_retired(self):
+        msg = ('devices/mcu/aurix-1.json: an MCU variant needs "chip" (see devices/mcu/aurix-1.json): variants without a chip, '
+               'the format 1 lab boards, are retired')
         with Broken("mcu", "aurix-1", lambda d: d.pop("chip")):
             with self.assertRaises(variants.VariantError) as e:
                 variants.load("mcu", "aurix-1")
         self.assertEqual(str(e.exception), msg)
 
-    def test_an_inline_format_1_aurix_variant_is_refused(self):
+    def test_an_inline_format_1_variant_is_refused(self):
         lab = {"name": "lab", "flavor": "aurix", "spiUnit": "QSPI0", "spiClockHz": 80000000, "fifoDepth": 4,
                "pins": {s: {"pin": "P14.%d" % i, "alt": 2} for i, s in enumerate(("sclk", "mosi", "cs0", "cs1"))},
                "board": {"misoPull": "NONE"}}
         lab["pins"]["miso"] = {"pin": "P14.9", "select": 1}
-        self.assertEqual(variants.validate("mcu", lab, "lab"),
-                         ['lab: an AURIX MCU variant needs "chip" (format 1 is retired for AURIX; see devices/mcu/aurix-1.json)'])
-        spc = shipped("mcu", "spc58-1")   # SPC58 keeps format 1
-        self.assertEqual(variants.validate("mcu", spc, "spc58-1"), [])
+        self.assertEqual(variants.validate("mcu", lab, "lab"), ["lab: " + variants.NEEDS_CHIP])
+        lab["flavor"] = "spc58"   # a format 1 SPC58 variant is refused the same way
+        self.assertEqual(variants.validate("mcu", lab, "lab"), ["lab: " + variants.NEEDS_CHIP])
 
     def test_pin_without_the_function(self):
         self.expect(lambda b: b.update(sclk="P20.14"), "board.sclk: P20.14 has no QSPI0_SCLK output (TC36x Table 2-9, page 64)")
@@ -424,8 +411,7 @@ class FixtureBoards(unittest.TestCase):
 
 class SpiWiring(unittest.TestCase):
     def test_fixture_fits_the_default_set(self):
-        for fl in ("aurix", "spc58"):
-            self.assertEqual(gen_config.spi_wiring_problems(fixture(fl), variants.load_set(variants.default_set(fl))), [])
+        self.assertEqual(gen_config.spi_wiring_problems(fixture("aurix"), variants.load_set(variants.default_set("aurix"))), [])
 
     def test_board_on_another_module_needs_spi_lab_module(self):
         p = gen_config.spi_wiring_problems(fixture("aurix"), variants.load_set("aurix-fx-q2"))
@@ -437,13 +423,6 @@ class SpiWiring(unittest.TestCase):
         self.assertIn("/EcucConfig/Spi/SpiDriver/SpiLabModule: 0, aurix-2 needs 3", p)
         self.assertIn("/EcucConfig/Spi/SpiDriver/SpiLabMisoSelect: 0, aurix-2 needs 3", p)   # TC33x P22.1 is QSPI3_MRSTD
         self.assertIn("/EcucConfig/Spi/SpiDriver/SpiLabModuleClockHz: 100000000, aurix-2 needs 80000000", p)
-
-    def test_pin_in_the_wrong_alternate_function(self):
-        m = fixture("spc58")
-        port_pin(m, "SpiCs1").params["PortPinInitialMode"] = ["PORT_PIN_MODE_ALT1"]
-        p = gen_config.spi_wiring_problems(m, variants.load_set("spc58-1"))
-        self.assertEqual(len(p), 1)
-        self.assertIn("SpiCs1: PortPinInitialMode is PORT_PIN_MODE_ALT1, CS1 pin PB6 (PortPinId 22) needs PORT_PIN_MODE_ALT2", p[0])
 
     def test_non_numeric_port_pin_id_is_a_problem_not_a_traceback(self):
         m = fixture("aurix")
@@ -559,10 +538,6 @@ class SidePinWiring(unittest.TestCase):
         self.assertEqual(len([c for c in gen_config.walk(m["Dio"], "DioChannel") if c.name.startswith("L9966Rst")]), 2)
         self.assertEqual(gen_config.spi_wiring_problems(m, variants.load_set("aurix-1")), [])
 
-    def test_lab_board_needs_no_side_pins(self):
-        p = gen_config.spi_wiring_problems(fixture("spc58"), variants.load_set("seed:6:spc58"))   # a lab board (format 1)
-        self.assertFalse([x for x in p if "L9966" in x])
-
     def test_side_pins_on_another_real_board(self):
         p = gen_config.spi_wiring_problems(fixture("aurix"), variants.load_set("aurix-2"))
         self.assertIn("L9966_RST_A pin P00.0 (PortPinId 0): no PortPin configures it (Board §4, Other chips)", p)
@@ -609,15 +584,6 @@ class ReferenceConfiguration(unittest.TestCase):
             with self.subTest(m):
                 self.assertEqual(refcfg.solve(variants.load_set(m)), [])
 
-    def test_it_writes_what_the_board_decides(self):
-        m = reference("spc58-2")   # a lab board: the pins, the MISO select and the module clock; no chip values
-        drv = spi_container(m, "SpiDriver")
-        self.assertEqual((drv.value("SpiLabMisoSelect"), drv.value("SpiLabModuleClockHz")), ("3", "40000000"))
-        cs0 = port_pin(m, "SpiCs0")
-        self.assertEqual((cs0.value("PortPinId"), cs0.value("PortPinMode"), cs0.value("PortPinInitialMode")),
-                         ("35", "PORT_PIN_MODE_ALT2", "PORT_PIN_MODE_ALT2"))
-        self.assertEqual([c for c in gen_config.walk(m["Dio"], "DioPort") if c.name == "BusPort"], [])
-
     def test_the_chips_of_a_real_board_come_from_their_fixed_facts(self):
         m = reference("aurix-1")
         tcan, pair, c = (spi_container(m, n) for n in ("Tcan", "L9966Pair", "L9966C"))
@@ -641,10 +607,6 @@ class ReferenceConfiguration(unittest.TestCase):
         with mock.patch.dict(refcfg.CHIP_FACTS, facts):
             p = refcfg.solve(variants.load_set("aurix-1"))
         self.assertIn("/Tcan/SpiBaudrate: 100000 Hz with these CS times cannot be reached", p[0])
-
-
-def digest(x):
-    return hashlib.sha256(json.dumps(x, sort_keys=True).encode("utf-8")).hexdigest()
 
 
 SEEDS = range(200)
@@ -727,7 +689,7 @@ class SeededRealBoards(unittest.TestCase):
                     lo, hi = variants.SENSOR_RANGE[s["kind"]]
                     self.assertTrue(lo <= variants.sensor_value(s) <= hi)
                 self.assertIn(b["misoPull"], ("NONE", "UP", "DOWN"))
-                self.assertIn(m["spiClockHz"], variants.RANDOM_CLOCKS["aurix"])
+                self.assertIn(m["spiClockHz"], variants.RANDOM_CLOCKS)
                 self.assertTrue(4 <= m["fifoDepth"] <= 6)
                 ns = [variants.slso_of(m["chip"], b["cs"][k], b["qspi"]) for k in ("tcan", "l9966Pair", "l9966C")]
                 self.assertEqual(len({n % 8 for n in ns}), 3, ns)   # one ECON each (ECON[cs & 7])
@@ -781,49 +743,29 @@ class RandomSets(unittest.TestCase):
         vs = variants.load_set("seed:7:aurix")
         m = vs["mcu"]
         self.assertEqual((vs["name"], vs["draw"], m["chip"], m["spiClockHz"], m["fifoDepth"]),
-                         ("seed:7:aurix", 0, "tc36x", 100000000, 4))
+                         ("seed:7:aurix", 0, "tc36x", 100000000, 6))
         b = m["board"]
-        self.assertEqual((b["qspi"], b["sclk"], b["mtsr"], b["mrst"], b["cs"]), ("QSPI2", "P15.3", "P15.5", "P15.2",
-                         {"tcan": "P14.6", "l9966Pair": "P14.7", "l9966C": "P20.6"}))
-        self.assertEqual(b["pins"], {"l9966Rst": ["P11.11", "P11.11", "P20.3"], "l9966Sync": "P11.14",
-                                     "l9966Int": ["P14.0", "P10.0", "P02.4"], "tcanNint": "P21.4", "tcanNrst": "ESR0"})
-        self.assertEqual(([x["ctrlCfg"] for x in b["l9966"]], b["misoPull"]), (["HIGH", "LOW", "LOW"], "DOWN"))
+        self.assertEqual((b["qspi"], b["sclk"], b["mtsr"], b["mrst"], b["cs"]), ("QSPI2", "P15.8", "P15.5", "P15.2",
+                         {"tcan": "P33.13", "l9966Pair": "P14.3", "l9966C": "P14.7"}))
+        self.assertEqual(b["pins"], {"l9966Rst": ["P32.1", "P32.1", "P20.9"], "l9966Sync": "P22.2",
+                                     "l9966Int": ["P33.10", "P20.14", "P32.4"], "tcanNint": "P00.0", "tcanNrst": "ESR0"})
+        self.assertEqual(([x["ctrlCfg"] for x in b["l9966"]], b["misoPull"]), (["LOW", "HIGH", "HIGH"], "UP"))
         self.assertEqual([(s["chip"], s["io"], s["kind"], s["name"]) for s in b["sensors"]],
-                         [(1, 3, "ntc", "CoolantTemp"), (1, 4, "ntc", "FuelTemp"), (2, 7, "switch", "HoodSw"), (2, 2, "switch", "TrunkSw")])
+                         [(1, 3, "pot", "FuelLevel"), (2, 1, "ntc", "OutsideTemp"), (2, 10, "ntc", "OilTemp"), (0, 9, "switch", "TrunkSw")])
         # the keys load() adds: ALT numbers, the MISO select (P15.2 is QSPI2_MRSTE) and the CS lines
-        # (SLSO2, SLSO4 and SLSO8: any order, three different ECON registers 2, 4 and 0)
+        # (SLSO6, SLSO3 and SLSO4: three different ECON registers)
         self.assertEqual({k: (p["pin"], p.get("alt", p.get("select"))) for k, p in m["pins"].items()},
-                         {"sclk": ("P15.3", 3), "mosi": ("P15.5", 3), "miso": ("P15.2", 4), "csTcan": ("P14.6", 3),
-                          "csPair": ("P14.7", 3), "csC": ("P20.6", 4)})
-        self.assertEqual(b["csLines"], {"tcan": 2, "l9966Pair": 4, "l9966C": 8})
+                         {"sclk": ("P15.8", 3), "mosi": ("P15.5", 3), "miso": ("P15.2", 4), "csTcan": ("P33.13", 4),
+                          "csPair": ("P14.3", 3), "csC": ("P14.7", 3)})
+        self.assertEqual(b["csLines"], {"tcan": 6, "l9966Pair": 3, "l9966C": 4})
 
-    def test_seeds_and_flavors_give_different_sets(self):
-        a, b, c = (variants.load_set(s) for s in ("seed:7:aurix", "seed:8:aurix", "seed:7:spc58"))
+    def test_seeds_give_different_sets(self):
+        a, b = (variants.load_set(s) for s in ("seed:7:aurix", "seed:8:aurix"))
         self.assertNotEqual(a["mcu"]["pins"], b["mcu"]["pins"])
-        self.assertEqual((c["flavor"], c["mcu"]["spiUnit"]), ("spc58", "DSPI_0"))
 
     def test_names(self):
-        vs = variants.load_set("seed:12:spc58")
-        self.assertEqual((vs["name"], vs["mcu"]["name"], vs["flavor"]), ("seed:12:spc58", "spc58-s12", "spc58"))
-
-    def test_fifty_spc58_seeds_are_valid_and_solvable(self):
-        fl = "spc58"
-        for seed in range(1, 51):
-            with self.subTest(flavor=fl, seed=seed):
-                vs = variants.load_set("seed:%d:%s" % (seed, fl))
-                self.assertEqual(variants.validate("mcu", vs["mcu"], "mcu"), [])
-                self.assertEqual(refcfg.solve(vs), [])
-                ports = {variants.pin_by_name(fl, p["pin"]) // 16 for p in vs["mcu"]["pins"].values()}
-                self.assertLessEqual(ports, set(variants.RANDOM_PORTS[fl]))
-
-    def test_seed_boards_do_not_change(self):
-        """every seed still gives the MCU board it gave before the LSBC and LEE25 were retired: their draws are still
-        consumed (variants.skip_retired_draws). A hash of the whole MCU variant (the SPC58 ones without the retired
-        board.sbcCs and board.eepromCs keys, which were derived from one draw)"""
-        for spec, want in (("seed:7:spc58", "4cd97bcb170728d33ca687daa3e9758d96238ff06d0615fac3514d8c108f84e5"),
-                           ("seed:12:spc58", "63d751543897a57bfaba7aa54687c85b9edbd3bca99eadb5e00190955af25dce"),
-                           ("seed:7:aurix", "8106ae6549cb4c35e7672c7e71b717e6d26b1cb28b4454c48de70837fef28480")):
-            self.assertEqual(digest(variants.load_set(spec)["mcu"]), want, spec)
+        vs = variants.load_set("seed:12:aurix")
+        self.assertEqual((vs["name"], vs["mcu"]["name"], vs["flavor"]), ("seed:12:aurix", "aurix-s12", "aurix"))
 
     def test_an_unsolvable_draw_is_drawn_again(self):
         answers = [["a problem"], []]
@@ -844,12 +786,12 @@ class RandomSets(unittest.TestCase):
         self.assertIn("a random set is seed:N:<flavor>", str(e.exception))
 
     def test_bench_and_generator_accept_a_seed_set(self):
-        self.assertIn('"seed:7:spc58",', variants.bench_c(variants.load_set("seed:7:spc58")))
+        self.assertIn('"seed:7:aurix",', variants.bench_c(variants.load_set("seed:7:aurix")))
         with tempfile.TemporaryDirectory() as out:
             with contextlib.redirect_stdout(io.StringIO()):
-                code = gen_config.main(["--flavor", "spc58", "--arxml", os.path.join(ROOT, "tests", "config", "spc58", "Mcal.arxml"),
-                                        "--board", os.path.join(ROOT, "tests", "config", "spc58", "board.json"),
-                                        "--out", out, "--variant", "seed:7:spc58"])
+                code = gen_config.main(["--flavor", "aurix", "--arxml", os.path.join(ROOT, "tests", "config", "aurix", "Mcal.arxml"),
+                                        "--board", os.path.join(ROOT, "tests", "config", "aurix", "board.json"),
+                                        "--out", out, "--variant", "seed:7:aurix"])
             self.assertEqual(code, 0)
             self.assertTrue(os.path.isfile(os.path.join(out, "Bench_Cfg.c")))
 

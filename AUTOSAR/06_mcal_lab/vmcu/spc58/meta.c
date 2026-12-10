@@ -44,17 +44,6 @@ int VmcuF_Describe(const volatile void *addr, char *periph, char *name)
         sprintf(name, "PSR%u", (unsigned)(off / 4u));
         return 1;
     }
-    if (in_block(addr, SIUL2->IMCR, sizeof SIUL2->IMCR, &off) && off % 4u == 0u) {
-        strcpy(periph, "SIUL2_IMCR");
-        sprintf(name, "IMCR%u", (unsigned)(off / 4u));
-        return 1;
-    }
-    if (in_block(addr, DSPI_0, sizeof *DSPI_0, &off) && off % 4u == 0u) {
-        static const char *const regs[] = { "MCR", "TCR", "CTAR0", "CTAR1", "SR", "RSER", "PUSHR", "POPR" };
-        strcpy(periph, "DSPI_0");
-        strcpy(name, regs[off / 4u]);
-        return 1;
-    }
     if (addr == &PLLDIG->PLL0DV) { strcpy(periph, "PLLDIG"); strcpy(name, "PLL0DV"); return 1; }
     if (addr == &PLLDIG->PLL0SR) { strcpy(periph, "PLLDIG"); strcpy(name, "PLL0SR"); return 1; }
     if (addr == &MC_ME->GS) { strcpy(periph, "MC_ME"); strcpy(name, "GS"); return 1; }
@@ -139,20 +128,6 @@ void VmcuF_EmitMeta(void)
     end_list();
     put("]},{\"name\":\"MC_CGM\",\"regs\":[");
     reg("SC_DC0", MC_CGM->SC_DC0, "[\"DIV\",16,4],[\"DE\",31,1]");
-    end_list();
-    put("]},{\"name\":\"SIUL2_IMCR\",\"regs\":[");
-    reg("IMCR40", SIUL2->IMCR[SIUL2_IMCR_DSPI0_SIN], "[\"SSS\",0,4]");
-    end_list();
-    put("]},{\"name\":\"DSPI_0\",\"regs\":[");
-    reg("MCR", DSPI_0->MCR, "[\"HALT\",0,1],[\"CLR_RXF\",10,1],[\"CLR_TXF\",11,1],[\"MDIS\",14,1],[\"PCSIS\",16,8],[\"ROOE\",24,1],[\"MSTR\",31,1]");
-    for (i = 0u; i < 2u; i++) {
-        sprintf(nm, "CTAR%u", i);
-        reg(nm, DSPI_0->CTAR[i], "[\"BR\",0,4],[\"DT\",4,4],[\"ASC\",8,4],[\"CSSCK\",12,4],[\"PBR\",16,2],[\"PDT\",18,2],[\"PASC\",20,2],[\"PCSSCK\",22,2],[\"LSBFE\",24,1],[\"CPHA\",25,1],[\"CPOL\",26,1],[\"FMSZ\",27,4],[\"DBR\",31,1]");
-    }
-    reg("SR", DSPI_0->SR, "[\"RXCTR\",4,4],[\"TXCTR\",12,4],[\"RFDF\",17,1],[\"RFOF\",19,1],[\"TFFF\",25,1],[\"TFUF\",27,1],[\"EOQF\",28,1],[\"TXRXS\",30,1],[\"TCF\",31,1]");
-    reg("RSER", DSPI_0->RSER, "[\"RFDF_DIRS\",16,1],[\"RFDF_RE\",17,1],[\"RFOF_RE\",19,1],[\"TFFF_DIRS\",24,1],[\"TFFF_RE\",25,1],[\"TFUF_RE\",27,1],[\"EOQF_RE\",28,1],[\"TCF_RE\",31,1]");
-    reg("PUSHR", DSPI_0->PUSHR, "[\"TXDATA\",0,16],[\"PCS\",16,8],[\"EOQ\",27,1],[\"CTAS\",28,3],[\"CONT\",31,1]");
-    reg("POPR", DSPI_0->POPR, "");
     end_list();
     put("]}],\"pins\":[");
     for (pin = 0u; pin < VMCU_NUM_PINS; pin++) {

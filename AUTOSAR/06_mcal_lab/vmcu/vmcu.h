@@ -66,11 +66,11 @@ typedef struct {
     uint16_t cs[VMCU_SPI_CS_LINES];      /* pin of each chip-select line; VMCU_PIN_NONE = line not wired */
     uint8_t  sclkAlt, mosiAlt;           /* alternate function that connects the pin to the SPI unit */
     uint8_t  csAlt[VMCU_SPI_CS_LINES];
-    uint8_t  misoSelect;                 /* SPC58 IMCR / AURIX PISEL.MRIS value that selects the MISO pin */
+    uint8_t  misoSelect;                 /* AURIX PISEL.MRIS value that selects the MISO pin */
     uint8_t  misoBoardPull;              /* VMCU_PULL_*: resistor on the board's MISO net */
     uint32_t clockHz;                    /* SPI module clock in Hz, fixed by the MCU variant (lab); 0 = the chip's own clock */
     uint8_t  fifoDepth;                  /* TX and RX FIFO entries */
-    uint8_t  module;                     /* the SPI module on the wire: AURIX QSPIn (0..3); SPC58 0 (DSPI_0) */
+    uint8_t  module;                     /* the SPI module on the wire: AURIX QSPIn (0..3) */
 } Vmcu_SpiBenchMcu;
 
 /* the chips beside the bench (real board, vmcu/board.c): nets between MCU pins and the L9966 side pins, and the

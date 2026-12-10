@@ -11,7 +11,8 @@
 --ref links mcal/reference instead of your drivers in mcal/src.
 --step N runs only the tests of exercise steps 0..N.
 --variant MCU picks the board (devices/mcu/<name>.json) of the app build, for example aurix-2; the MCU variant
-fixes the flavour, so --flavor may be left out. Default: <flavor>-1. --seed N picks the random
+fixes the flavour, so --flavor may be left out. Default: aurix-1. SPC58 has no SPI board: no variant set, no
+datasheets, no step 8 check (variant arguments and 'sheets' report it). --seed N picks the random
 set seed:N:<flavor> instead. The tests always use the default set of their flavour; the step 8 check holds
 config/<flavor>/Mcal.arxml against --variant or --seed (with --ref: the fixture configuration against the
 default set). 'test --test-mcu NAME' runs the tests on MCU variant NAME instead of the default one (a test-only
@@ -26,6 +27,7 @@ import glob
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import xml.etree.ElementTree as ET
@@ -60,9 +62,10 @@ def gen(flavor, kind, variant, arxml=None):
     src = os.path.join(ROOT, "config" if kind == "app" else os.path.join("tests", "config"), flavor)
     arxml = arxml or os.path.join(src, "Mcal.arxml")
     out = os.path.join(ROOT, "build", flavor, "gen", kind)
+    shutil.rmtree(out, ignore_errors=True)   # no file of an older configuration (a retired Spi_PBcfg.c) may be compiled
     r = subprocess.run([sys.executable, os.path.join(ROOT, "tools", "gen_config.py"), "--flavor", flavor,
-                        "--arxml", arxml, "--board", os.path.join(src, "board.json"),
-                        "--out", out, "--variant", variant])
+                        "--arxml", arxml, "--board", os.path.join(src, "board.json"), "--out", out] +
+                       (["--variant", variant] if variant is not None else []))
     if r.returncode != 0:
         sys.exit("configuration generator failed (%s)" % rel(arxml))
     return out
@@ -86,7 +89,10 @@ def test_arxml(flavor, test_mcu):
 
 def driver_sources(flavor, ref):
     base = os.path.join(ROOT, "mcal", "reference" if ref else "src")
-    return sorted(glob.glob(os.path.join(base, "*.c"))) + sorted(glob.glob(os.path.join(base, flavor, "*.c")))
+    files = sorted(glob.glob(os.path.join(base, "*.c"))) + sorted(glob.glob(os.path.join(base, flavor, "*.c")))
+    if flavor == "spc58":   # SPC58 has no SPI steps: neither Spi.c nor a Spi_Hw.c is ever compiled, whatever the tree holds
+        files = [f for f in files if not os.path.basename(f).startswith("Spi")]
+    return files
 
 
 def compile_exe(flavor, ref, sources, includes, out):
@@ -108,18 +114,22 @@ def common(flavor, ref, gendir):
 
 
 def build_app(flavor, ref, variant):
-    write_sheets(flavor, variant)   # first: a learner whose drivers do not compile still gets the datasheets
+    if variant is not None:   # SPC58 has no SPI board and no datasheets
+        write_sheets(flavor, variant)   # first: a learner whose drivers do not compile still gets the datasheets
     gendir = gen(flavor, "app", variant)
     sources, includes = common(flavor, ref, gendir)
     sources += sorted(glob.glob(os.path.join(ROOT, "app", "*.c")))
     out = os.path.join(ROOT, "build", flavor, "app" + EXE)
     compile_exe(flavor, ref, sources, includes, out)
-    print("built %s (variant set %s)" % (rel(out), variant))
+    print("built %s (variant set %s)" % (rel(out), variant or "none: SPC58 has no SPI board"))
     return out
 
 
 def write_sheets(flavor, variant, out=None):
     """The datasheets of the variant set in out (default build/<flavor>/datasheet/); returns the path of index.html."""
+    if variant is None:   # SPC58 has no SPI board
+        print("no datasheets: SPC58 has no SPI board")
+        return None
     out = out or os.path.join(ROOT, "build", flavor, "datasheet")
     datasheet.write_pages(load_set(variant), out)
     index = os.path.join(out, "index.html")
@@ -127,7 +137,7 @@ def write_sheets(flavor, variant, out=None):
     return index
 
 
-SUITE_ORDER = ["vmcu", "spi_wire", "dev_tcan2451", "dev_l9966", "dspi", "qspi", "port", "dio", "mcu", "gpt", "app", "spi"]   # exercise-step order; other files follow
+SUITE_ORDER = ["vmcu", "spi_wire", "dev_tcan2451", "dev_l9966", "qspi", "port", "dio", "mcu", "gpt", "app", "spi"]   # exercise-step order; other files follow
 
 
 def suite_rank(path):
@@ -155,7 +165,7 @@ def build_tests(flavor, ref, test_mcu=None):
     gendir = gen(flavor, "test", test_set(flavor, test_mcu), test_arxml(flavor, test_mcu))
     sources, includes = common(flavor, ref, gendir)
     other = "spc58" if flavor == "aurix" else "aurix"
-    tests = [f for f in sorted(glob.glob(os.path.join(ROOT, "tests", "test_*.c")) + glob.glob(os.path.join(ROOT, "tests", "legacy_*.c")))
+    tests = [f for f in sorted(glob.glob(os.path.join(ROOT, "tests", "test_*.c")))
              if os.path.basename(f) != "test_main.c" and not os.path.basename(f).endswith("_%s.c" % other)]
     sources += [os.path.join(ROOT, "app", "App.c"), os.path.join(ROOT, "app", "DoorLock.c"),
                 os.path.join(ROOT, "tests", "test_main.c")] + tests + [write_suites(flavor, tests)]
@@ -231,7 +241,7 @@ def run_checks(step, ref, flavor, variant, test_mcu=None):
         checks.append((1, "drivers_use_vmcu_macros_for_registers", check_drivers(ref)))
     if step >= 5:
         checks.append((5, "app_has_no_chip_specific_symbols", check_app()))
-    if step >= 8:
+    if step >= 8 and flavor == "aurix":   # SPC58 has no SPI steps
         checks.append((8, "config_routes_the_spi_pins_of_the_variant", check_spi_wiring(flavor, variant, ref, test_mcu)))
     passed = 0
     for s, name, problems in checks:

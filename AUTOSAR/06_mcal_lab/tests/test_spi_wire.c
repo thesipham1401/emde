@@ -172,7 +172,7 @@ static void miso_not_routed_reads_zero(void)
 static void cs_idle_level_low_never_selects_the_chip(void)
 {
     SpiWire_Frame f = frame(0xB4u);
-    f.csIdleHigh = 0u;        /* SPC58 MCR.PCSIS left 0: the line idles low */
+    f.csIdleHigh = 0u;        /* the line idles low */
     EXPECT_EQ(run(&f), 0xFFu);   /* the unit drives the line HIGH during the frame: nobody answers */
     EXPECT_EQ(s_probe.selects, 0u);
 }

@@ -1,6 +1,5 @@
 /* spc58/spc58.c - behaviour of the SPC58-style peripherals */
 #include "../vmcu.h"
-#include "dspi.h"
 #include <string.h>
 #include <stdio.h>
 #include <stddef.h>
@@ -136,7 +135,6 @@ void VmcuF_Reset(void)
     s_transEnd = UINT64_MAX;
     s_keyStage = 0;
     update_clocks();
-    Dspi_Reset();
 }
 
 /* ---------------------------------------------------------------- pins */
@@ -183,9 +181,7 @@ static int in_block(const volatile void *addr, const volatile void *base, size_t
 uint32_t VmcuF_OnRead(const volatile void *addr, unsigned size)
 {
     size_t off;
-    uint32_t v;
     (void)size;
-    if (Dspi_OnRead(addr, &v)) return v;
     if (in_block(addr, SIUL2->GPDI, sizeof SIUL2->GPDI, &off)) {
         uint16_t pin = (uint16_t)off;
         SIUL2->GPDI[pin] = (SIUL2->MSCR[pin] & SIUL2_MSCR_IBE) ? (uint8_t)Vmcu_PinLevel(pin) : 0u;
@@ -258,7 +254,6 @@ void VmcuF_OnWrite(volatile void *addr, unsigned size, uint32_t v)
 {
     size_t off;
     (void)size;
-    if (Dspi_OnWrite(addr, v)) return;
     if (in_block(addr, SIUL2->GPDO, sizeof SIUL2->GPDO, &off)) { SIUL2->GPDO[off] = (uint8_t)(v & 1u); return; }
     if (in_block(addr, SIUL2->GPDI, sizeof SIUL2->GPDI, &off)) { read_only("SIUL2_GPDI"); return; }
     if (in_block(addr, SIUL2->MSCR, sizeof SIUL2->MSCR, &off)) { *(volatile uint32_t *)addr = v; return; }
@@ -291,7 +286,6 @@ uint64_t VmcuF_NextEvent(void)
     uint64_t e = s_lockAt < s_transEnd ? s_lockAt : s_transEnd;
     int c;
     for (c = 0; c < 4; c++) if (s_pit[c].next < e) e = s_pit[c].next;
-    if (Dspi_NextEvent() < e) e = Dspi_NextEvent();
     return e;
 }
 
@@ -320,7 +314,6 @@ void VmcuF_ProcessEvent(uint64_t t)
         PLLDIG->PLL0SR |= PLLDIG_PLL0SR_LOCK;
     }
     if (s_transEnd <= t) finish_transition();
-    Dspi_ProcessEvent(t);
     for (c = 0; c < 4; c++) {
         PitState *p = &s_pit[c];
         if (p->next > t) continue;

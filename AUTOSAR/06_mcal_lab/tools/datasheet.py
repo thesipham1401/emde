@@ -5,11 +5,10 @@
     python tools/datasheet.py seed:7:aurix --out DIR    the same for a random set
 
 Pages: mcu (clocks, SPI unit, pin mux), board (schematic and nets), requirements (what the TCAN2451 and the
-L9966 need from the MCU), plus index.html. An MCU variant with a "chip" (format 2) is a real MCU whose pin
+L9966 need from the MCU), plus index.html. An MCU variant is a real MCU whose pin
 options come from its data sheet (tools/pintable.py), on a board with the real chips' side nets (§4 of the board
 page) and their needs (the requirements page: §1 board chips, §2 the TCAN2451 watchdog service). Section numbers
-are the same for every variant, so checker messages and hints can cite them ("Board §4"). An SPC58 board (a lab
-MCU, until its SPI steps go) has no chip on its SPI wire.
+are the same for every variant, so checker messages and hints can cite them ("Board §4"). SPC58 has no SPI board and no pages.
 Every value comes from the variant files (devices/mcu/<name>.json) through variants.load_set.
 Standard library only.
 """
@@ -20,7 +19,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import pintable  # noqa: E402
-from variants import CS_ROLES, DEVICES, FIXTURE_DEVICES, L9966_NAMES, VariantError, chip_nets, load_set, number, pin_by_name, pin_text  # noqa: E402
+from variants import CS_ROLES, DEVICES, FIXTURE_DEVICES, L9966_NAMES, VariantError, chip_nets, load_set  # noqa: E402
 
 CSS = """
 body { font: 15px/1.5 system-ui, sans-serif; color: #1d2330; max-width: 980px; margin: 0 auto; padding: 24px; }
@@ -110,54 +109,19 @@ UNIT = {
         "outputs": "Port IOCR: PCx = 0x10 + n selects the push-pull output function ALTn",
         "miso": "QSPI0 PISEL.MRIS (bits 2:0)",
     },
-    "spc58": {
-        "title": "SPC58-style lab MCU", "clock": "f<sub>PER</sub>", "unit": "DSPI_0",
-        "regs": [["MCR", "MSTR (31) master; PCSIS (23:16) inactive level of each PCS line, 1 = high; MDIS (14), HALT (0)"],
-                 ["CTAR0, CTAR1", "frame attributes: DBR (31), FMSZ (30:27), CPOL (26), CPHA (25), LSBFE (24), PCSSCK (23:22), "
-                  "PASC (21:20), PDT (19:18), PBR (17:16), CSSCK (15:12), ASC (11:8), DT (7:4), BR (3:0)"],
-                 ["PUSHR", "a write queues a frame: CONT (31), CTAS (30:28), EOQ (27), PCS (23:16), TXDATA (15:0)"],
-                 ["POPR", "the oldest received frame"],
-                 ["SR", "TCF (31), EOQF (28), TFFF (25), RFDF (17), TXCTR (15:12), RXCTR (7:4)"],
-                 ["RSER", "interrupt and DMA request enables"]],
-        "baud": ("<p>f<sub>SCLK</sub> = f<sub>PER</sub> × (1 + DBR) / (PBR × BR), with PBR = 2, 3, 5 or 7 (CTAR.PBR 0..3) and "
-                 "BR = 2, 4, 6, 8, 16, 32, … 32768 (CTAR.BR 0..15).</p>\n"),
-        "delays": ("<p>t<sub>LEAD</sub> = PCSSCK × 2<sup>CSSCK + 1</sup> / f<sub>PER</sub>, t<sub>TRAIL</sub> = PASC × 2<sup>ASC + 1</sup> "
-                   "/ f<sub>PER</sub>, t<sub>IDLE</sub> = PDT × 2<sup>DT + 1</sup> / f<sub>PER</sub>, where the prescalers PCSSCK, PASC "
-                   "and PDT are 1, 3, 5 or 7 (field values 0..3) and the scalers CSSCK, ASC, DT are 0..15.</p>\n"),
-        "frame": ("<p>CTAR.CPOL = 1: SCLK idles high. CTAR.CPHA = 1: data is captured on the trailing edge (SPI CPHA 1). "
-                  "CTAR.LSBFE = 1 sends LSB first. A frame is FMSZ + 1 bits (4..16); wider data is sent as two frames with "
-                  "PUSHR.CONT = 1 between them.</p>\n"),
-        "outputs": "SIUL2 MSCR: SSS = n with OBE = 1 selects the output function ALTn",
-        "miso": "SIUL2 IMCR40 (DSPI_0 SIN), field SSS (bits 3:0)",
-    },
 }
-SIGNALS = [("sclk", "SCLK", "clock out"), ("mosi", "MOSI", "data out"), ("miso", "MISO", "data in"),
-           ("cs0", "CS0", "chip select 0 out"), ("cs1", "CS1", "chip select 1 out")]
 
 
 def miso_choices(vs):
-    """(value, pin name) rows of the MISO input select: the board's pin at its value, free pins of its port
-    (no other SPI signal) at the others. Values 0..7 are listed; higher values select no pin. A real MCU
-    (format 2) lists the module's MRSTx inputs from its pin table instead: x = A is value 0, B is 1, and on."""
-    fl, m = vs["flavor"], vs["mcu"]
-    if "chip" in m:
-        sig, rows = m["spiUnit"] + "_MRST", []
-        for pin in pintable.load(m["chip"])["pins"]:
-            letter = pintable.input_letter(m["chip"], pin, sig)
-            if letter is not None:
-                rows.append((ord(letter) - ord("A"), pin))
-        return sorted(rows)
-    pin, sel = pin_by_name(fl, m["pins"]["miso"]["pin"]), m["pins"]["miso"]["select"]
-    used = {pin_by_name(fl, p["pin"]) for p in m["pins"].values()}
-    free = [p for p in range(pin // 16 * 16, pin // 16 * 16 + 16) if p not in used]
-    rows, k = [], pin % 16
-    for v in range(max(8, sel + 1)):
-        if v == sel:
-            rows.append((v, pin_text(fl, pin)))
-        else:
-            rows.append((v, pin_text(fl, free[k % len(free)])))
-            k += 1
-    return rows
+    """(value, pin name) rows of the MISO input select: the module's MRSTx inputs from the chip's pin table
+    (x = A is value 0, B is 1, and on)."""
+    m = vs["mcu"]
+    sig, rows = m["spiUnit"] + "_MRST", []
+    for pin in pintable.load(m["chip"])["pins"]:
+        letter = pintable.input_letter(m["chip"], pin, sig)
+        if letter is not None:
+            rows.append((ord(letter) - ord("A"), pin))
+    return sorted(rows)
 
 
 def pin_options(chip, q):
@@ -175,54 +139,37 @@ def pin_options(chip, q):
 
 
 def mcu(vs):
-    """The MCU page: the lab's SPI unit model of the flavour, and the pin mux. For a lab MCU (format 1) §3 lists the
-    variant's pins; for a real chip (format 2) it is an extract of its data sheet, each row cited: every output option
-    of the board's QSPI module (the learner finds the board's own pins on the Board page) and the module's MRST inputs.
-    The board's QSPI module takes the place of QSPI0 in the register text."""
-    m, fl = vs["mcu"], vs["flavor"]
-    real = "chip" in m
-    if real:
-        chip, t = m["chip"], pintable.load(m["chip"])
-        name, q = t["doc"].split()[0], m["spiUnit"]
-        u = dict(UNIT["aurix"], unit=q)
-        for k in ("regs", "baud", "delays", "frame", "outputs", "miso"):   # the register text names QSPI0
-            u[k] = [[a, b.replace("QSPI0", q)] for a, b in u[k]] if k == "regs" else u[k].replace("QSPI0", q)
-        title, cols = "%s (lab model)" % name, ["Data sheet"]
-        unit = ("<p>The %s (%s) has several QSPI modules; this board wires <b>%s</b>. The lab models it as master with up to 16 "
-                "chip-select lines (CS0..CS15 = SLSO0..SLSO15; ECON[n & 7] holds the settings of line n, so lines 8 apart share one) and a simplified register set (below; bit positions marked lab layout "
-                "in <code>vmcu/aurix/regs.h</code>).</p>\n" % (e(name), e(t["package"]), q))
-        cite = lambda pin: [e(pintable.cite(chip, pin))]
-        pin_note = " The %s data sheet names the functions O1..O7: On is ALTn. CSn is %s_SLSOn in the data sheet." % (e(name), q)
-        miso = ("<p>The MISO input of %s (MRST in the data sheet) can come from the pins below; %s picks one: input MRSTA is value 0, "
-                "MRSTB 1, and on. The pin itself is configured as a plain input (GPIO input function).</p>\n" % (q, u["miso"]))
-        note = "Pin rows from the %s, package %s (devices/mcu/pins/%s.json); registers follow the lab QSPI model." % (t["doc"], t["package"], chip)
-    else:
-        u = UNIT[fl]
-        title, cols, cite, pin_note, note = u["title"], [], lambda pin: [], "", LAB_PART
-        unit = "<p>%s is the only SPI unit of this MCU. The lab uses it as master with two chip-select lines, CS0 and CS1.</p>\n" % u["unit"]
-        miso = ("<p>The MISO input of %s can come from several pins; the select field %s picks one. The pin itself is configured as a "
-                "plain input (GPIO input function).</p>\n" % (u["unit"], u["miso"]))
+    """The MCU page: the lab's SPI unit model, and the pin mux, an extract of the chip's data sheet with each row cited:
+    every output option of the board's QSPI module (the learner finds the board's own pins on the Board page) and the
+    module's MRST inputs. The board's QSPI module takes the place of QSPI0 in the register text."""
+    m = vs["mcu"]
+    chip, t = m["chip"], pintable.load(m["chip"])
+    name, q = t["doc"].split()[0], m["spiUnit"]
+    u = dict(UNIT["aurix"], unit=q)
+    for k in ("regs", "baud", "delays", "frame", "outputs", "miso"):   # the register text names QSPI0
+        u[k] = [[a, b.replace("QSPI0", q)] for a, b in u[k]] if k == "regs" else u[k].replace("QSPI0", q)
+    title, cols = "%s (lab model)" % name, ["Data sheet"]
+    unit = ("<p>The %s (%s) has several QSPI modules; this board wires <b>%s</b>. The lab models it as master with up to 16 "
+            "chip-select lines (CS0..CS15 = SLSO0..SLSO15; ECON[n & 7] holds the settings of line n, so lines 8 apart share one) and a simplified register set (below; bit positions marked lab layout "
+            "in <code>vmcu/aurix/regs.h</code>).</p>\n" % (e(name), e(t["package"]), q))
+    cite = lambda pin: [e(pintable.cite(chip, pin))]
+    pin_note = " The %s data sheet names the functions O1..O7: On is ALTn. CSn is %s_SLSOn in the data sheet." % (e(name), q)
+    miso = ("<p>The MISO input of %s (MRST in the data sheet) can come from the pins below; %s picks one: input MRSTA is value 0, "
+            "MRSTB 1, and on. The pin itself is configured as a plain input (GPIO input function).</p>\n" % (q, u["miso"]))
+    note = "Pin rows from the %s, package %s (devices/mcu/pins/%s.json); registers follow the lab QSPI model." % (t["doc"], t["package"], chip)
     clock = "<p>%s, the module clock of %s, is <b>%s</b> on this board (%d Hz). It does not depend on the Mcu clock settings.</p>\n" % (
         u["clock"], u["unit"], hz(m["spiClockHz"]), m["spiClockHz"])
     unit += table(["Register", "Fields and use"], u["regs"])
     fifo = "<p>The TX and RX FIFOs hold <b>%d</b> frames each.</p>\n" % m["fifoDepth"]
-    if real:
-        outs_title = "%s pin options" % q
-        outs = ("<p>Every output option of %s on the %s: SCLK, MTSR (the lab's MOSI) and the chip selects SLSOx, one row "
-                "per pin and function. The board's own pins are on the Board page (§2 Nets, §4 Other chips): find each of "
-                "them here and read its ALT.</p>\n" % (q, e(name)))
-        outs += table(["Function", "Pin", "ALT", "Data sheet"], [[f, pin, "ALT%d" % alt] + cite(pin) for f, pin, alt in pin_options(chip, q)])
-    else:
-        outs_title = "SPI output pins"
-        outs = table(["Signal", "Pin", "Function", "Direction"] + cols,
-                     [[sig, m["pins"][k]["pin"], "ALT%d: %s %s" % (m["pins"][k]["alt"], u["unit"], sig), d] + cite(m["pins"][k]["pin"])
-                      for k, sig, d in SIGNALS if k != "miso"])
+    outs_title = "%s pin options" % q
+    outs = ("<p>Every output option of %s on the %s: SCLK, MTSR (the lab's MOSI) and the chip selects SLSOx, one row "
+            "per pin and function. The board's own pins are on the Board page (§2 Nets, §4 Other chips): find each of "
+            "them here and read its ALT.</p>\n" % (q, e(name)))
+    outs += table(["Function", "Pin", "ALT", "Data sheet"], [[f, pin, "ALT%d" % alt] + cite(pin) for f, pin, alt in pin_options(chip, q)])
     outs += "<p>%s.%s</p>\n" % (u["outputs"], pin_note)
-    if real:   # the input's name: value v is MRST<letter v> of the module
-        miso += table(["Value", "Input", "MISO from pin"] + cols, [[str(v), "%s_MRST%s" % (q, chr(ord("A") + v)), p] + cite(p)
-                                                                    for v, p in miso_choices(vs)], num=(0,))
-    else:
-        miso += table(["Value", "MISO from pin"] + cols, [[str(v), p] + cite(p) for v, p in miso_choices(vs)], num=(0,))
+    # the input's name: value v is MRST<letter v> of the module
+    miso += table(["Value", "Input", "MISO from pin"] + cols, [[str(v), "%s_MRST%s" % (q, chr(ord("A") + v)), p] + cite(p)
+                                                                for v, p in miso_choices(vs)], num=(0,))
     miso += "<p>Values not listed select no pin.</p>\n"
     later = "<p>Reserved: this section is filled in with the interrupt and DMA exercises. The lab's Spi driver does not use it yet.</p>\n"
     return page(vs, "mcu", "Lab datasheet · microcontroller", title, m["name"], source_of(vs), [
@@ -238,29 +185,23 @@ def mcu(vs):
 CHIP_PINS = {"tcan": {"sclk": "SCK", "mosi": "SDI", "miso": "SDO", "cs": "nCS"},      # TCAN2451-Q1 Table 5-1, pins 17..20
              "l9966ab": {"sclk": "SCLK", "mosi": "MOSI", "miso": "MISO", "cs": "CS"},   # L9966 pins 32..35
              "l9966c": {"sclk": "SCLK", "mosi": "MOSI", "miso": "MISO", "cs": "CS"}}
-NETS = {"sclk": "SPI_SCLK", "mosi": "SPI_MOSI", "miso": "SPI_MISO", "cs0": "SPI_CS0_N", "cs1": "SPI_CS1_N",
+NETS = {"sclk": "SPI_SCLK", "mosi": "SPI_MOSI", "miso": "SPI_MISO",
         "csTcan": "SPI_CS_TCAN_N", "csPair": "SPI_CS_L9966AB_N", "csC": "SPI_CS_L9966C_N"}
-CS_OF_CHIP = {"tcan": "csTcan", "l9966ab": "csPair", "l9966c": "csC"}   # the chip-select output of each chip of a real board
+CS_OF_CHIP = {"tcan": "csTcan", "l9966ab": "csPair", "l9966c": "csC"}   # the chip-select output of each chip of the board
 
 
 def spi_chips(vs):
-    """[(key, label, short name)] of the chips on the SPI wire of the board, top to bottom: the TCAN2451 and the L9966 on a
-    real board (A and B share a chip select), none on a lab board (SPC58)."""
-    if "chip" in vs["mcu"]:
-        return [("tcan", "TCAN2451", "TCAN2451"), ("l9966ab", "L9966 A and B", "L9966 A, B"), ("l9966c", "L9966 C", "L9966 C")]
-    return []
+    """[(key, label, short name)] of the chips on the SPI wire of the board, top to bottom: the TCAN2451 and the L9966
+    (A and B share a chip select)."""
+    return [("tcan", "TCAN2451", "TCAN2451"), ("l9966ab", "L9966 A and B", "L9966 A, B"), ("l9966c", "L9966 C", "L9966 C")]
 
 
 def board_nets(vs):
     """[(net, MCU signal key, MCU pin, [(chip, chip pin)], MCU signal text)] of the board."""
     m = vs["mcu"]
     chips = [k for k, _, _ in spi_chips(vs)]
-    if "chip" in m:
-        on_cs = {CS_OF_CHIP[k]: k for k in chips}
-        keys = ["sclk", "mosi", "miso"] + [CS_OF_CHIP[k] for k in chips]
-    else:
-        on_cs = {}
-        keys = [k for k, _, _ in SIGNALS]
+    on_cs = {CS_OF_CHIP[k]: k for k in chips}
+    keys = ["sclk", "mosi", "miso"] + [CS_OF_CHIP[k] for k in chips]
     nets = []
     for key in keys:
         if key in on_cs:
@@ -304,7 +245,7 @@ def board_svg(vs):
             out.append('<circle cx="%d" cy="%d" r="3"/>' % (x, cy))
         out.append('<line x1="%d" y1="%d" x2="%d" y2="%d" stroke="#1d2330"/>' % (x, min(ys + [y]), x, max(ys + [y])))
         out.append('<circle cx="%d" cy="%d" r="3"/>' % (x, y))
-    if pull != "NONE" and chips:
+    if pull != "NONE":
         # the pull resistor hangs from the first chip's SDO line, in the free space beside the chips
         first = chips[0][0]
         py = chip_top[first] + 50 + 32 * chip_rows[first].index("miso")
@@ -317,7 +258,7 @@ def board_svg(vs):
 
 
 def side_nets(vs):
-    """[(net, MCU pin, direction, chip pins, board resistor)] of the chips' side pins on a format-2 board."""
+    """[(net, MCU pin, direction, chip pins, board resistor)] of the chips' side pins."""
     rows = []
     for name, p, kind, chips in chip_nets(vs["mcu"]):
         if chips == ["TCAN"]:   # nINT is an open-drain output of the chip (in for the MCU); nRST goes to the MCU's ESR0 input
@@ -345,9 +286,7 @@ def ohms(r):
 
 def chip_board(vs):
     """§4 of the board page: the chips beside the SPI bench, their side nets, straps and sensors."""
-    b = vs["mcu"].get("board", {})
-    if "pins" not in b:
-        return "<p>This board has no other chips.</p>\n"
+    b = vs["mcu"]["board"]
     body = ("<p>Beside the SPI bench sit a TCAN2451 and three L9966 (A, B, C); §2 shows their SPI lines. The side pins "
             "are wired too: the L9966 lines, the TCAN2451's nINT (an MCU pin) and its nRST, which goes "
             "to the MCU reset input ESR0 (no pin of the table: a low nRST resets the ECU). "
@@ -381,20 +320,17 @@ def board(vs):
     pull = {"UP": "SPI_MISO has a <b>10 kΩ pull-up</b> to VDD: it reads 1 while no chip drives it.",
             "DOWN": "SPI_MISO has a <b>10 kΩ pull-down</b> to GND: it reads 0 while no chip drives it.",
             "NONE": "SPI_MISO has <b>no pull resistor</b>: it floats while no chip drives it, and, unless the MISO pin's own pull is on, the MCU reads noise."}[m["board"]["misoPull"]]
-    if "chip" in m:
-        lines = m["board"]["csLines"]
-        cs = ("<p>The TCAN2451 is on <b>CS%d</b> (SLSO%d), the L9966 pair (A and B, told apart by their chip address) on <b>CS%d</b> "
-              "and L9966 C on <b>CS%d</b>. The three chip selects differ modulo 8 (the QSPI keeps one ECON register per "
-              "ECON[n &amp; 7]). All are active low and have no pull resistor: the MCU must drive them high while a chip is "
-              "not selected.</p>\n") % (lines["tcan"], lines["tcan"], lines["l9966Pair"], lines["l9966C"])
-    else:
-        cs = "<p>This lab MCU board has no chip on its SPI wire: the chip-select lines go nowhere.</p>\n"
+    lines = m["board"]["csLines"]
+    cs = ("<p>The TCAN2451 is on <b>CS%d</b> (SLSO%d), the L9966 pair (A and B, told apart by their chip address) on <b>CS%d</b> "
+          "and L9966 C on <b>CS%d</b>. The three chip selects differ modulo 8 (the QSPI keeps one ECON register per "
+          "ECON[n &amp; 7]). All are active low and have no pull resistor: the MCU must drive them high while a chip is "
+          "not selected.</p>\n") % (lines["tcan"], lines["tcan"], lines["l9966Pair"], lines["l9966C"])
     return page(vs, "board", "Lab board", "Board %s" % m["name"], m["name"], source_of(vs), [
         section(1, "Schematic", board_svg(vs)),
         section(2, "Nets", table(["Net", "MCU pin", "Chip pins"], rows) + cs),
         section(3, "Pull resistors", "<p>%s</p>\n" % pull),
         section(4, "Other chips", chip_board(vs))],
-        "A lab board: the MCU, TCAN2451 and L9966 are real parts." if "chip" in m else LAB_PART)
+        "A lab board: the MCU, TCAN2451 and L9966 are real parts.")
 
 
 # ----------------------------------------------------------------------------- requirements
@@ -403,11 +339,8 @@ L9966_DS = "L9966 data sheet (DS12459 Rev 10)"
 
 
 def chip_requirements(vs):
-    """[(chip, requirement, value, source)] of the chips beside the bench on a real board (format 2), [] on a lab
-    board. The lab facts come from the board; every chip figure from the chip's data sheet, cited by section or table
-    and page (checked against the PDFs in D:/Embedded/datasheet/SBC)."""
-    if "pins" not in vs["mcu"].get("board", {}):
-        return []
+    """[(chip, requirement, value, source)] of the chips beside the bench. The lab facts come from the board; every chip
+    figure from the chip's data sheet, cited by section or table and page (checked against the PDFs in D:/Embedded/datasheet/SBC)."""
     return [
         ("L9966", "RST lines (L9966_RST_*)", "held low until Port is initialised: the board's 10 kΩ pull-down keeps them "
          "low, then Port drives them low (initial level LOW); the chips stay in reset until a driver releases them",
@@ -431,16 +364,14 @@ def chip_requirements(vs):
 
 
 def tcan_watchdog_requirements(vs):
-    """[(requirement, value, source)] of the TCAN2451 watchdog service on a real board, [] on a lab board. The window and
-    timeout facts are the data sheet's; the jumper row is the lab board's (Board §4)."""
-    if "chip" not in vs["mcu"]:
-        return []
+    """[(requirement, value, source)] of the TCAN2451 watchdog service. The window and timeout facts are the data sheet's;
+    the nRST wiring and the jumper rows are the lab board's (Board §4)."""
     return [
         ("Initial long window", "after nRST rises (power-up, or after a Restart) the chip enters Standby and the first watchdog "
          "trigger must arrive within the initial long window: 600 ms at reset (WD_LW_SEL = 10b), selectable as 150, 300, 600 or "
          "1000 ms in WD_CONFIG_1",
          "%s §8.3.13.8, page 81; §9.1.13 Table 9-15, page 128" % TCAN_DS),
-        ("Trigger", "write FFh to WD_INPUT_TRIG (address 15h); any other value is no trigger",
+        ("Trigger", "write FFh to WD_INPUT_TRIG (address 15h)",
          "%s §9.1.15 Table 9-17, page 130" % TCAN_DS),
         ("Period after the long window", "once the long window is served, Standby runs a timeout watchdog (Normal runs the type "
          "set in WD_CONFIG_1.WD_CONFIG). The period is t<sub>WD</sub> = WD_TIMER × WD_PRE, 4 ms to 20240 ms; a timeout "
@@ -452,11 +383,13 @@ def tcan_watchdog_requirements(vs):
          "%s §8.3.13.8.3, page 86; Figure 8-43, page 87" % TCAN_DS),
         ("A missed or wrong trigger", "every missed window or wrong trigger counts up the watchdog error counter and every correct "
          "trigger counts it down (not below 0); once the count exceeds WD_ERR_CNT_SET (16h[7:4], up to 15) the chip goes to Restart "
-         "and holds nRST low for t<sub>NRST_TOG</sub>, which resets the ECU through ESR0",
-         "%s §8.3.13.8.1, page 84" % TCAN_DS),
+         "and holds nRST low for t<sub>NRST_TOG</sub>. On this board nRST is wired to the MCU reset input ESR0, so that resets the ECU",
+         "%s §8.3.13.8.1, page 84; the nRST to ESR0 wire: lab board (Board §4, board.pins.tcanNrst in the MCU variant file)" % TCAN_DS),
         ("Switching it off", "WD_CONFIG_1.WD_CONFIG = 00b disables the watchdog, and the configuration can be written only in "
-         "Standby; WD_CONFIG_2.WD_STBY_DIS = 1 disables it in Standby",
-         "%s §8.3.13.8, pages 81 and 82; §9.1.14 Table 9-16, page 129" % TCAN_DS),
+         "Standby; WD_CONFIG_2.WD_STBY_DIS = 1 disables it in Standby. The watchdog configuration registers (13h, 14h, 16h, 2Dh) lock "
+         "with the first watchdog trigger or on the transition to Normal; Standby unlocks them again and allows one write to each of "
+         "the four registers before the first trigger, so write the switch-off before triggering",
+         "%s §8.3.13.8, pages 81 and 82; §8.3.13.8.2.1 and Figure 8-41, page 85; §9.1.14 Table 9-16, page 129" % TCAN_DS),
         ("Lab watchdog jumper", "with the jumper on (<code>\"tcanWatchdogJumper\": true</code> in <code>config/&lt;flavour&gt;/board.json</code>, "
          "the default) the lab board holds the watchdog off from power-up, so nothing has to serve it; with the jumper off the "
          "application, or its board bring-up, must serve the watchdog within the initial long window or switch it off in "
@@ -467,10 +400,6 @@ def tcan_watchdog_requirements(vs):
 
 def requirements_page(vs):
     chips = chip_requirements(vs)
-    if not chips:   # a lab MCU board (SPC58): no chip on its SPI wire
-        return page(vs, "requirements", "Lab requirements sheet", "Requirements", vs["name"], source_of(vs), [
-            section(1, "Board chips", "<p>This lab MCU board has no chip on its SPI wire, so there is nothing to request from the MCU.</p>\n")],
-            "A lab MCU board: no chips.")
     sections = [
         section(1, "Board chips", (
             "<p>What the TCAN2451 and the L9966 need from the MCU. Each chip figure is cited from its data sheet.</p>\n") +
@@ -485,14 +414,13 @@ def requirements_page(vs):
 
 
 def index(vs):
-    chips = "chip" in vs["mcu"]
     rows = [['<a href="%s.html">%s</a>' % (k, label), what] for (k, label), what in zip(PAGES, [
         "%s: clocks, SPI unit, pin mux" % e(vs["mcu"]["name"]), "schematic and nets of %s" % e(vs["mcu"]["name"]),
-        "what the TCAN2451 and the L9966 need, with the TCAN2451 watchdog service" if chips else "no chips on this board"])]
+        "what the TCAN2451 and the L9966 need, with the TCAN2451 watchdog service"])]
     return page(vs, "index", "Lab datasheets", "Datasheets of the variant set", vs["name"], source_of(vs), [
         section(1, "Pages", table(["Page", "Content"], rows) +
                 "<p>Configure <code>config/%s/Mcal.arxml</code> from these pages alone.</p>\n" % e(vs["flavor"]))],
-        "A lab MCU board: no chips." if not chips else "A lab board: the MCU, TCAN2451 and L9966 are real parts.")
+        "A lab board: the MCU, TCAN2451 and L9966 are real parts.")
 
 
 BUILDERS = {"mcu": mcu, "board": board, "requirements": requirements_page, "index": index}
