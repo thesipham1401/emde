@@ -135,10 +135,19 @@ class Lee25(unittest.TestCase):
 
 class Mcu(unittest.TestCase):
     def test_aurix(self):
+        t = text(datasheet.mcu(variants.load_set("seed:6:aurix")))   # a lab board (format 1)
+        for want in ("AURIX-style lab MCU", "f QSPI , the module clock of QSPI0, is 80 MHz", "hold 4 frames",
+                     "ECON.CPH = 1 latches data on the leading edge, which is SPI CPHA 0", "SCLK P22.2 ALT2: QSPI0 SCLK clock out",
+                     "QSPI0 PISEL.MRIS (bits 2:0)", "(TQ + 1) × (Q + 1) × (A + B + C + 1)"):
+            self.assertIn(want, t)
+
+    def test_tc33x_board_on_qspi3(self):
         t = text(datasheet.mcu(variants.load_set("SBC-A,EE-A,aurix-2")))
-        for want in ("AURIX-style lab MCU", "f QSPI , the module clock of QSPI0, is 80 MHz", "hold 6 frames",
-                     "ECON.CPH = 1 latches data on the leading edge, which is SPI CPHA 0", "SCLK P22.3 ALT3: QSPI0 SCLK clock out",
-                     "QSPI0 PISEL.MRIS (bits 2:0)", "2 P22.1", "(TQ + 1) × (Q + 1) × (A + B + C + 1)"):
+        for want in ("TC33x/TC32x (lab model)", "f QSPI , the module clock of QSPI3, is 80 MHz", "hold 6 frames",
+                     "this board wires QSPI3", "SCLK P22.3 ALT3: QSPI3 SCLK clock out TC33x/TC32x Table 2-43, page 168",
+                     "CS1 P02.0 ALT3: QSPI3 CS1 chip select 1 out TC33x/TC32x Table 2-35, page 136",
+                     "QSPI3 PISEL.MRIS (bits 2:0)", "0 P02.5 TC33x/TC32x Table 2-35, page 139",
+                     "3 P22.1 TC33x/TC32x Table 2-43, page 167", "package TQFP-144"):
             self.assertIn(want, t)
 
     def test_real_mcu_cites_its_data_sheet(self):
@@ -164,7 +173,7 @@ class Mcu(unittest.TestCase):
             self.assertIn(want, t)
 
     def test_miso_table_names_the_board_pin_once_and_no_other_spi_pin(self):
-        for spec in ("SBC-A,EE-A,aurix-2", "SBC-A,EE-A,spc58-1", "SBC-A,EE-A,spc58-2", "seed:5:spc58"):
+        for spec in ("seed:6:aurix", "SBC-A,EE-A,spc58-1", "SBC-A,EE-A,spc58-2", "seed:5:spc58"):
             vs = variants.load_set(spec)
             rows = datasheet.miso_choices(vs)
             pins = vs["mcu"]["pins"]
@@ -193,12 +202,20 @@ class Board(unittest.TestCase):
                      "PedalPos L9966 C IO5 potentiometer (wiper voltage) – 0 to 5000 mV 2500 mV",
                      "the MCU, TCAN2451 and L9966 are real parts"):
             self.assertIn(want, t)
-        self.assertIn("This board has no other chips.", text(datasheet.board(variants.load_set("SBC-A,EE-A,aurix-2"))))
+        self.assertIn("This board has no other chips.", text(datasheet.board(variants.load_set("seed:6:aurix"))))
+        t = text(datasheet.board(variants.load_set("SBC-A,EE-A,aurix-2")))
+        for want in ("L9966_RST_A P00.0 out L9966 A RST 10 kΩ to GND", "L9966_RST_C P00.3 out L9966 C RST",
+                     "L9966_SYNC P00.4 out L9966 A SYNC, L9966 B SYNC, L9966 C SYNC", "L9966_INT_C P33.7 in L9966 C INT 10 kΩ to VDD",
+                     "L9966 B OPEN 11b P02.0, shared with L9966 A", "L9966 C HIGH 11b P22.2",
+                     "OilPressSw L9966 C IO6 switch to GND – open, closed open",
+                     "IntakeAirTemp L9966 A IO2 NTC thermistor to GND R25 10 kΩ, β 3435 K −40 to 150 °C 40 °C",
+                     "ThrottlePos L9966 B IO9 potentiometer (wiper voltage) – 0 to 5000 mV 900 mV"):
+            self.assertIn(want, t)
 
     def test_pull_resistor_is_drawn_only_when_fitted(self):
         self.assertIn("10 kΩ to VDD", datasheet.board(variants.load_set("SBC-A,EE-A,aurix-1")))
         self.assertIn("10 kΩ pull-up", text(datasheet.board(variants.load_set("SBC-A,EE-A,aurix-1"))))
-        self.assertNotIn("10 kΩ to", datasheet.board(variants.load_set("SBC-A,EE-A,aurix-2")))
+        self.assertNotIn("10 kΩ to", datasheet.board(variants.load_set("seed:6:aurix")))   # no pull, no chips
         down = variants.load_set("SBC-A,EE-A,aurix-1")
         down["mcu"]["board"]["misoPull"] = "DOWN"
         self.assertIn("10 kΩ to GND", datasheet.board(down))

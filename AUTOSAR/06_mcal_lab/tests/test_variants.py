@@ -119,7 +119,7 @@ class BenchFile(unittest.TestCase):
         self.assertIn("s_nets, 6u, NULL, 0u };", variants.bench_c(vs))
 
     def test_lab_board_has_no_chips(self):
-        self.assertIn("    NULL,   /* no chips beside the bench */\n};", variants.bench_c(variants.load_set("SBC-A,EE-A,aurix-2")))
+        self.assertIn("    NULL,   /* no chips beside the bench */\n};", variants.bench_c(variants.load_set("seed:6:aurix")))   # a lab board (format 1)
 
     def test_crc_variant_and_swapped_chip_selects(self):
         c = variants.bench_c(variants.load_set("SBC-B,EE-B,spc58-2"))
@@ -181,13 +181,13 @@ class BrokenVariants(unittest.TestCase):
         self.expect("eeprom", "EE-A", lambda d: d.update(sizeBytes=8200), "sizeBytes: 8200 is not a whole number of 32-byte pages")
 
     def test_pin_that_does_not_exist(self):
-        self.expect("mcu", "aurix-2", lambda d: d["pins"]["sclk"].update(pin="P16.3"), "pins.sclk.pin: 'P16.3' is not a pin of this aurix")
+        self.expect("mcu", "spc58-1", lambda d: d["pins"]["sclk"].update(pin="PJ3"), "pins.sclk.pin: 'PJ3' is not a pin of this spc58")
 
     def test_alternate_function_the_pin_does_not_have(self):
         self.expect("mcu", "spc58-2", lambda d: d["pins"]["cs0"].update(alt=5), "pins.cs0.alt: 5 is outside 1..4")
 
     def test_pin_used_twice(self):
-        self.expect("mcu", "aurix-2", lambda d: d["pins"]["cs1"].update(pin="P22.2"), "pins.cs1.pin: P22.2 is already used by cs0")
+        self.expect("mcu", "spc58-1", lambda d: d["pins"]["cs1"].update(pin="PB5"), "pins.cs1.pin: PB5 is already used by cs0")
 
     def test_both_chips_on_one_chip_select(self):
         self.expect("mcu", "spc58-1", lambda d: d["board"].update(eepromCs=0), "board.eepromCs: the SBC and the EEPROM cannot share CS0")
@@ -329,7 +329,7 @@ class FixtureBoards(unittest.TestCase):
                 f.write(refcfg.fixture_arxml(vs))
             m = gen_config.read_arxml(path)
         self.assertEqual(gen_config.spi_wiring_problems(m, vs), [])
-        self.assertEqual(port_pin(m, "Bus0").value("PortPinId"), "368")   # the Dio test bus stays, on P23.0
+        self.assertEqual(port_pin(m, "Bus0").value("PortPinId"), "208")   # the Dio test bus stays, on P13.0
 
 
 class SpiWiring(unittest.TestCase):
@@ -344,7 +344,8 @@ class SpiWiring(unittest.TestCase):
     def test_other_board_needs_other_pins_select_and_clock(self):
         p = gen_config.spi_wiring_problems(fixture("aurix"), variants.load_set("SBC-A,EE-A,aurix-2"))
         self.assertIn("SCLK pin P22.3 (PortPinId 355): no PortPin configures it", p)
-        self.assertIn("/EcucConfig/Spi/SpiDriver/SpiLabMisoSelect: 0, aurix-2 needs 2", p)
+        self.assertIn("/EcucConfig/Spi/SpiDriver/SpiLabModule: 0, aurix-2 needs 3", p)
+        self.assertIn("/EcucConfig/Spi/SpiDriver/SpiLabMisoSelect: 0, aurix-2 needs 3", p)   # TC33x P22.1 is QSPI3_MRSTD
         self.assertIn("/EcucConfig/Spi/SpiDriver/SpiLabModuleClockHz: 100000000, aurix-2 needs 80000000", p)
 
     def test_pin_in_the_wrong_alternate_function(self):
@@ -409,8 +410,14 @@ class SidePinWiring(unittest.TestCase):
         self.assertEqual(p, ["L9966_INT_A pin P33.3 (PortPinId 531): no DioChannel reads it (DioPortId 33, DioChannelId 3)"])
 
     def test_lab_board_needs_no_side_pins(self):
-        p = gen_config.spi_wiring_problems(fixture("aurix"), variants.load_set("SBC-A,EE-A,aurix-2"))
+        p = gen_config.spi_wiring_problems(fixture("aurix"), variants.load_set("seed:6:aurix"))   # a lab board (format 1)
         self.assertFalse([x for x in p if "L9966" in x])
+
+    def test_side_pins_on_another_real_board(self):
+        p = gen_config.spi_wiring_problems(fixture("aurix"), variants.load_set("SBC-A,EE-A,aurix-2"))
+        self.assertIn("L9966_RST_A pin P00.0 (PortPinId 0): no PortPin configures it (Board §4, Other chips)", p)
+        self.assertIn("/EcucConfig/Port/PortConfigSet/PortContainer_L9966/L9966RstAB: PortPinDirection is PORT_PIN_OUT, "
+                      "L9966_INT_A pin P33.0 (PortPinId 528) needs PORT_PIN_IN", p)
 
 
 def reference(spec):

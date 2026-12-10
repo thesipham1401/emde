@@ -173,7 +173,7 @@ class ChipFile(unittest.TestCase):
                       "0x0000u, 0x0000u, 0x0000u, 0x0000u },   /* input-only pins */", c)
 
     def test_variant_without_a_chip_keeps_the_lab_limits(self):
-        rc, _, files, c = Arxml(variant="SBC-A,EE-A,aurix-2").generate("Chip_Cfg.c")
+        rc, _, files, c = Arxml(variant="seed:6:aurix").generate("Chip_Cfg.c")   # a lab board (format 1)
         self.assertEqual(rc, 0)
         self.assertIn('"lab",', c)
         self.assertIn("{ 0x0Eu, 0x0Eu, 0x0Eu,", c)   # P00: ALT1..3 on every pin

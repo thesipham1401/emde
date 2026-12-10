@@ -4,7 +4,7 @@
     python tools/refcfg.py SBC-B,EE-A,spc58-2 [--out FILE]     check the set; --out also writes its ARXML
 
 fixture_arxml(vs) is the test fixture moved onto the board of vs (its SPI module, pins, MISO select and
-module clock), everything else kept: build.py test --test-mcu runs the whole suite on a fixture board with it.
+module clock, and on a real board its first L9966 RST and INT lines), everything else kept: build.py test --test-mcu runs the whole suite on a fixture board with it.
 
 The reference configuration is the test fixture tests/config/<flavor>/Mcal.arxml with what the set's
 datasheets decide written into it: the SPI pins and their alternate functions, the MISO select, the
@@ -12,6 +12,7 @@ SPI module clock, the chip select of each chip, its SPI mode, the fastest SCLK i
 CS times, and the SBC frame width. The fixture's Dio test bus is left out, so its pins are free. A set is solvable when the generator accepts that configuration
 and the step 8 wiring check finds nothing. Standard library only.
 """
+import copy
 import os
 import sys
 import tempfile
@@ -19,7 +20,7 @@ import xml.etree.ElementTree as ET
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from gen_config import Gen, read_arxml, spi_wiring_problems, strip_ns  # noqa: E402
-from variants import VariantError, load_set, pin_by_name, spi_module  # noqa: E402
+from variants import VariantError, chip_nets, load_set, pin_by_name, spi_module  # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 NS = "http://autosar.org/schema/r4.0"
@@ -108,6 +109,57 @@ def _fit_mcu(root, vs):
     _set(drv, "SpiLabModuleClockHz", mcu["spiClockHz"])
     for cname in ("Sbc", "Eeprom"):
         _set(_container(spi, cname), "SpiHwUnit", mcu["spiUnit"])
+    if "chip" in mcu:
+        _fit_side_pins(root, vs)
+
+
+def _fit_side_pins(root, vs):
+    """Moves the fixture's L9966 side pins (PortPin and DioChannel L9966RstAB and L9966IntA) onto the board's first
+    RST and first INT net. Each DioChannel goes to the DioPort of its pin's port: one the fixture already has
+    (such as the LED's P00), else a new one in place of the fixture's L9966Port: L9966Port, and L9966IntPort when
+    both pins need a new one on different ports."""
+    nets, fl = chip_nets(vs["mcu"]), vs["flavor"]
+    rst = pin_by_name(fl, next(n for n in nets if n[2] == "RST")[1])
+    irq = pin_by_name(fl, next(n for n in nets if n[2] == "INT")[1])
+    port, dio = _module(root, "Port"), _module(root, "Dio")
+    _set(_container(port, "L9966RstAB"), "PortPinId", rst)
+    _set(_container(port, "L9966IntA"), "PortPinId", irq)
+    dport = _container(dio, "L9966Port")
+    parent = next(p for p in dio.iter() if dport in list(p))
+    at = list(parent).index(dport)
+    parent.remove(dport)
+    subs = _subs(dport)
+    chans = {_short_name(c): c for c in list(subs)}
+    for c in list(subs):
+        subs.remove(c)
+    made = 0
+    for name, pid in (("L9966RstAB", rst), ("L9966IntA", irq)):
+        _set(chans[name], "DioChannelId", pid % 16)
+        home = next((c for c in parent if strip_ns(c.tag) == "ECUC-CONTAINER-VALUE" and _get(c, "DioPortId") == str(pid // 16)), None)
+        if home is None:
+            home = copy.deepcopy(dport)
+            next(c for c in home if strip_ns(c.tag) == "SHORT-NAME").text = ("L9966Port", "L9966IntPort")[made]
+            _set(home, "DioPortId", pid // 16)
+            parent.insert(at + made, home)
+            made += 1
+        _subs(home).append(chans[name])
+
+
+def _subs(container):
+    """The SUB-CONTAINERS element of container."""
+    return next(c for c in container if strip_ns(c.tag) == "SUB-CONTAINERS")
+
+
+def _get(container, param):
+    """The VALUE text of the parameter whose DEFINITION-REF ends in /param (directly in this container), or None."""
+    for pv in container:
+        if strip_ns(pv.tag) != "PARAMETER-VALUES":
+            continue
+        for p in pv:
+            ref = p.find("{%s}DEFINITION-REF" % NS)
+            if ref is not None and ref.text.strip().endswith("/" + param):
+                return p.find("{%s}VALUE" % NS).text.strip()
+    return None
 
 
 def _xml(root):

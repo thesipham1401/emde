@@ -1,34 +1,34 @@
 {
   "name": "aurix-2",
   "flavor": "aurix",
-  "spiUnit": "QSPI0",
+  "chip": "tc33x",
   "spiClockHz": 80000000,
   "fifoDepth": 6,
-  "pins": {
-    "sclk": {
-      "pin": "P22.3",
-      "alt": 3
-    },
-    "mosi": {
-      "pin": "P22.0",
-      "alt": 3
-    },
-    "miso": {
-      "pin": "P22.1",
-      "select": 2
-    },
-    "cs0": {
-      "pin": "P22.2",
-      "alt": 3
-    },
-    "cs1": {
-      "pin": "P22.4",
-      "alt": 2
-    }
-  },
   "board": {
-    "sbcCs": 1,
-    "eepromCs": 0,
+    "qspi": "QSPI3",
+    "sclk": "P22.3",
+    "mtsr": "P22.0",
+    "mrst": "P22.1",
+    "cs": {
+      "tcan": "P02.4",
+      "l9966Pair": "P02.0",
+      "l9966C": "P22.2"
+    },
+    "pins": {
+      "l9966Rst": ["P00.0", "P00.1", "P00.3"],
+      "l9966Sync": "P00.4",
+      "l9966Int": ["P33.0", "P33.3", "P33.7"]
+    },
+    "l9966": [
+      { "ctrlCfg": "LOW" },
+      { "ctrlCfg": "OPEN" },
+      { "ctrlCfg": "HIGH" }
+    ],
+    "sensors": [
+      { "chip": 2, "io": 6, "kind": "switch", "to": "GND", "name": "OilPressSw", "closed": false },
+      { "chip": 0, "io": 2, "kind": "ntc", "name": "IntakeAirTemp", "r25": 10000, "beta": 3435, "celsius": 40 },
+      { "chip": 1, "io": 9, "kind": "pot", "name": "ThrottlePos", "mv": 900 }
+    ],
     "misoPull": "NONE"
   }
 }

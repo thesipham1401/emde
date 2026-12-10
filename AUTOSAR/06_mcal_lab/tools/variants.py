@@ -36,7 +36,7 @@ MISO_SELECT_MAX = {"aurix": 7, "spc58": 15}
 
 SEED_SET = re.compile(r"^seed:(\d{1,9}):(aurix|spc58)$")
 SEED_DRAWS = 20                                           # draws per seed before giving up
-RANDOM_PORTS = {"aurix": [14, 15, 22, 23], "spc58": [2, 3]}   # ports no board item uses; P23.0-3 is also the test fixture's Dio bus, which the reference config drops
+RANDOM_PORTS = {"aurix": [14, 15, 22, 23], "spc58": [2, 3]}   # ports no board item uses (the test fixture's Dio bus is on P13.0-3, on both chips)
 RANDOM_CLOCKS = {"aurix": [80000000, 100000000], "spc58": [40000000, 80000000]}
 
 
