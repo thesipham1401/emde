@@ -8,6 +8,7 @@ void     Board_PinsChanged(void);                  /* MCU pin levels -> chip inp
 int      Board_PadLevel(uint16_t pin, int *level); /* 1 if the board sets the level of an undriven pin */
 uint64_t Board_NextEvent(void);                    /* UINT64_MAX if none */
 void     Board_ProcessEvent(uint64_t t);
+void     Board_CheckLevels(void);                  /* INT, nINT, nRST changed since last shown? pin events; nRST falling resets the ECU (also after each wire frame) */
 void     Board_EmitInfo(void);                     /* events: the chips and sensors, then their state (after meta) */
 void     Board_Emit(void);                         /* events: a "chip" line for each chip whose mode, RST, SYNC or INT changed */
 

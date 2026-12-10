@@ -77,6 +77,8 @@ const SpiWire_Slave *DevTcan_Init(void);     /* power-up: Standby, PWRON set, in
 uint8_t DevTcan_Reg(uint8_t addr);           /* register as an SPI read would return it */
 uint8_t DevTcan_Mode(void);                  /* TCAN_MODE_... */
 int     DevTcan_Vcc1On(void);
+int     DevTcan_Nrst(void);                  /* level of nRST: 0 while in Restart (and after the restart counter ran out) */
+const char *DevTcan_NrstCause(void);         /* text for the ECU reset a falling nRST causes; NULL after a wake (no ECU reset) */
 int     DevTcan_Nint(void);                  /* level of nINT: 0 = an enabled interrupt is pending */
 uint8_t DevTcan_Crc8(uint8_t poly, const uint8_t *data, unsigned n);   /* init FFh, final XOR FFh (Tables 8-5, 8-6) */
 void    DevTcan_InjectWake(uint8_t source);  /* R1 test hook: a wake event while in Sleep */

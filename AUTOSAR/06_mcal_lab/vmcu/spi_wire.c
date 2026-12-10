@@ -3,6 +3,7 @@
  * their OWN SPI mode names, so a mode, bit-order or length mismatch corrupts data as on real hardware.
  * The pads decide what reaches the wire: a pin not in its SPI function carries its GPIO level instead. */
 #include "spi_wire.h"
+#include "board.h"
 #include <string.h>
 
 #define NEVER UINT64_MAX
@@ -353,6 +354,7 @@ uint32_t SpiWire_Transfer(const SpiWire_Frame *f)
             s_releasedAt[cs] = end;
         }
     }
+    Board_CheckLevels();                            /* a frame can change a chip's interrupt output (W1C of a flag) */
     Vmcu_Emitf("{\"type\":\"spi\",\"t\":%llu,\"t0\":%llu,\"cs\":%d,\"slave\":\"%s\",\"bits\":%u,\"cpol\":%u,\"cpha\":%u,\"lsb\":%u,"
                "\"halfPeriodNs\":%lu,\"tLeadNs\":%lu,\"tTrailNs\":%lu,\"cont\":%u,\"mosi\":%lu,\"miso\":%lu,\"slaveRx\":%lu,\"slaveRxBits\":%u,"
                "\"misoDrivers\":%u}",

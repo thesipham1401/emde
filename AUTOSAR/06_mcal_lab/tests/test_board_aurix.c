@@ -6,6 +6,7 @@
 #include "spi_test.h"
 #include "board.h"
 #include "dev_l9966.h"
+#include "dev_tcan2451.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -400,6 +401,97 @@ static void with_cs_none_the_chips_still_run_off_the_wire(void)
     EXPECT_TRUE(Board_NextEvent() != UINT64_MAX);    /* the board schedules the chip's event itself */
 }
 
+/* ---------------------------------------------------------------- the TCAN2451: nINT and ESR0 (R3b-1 section 3) */
+static const Vmcu_BoardNet s_tcanNets[] = {
+    { INT_A, VMCU_NET_TCAN_NINT, 0u, "TCAN_NINT" },
+    { VMCU_PIN_NONE, VMCU_NET_TCAN_ESR0, 0u, "TCAN_ESR0" },
+};
+static const Vmcu_ChipBoard s_tcanOnWire = { 0u, { 0u, 0u, 0u }, s_tcanNets, 2u, NULL, 0u, { 1u, VMCU_CS_NONE, VMCU_CS_NONE } };
+static const Vmcu_ChipBoard s_tcanOff = { 0u, { 0u, 0u, 0u }, s_tcanNets, 2u, NULL, 0u, { VMCU_CS_NONE, VMCU_CS_NONE, VMCU_CS_NONE } };
+#define TCAN_WR(a, d) (((uint32_t)(a) << 9) | 0x100u | (uint32_t)(d))
+
+static void tcan_up(const Vmcu_ChipBoard *cb)
+{
+    Vmcu_SetEventHook(NULL);
+    s_bench = SpiTest_Bench;
+    s_bench.sbcCs = VMCU_CS_NONE;
+    s_bench.eepromCs = VMCU_CS_NONE;
+    s_bench.chips = cb;
+    Vmcu_SetSpiBench(&s_bench);
+    Vmcu_Reset();
+    SpiTest_RoutePins();
+    s_pinLen = 0u;
+    s_pinEvents[0] = '\0';
+}
+
+/* one 16-bit TCAN frame (mode 0) on wire line 1, then CS stays high for gapNs */
+static uint32_t tcan_frame(uint32_t word, uint32_t gapNs)
+{
+    SpiWire_Frame f;
+    uint32_t w;
+    memset(&f, 0, sizeof f);
+    f.cs = 1u; f.bits = 16u; f.csDriven = 1u; f.csIdleHigh = 1u; f.misoRouted = 1u;
+    f.halfPeriodNs = 250u; f.leadNs = 300u; f.trailNs = 300u;
+    f.startNs = Vmcu_Now();
+    f.mosi = word;
+    Vmcu_RunFor(SpiWire_Duration(&f));
+    w = SpiWire_Transfer(&f);
+    Vmcu_RunFor(gapNs);
+    return w;
+}
+
+static char s_resetLine[512];
+static void collect_reset(const char *line)
+{
+    if (strstr(line, "\"type\":\"reset\"") != NULL) (void)snprintf(s_resetLine, sizeof s_resetLine, "%s", line);
+}
+
+static void nint_low_on_an_enabled_flag_and_high_after_the_w1c_write(void)
+{
+    const char *next;
+    unsigned long long tHigh;
+    tcan_up(&s_tcanOnWire);
+    EXPECT_TRUE(Board_Chip(0u) == NULL);
+    EXPECT_EQ(DevTcan_Nint(), 0);                    /* PWRON is set and enabled at power-up */
+    EXPECT_EQ(Vmcu_PinState(INT_A), 0);
+    Vmcu_RunFor(1u * US);
+    Vmcu_SetEventHook(collect_int_a);
+    (void)tcan_frame(TCAN_WR(TCAN_REG_INT_2, TCAN_INT2_PWRON), 0u);   /* W1C: nINT rises with the frame, not at the next timeline event */
+    Vmcu_SetEventHook(NULL);
+    tHigh = t_of_level(NULL, 1, &next);
+    EXPECT_TRUE(next != NULL);
+    EXPECT_EQ(tHigh, (unsigned long long)Vmcu_Now());
+    EXPECT_EQ(Vmcu_PinState(INT_A), 1);
+    (void)tcan_frame(0x1u, 2000u);                   /* a one-bit frame: SPIERR, enabled in INT_EN_3 */
+    EXPECT_EQ(Vmcu_PinState(INT_A), 0);
+    EXPECT_EQ((int)((VMCU_READ32(P33->IN) >> 3) & 1u), 0);
+}
+
+static void nrst_falls_at_600_ms_and_resets_the_ecu_through_esr0(void)
+{
+    tcan_up(&s_tcanOnWire);
+    s_resetLine[0] = '\0';
+    Vmcu_SetEventHook(collect_reset);
+    Vmcu_RunFor(599u * 1000u * US);
+    EXPECT_EQ(DevTcan_Nrst(), 1);
+    EXPECT_EQ(Vmcu_ResetCount(), 0u);
+    Vmcu_RunFor(2u * 1000u * US);
+    Vmcu_SetEventHook(NULL);
+    EXPECT_EQ(DevTcan_Nrst(), 0);
+    EXPECT_EQ(Vmcu_ResetCount(), 1u);
+    EXPECT_TRUE(strstr(s_resetLine, "\"source\":\"TCAN2451\"") != NULL);
+}
+
+static void with_cs_none_there_is_no_tcan(void)
+{
+    tcan_up(&s_tcanOff);
+    EXPECT_EQ(Vmcu_PinState(INT_A), 1);              /* the pull-up alone */
+    EXPECT_EQ(SpiWire_NextEvent(), UINT64_MAX);
+    Vmcu_RunFor(700u * 1000u * US);
+    EXPECT_EQ(Vmcu_ResetCount(), 0u);
+    EXPECT_EQ(Vmcu_PinState(INT_A), 1);
+}
+
 static const Tlib_Case s_cases[] = {
     TLIB_CASE(0, chips_wait_in_wake_with_rst_pulled_down),
     TLIB_CASE(0, a_shared_rst_releases_both_chips),
@@ -419,6 +511,9 @@ static const Tlib_Case s_cases[] = {
     TLIB_CASE(0, chip_c_answers_on_its_own_line),
     TLIB_CASE(0, an_on_wire_conversion_emits_the_int_pin_events),
     TLIB_CASE(0, with_cs_none_the_chips_still_run_off_the_wire),
+    TLIB_CASE(0, nint_low_on_an_enabled_flag_and_high_after_the_w1c_write),
+    TLIB_CASE(0, nrst_falls_at_600_ms_and_resets_the_ecu_through_esr0),
+    TLIB_CASE(0, with_cs_none_there_is_no_tcan),
 };
 
 const Tlib_Suite Suite_Board = { "Board", setup, s_cases, TLIB_COUNT(s_cases) };

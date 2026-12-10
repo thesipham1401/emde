@@ -99,6 +99,8 @@ typedef struct {
 #define VMCU_NET_L9966_RST  0u   /* MCU pin -> RST of the chips in the mask; 10 kOhm pull-down on the board */
 #define VMCU_NET_L9966_SYNC 1u   /* MCU pin -> SYNC of the chips in the mask; 10 kOhm pull-down on the board */
 #define VMCU_NET_L9966_INT  2u   /* open-drain INT of the one chip in the mask -> MCU pin; 10 kOhm pull-up on the board */
+#define VMCU_NET_TCAN_NINT  3u   /* open-drain nINT of the TCAN2451 -> MCU pin; 10 kOhm pull-up on the board; reads 1 with no TCAN */
+#define VMCU_NET_TCAN_ESR0  4u   /* nRST of the TCAN2451 -> the ECU's ESR0: a falling nRST resets the ECU; no MCU pin (VMCU_PIN_NONE) */
 typedef struct {
     uint16_t    pin;                     /* MCU pin ID */
     uint8_t     kind;                    /* VMCU_NET_* */

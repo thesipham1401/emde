@@ -267,11 +267,13 @@ static void wake_goes_through_restart_to_standby(void)
     (void)tcan(WR(TCAN_REG_SBC_CONFIG, MODE(TCAN_MODE_SEL_SLEEP)));
     DevTcan_InjectWake(TCAN_WAKE_CAN);
     EXPECT_EQ(DevTcan_Mode(), TCAN_MODE_RESTART);
+    EXPECT_EQ(DevTcan_Nrst(), 0);                       /* nRST is low in Restart, but a wake gives the ECU no reset cause */
+    EXPECT_TRUE(DevTcan_NrstCause() == NULL);
     EXPECT_EQ(DevTcan_Vcc1On(), 1);
     Vmcu_RunFor(2u * MS);
     EXPECT_EQ(DevTcan_Mode(), TCAN_MODE_STANDBY);
     EXPECT_EQ(DevTcan_Reg(TCAN_REG_INT_1), TCAN_INT1_CANINT);
-    EXPECT_EQ(Vmcu_ResetCount(), 0u);
+    EXPECT_EQ(DevTcan_Nrst(), 1);
 }
 
 static void local_wake_sets_lwu(void)
@@ -331,13 +333,23 @@ static void initial_long_window_is_600_ms(void)
     Vmcu_RunFor(599u * MS);
     EXPECT_EQ(Vmcu_WarnCount(), 0u);
     Vmcu_RunFor(2u * MS);
-    EXPECT_EQ(Vmcu_WarnCount(), 2u);                    /* the watchdog error and the ECU reset */
+    EXPECT_EQ(Vmcu_WarnCount(), 1u);                    /* the watchdog error (the board's ESR0 net warns about the reset) */
     EXPECT_EQ(DevTcan_Reg(TCAN_REG_INT_1), TCAN_INT1_WD);
-    EXPECT_EQ(Vmcu_ResetCount(), 1u);                   /* WD_ERR_CNT_SET 0: the first error restarts */
+    EXPECT_EQ(DevTcan_Nrst(), 0);                       /* WD_ERR_CNT_SET 0: the first error restarts */
     EXPECT_EQ(DevTcan_Mode(), TCAN_MODE_RESTART);
     Vmcu_RunFor(2u * MS);
+    EXPECT_EQ(DevTcan_Nrst(), 1);
     EXPECT_EQ(DevTcan_Mode(), TCAN_MODE_STANDBY);
     EXPECT_EQ(DevTcan_Reg(TCAN_REG_WD_RST_PULSE) & 0x0Fu, 1u);
+}
+
+static void nrst_carries_the_cause_text_of_the_ecu_reset(void)
+{
+    EXPECT_TRUE(DevTcan_NrstCause() == NULL);
+    Vmcu_RunFor(601u * MS);
+    EXPECT_EQ(DevTcan_Nrst(), 0);
+    EXPECT_TRUE(DevTcan_NrstCause() != NULL);
+    EXPECT_TRUE(strcmp(DevTcan_NrstCause(), "ECU reset by TCAN2451 watchdog (not triggered in the initial long window)") == 0);
 }
 
 static void long_window_follows_wd_lw_sel(void)
@@ -385,7 +397,7 @@ static void normal_window_early_trigger_is_an_error(void)
     Vmcu_RunFor(200u * MS);
     trigger();                                          /* open half: good, the count goes down */
     EXPECT_EQ((DevTcan_Reg(TCAN_REG_WD_CONFIG_2) & TCAN_WD_ERR_CNT_MASK) >> 1, 0u);
-    EXPECT_EQ(Vmcu_ResetCount(), 0u);
+    EXPECT_EQ(DevTcan_Nrst(), 1);
 }
 
 static void normal_window_open_trigger_is_good(void)
@@ -405,9 +417,9 @@ static void errors_past_the_limit_restart_the_chip_and_reset_the_ecu(void)
     (void)tcan(WR(TCAN_REG_WD_RST_PULSE, 0x10u));       /* WD_ERR_CNT_SET 1 */
     trigger();
     Vmcu_RunFor(257u * MS);                             /* error 1: no restart yet */
-    EXPECT_EQ(Vmcu_ResetCount(), 0u);
+    EXPECT_EQ(DevTcan_Nrst(), 1);
     Vmcu_RunFor(256u * MS);                             /* error 2 > 1: Restart */
-    EXPECT_EQ(Vmcu_ResetCount(), 1u);
+    EXPECT_EQ(DevTcan_Nrst(), 0);
     EXPECT_EQ(DevTcan_Mode(), TCAN_MODE_RESTART);
     EXPECT_EQ((DevTcan_Reg(TCAN_REG_WD_CONFIG_2) & TCAN_WD_ERR_CNT_MASK) >> 1, 0u);
 }
@@ -501,6 +513,7 @@ static const Tlib_Case s_cases[] = {
     TLIB_CASE(0, flags_clear_by_writing_one),
     TLIB_CASE(0, nint_follows_the_enabled_flags),
     TLIB_CASE(0, initial_long_window_is_600_ms),
+    TLIB_CASE(0, nrst_carries_the_cause_text_of_the_ecu_reset),
     TLIB_CASE(0, long_window_follows_wd_lw_sel),
     TLIB_CASE(0, standby_runs_a_timeout_watchdog_after_the_long_window),
     TLIB_CASE(0, wd_timer_and_prescaler_set_the_period),

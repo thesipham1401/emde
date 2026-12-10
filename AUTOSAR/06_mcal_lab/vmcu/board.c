@@ -6,6 +6,7 @@
  * a resistor to GND (R = r25 * exp(beta * (1/T - 1/298.15 K)), whole ohms), a pot a voltage source (its value in mV). */
 #include "board.h"
 #include "dev_l9966.h"
+#include "dev_tcan2451.h"
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
@@ -18,6 +19,11 @@ static uint8_t               s_onWire[VMCU_L9966_MAX];   /* the chip is on the S
 static int8_t                s_rst[VMCU_L9966_MAX], s_sync[VMCU_L9966_MAX];   /* levels the chip pins see */
 static int8_t                s_shown[VMCU_L9966_MAX][4];   /* mode, RST, SYNC, INT last emitted; -1 = not yet */
 
+static const SpiWire_Slave  *s_tcan;                 /* the TCAN2451, on the wire; NULL if the board has none */
+static int8_t                s_nint, s_nrst;         /* its nINT and nRST as last shown on the pins */
+static int8_t                s_tcanShown[3];         /* mode, nINT, nRST last emitted; -1 = not yet */
+
+static const char *const s_tcanModes[] = { "Sleep", "Standby", "Normal", "Restart" };
 static const char *const s_modeNames[] = { "WAKE", "RST_ACTIVE", "INIT", "NORMAL" };
 
 static uint32_t ntc_ohm(const Vmcu_BoardSensor *s, int32_t celsius)
@@ -73,7 +79,16 @@ void Board_Reset(void)
     memset(s_rst, 0, sizeof s_rst);
     memset(s_sync, 0, sizeof s_sync);
     memset(s_shown, -1, sizeof s_shown);
+    memset(s_tcanShown, -1, sizeof s_tcanShown);
+    s_tcan = NULL;
+    s_nint = s_nrst = 1;
     if (s_cb == NULL) return;
+    if (s_cb->cs[0] != VMCU_CS_NONE) {               /* the TCAN is there only when it is on a wire line */
+        s_tcan = DevTcan_Init();
+        SpiWire_Add(s_cb->cs[0], s_tcan);
+        s_nint = (int8_t)DevTcan_Nint();
+        s_nrst = (int8_t)DevTcan_Nrst();
+    }
     for (i = 0u; i < s_cb->l9966Count && i < VMCU_L9966_MAX; i++) {
         s_chip[i] = DevL9966_Init(i, s_cb->ctrlCfgHigh[i]);
         s_int[i] = 1;
@@ -97,7 +112,7 @@ void Board_PinsChanged(void)
     for (n = 0u; n < s_cb->netCount; n++) {
         const Vmcu_BoardNet *net = &s_cb->nets[n];
         int level;
-        if (net->kind == VMCU_NET_L9966_INT) continue;
+        if (net->kind != VMCU_NET_L9966_RST && net->kind != VMCU_NET_L9966_SYNC) continue;
         level = Vmcu_PinState(net->pin);
         for (i = 0u; i < VMCU_L9966_MAX; i++) {
             if (!(net->chips & (1u << i)) || s_chip[i] == NULL) continue;
@@ -118,7 +133,11 @@ int Board_PadLevel(uint16_t pin, int *level)
     if (s_cb == NULL) return 0;
     for (n = 0u; n < s_cb->netCount; n++) {
         const Vmcu_BoardNet *net = &s_cb->nets[n];
-        if (net->pin != pin) continue;
+        if (net->pin != pin || net->kind == VMCU_NET_TCAN_ESR0) continue;
+        if (net->kind == VMCU_NET_TCAN_NINT) {
+            *level = s_tcan == NULL || DevTcan_Nint();   /* pull-up, unless the chip pulls low */
+            return 1;
+        }
         if (net->kind != VMCU_NET_L9966_INT) {
             *level = 0;                              /* pull-down */
             return 1;
@@ -146,17 +165,37 @@ uint64_t Board_NextEvent(void)
 void Board_ProcessEvent(uint64_t t)
 {
     uint8_t i;
-    int changed = 0;
     for (i = 0u; i < VMCU_L9966_MAX; i++) {          /* the events of the chips off the wire; the wire has run the others */
         if (s_chip[i] == NULL || s_onWire[i] || s_chip[i]->nextEvent(s_chip[i]->ctx) > t) continue;
         s_chip[i]->processEvent(s_chip[i]->ctx, t);
     }
-    for (i = 0u; i < VMCU_L9966_MAX; i++) {          /* then every chip's INT against the level the pins last showed */
+    Board_CheckLevels();
+}
+
+/* every chip's INT, the TCAN's nINT and nRST against the levels the pins last showed */
+void Board_CheckLevels(void)
+{
+    uint8_t i, n;
+    int changed = 0, fell = 0;
+    if (s_cb == NULL) return;
+    for (i = 0u; i < VMCU_L9966_MAX; i++) {
         if (s_chip[i] == NULL || DevL9966_Int(i) == s_int[i]) continue;
         s_int[i] = (int8_t)DevL9966_Int(i);
         changed = 1;
     }
-    if (changed) Vmcu_PinsChanged();
+    if (s_tcan != NULL) {
+        if (DevTcan_Nint() != s_nint) { s_nint = (int8_t)DevTcan_Nint(); changed = 1; }
+        if (DevTcan_Nrst() != s_nrst) {
+            fell = s_nrst == 1;
+            s_nrst = (int8_t)DevTcan_Nrst();
+            changed = 1;
+        }
+    }
+    if (changed) Vmcu_PinsChanged();                 /* does not come back here: pin events are not chip levels */
+    if (fell && DevTcan_NrstCause() != NULL) {       /* nRST falls into ESR0: the ECU resets (a wake does not) */
+        for (n = 0u; n < s_cb->netCount; n++)
+            if (s_cb->nets[n].kind == VMCU_NET_TCAN_ESR0) { Vmcu_ExternalReset("TCAN2451", DevTcan_NrstCause()); break; }
+    }
 }
 
 const SpiWire_Slave *Board_Chip(uint8_t idx) { return idx < VMCU_L9966_MAX ? s_chip[idx] : NULL; }
@@ -192,6 +231,18 @@ void Board_Emit(void)
 {
     uint8_t i;
     if (s_cb == NULL || !Vmcu_EventsOn()) return;
+    if (s_tcan != NULL) {
+        int8_t t[3];
+        uint8_t mode = DevTcan_Mode();
+        t[0] = (int8_t)mode;
+        t[1] = (int8_t)DevTcan_Nint();
+        t[2] = (int8_t)DevTcan_Nrst();
+        if (memcmp(t, s_tcanShown, sizeof t) != 0) {
+            memcpy(s_tcanShown, t, sizeof t);
+            Vmcu_Emitf("{\"type\":\"chip\",\"t\":%llu,\"idx\":\"TCAN2451\",\"mode\":\"%s\",\"nint\":%d,\"nrst\":%d}",
+                       (unsigned long long)Vmcu_Now(), mode < 4u ? s_tcanModes[mode] : "?", t[1], t[2]);
+        }
+    }
     for (i = 0u; i < VMCU_L9966_MAX; i++) {
         int8_t now[4];
         uint8_t mode;
@@ -219,7 +270,7 @@ void Board_EmitInfo(void)
     for (i = 0u; i < s_cb->l9966Count && i < VMCU_L9966_MAX; i++)
         n += (size_t)snprintf(buf + n, sizeof buf - n, "%s{\"name\":\"L9966 %c\",\"addr\":\"%s\"}", i ? "," : "",
                               'A' + i, s_cb->ctrlCfgHigh[i] ? "11b" : "10b");
-    n += (size_t)snprintf(buf + n, sizeof buf - n, "],\"sensors\":[");
+    n += (size_t)snprintf(buf + n, sizeof buf - n, "]%s,\"sensors\":[", s_tcan != NULL ? ",\"tcan\":{\"name\":\"TCAN2451\"}" : "");
     for (i = 0u; i < s_cb->sensorCount && n < sizeof buf; i++) {
         const Vmcu_BoardSensor *s = &s_cb->sensors[i];
         int32_t lo, hi;

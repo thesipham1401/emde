@@ -34,6 +34,9 @@ const page = await fetch(url);
 const pageText = await page.text();
 check('serves the page', page.status === 200 && pageText.includes('MCAL lab dashboard'));
 check('page links to the datasheets', pageText.includes('href="/datasheet/"'));
+// the generated benches keep the TCAN2451 off the wire (R3b-1), so the app sends no TCAN row: check that the page has one to draw
+check('chips panel has a TCAN2451 row for mode, nINT and nRST', pageText.includes('chip-TCAN2451-mode') &&
+      pageText.includes('chip-TCAN2451-${s}') && pageText.includes('ev.tcan') && pageText.includes('nINT ${ev.nint}, nRST ${ev.nrst}'));
 
 const sheetIndex = await fetch(url + 'datasheet/');
 check('serves the datasheet index of the variant set', sheetIndex.status === 200 &&

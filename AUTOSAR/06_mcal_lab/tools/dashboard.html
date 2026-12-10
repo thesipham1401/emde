@@ -247,6 +247,21 @@ function onChips(ev) {
     }
     cards.append(d);
   });
+  if (ev.tcan) {                                  // the TCAN2451 on the wire: mode, nINT, nRST
+    const d = el('div', 'item chip');
+    const name = el('div');
+    name.append(el('b', '', ev.tcan.name), el('small', '', 'system basis chip'), el('span', 'mode', '–'));
+    name.lastChild.id = 'chip-TCAN2451-mode';
+    d.append(name);
+    for (const s of ['nint', 'nrst']) {
+      const sig = el('span', 'sig');
+      const dot = el('i', 'dot');
+      dot.id = `chip-TCAN2451-${s}`;
+      sig.append(dot, s === 'nint' ? 'nINT' : 'nRST');
+      d.append(sig);
+    }
+    cards.append(d);
+  }
   box.append(cards);
   const grid = el('div', 'sensors');
   for (const s of ev.sensors) {
@@ -278,6 +293,11 @@ function drawChip(i) {
   const st = chipState.get(i), mode = $(`chip-${i}-mode`);
   if (!st || !mode) return;
   mode.textContent = st.mode;
+  if (typeof i === 'string') {                    // the TCAN2451
+    $(`chip-${i}-nint`).classList.toggle('on', st.nint === 1);
+    $(`chip-${i}-nrst`).classList.toggle('on', st.nrst === 1);
+    return;
+  }
   $(`chip-${i}-rst`).classList.toggle('on', st.rst === 1);
   $(`chip-${i}-sync`).classList.toggle('on', st.sync === 1);
   $(`chip-${i}-int`).classList.toggle('on', st.int === 1);
@@ -349,7 +369,8 @@ function describe(ev) {
     case 'det': return `${ev.module} instance ${ev.instance}: ${ev.api} → ${ev.error}`;
     case 'warn': return ev.text;
     case 'switch': return `${ev.pin} ${ev.closed ? 'closed' : 'opened'}`;
-    case 'chip': return `${chipInfo && chipInfo.chips[ev.idx] ? chipInfo.chips[ev.idx].name : 'L9966 ' + ev.idx}: ${ev.mode}, RST ${ev.rst}, SYNC ${ev.sync}, INT ${ev.int}`;
+    case 'chip': if (typeof ev.idx === 'string') return `${ev.idx}: ${ev.mode}, nINT ${ev.nint}, nRST ${ev.nrst}`;
+      return `${chipInfo && chipInfo.chips[ev.idx] ? chipInfo.chips[ev.idx].name : 'L9966 ' + ev.idx}: ${ev.mode}, RST ${ev.rst}, SYNC ${ev.sync}, INT ${ev.int}`;
     case 'sensor': { const s = chipInfo && chipInfo.sensors.find((x) => x.name === ev.name); return `${ev.name} = ${ev.value}${s ? unit(s) : ''}`; }
     case 'reg': return `${ev.periph}.${ev.reg} = ${hex(ev.new)} (was ${hex(ev.old)}) by ${ev.func}:${ev.line}`;
     default: return '';

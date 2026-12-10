@@ -48,6 +48,8 @@ static uint8_t  s_global;                 /* INT_GLOBAL latched at CS fall */
 static uint32_t s_in, s_inBits, s_outBits;
 static uint8_t  s_out[2];
 static uint8_t  s_badWindow;
+static uint8_t  s_nrst = 1u;              /* level of nRST */
+static char     s_nrstCause[128];         /* why nRST fell; empty when the ECU is not to reset (a wake) */
 static SpiWire_Slave s_slave;
 
 uint8_t DevTcan_Crc8(uint8_t poly, const uint8_t *data, unsigned n)
@@ -147,6 +149,16 @@ static void wd_start(uint64_t now)
 
 static void enter_restart(uint64_t now, int resetEcu, const char *why);
 
+/* nRST falls; the board's ESR0 net resets the ECU for a cause (wd, counter), not after a wake */
+static void nrst_fall(int resetEcu, const char *why)
+{
+    s_nrst = 0u;
+    snprintf(s_nrstCause, sizeof s_nrstCause, "%s", resetEcu ? why : "");
+}
+
+int DevTcan_Nrst(void) { return s_nrst; }
+const char *DevTcan_NrstCause(void) { return s_nrstCause[0] != '\0' ? s_nrstCause : NULL; }
+
 static void wd_error(uint64_t now, const char *why)
 {
     char text[128];
@@ -201,7 +213,7 @@ static void enter_restart(uint64_t now, int resetEcu, const char *why)
     if (s_rsrtCnt < 15u) s_rsrtCnt++;
     if (limit != 0u && s_rsrtCnt > limit) {   /* restart counter exceeded: to Sleep (fail-safe not modelled) */
         s_reg[TCAN_REG_INT_3] |= TCAN_INT3_RSRT_CNT;
-        if (resetEcu) Vmcu_ExternalReset("TCAN2451", why);
+        nrst_fall(resetEcu, why);
         enter_sleep("restart counter exceeded RSRT_CNTR_SEL");
         return;
     }
@@ -209,7 +221,7 @@ static void enter_restart(uint64_t now, int resetEcu, const char *why)
     s_wd = WD_OFF;
     s_restartEnd = now + RESTART_NS;
     s_vcc1On = 1u;
-    if (resetEcu) Vmcu_ExternalReset("TCAN2451", why);
+    nrst_fall(resetEcu, why);
 }
 
 static void request_mode(uint8_t sel, uint64_t now)
@@ -352,6 +364,7 @@ static void process_event(void *ctx, uint64_t t)
     (void)ctx;
     if (s_mode == TCAN_MODE_RESTART) {
         enter_standby(t);
+        s_nrst = 1u;
         s_wd = WD_LONG;                              /* nRST rises: the initial long window (8.3.13.8) */
         if (wd_type() == WD_OFF) s_wd = WD_OFF;
         return;
@@ -368,6 +381,8 @@ const SpiWire_Slave *DevTcan_Init(void)
     s_spiDead = 0u;
     s_wdErr = 0u;
     s_rsrtCnt = 0u;
+    s_nrst = 1u;
+    s_nrstCause[0] = '\0';
     memset(&s_slave, 0, sizeof s_slave);
     s_slave.name = "TCAN2451";
     s_slave.leadMinNs = 100u;    /* tnCSS (6.9) */
