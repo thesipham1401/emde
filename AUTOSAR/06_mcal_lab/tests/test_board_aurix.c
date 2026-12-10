@@ -748,6 +748,16 @@ static void max_ms_ends_the_run_while_the_mcu_is_off(void)
     Vmcu_Start(1, argv0);                            /* back to no limit for the cases that follow */
 }
 
+static void quit_ends_the_run_while_the_mcu_is_off(void)
+{
+    tcan_up(&s_tcanPartner);                         /* a wake is planned: without quit the MCU would boot again */
+    tcan_sleep();
+    EXPECT_EQ(Vmcu_Running(), 0);
+    (void)Vmcu_ApplyCommand("{\"cmd\":\"quit\"}");
+    EXPECT_EQ(Vmcu_Reboot(), 0);                     /* quit wins over the planned wake */
+    EXPECT_EQ(Vmcu_BootCount(), 1u);
+}
+
 static void no_isr_runs_once_the_mcu_has_lost_power(void)
 {
     tcan_up(&s_tcanJumper);
@@ -876,6 +886,7 @@ static const Tlib_Case s_cases[] = {
     TLIB_CASE(0, a_partner_without_a_tcan_on_the_wire_changes_nothing),
     TLIB_CASE(0, the_apps_10_ms_task_comes_back_after_a_wake_reboot),
     TLIB_CASE(0, max_ms_ends_the_run_while_the_mcu_is_off),
+    TLIB_CASE(0, quit_ends_the_run_while_the_mcu_is_off),
     TLIB_CASE(0, no_isr_runs_once_the_mcu_has_lost_power),
     TLIB_CASE(0, the_wup_command_takes_none_or_all_three_phases_as_whole_numbers_of_ns),
     TLIB_CASE(0, the_wup_command_plans_a_whole_pattern_when_the_phases_are_good),

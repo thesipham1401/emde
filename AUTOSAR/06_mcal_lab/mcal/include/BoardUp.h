@@ -70,9 +70,9 @@ typedef enum {
  *   3. SBC_CONFIG.SBC_MODE_SEL = 00b (Sleep), other bits kept;
  *   4. read SBC_CONFIG back: SBC_MODE_SEL must read 00b.
  * With VCC1 off the MCU loses its supply as soon as the chip is in Sleep, so on real hardware a successful call does not return;
- * on the lab board the call returns E_OK only if the MCU is still powered (VCC1 programmed on elsewhere). E_NOT_OK before
- * BoardUp_Init, when an SPI transmission fails, or when the chip refused Sleep (a wake flag came up after step 1, or no wake source
- * is enabled): the mode then reads back as Standby or Normal and VCC1 stays on. The flags cleared in step 1 are lost, so
+ * on the lab board the call returns, but the MCU is off at the read-back, so its result is not defined (the read-back gets the
+ * MISO pull). E_NOT_OK before BoardUp_Init, when an SPI transmission fails, or when the chip refused Sleep (a wake flag came up
+ * after step 1; on a real chip also when no wake source is enabled, which the lab does not model): the mode then reads back as Standby or Normal and VCC1 stays on. The flags cleared in step 1 are lost, so
  * call BoardUp_WakeReason first if you want the reason of the last boot. */
 Std_ReturnType BoardUp_Sleep(void);
 

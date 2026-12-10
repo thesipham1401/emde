@@ -143,7 +143,7 @@ void     Vmcu_PowerOn(const char *source, const char *text);
  * as at power-on (time, board, wire, bus and chips kept), counts the boot and emits a "boot" event; returns 1 (run the app
  * again) or 0 (the run is over: --max-ms, quit, or no event can ever happen again, e.g. the MCU is off and no wake is planned).
  *   do { App_Init(); while (Vmcu_Running()) Vmcu_WaitForInterrupt(); } while (Vmcu_Reboot());
- * The MCAL drivers' static data is not reset: App_Init and the Init calls set it up again. */
+ * The MCAL drivers' static data is the learner's code: app/main.c calls the drivers' *_Lab_Reset hooks before each App_Init. */
 int      Vmcu_Reboot(void);
 uint32_t Vmcu_BootCount(void);            /* 1 after Vmcu_Reset; +1 for each boot */
 

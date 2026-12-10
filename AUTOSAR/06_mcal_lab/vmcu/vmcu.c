@@ -454,8 +454,8 @@ uint32_t Vmcu_TimerClockHz(void) { return VmcuF_TimerClockHz(); }
 
 /* ---------------------------------------------------------------- lifecycle */
 /* the MCU alone, as at power-on: registers and the interrupt table. Time, the board, the SPI wire, the CAN bus and
- * the chips are not touched (they have their own supply). The MCAL drivers' static data is the learner's code;
- * App_Init and the Init calls set it up again on the next boot. */
+ * the chips are not touched (they have their own supply). The MCAL drivers' static data is the learner's code:
+ * app/main.c calls the drivers' *_Lab_Reset hooks before each App_Init. */
 static void mcu_reset(void)
 {
     s_inIsr = 0;
