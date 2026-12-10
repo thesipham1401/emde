@@ -207,6 +207,7 @@ static void enter_standby(uint64_t now)
     wd_start(now);
 }
 
+/* nRST in Sleep: SLLSFO8C Table 8-27 says "Low unless VCC1 programmed on" and Fig 8-7 is ambiguous; the model's choice cannot be observed, since with VCC1 off the ECU is powered off. */
 static void enter_restart(uint64_t now, int resetEcu, const char *why)
 {
     uint8_t limit = (uint8_t)(s_reg[TCAN_REG_RSRT_CNTR] >> 4);

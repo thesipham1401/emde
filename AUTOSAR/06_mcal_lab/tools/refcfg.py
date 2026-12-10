@@ -125,7 +125,7 @@ def _fit_side_pins(root, vs):
     for c in (out_pin, in_pin):
         pins_parent.remove(c)
     for c in list(pins_parent):   # the other L9966 pins of the fixture (a board with more chips than the first)
-        if strip_ns(c.tag) == "ECUC-CONTAINER-VALUE" and (_short_name(c) or "").startswith("L9966"):
+        if strip_ns(c.tag) == "ECUC-CONTAINER-VALUE" and (_short_name(c) or "").startswith(("L9966", "TcanNint")):
             pins_parent.remove(c)
     dport = _container(dio, "L9966Port")
     parent = next(p for p in dio.iter() if dport in list(p))
@@ -138,11 +138,12 @@ def _fit_side_pins(root, vs):
         subs.remove(c)
     made, done = 0, set()
     for net, pin, kind, _ in chip_nets(vs["mcu"]):
-        if pin in done:
+        if pin in done or pin == "ESR0":   # ESR0 is no pin of the Port driver
             continue   # chips sharing a pin share its PortPin and its channel
         done.add(pin)
         pid = pin_by_name(fl, pin)
-        name = "L9966" + {"RST": "Rst" + net[len("L9966_RST_"):], "SYNC": "Sync", "INT": "Int" + net[len("L9966_INT_"):]}[kind]
+        name = "TcanNint" if net == "TCAN_nINT" else "L9966" + {
+            "RST": "Rst" + net[len("L9966_RST_"):], "SYNC": "Sync", "INT": "Int" + net[len("L9966_INT_"):]}[kind]
         for tmpl, target in ((out_pin if kind != "INT" else in_pin, pins_parent), (out_chan if kind != "INT" else in_chan, None)):
             c = copy.deepcopy(tmpl)
             next(e for e in c if strip_ns(e.tag) == "SHORT-NAME").text = name

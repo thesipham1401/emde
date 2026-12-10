@@ -113,18 +113,20 @@ class BenchFile(unittest.TestCase):
                      '{ 530u, VMCU_NET_L9966_SYNC, 0x7u, "L9966_SYNC" },   /* P33.2 */',
                      '{ 531u, VMCU_NET_L9966_INT, 0x1u, "L9966_INT_A" },   /* P33.3 */',
                      '{ 534u, VMCU_NET_L9966_INT, 0x4u, "L9966_INT_C" },   /* P33.6 */',
+                     '{ 532u, VMCU_NET_TCAN_NINT, 0x0u, "TCAN_nINT" },   /* P33.4 */',
+                     '{ VMCU_PIN_NONE, VMCU_NET_TCAN_ESR0, 0x0u, "TCAN_nRST" },   /* ESR0 */',
                      '{ "BrakeSw", 0u, 3u, VMCU_SENSOR_SWITCH, 1u, 0, 0u, 0u },   /* L9966 A IO3, switch to BAT, open at reset */',
                      '{ "CoolantTemp", 1u, 4u, VMCU_SENSOR_NTC, 0u, 25, 10000u, 3435u },   '
                      '/* L9966 B IO4, NTC to GND, R25 10000 ohm, beta 3435 K, 25 deg C at reset */',
                      '{ "PedalPos", 2u, 5u, VMCU_SENSOR_POT, 0u, 2500, 0u, 0u },   /* L9966 C IO5, pot, 2500 mV at reset */',
-                     "static const Vmcu_ChipBoard s_chips = { 3u, { 0u, 1u, 1u }, s_nets, 6u, s_sensors, 3u, { VMCU_CS_NONE, VMCU_CS_NONE, VMCU_CS_NONE } };   /* CTRL_CFG LOW, HIGH, OPEN; the chips stay off the wire */",
+                     "static const Vmcu_ChipBoard s_chips = { 3u, { 0u, 1u, 1u }, s_nets, 8u, s_sensors, 3u, { VMCU_CS_NONE, VMCU_CS_NONE, VMCU_CS_NONE } };   /* CTRL_CFG LOW, HIGH, OPEN; the chips stay off the wire */",
                      "    &s_chips,\n};"):
             self.assertIn(want, c)
 
     def test_board_without_sensors(self):
         vs = variants.load_set("SBC-A,EE-A,aurix-1")
         vs["mcu"]["board"]["sensors"] = []
-        self.assertIn("s_nets, 6u, NULL, 0u, { VMCU_CS_NONE", variants.bench_c(vs))
+        self.assertIn("s_nets, 8u, NULL, 0u, { VMCU_CS_NONE", variants.bench_c(vs))
 
     def test_lab_board_has_no_chips(self):
         self.assertIn("    NULL,   /* no chips beside the bench */\n};", variants.bench_c(variants.load_set("SBC-A,EE-A,spc58-1")))   # a lab board (format 1)
@@ -296,6 +298,30 @@ class BoardVariants(unittest.TestCase):
 
     def test_the_pair_needs_two_addresses(self):
         self.expect(lambda b: b["l9966"][1].update(ctrlCfg="LOW"), "board.l9966: L9966 0 and 1 share a chip select")
+
+    def test_the_tcan_pins(self):
+        b = variants.load("mcu", "aurix-1")["board"]["pins"]
+        self.assertEqual((b["tcanNint"], b["tcanNrst"]), ("P33.4", "ESR0"))
+        nets = variants.chip_nets(variants.load("mcu", "aurix-1"))
+        self.assertEqual(nets[-2:], [("TCAN_nINT", "P33.4", "INT", ["TCAN"]), ("TCAN_nRST", "ESR0", "RST", ["TCAN"])])
+
+    def test_tcan_nint_is_needed_and_is_a_pin_of_the_table(self):
+        self.expect(lambda b: b["pins"].pop("tcanNint"), "board.pins.tcanNint: missing")
+        self.expect(lambda b: b["pins"].update(tcanNint="P99.9"), "board.pins.tcanNint: 'P99.9' is not a pin of the")
+
+    def test_tcan_nint_is_not_used_twice(self):
+        self.expect(lambda b: b["pins"].update(tcanNint="P33.3"),
+                    "board.pins.tcanNint: P33.3 is already used by board.pins.l9966Int[0]")
+        self.expect(lambda b: b["pins"].update(tcanNint="P20.11"), "board.pins.tcanNint: P20.11 is already used by board.sclk")
+
+    def test_tcan_nint_may_be_input_only(self):
+        with Broken("mcu", "aurix-1", lambda d: d["board"]["pins"].update(tcanNint="P20.2")):
+            self.assertEqual(variants.load("mcu", "aurix-1")["board"]["pins"]["tcanNint"], "P20.2")
+
+    def test_tcan_nrst_is_esr0(self):
+        msg = 'board.pins.tcanNrst: tcanNrst: only "ESR0" (the MCU reset input) is possible'
+        self.expect(lambda b: b["pins"].update(tcanNrst="P33.4"), msg)
+        self.expect(lambda b: b["pins"].pop("tcanNrst"), msg)
 
     def test_reset_lines_may_be_shared_interrupt_lines_not(self):
         self.expect(lambda b: b["pins"]["l9966Int"].__setitem__(1, "P33.3"),
@@ -483,6 +509,25 @@ class SidePinWiring(unittest.TestCase):
         p = self.check(lambda m: dio_channel(m, "L9966IntC").params.update(DioChannelId=["4"]))
         self.assertEqual(p, ["L9966_INT_C pin P33.6 (PortPinId 534): no DioChannel reads it (DioPortId 33, DioChannelId 6)"])
 
+    def test_tcan_nint_is_checked_like_an_int_line(self):
+        p = self.check(lambda m: port_pin(m, "TcanNint").params.update(PortPinPull=["UP"]))
+        self.assertEqual(len(p), 1)
+        self.assertIn("PortPinPull is UP, TCAN_nINT pin P33.4 (PortPinId 532) needs NONE (the board has a 10 kOhm pull-up)", p[0])
+        p = self.check(lambda m: port_pin(m, "TcanNint").params.update(PortPinDirection=["PORT_PIN_OUT"]))
+        self.assertIn("PortPinDirection is PORT_PIN_OUT, TCAN_nINT pin P33.4 (PortPinId 532) needs PORT_PIN_IN", " ".join(p))
+        p = self.check(lambda m: port_pin(m, "TcanNint").params.update(PortPinInitialMode=["PORT_PIN_MODE_ALT1"]))
+        self.assertIn("PortPinInitialMode is PORT_PIN_MODE_ALT1, TCAN_nINT pin P33.4 (PortPinId 532) needs PORT_PIN_MODE_DIO", " ".join(p))
+        p = self.check(lambda m: dio_channel(m, "TcanNint").params.update(DioChannelId=["5"]))
+        self.assertEqual(p, ["TCAN_nINT pin P33.4 (PortPinId 532): no DioChannel reads it (DioPortId 33, DioChannelId 4)"])
+        p = self.check(lambda m: port_pin(m, "TcanNint").params.update(PortPinId=["999"]))
+        self.assertEqual(p, ["TCAN_nINT pin P33.4 (PortPinId 532): no PortPin configures it (Board \u00a74, Other chips)"])
+
+    def test_the_reference_configuration_gives_the_tcan_a_port_pin_and_a_channel(self):
+        m = reference("SBC-A,EE-A,aurix-1")
+        self.assertEqual(gen_config.spi_wiring_problems(m, variants.load_set("SBC-A,EE-A,aurix-1")), [])
+        self.assertIn("532", [c.value("PortPinId") for c in gen_config.walk(m["Port"], "PortPin")])
+        self.assertIn("TcanNint", [c.name for c in gen_config.walk(m["Dio"], "DioChannel")])
+
     def test_a_shared_rst_pin_needs_one_port_pin(self):
         m = reference("SBC-A,EE-A,aurix-1")   # chips A and B share RST P33.0
         ids = [c.value("PortPinId") for c in gen_config.walk(m["Port"], "PortPin")]
@@ -529,6 +574,8 @@ class ReferenceConfiguration(unittest.TestCase):
                             for pc in gen_config.walk(m["Dio"], "DioPort") for cc in pc.children("DioChannel")}
                 pins = {int(c.value("PortPinId")) for c in gen_config.walk(m["Port"], "PortPin")}
                 for net, pin, kind, _ in variants.chip_nets(vs["mcu"]):   # every side line has a PortPin and a DioChannel
+                    if pin == "ESR0":
+                        continue   # the TCAN2451's nRST goes to the reset input, no pin
                     pid = variants.pin_by_name("aurix", pin)
                     self.assertIn(pid, pins, net)
                     self.assertIn("%d/%d" % (pid // 16, pid % 16), channels, net)
@@ -706,7 +753,7 @@ class RandomSets(unittest.TestCase):
         self.assertEqual((b["qspi"], b["sclk"], b["mtsr"], b["mrst"], b["cs"]), ("QSPI2", "P33.1", "P15.6", "P15.7",
                          {"tcan": "P15.2", "l9966Pair": "P14.2", "l9966C": "P14.3"}))
         self.assertEqual(b["pins"], {"l9966Rst": ["P23.2", "P11.3", "P14.7"], "l9966Sync": "P20.11",
-                                     "l9966Int": ["P10.0", "P11.7", "P14.10"]})
+                                     "l9966Int": ["P10.0", "P11.7", "P14.10"], "tcanNint": "P33.0", "tcanNrst": "ESR0"})
         self.assertEqual(([x["ctrlCfg"] for x in b["l9966"]], b["misoPull"]), (["OPEN", "LOW", "LOW"], "NONE"))
         self.assertEqual([(s["chip"], s["io"], s["kind"], s["name"]) for s in b["sensors"]],
                          [(2, 7, "ntc", "OilTemp"), (0, 10, "ntc", "OutsideTemp"), (1, 7, "pot", "FuelLevel"), (1, 8, "pot", "SeatPos")])

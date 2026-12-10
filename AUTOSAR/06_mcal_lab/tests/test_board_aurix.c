@@ -482,6 +482,44 @@ static void nrst_falls_at_600_ms_and_resets_the_ecu_through_esr0(void)
     EXPECT_TRUE(strstr(s_resetLine, "\"source\":\"TCAN2451\"") != NULL);
 }
 
+/* Sleep with VCC1 kept on (as sleep_keeps_vcc1_when_vcc1_cfg_says_so), so the ECU stays powered and nRST can be seen */
+static void tcan_sleep_with_vcc1_on(void)
+{
+    (void)tcan_frame(TCAN_WR(TCAN_REG_VREG_CONFIG1, TCAN_VCC1_ON_IN_SLEEP | 0x20u), 2000u);
+    (void)tcan_frame(TCAN_WR(TCAN_REG_SBC_CONFIG, 0x82u | (TCAN_MODE_SEL_SLEEP << TCAN_MODE_SEL_SHIFT)), 2000u);
+}
+
+static void a_wake_after_sleep_drops_nrst_but_does_not_reset_the_ecu(void)
+{
+    tcan_up(&s_tcanOnWire);
+    tcan_sleep_with_vcc1_on();
+    EXPECT_EQ(DevTcan_Mode(), TCAN_MODE_SLEEP);
+    EXPECT_EQ(DevTcan_Nrst(), 1);
+    DevTcan_InjectWake(TCAN_WAKE_CAN);
+    EXPECT_EQ(DevTcan_Mode(), TCAN_MODE_RESTART);
+    EXPECT_EQ(DevTcan_Nrst(), 0);                    /* nRST falls in Restart... */
+    EXPECT_TRUE(DevTcan_NrstCause() == NULL);
+    Vmcu_RunFor(2u * 1000u * US);
+    EXPECT_EQ(Vmcu_ResetCount(), 0u);                /* ...but a wake gives ESR0 no reset cause: the ECU is not reset */
+    EXPECT_EQ(DevTcan_Nrst(), 1);
+}
+
+static void the_restart_counter_past_its_limit_resets_the_ecu_through_esr0_then_the_chip_sleeps(void)
+{
+    tcan_up(&s_tcanOnWire);
+    (void)tcan_frame(TCAN_WR(TCAN_REG_RSRT_CNTR, 0x10u), 2000u);      /* RSRT_CNTR_SEL 1, as in test_dev_tcan2451 */
+    Vmcu_RunFor(601u * 1000u * US);                  /* long window missed: restart 1 (within the limit): ESR0 resets the ECU once */
+    EXPECT_EQ(DevTcan_Mode(), TCAN_MODE_RESTART);
+    EXPECT_EQ(Vmcu_ResetCount(), 1u);
+    /* The second miss is restart 2 > limit 1. enter_restart raises RSRT_CNT and drops nRST with the cause first, so ESR0
+       resets the ECU once more (ResetCount 2); then the chip goes to Sleep, and with VCC1 off in Sleep it powers the ECU off. */
+    Vmcu_RunFor(603u * 1000u * US);
+    EXPECT_EQ(DevTcan_Mode(), TCAN_MODE_SLEEP);
+    EXPECT_EQ(DevTcan_Reg(TCAN_REG_INT_3) & TCAN_INT3_RSRT_CNT, TCAN_INT3_RSRT_CNT);
+    EXPECT_EQ(Vmcu_ResetCount(), 2u);
+    EXPECT_EQ(Vmcu_PowerOffCount(), 1u);
+}
+
 static void with_cs_none_there_is_no_tcan(void)
 {
     tcan_up(&s_tcanOff);
@@ -513,6 +551,8 @@ static const Tlib_Case s_cases[] = {
     TLIB_CASE(0, with_cs_none_the_chips_still_run_off_the_wire),
     TLIB_CASE(0, nint_low_on_an_enabled_flag_and_high_after_the_w1c_write),
     TLIB_CASE(0, nrst_falls_at_600_ms_and_resets_the_ecu_through_esr0),
+    TLIB_CASE(0, a_wake_after_sleep_drops_nrst_but_does_not_reset_the_ecu),
+    TLIB_CASE(0, the_restart_counter_past_its_limit_resets_the_ecu_through_esr0_then_the_chip_sleeps),
     TLIB_CASE(0, with_cs_none_there_is_no_tcan),
 };
 

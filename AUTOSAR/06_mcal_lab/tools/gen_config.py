@@ -230,7 +230,8 @@ def spi_wiring_problems(modules, vs):
 
 
 def side_pin_problems(modules, port_pins, mcu):
-    """Step 8 on a real board, every side line of the L9966 chips: each RST net (a shared pin is one net) and the SYNC
+    """Step 8 on a real board, every side line of the L9966 chips and the TCAN2451's nINT (checked like an INT line;
+    its nRST goes to ESR0 and needs no pin): each RST net (a shared pin is one net) and the SYNC
     net are Dio outputs that start low (the chips stay in reset until a driver releases them; SYNC idles low), each
     INT net a Dio input without a pull (the board has the pull-up). Each line also needs a DioChannel."""
     fl, problems = mcu["flavor"], []
@@ -244,6 +245,8 @@ def side_pin_problems(modules, port_pins, mcu):
                     pass   # the generator reports these
     nets = chip_nets(mcu)
     for name, pin, kind, _ in nets:
+        if pin == "ESR0":
+            continue   # the TCAN2451's nRST goes to the MCU reset input, which is no pin of the Port driver
         pid = pin_by_name(fl, pin)
         what = "%s pin %s (PortPinId %d)" % (name, pin, pid)
         c = port_pins.get(pid)

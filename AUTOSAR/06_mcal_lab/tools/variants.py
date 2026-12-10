@@ -290,6 +290,12 @@ def check_board_mcu(d, c):
             for i, p in enumerate(v):
                 pin("board.pins.%s[%d]" % (key, i), p, share, out=share)
         pin("board.pins.l9966Sync", side.get("l9966Sync"), out=True)
+        if "tcanNint" not in side:
+            c.bad("board.pins.tcanNint", "missing")
+        else:
+            pin("board.pins.tcanNint", side["tcanNint"])   # an open-drain input of the MCU: any pin of the table
+        if side.get("tcanNrst") != "ESR0":
+            c.bad("board.pins.tcanNrst", 'tcanNrst: only "ESR0" (the MCU reset input) is possible')
     chips = b.get("l9966")
     if not isinstance(chips, list) or len(chips) != 3:
         c.bad("board.l9966", "must list the 3 L9966")
@@ -521,13 +527,16 @@ def random_board(rng, seed):
         else:
             s.update(mv=rng.randint(*SENSOR_RANGE["pot"]))
         sensors.append(s)
+    # the TCAN2451's nINT, drawn last so that the rest of every seed's board is as before: an input, any free pin
+    nint = rng.choice([p for p in free if p not in drive and p not in ints])
     return {
         "name": "aurix-s%d" % seed, "flavor": "aurix", "chip": chip,
         "spiClockHz": rng.choice(RANDOM_CLOCKS["aurix"]), "fifoDepth": rng.randint(4, 6),
         "board": {
             "qspi": q, "sclk": spi["sclk"], "mtsr": spi["mtsr"], "mrst": spi["mrst"],
             "cs": {"tcan": tcan, "l9966Pair": pair, "l9966C": spi["csC"]},
-            "pins": {"l9966Rst": rst, "l9966Sync": sync, "l9966Int": ints},
+            "pins": {"l9966Rst": rst, "l9966Sync": sync, "l9966Int": ints,
+                     "tcanNint": nint, "tcanNrst": "ESR0"},
             "l9966": l9966, "sensors": sensors, "misoPull": rng.choice(["NONE", "UP", "DOWN"]),
         },
     }
@@ -617,8 +626,9 @@ def bench_c(vs):
 
 
 def chip_nets(mcu):
-    """[(net, MCU pin, kind, [L9966 indexes])] of the L9966 side pins on a format-2 board; kind RST, SYNC or INT.
-    Chips that share a RST pin share one net."""
+    """[(net, MCU pin, kind, [L9966 indexes])] of the side pins on a format-2 board; kind RST, SYNC or INT.
+    Chips that share a RST pin share one net. The TCAN2451's nets have the chip list ["TCAN"]: TCAN_nINT (INT, an MCU
+    pin) and TCAN_nRST (RST, to the MCU reset input "ESR0", which is no pin of the table)."""
     side = mcu["board"]["pins"]
     rst = {}
     for i, p in enumerate(side["l9966Rst"]):
@@ -626,6 +636,7 @@ def chip_nets(mcu):
     nets = [("L9966_RST_" + "".join(L9966_NAMES[i] for i in chips), p, "RST", chips) for p, chips in rst.items()]
     nets.append(("L9966_SYNC", side["l9966Sync"], "SYNC", list(range(len(side["l9966Rst"])))))
     nets += [("L9966_INT_" + L9966_NAMES[i], p, "INT", [i]) for i, p in enumerate(side["l9966Int"])]
+    nets += [("TCAN_nINT", side["tcanNint"], "INT", ["TCAN"]), ("TCAN_nRST", side["tcanNrst"], "RST", ["TCAN"])]
     return nets
 
 
@@ -654,10 +665,15 @@ def chip_board_c(mcu):
     """The C lines of the Vmcu_ChipBoard of a format-2 board (s_chips), before Bench_Config."""
     fl, b = mcu["flavor"], mcu["board"]
     nets = chip_nets(mcu)
-    lines = ["/* the chips beside the bench: L9966 side-pin nets (MCU pin, kind, chips) and the sensors on their IO pins */",
+    lines = ["/* the chips beside the bench: side-pin nets of the L9966 and the TCAN2451 (MCU pin, kind, chips) and the sensors on their IO pins */",
              "static const Vmcu_BoardNet s_nets[] = {"]
-    lines += ['    { %du, VMCU_NET_L9966_%s, 0x%Xu, "%s" },   /* %s */' % (
-        pin_by_name(fl, p), kind, sum(1 << i for i in chips), name, p) for name, p, kind, chips in nets]
+    for name, p, kind, chips in nets:
+        if chips == ["TCAN"]:
+            vk, mask = {"INT": "TCAN_NINT", "RST": "TCAN_ESR0"}[kind], 0
+            pid = "VMCU_PIN_NONE" if p == "ESR0" else "%du" % pin_by_name(fl, p)
+        else:
+            vk, mask, pid = "L9966_" + kind, sum(1 << i for i in chips), "%du" % pin_by_name(fl, p)
+        lines.append('    { %s, VMCU_NET_%s, 0x%Xu, "%s" },   /* %s */' % (pid, vk, mask, name, p))
     lines.append("};")
     sensors = b["sensors"]
     if sensors:

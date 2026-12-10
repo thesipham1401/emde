@@ -488,8 +488,15 @@ def board_svg(vs):
 
 def side_nets(vs):
     """[(net, MCU pin, direction, chip pins, board resistor)] of the chips' side pins on a format-2 board."""
-    return [(name, p, "in" if kind == "INT" else "out", ", ".join("L9966 %s %s" % (L9966_NAMES[i], kind) for i in chips),
-             "10 kΩ to VDD" if kind == "INT" else "10 kΩ to GND") for name, p, kind, chips in chip_nets(vs["mcu"])]
+    rows = []
+    for name, p, kind, chips in chip_nets(vs["mcu"]):
+        if chips == ["TCAN"]:   # nINT is an open-drain output of the chip (in for the MCU); nRST goes to the MCU's ESR0 input
+            rows.append((name, p, "in" if kind == "INT" else "–", "TCAN2451 %s" % name[len("TCAN_"):],
+                         "10 kΩ to VDD" if kind == "INT" else "none (resets the ECU)"))
+            continue
+        rows.append((name, p, "in" if kind == "INT" else "out", ", ".join("L9966 %s %s" % (L9966_NAMES[i], kind) for i in chips),
+                     "10 kΩ to VDD" if kind == "INT" else "10 kΩ to GND"))
+    return rows
 
 
 def sensor_cells(s):
@@ -512,9 +519,10 @@ def chip_board(vs):
     if "pins" not in b:
         return "<p>This board has no other chips.</p>\n"
     body = ("<p>Beside the SPI bench sit a TCAN2451 and three L9966 (A, B, C). Until the switch-over they are not on the "
-            "SPI bus. The L9966 side pins are wired now; the TCAN2451's nINT and nRST are wired at the switch-over. "
-            "Outputs of the MCU (out) drive the chip pins; the L9966 INT pins are open-drain outputs (in): the board's "
-            "pull-up makes a released line read 1.</p>\n")
+            "SPI bus. The side pins are wired now: the L9966 lines, the TCAN2451's nINT (an MCU pin) and its nRST, which goes "
+            "to the MCU reset input ESR0 (no pin of the table: a low nRST resets the ECU). "
+            "Outputs of the MCU (out) drive the chip pins; the INT and nINT pins are open-drain outputs of the chips (in): the "
+            "board's pull-up makes a released line read 1.</p>\n")
     body += table(["Net", "MCU pin", "Direction", "Chip pins", "Board resistor"], [list(n) for n in side_nets(vs)])
     cs = [b["cs"]["l9966Pair"], b["cs"]["l9966Pair"], b["cs"]["l9966C"]]
     straps = [["L9966 %s" % L9966_NAMES[i], x["ctrlCfg"], "10b" if x["ctrlCfg"] == "LOW" else "11b",

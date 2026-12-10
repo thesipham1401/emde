@@ -276,13 +276,14 @@ class Board(unittest.TestCase):
     def test_other_chips_of_a_real_board(self):
         t = text(datasheet.board(variants.load_set("SBC-A,EE-A,aurix-1")))
         for want in ("L9966_RST_AB P33.0 out L9966 A RST, L9966 B RST 10 kΩ to GND", "L9966_SYNC P33.2 out",
-                     "L9966_INT_C P33.6 in L9966 C INT 10 kΩ to VDD", "the TCAN2451's nINT and nRST are wired at the switch-over",
+                     "L9966_INT_C P33.6 in L9966 C INT 10 kΩ to VDD", "TCAN_nINT P33.4 in TCAN2451 nINT 10 kΩ to VDD", "TCAN_nRST ESR0 – TCAN2451 nRST none (resets the ECU)",
                      "L9966 A LOW 10b P20.9, shared with L9966 B",
                      "L9966 C OPEN 11b P20.13", "BrakeSw L9966 A IO3 switch to battery (12 V) – open, closed open",
                      "CoolantTemp L9966 B IO4 NTC thermistor to GND R25 10 kΩ, β 3435 K −40 to 150 °C 25 °C",
                      "PedalPos L9966 C IO5 potentiometer (wiper voltage) – 0 to 5000 mV 2500 mV",
                      "the MCU, TCAN2451 and L9966 are real parts"):
             self.assertIn(want, t)
+        self.assertNotIn("wired at the switch-over", t)
         self.assertIn("This board has no other chips.", text(datasheet.board(variants.load_set("SBC-A,EE-A,spc58-1"))))
         t = text(datasheet.board(variants.load_set("SBC-A,EE-A,aurix-2")))
         for want in ("L9966_RST_A P00.0 out L9966 A RST 10 kΩ to GND", "L9966_RST_C P00.3 out L9966 C RST",
