@@ -84,8 +84,9 @@ Porting to the other chip (step 6) means rewriting only the chip parts.
 | 12 | Asynchronous polling: `Spi_AsyncTransmit`, `Spi_MainFunction_Handling`, job priorities, interruptible sequences, `Spi_Cancel`, notifications | `Spi.c` | Spi |
 | 13 | Board bring-up, with the Dio and Spi drivers only (contract in `mcal/include/BoardUp.h`): read the TCAN2451 `DEVICE_ID` and switch its watchdog off (the step 13 tests run with the lab watchdog jumper off), release every L9966 RST, wait the blanking time PB (160 µs) before the first L9966 frame, check that each L9966 answers (it does only in NORMAL), drive SYNC; then serve nINT (read and clear the TCAN2451 interrupt flags) and read a switch (DIG_IN_STAT), an NTC (ADC2) and a pot (ADC1) through the L9966. Timing and SPI limits are on the Requirements page; registers and frame layouts are in the chip data sheets | `BoardUp.c` | BoardUp |
 | 14 | Sleep and wake reason (contract in `mcal/include/BoardUp.h`): `BoardUp_Sleep` clears the TCAN2451 wake and interrupt flags, sets `VCC1_CFG` so VCC1 is off in Sleep, requests Sleep and reads the mode back (the MCU then loses its supply, so on the lab board the call returns with an undefined result); after the next boot `BoardUp_WakeReason` reads INT_1 and INT_2 and returns `BOARDUP_WAKE_CAN`, `_LOCAL`, `_POWER_ON` or `_NONE`, and clears the flags it read. The partner ECU's wake-up pattern is on the CAN bus (Board §5, Requirements §3 give the pattern the TCAN2451 accepts). The step 14 tests run with the watchdog jumper off | `BoardUp.c` | BoardUp |
+| 15 | The configuration checker (nothing to write): run `python tools/build.py snapshot`, then `python tools/check_config.py` until it reports no errors, reading each finding (area, layer, the sources side by side) to see what to change; then repeat on a random board with `--seed N` (`build.py snapshot --variant seed:N:aurix`, `check_config.py --variant seed:N:aurix`). Step 15 runs the same checker on your drivers and `config/aurix/Mcal.arxml`; it fails with the first findings until the checker is clean (`python tools/check_config.py --reveal` shows the expected values: use it last; step 15 keeps its own snapshot in `build/aurix/step15/`, so your `build/aurix/snapshot.json` is left alone, and its FAIL line ends with the command for the full report). See Reading a checker report | `config/aurix/Mcal.arxml`, `Spi.c`, `Spi_Hw.c` | Src |
 
-Steps 8–14 run on AURIX only: SPC58 keeps steps 1–7 and has no SPI driver, `Spi_Hw.c`, `BoardUp.c` or SPI test.
+Steps 8–15 run on AURIX only: SPC58 keeps steps 1–7 and has no SPI driver, `Spi_Hw.c`, `BoardUp.c`, SPI test or checker.
 
 Background notes for each step: [MCAL in the BSW layers](../01_classic_platform/02_bsw_layers.md#4-mcal--the-hardware-floor). The SWS chapters are named at the top of each skeleton file.
 
@@ -186,15 +187,36 @@ For Spi the generator turns `SpiBaudrate` and the CS times into the unit's presc
 - **MCU off**: while the MCU has lost its supply (the TCAN2451 in Sleep with VCC1 off) the header shows **MCU off**. Each power-off, power-on and boot is in the Events log (`power`, `boot`, `partner`); the badge goes away at the boot.
 - **Controls**: pause, speed ×1/×10/×100, restart.
 
+## Reading a checker report
+
+`python tools/check_config.py` compares three sources of the SPI unit against the data sheets of the chips on the board: the **ARXML** (what you configured), the **snapshot** (the QSPI registers your `Spi` driver wrote, from `build.py snapshot`) and the **wire** (the frames the unit sent, measured in the snapshot run). Only errors and warnings are printed, one block per finding (device, area, rule and the data-sheet section, then one line per source):
+
+```
+ERROR Board  Pins  SPI module (MCU §1, §3; Board §4)
+  ARXML        SpiLabModule = 0                                               MISMATCH: configuration
+```
+
+- **Area** (second column): the kind of rule: `Configuration` (the generator rejects the ARXML), `Driver` (a sequence did not complete), `Pins`, `Clock`, `Wiring` (chip-select line), `Frame` (mode, bit order, word width), `Timing` (SCLK, lead, trail, idle) or `Sources` (the sources disagree with each other). The device is the chip the rule belongs to, or `Board`.
+- **Layer**: the first source that is wrong names where to look. `configuration`: the ARXML is wrong. `the driver wrote <register>`: the ARXML is right but your `Spi_Hw.c` wrote a wrong value into that register. `the driver sent <frame>`: the registers are right but the wire differs.
+- **MISMATCH** is a broken rule or a disagreement; the cited section is the data-sheet limit. The expected value is hidden on purpose: `--reveal` prints it as well.
+- **NOT MEASURED** (the snapshot holds `null`) counts as an error, never a pass: a rule that cannot be verified is not met. Typical causes: a chip-select driven as a GPIO, a frame never transmitted, no second window.
+- **Run `build.py snapshot` again after every change** to `Spi.c`, `Spi_Hw.c` or the ARXML: a stale snapshot against a new ARXML is blamed on the driver (`the driver wrote ...`).
+- A missing source is skipped with a note and the `RESULT` line says `(partial: ... skipped)`.
+- **Exit code** 0: no errors; 1: at least one error; 2: nothing to check.
+
+Options: `--variant SET` (the board, e.g. `aurix-2` or `seed:7:aurix`; default `aurix-1`), `--test-mcu M` (the reference test setup on board M), `--arxml F`, `--snapshot F`, `--reveal`, `--image F` (accepted, not used before R5-2). `build.py snapshot [--ref] [--variant S | --test-mcu M] [--out FILE]` writes `build/aurix/snapshot.json` (without `--ref`: your drivers on `config/aurix/Mcal.arxml`).
+
 ## Commands
 
 | Command | What it does |
 |---|---|
-| `python tools/build.py test --flavor F [--ref] [--step N] [--variant S \| --seed N]` | generate the fixture config, build and run the C tests, the source checks, `tests/test_variants.py`, `tests/test_datasheet.py`, (step 7) `tests/test_gen.py` and (step 8) the SPI wiring check of `config/F` against the variant set |
+| `python tools/build.py test --flavor F [--ref] [--step N] [--variant S \| --seed N]` | generate the fixture config, build and run the C tests, the source checks, `tests/test_variants.py`, `tests/test_datasheet.py`, (step 7) `tests/test_gen.py` (step 8) the SPI wiring check of `config/F` against the variant set and (step 15, AURIX) the configuration checker |
 | `python tools/build.py test --ref --test-mcu aurix-fx-q2` | the whole suite on a test-only board (`tests/devices/mcu/`: `aurix-fx-q1..q3` on QSPI1..QSPI3) or a seed board (`--test-mcu seed:6:aurix`), with the fixture config moved onto its pins |
 | `python tools/build.py app --variant aurix-2` | build the app for another board (the MCU variant picks the flavour); `--seed N --flavor F` for a random set |
 | `python tools/build.py sheets --flavor F [--variant S \| --seed N] [--out DIR]` | write the datasheets of the set to `build/F/datasheet/` (or to `--out DIR`) |
-| `python tools/build.py seeds [--count N] [--start S]` | prove the AURIX seed boards S..S+N−1 (default 20 from 0): for each, the reference configuration of `seed:N:aurix` and the reference suite on its board; one line per seed (`seed 3 (tc33x QSPI1): p/t` with p of t tests passed), then `RESULT seeds: k/N passed`. Not part of `test` |
+| `python tools/build.py seeds [--count N] [--start S]` | prove the AURIX seed boards S..S+N−1 (default 20 from 0): for each, the reference configuration of `seed:N:aurix` and the reference suite on its board; one line per seed (`seed 3 (tc33x QSPI1): p/t` with p of t tests passed, the step 15 checker line included), then `RESULT seeds: k/N passed`. Not part of `test` |
+| `python tools/build.py snapshot [--ref] [--variant S \| --test-mcu M] [--out FILE]` | build and run the register snapshot of the SPI unit (AURIX): the QSPI registers and the frames on the wire, written to `build/aurix/snapshot.json`; input of the checker |
+| `python tools/check_config.py [--variant S] [--test-mcu M] [--arxml F] [--snapshot F] [--reveal]` | the configuration checker: ARXML, snapshot and wire against the chip data sheets; exit code 1 on errors. `build.py test` runs it as step 15 |
 | `python tools/refcfg.py S [--out FILE]` | prove a set solvable; `--out` writes its reference ARXML (the answer: only for checking) |
 | `python tools/build.py run --flavor F [--ref] [--ms N]` | build the app and run N virtual ms (default 2000) without pacing; prints a summary |
 | `python tools/build.py app --flavor F [--ref]` | build `build/F/app.exe` only |

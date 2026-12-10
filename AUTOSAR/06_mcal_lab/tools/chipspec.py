@@ -75,6 +75,7 @@ CHIPS = {
             "cpol": "%s §13.3, page 53; §13.1 item 3, page 51" % L9966_DS,
             "cpha": "%s §13.3, page 53; §13.1 item 3, page 51" % L9966_DS,
             "lsb_first": "%s §13.4 Table 34, page 53 (bit 31 first on MOSI)" % L9966_DS,
+            # Table 39 lists 10 MHz in its Typ column and §13.1 (p51) says "designed to work up to 10 MHz": the lab uses it as the maximum
             "sclk_max_hz": "%s §13.1, page 51; §13.6 Table 39, page 58" % L9966_DS,
             "sclk_max_two_byte_hz": None,
             "lead_min_ns": "%s §13.6 Table 39, page 58" % L9966_DS,

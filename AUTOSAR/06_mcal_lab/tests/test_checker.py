@@ -577,5 +577,34 @@ class RealSnapshot(unittest.TestCase):
         self.assertEqual([f.title for f in errors(F)], [])
 
 
+class Step15Hint(unittest.TestCase):
+    """The command the step 15 FAIL line ends with: it must check the same board, configuration and snapshot as the build."""
+
+    def hint(self, ref, vset):
+        import build
+        return build.step15_hint(ref, vset, os.path.join(build.STEP15_DIR, "snapshot.json"))
+
+    def test_learner_build_names_its_board_and_snapshot_and_keeps_config_aurix(self):
+        h = self.hint(False, "aurix-1")
+        self.assertIn("--variant aurix-1", h)
+        self.assertIn("step15", h)
+        self.assertNotIn("--arxml", h)   # check_config's default is config/aurix/Mcal.arxml, the learner's file
+        self.assertNotIn("--test-mcu", h)
+
+    def test_learner_build_on_a_seed_board_uses_variant_never_test_mcu(self):
+        h = self.hint(False, "seed:7:aurix")
+        self.assertIn("--variant seed:7:aurix", h)
+        self.assertNotIn("--test-mcu", h)
+
+    def test_reference_build_on_a_seed_board_uses_test_mcu(self):
+        h = self.hint(True, "seed:6:aurix")
+        self.assertIn("--test-mcu seed:6:aurix", h)
+        self.assertIn("--snapshot", h)
+
+    def test_reference_build_on_the_default_board_uses_the_fixture(self):
+        h = self.hint(True, "aurix-1")
+        self.assertIn("tests/config/aurix/Mcal.arxml", h)
+
+
 if __name__ == "__main__":
     unittest.main()
