@@ -30,12 +30,15 @@ checker both read it; a test ties every figure to the constant in the C chip mod
 |---|---|---|---|
 | TCAN2451 | SPI mode | mode 0 (CPOL 0, CPHA 0) after reset | SLLSFO8C §8.3.9.3 Table 8-7 p49; §9.1.3 Table 9-5 p118 |
 | TCAN2451 | f<sub>SCK</sub> max | 4 MHz; 2 MHz in two-byte mode | §6.9 p24 |
-| TCAN2451 | t<sub>nCSS</sub>, t<sub>nCSH</sub>, t<sub>nCSD</sub> min | 100 ns, 100 ns, 50 ns | §6.9 p24 |
+| TCAN2451 | t<sub>nCSS</sub>, t<sub>nCSH</sub>, t<sub>nCSD</sub> min | 100 ns, 100 ns, 50 ns | §6.9 p25 |
 | L9966 | SPI mode | CPOL 0, CPHA 1 | DS12459 §13.3 p53 |
 | L9966 | f<sub>SPICLK</sub> max | 10 MHz | §13.1 p51; §13.6 Table 39 p58 |
-| L9966 | t<sub>lead</sub>, t<sub>lag</sub>, t<sub>SPICS-high</sub> min | 180 ns, 45 ns, 400 ns | §13.6 Table 39 p58 |
+| L9966 | t<sub>lead</sub>, t<sub>lag</sub>, t<sub>SPICS-high</sub> min | 180 ns, 45 ns, 400 ns | §13.6 Table 39 pp57-58 |
 
-Plus the frame width and bit order each chip's protocol uses (TCAN2451 §8.3.9, L9966 §13), and the CS line of each
+Plus the bit order (MSB first for both) and the frame rule each chip's protocol uses (TCAN2451 §8.3.9: channel widths in
+whole bytes, a window of 16 or 24 bits; L9966 §13: channel widths in 16-bit words, a window of 32 bits or a burst of a
+multiple of 16 from 32 up). The frame rule is per job (the window is the sum of its channels), so the checker checks jobs.
+The table holds both TCAN2451 clock limits; the checker uses the one-byte limit (below), and the CS line of each
 chip from the variant set (`mcu.board.csLines`, Board §4). The implementer checks every figure and page against the PDFs
 in `D:/Embedded/datasheet/SBC/` before writing it; a figure that differs from the C model is a must-fix in one of them.
 

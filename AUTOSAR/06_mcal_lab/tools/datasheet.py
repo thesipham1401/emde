@@ -18,6 +18,7 @@ import re
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import chipspec  # noqa: E402
 import pintable  # noqa: E402
 from variants import CS_ROLES, DEVICES, FIXTURE_DEVICES, L9966_NAMES, VariantError, chip_nets, load_set  # noqa: E402
 
@@ -352,13 +353,14 @@ def board(vs):
 
 
 # ----------------------------------------------------------------------------- requirements
-TCAN_DS = "TCAN2451-Q1 data sheet (SLLSFO8C)"
-L9966_DS = "L9966 data sheet (DS12459 Rev 10)"
+TCAN_DS, L9966_DS = chipspec.TCAN_DS, chipspec.L9966_DS
 
 
 def chip_requirements(vs):
     """[(chip, requirement, value, source)] of the chips beside the bench. The lab facts come from the board; every chip
-    figure from the chip's data sheet, cited by section or table and page (checked against the PDFs in D:/Embedded/datasheet/SBC)."""
+    figure from the chip's data sheet, cited by section or table and page (checked against the PDFs in D:/Embedded/datasheet/SBC);
+    the SPI figures come from tools/chipspec.py."""
+    tcan, l9966 = chipspec.CHIPS["tcan"], chipspec.CHIPS["l9966"]
     return [
         ("L9966", "RST lines (L9966_RST_*)", "held low until Port is initialised: the board's 10 kΩ pull-down keeps them "
          "low, then Port drives them low (initial level LOW); the chips stay in reset until a driver releases them",
@@ -366,15 +368,25 @@ def chip_requirements(vs):
         ("L9966", "SYNC line (L9966_SYNC)", "idles low: the board's 10 kΩ pull-down, then Port drives it low (initial "
          "level LOW); a rising edge starts the sequencer units set to start on SYNC (EUx_SYNC_EN = 1)",
          "lab board (Board §4); %s §9.2.2, page 42" % L9966_DS),
-        ("TCAN2451", "SPI clock f<sub>SCK</sub>", "at most 4 MHz; at most 2 MHz in two-byte mode (SPI_CONFIG.BYTE_CNT = 1)",
-         "%s §6.9 Switching Characteristics, page 24" % TCAN_DS),
-        ("TCAN2451", "SPI mode", "mode 0 after reset (CPOL = 0, CPHA = 0: data sampled on the rising SCK edge, shifted on "
-         "the falling edge); SPI_CONFIG.SPI_MODE selects modes 1 to 3",
-         "%s §8.3.9.3 Table 8-7, page 49; §9.1.3 Table 9-5, page 118" % TCAN_DS),
-        ("L9966", "SPI clock f<sub>SPICLK</sub>", "up to 10 MHz",
-         "%s §13.1, page 51; §13.6 Table 39, page 58" % L9966_DS),
-        ("L9966", "SPI mode", "CPOL = 0, CPHA = 1: MOSI latched on the falling SCLK edge, MISO driven on the rising edge; "
-         "SCLK low when CS falls", "%s §13.3, page 53" % L9966_DS),
+        ("TCAN2451", "SPI clock f<sub>SCK</sub>", "at most %s; at most %s in two-byte mode (SPI_CONFIG.BYTE_CNT = 1)" % (
+            hz(tcan["sclk_max_hz"]), hz(tcan["sclk_max_two_byte_hz"])), tcan["cite"]["sclk_max_hz"]),
+        ("TCAN2451", "SPI mode", "mode %d after reset (CPOL = %d, CPHA = %d: data sampled on the rising SCK edge, shifted on "
+         "the falling edge); SPI_CONFIG.SPI_MODE selects modes 1 to 3" % (tcan["cpol"] * 2 + tcan["cpha"], tcan["cpol"], tcan["cpha"]),
+         tcan["cite"]["cpol"]),
+        ("TCAN2451", "nCS setup t<sub>nCSS</sub>, hold t<sub>nCSH</sub>, disable t<sub>nCSD</sub>",
+         "nCS low at least %d ns before the first SCK edge, held at least %d ns after the last SCK edge, and high at least %d ns "
+         "between two frames" % (tcan["lead_min_ns"], tcan["trail_min_ns"], tcan["idle_min_ns"]), tcan["cite"]["lead_min_ns"]),
+        ("L9966", "SPI clock f<sub>SPICLK</sub>", "up to %s" % hz(l9966["sclk_max_hz"]), l9966["cite"]["sclk_max_hz"]),
+        ("L9966", "SPI mode", "CPOL = %d, CPHA = %d: MOSI latched on the falling SCLK edge, MISO driven on the rising edge; "
+         "SCLK low when CS falls" % (l9966["cpol"], l9966["cpha"]), l9966["cite"]["cpol"]),
+        ("L9966", "CS timing t<sub>lead</sub>, t<sub>lag</sub>, t<sub>SPICS-high</sub>",
+         "CS low at least %d ns before the first SCLK edge (t<sub>lead</sub>), held at least %d ns after the last SCLK edge "
+         "(t<sub>lag</sub>), and high at least %d ns between two accesses (t<sub>SPICS-high</sub>)" % (
+             l9966["lead_min_ns"], l9966["trail_min_ns"], l9966["idle_min_ns"]), l9966["cite"]["lead_min_ns"]),
+        ("TCAN2451", "Frame", "MSB first; fields of %d bits (address and R/W, data, CRC): %s in one CS-low window" % (
+            tcan["field_bits"], chipspec.window_text(tcan)), tcan["cite"]["window_bits"]),
+        ("L9966", "Frame", "MSB first; words of %d bits (instruction, data): %s in one CS-low window" % (
+            l9966["field_bits"], chipspec.window_text(l9966)), l9966["cite"]["window_bits"]),
         ("L9966", "First SPI frame after RST release", "not before the blanking time PB (160 µs, its default after every reset) "
          "has passed: RST rising puts the chip in INIT for PB, and the SPI processes commands only in NORMAL",
          "%s §5.6, pages 12 and 15; §16.17 Table 69 (PB reset value 00b = 160 µs), page 96" % L9966_DS),
