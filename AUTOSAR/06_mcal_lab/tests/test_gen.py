@@ -219,14 +219,14 @@ class WatchdogJumper(unittest.TestCase):
     def test_default_on(self):
         rc, _, c = self.run_gen(None)
         self.assertEqual(rc, 0)
-        self.assertIn("{ 0u, 1u, 2u }, 1u };", c)
+        self.assertIn("{ 0u, 1u, 2u }, 1u, 0u, 0u };", c)
         self.assertIn("TCAN2451 watchdog jumper on", c)
 
     def test_explicit_values(self):
-        self.assertIn("{ 0u, 1u, 2u }, 1u };", self.run_gen(True)[2])
+        self.assertIn("{ 0u, 1u, 2u }, 1u, 0u, 0u };", self.run_gen(True)[2])
         rc, _, c = self.run_gen(False)
         self.assertEqual(rc, 0)
-        self.assertIn("{ 0u, 1u, 2u }, 0u };", c)
+        self.assertIn("{ 0u, 1u, 2u }, 0u, 0u, 0u };", c)
         self.assertIn("TCAN2451 watchdog jumper off", c)
 
     def test_only_true_or_false(self):

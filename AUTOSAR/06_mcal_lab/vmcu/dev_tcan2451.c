@@ -239,7 +239,10 @@ static void enter_restart(uint64_t now, int resetEcu, const char *why)
     s_wup = WUP_OFF;                          /* the bus monitor runs in Sleep only */
     s_wupRun = NEVER;
     s_restartEnd = now + RESTART_NS;
-    s_vcc1On = 1u;
+    if (!s_vcc1On) {                          /* the wake brings VCC1 back: the MCU is powered again (it boots when nRST rises) */
+        s_vcc1On = 1u;
+        Vmcu_PowerOn("TCAN2451", "TCAN2451 wake: VCC1 on");
+    }
     nrst_fall(resetEcu, why);
 }
 

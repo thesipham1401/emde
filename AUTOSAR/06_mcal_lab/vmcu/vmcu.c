@@ -41,12 +41,15 @@ static uint64_t     s_lastFrame;       /* real ms of the last "time" event */
 static uint64_t     s_maxNs;           /* 0 = no limit */
 static const char  *s_lastFunc;        /* last register access: function and line */
 static int          s_lastLine;
-static int          s_running;
+static int          s_stop;            /* the run is over: --max-ms, quit, or no event can ever happen again */
+static int          s_powered = 1;     /* the MCU has its supply (VCC1) */
+static int          s_reboot;          /* a reset or a power-on is pending: the app's loop ends, Vmcu_Reboot() starts the next boot */
 static int          s_paused;
 static const Vmcu_BoardItem *s_board;
 static const Vmcu_SpiBench *s_bench;
 static uint32_t     s_resetCount;
 static uint32_t     s_powerOffCount;
+static uint32_t     s_bootCount;
 static uint16_t     s_boardCount;
 static RegLogEntry  s_log[REGLOG_SIZE];
 static uint32_t     s_logCount;
@@ -349,8 +352,9 @@ static int pad_state(uint16_t pin, int warn)
 {
     Vmcu_PinCfg c;
     int sw;
+    int down = !s_powered || s_reboot;   /* no supply or held in reset: the pads float, only the board's pulls act */
     if (pin >= VMCU_MAX_PIN || !VmcuF_PinInfo(pin, &c)) return 0;
-    if (c.isOutput && (!c.openDrain || c.outLevel == 0u)) {
+    if (!down && c.isOutput && (!c.openDrain || c.outLevel == 0u)) {
         if (warn && board_switch_level(pin, &sw) && sw != (int)c.outLevel && !(s_floatWarned[pin] & 2u)) {
             char nm[16];
             VmcuF_PinName(pin, nm);
@@ -361,6 +365,7 @@ static int pad_state(uint16_t pin, int warn)
     }
     if (board_switch_level(pin, &sw)) return sw;
     if (Board_PadLevel(pin, &sw)) return sw;   /* a chip net: the chip or the board's resistor sets it */
+    if (down) return -1;
     if (c.pull == VMCU_PULL_UP) return 1;
     if (c.pull == VMCU_PULL_DOWN) return 0;
     return -1;
@@ -397,7 +402,7 @@ int Vmcu_LedOn(uint16_t pin)
 {
     uint16_t i;
     Vmcu_PinCfg c;
-    if (!VmcuF_PinInfo(pin, &c) || !c.isOutput) return 0;
+    if (!VmcuF_PinInfo(pin, &c) || !c.isOutput || !s_powered || s_reboot) return 0;   /* off or in reset: no LED current */
     for (i = 0u; i < s_boardCount; i++) {
         if (s_board[i].pin == pin && s_board[i].kind == VMCU_BOARD_LED) {
             int s = pad_state(pin, 0);
@@ -429,7 +434,7 @@ void Vmcu_PinsChanged(void)
         int st, dir;
         if (!VmcuF_PinInfo(pin, &c)) continue;
         st = pad_state(pin, 0);
-        dir = c.isOutput ? 1 : 0;
+        dir = c.isOutput && s_powered && !s_reboot ? 1 : 0;
         if (st != s_pinShown[pin] || dir != s_pinDirShown[pin]) {
             char nm[16];
             s_pinShown[pin] = (int8_t)st;
@@ -446,15 +451,24 @@ uint32_t Vmcu_SysClockHz(void) { return VmcuF_SysClockHz(); }
 uint32_t Vmcu_TimerClockHz(void) { return VmcuF_TimerClockHz(); }
 
 /* ---------------------------------------------------------------- lifecycle */
+/* the MCU alone, as at power-on: registers and the interrupt table. Time, the board, the SPI wire, the CAN bus and
+ * the chips are not touched (they have their own supply). The MCAL drivers' static data is the learner's code;
+ * App_Init and the Init calls set it up again on the next boot. */
+static void mcu_reset(void)
+{
+    s_inIsr = 0;
+    memset(s_pending, 0, sizeof s_pending);
+    memset(s_isr, 0, sizeof s_isr);
+    memset(s_floatWarned, 0, sizeof s_floatWarned);
+    VmcuF_Reset();
+}
+
+/* everything: time 0, counters, the MCU, the wire, the bus and the board */
 void Vmcu_Reset(void)
 {
     uint16_t i;
     s_now = 0u;
-    s_inIsr = 0;
-    memset(s_pending, 0, sizeof s_pending);
-    memset(s_isr, 0, sizeof s_isr);
     memset(s_switchClosed, 0, sizeof s_switchClosed);
-    memset(s_floatWarned, 0, sizeof s_floatWarned);
     memset(s_pinShown, -2, sizeof s_pinShown);
     memset(s_pinDirShown, -2, sizeof s_pinDirShown);
     s_rng = 12345u;
@@ -465,7 +479,11 @@ void Vmcu_Reset(void)
     s_shownLock = -1;
     s_resetCount = 0u;
     s_powerOffCount = 0u;
-    VmcuF_Reset();
+    s_bootCount = 1u;                                /* the first boot */
+    s_powered = 1;
+    s_reboot = 0;
+    s_stop = 0;
+    mcu_reset();
     SpiBench_Reset();
     CanBus_Reset();                                  /* before Board_Reset: the board's chips listen on it */
     for (i = 0u; i < s_boardCount; i++) {
@@ -478,25 +496,42 @@ void Vmcu_Reset(void)
 void Vmcu_SetSpiBench(const Vmcu_SpiBench *bench) { s_bench = bench; }
 const Vmcu_SpiBench *Vmcu_GetSpiBench(void) { return s_bench; }
 
+/* ESR0 fell: the ECU is held in reset until nRST rises, then it boots again (Vmcu_Reboot) */
 void Vmcu_ExternalReset(const char *source, const char *text)
 {
     s_resetCount++;
+    s_reboot = 1;
     Vmcu_Warn("%s", text);
     Vmcu_Emitf("{\"type\":\"reset\",\"t\":%llu,\"source\":\"%s\",\"text\":\"%s\"}", (unsigned long long)s_now, source, text);
-    s_running = 0;   /* the app's main loop ends: the ECU went through reset */
+    Vmcu_PinsChanged();   /* the pads float while the ECU is in reset */
 }
 
 uint32_t Vmcu_ResetCount(void) { return s_resetCount; }
 
+/* the MCU supply went off: no CPU time, the pads float; the app's loop ends and Vmcu_Reboot() waits for power */
 void Vmcu_PowerOff(const char *source, const char *text)
 {
     s_powerOffCount++;
+    s_powered = 0;
     Vmcu_Emitf("{\"type\":\"power\",\"t\":%llu,\"state\":\"off\",\"source\":\"%s\",\"text\":\"%s\"}",
                (unsigned long long)s_now, source, text);
-    s_running = 0;   /* the MCU has no supply: the app's main loop ends */
+    Vmcu_PinsChanged();
 }
 
 uint32_t Vmcu_PowerOffCount(void) { return s_powerOffCount; }
+
+/* the MCU supply is back (VCC1 on): a boot is pending; it starts once nothing holds the ECU in reset (nRST high) */
+void Vmcu_PowerOn(const char *source, const char *text)
+{
+    if (s_powered) return;
+    s_powered = 1;
+    s_reboot = 1;
+    Vmcu_Emitf("{\"type\":\"power\",\"t\":%llu,\"state\":\"on\",\"source\":\"%s\",\"text\":\"%s\"}",
+               (unsigned long long)s_now, source, text);
+    Vmcu_PinsChanged();
+}
+
+uint32_t Vmcu_BootCount(void) { return s_bootCount; }
 
 void Vmcu_RunFor(uint64_t ns)
 {
@@ -616,7 +651,7 @@ static int apply_command(const char *line)
     }
     if (strcmp(cmd, "pause") == 0) { s_paused = 1; return 0; }
     if (strcmp(cmd, "resume") == 0) { s_paused = 0; return 0; }
-    if (strcmp(cmd, "quit") == 0) { s_running = 0; return 1; }
+    if (strcmp(cmd, "quit") == 0) { s_stop = 1; return 1; }
     return 0;
 }
 
@@ -641,7 +676,7 @@ static void paced_wait_until(uint64_t target)
 {
     char line[512];
     if (!s_anchored) reanchor();
-    while (s_running) {
+    while (!s_stop) {
         uint64_t r = real_ms(), v;
         while (read_command(line, sizeof line)) {
             double pace = s_pace;
@@ -686,7 +721,6 @@ void Vmcu_Start(int argc, char **argv)
         else if (strcmp(argv[i], "--max-ms") == 0 && i + 1 < argc) s_maxNs = (uint64_t)atof(argv[++i]) * 1000000ull;
     }
     Vmcu_Reset();
-    s_running = 1;
     if (s_events) {
         VmcuF_EmitMeta();
         Board_EmitInfo();
@@ -695,22 +729,49 @@ void Vmcu_Start(int argc, char **argv)
     }
 }
 
-int Vmcu_Running(void) { return s_running; }
+/* the app's loop runs while the run goes on and the MCU is powered and not in reset */
+int Vmcu_Running(void) { return !s_stop && s_powered && !s_reboot; }
 
-void Vmcu_WaitForInterrupt(void)
+/* one idle step: jumps to the next event (paced in dashboard mode); ends the run at --max-ms or when no event is left */
+static void idle_step(void)
 {
-    uint64_t next;
-    if (any_pending()) { dispatch(); return; }
-    next = next_event();
+    uint64_t next = next_event();
     if (s_maxNs != 0u && next > s_maxNs) next = s_maxNs;
     if (s_pace > 0.0) {
         paced_wait_until(next);
     } else {
-        if (next == UINT64_MAX) { s_running = 0; return; }
+        if (next == UINT64_MAX) { s_stop = 1; return; }
         advance_to(next);
     }
-    if (s_maxNs != 0u && s_now >= s_maxNs) s_running = 0;
-    dispatch();
+    if (s_maxNs != 0u && s_now >= s_maxNs) s_stop = 1;
+}
+
+void Vmcu_WaitForInterrupt(void)
+{
+    if (any_pending()) { if (s_powered && !s_reboot) dispatch(); return; }
+    idle_step();
+    if (s_powered && !s_reboot) dispatch();          /* an MCU that just lost power or was reset runs no ISR */
+}
+
+/* The app's loop ended. If the MCU lost power or was reset, waits (the board, the wire, the bus and the chips keep
+ * running in simulated time) until it has power and nRST is high, then boots it: registers as at power-on, time and
+ * the board kept, boot counted; returns 1 and the app starts again. Returns 0 when the run is over (--max-ms, quit,
+ * or nothing can ever wake the MCU). The boot is at nRST release, as on silicon: the reset input holds the MCU
+ * until the SBC lets go of it (TCAN2451 Restart, 2 ms). */
+int Vmcu_Reboot(void)
+{
+    if (s_stop || (s_powered && !s_reboot)) return 0;
+    mcu_reset();                                     /* the registers are lost as soon as the app stopped */
+    SpiWire_ReleaseAll(s_now);                       /* the chip selects float: no window stays open */
+    while (!s_stop && (!s_powered || Board_ResetHeld())) idle_step();
+    if (s_stop) return 0;
+    mcu_reset();
+    s_reboot = 0;
+    s_bootCount++;
+    Vmcu_Emitf("{\"type\":\"boot\",\"t\":%llu,\"n\":%lu}", (unsigned long long)s_now, (unsigned long)s_bootCount);
+    emit_clock();
+    Vmcu_PinsChanged();
+    return 1;
 }
 
 int Vmcu_Finish(void)

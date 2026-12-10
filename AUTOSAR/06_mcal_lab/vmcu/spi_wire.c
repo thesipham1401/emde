@@ -114,6 +114,19 @@ void SpiWire_ProcessEvent(uint64_t t)
     }
 }
 
+void SpiWire_ReleaseAll(uint64_t t)
+{
+    uint8_t i, k;
+    for (i = 0u; i < L; i++) {
+        if (s_inWindow[i]) {
+            for (k = 0u; k < K; k++) if (s_slave[i][k] != NULL) s_slave[i][k]->select(s_slave[i][k]->ctx, 0, s_viol[i][k]);
+            s_inWindow[i] = 0u;
+            s_releasedAt[i] = t;
+        }
+        s_unitOpen[i] = 0u;
+    }
+}
+
 void SpiBench_Reset(void)
 {
     SpiWire_Reset();   /* the chips of a real board attach in Board_Reset; a bare bench has none */

@@ -8,6 +8,12 @@
 #include "dev_l9966.h"
 #include "dev_tcan2451.h"
 #include "dev_tja1463.h"
+#include "can_bus.h"
+#include "App.h"
+#include "Port.h"
+#include "Mcu.h"
+#include "Gpt.h"
+#include "Spi.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -32,8 +38,8 @@ static const Vmcu_BoardSensor s_sensors[] = {
     { "CoolantTemp", 1u, 4u, VMCU_SENSOR_NTC, 0u, 25, 10000u, 3435u },
     { "PedalPos", 2u, 5u, VMCU_SENSOR_POT, 0u, 2500, 0u, 0u },
 };
-static const Vmcu_ChipBoard s_chips = { 3u, { 0u, 1u, 1u }, s_nets, 6u, s_sensors, 3u, { VMCU_CS_NONE, VMCU_CS_NONE, VMCU_CS_NONE }, 0u };
-static const Vmcu_ChipBoard s_wired = { 3u, { 0u, 1u, 1u }, s_nets, 6u, s_sensors, 3u, { VMCU_CS_NONE, 1u, 0u }, 0u };
+static const Vmcu_ChipBoard s_chips = { 3u, { 0u, 1u, 1u }, s_nets, 6u, s_sensors, 3u, { VMCU_CS_NONE, VMCU_CS_NONE, VMCU_CS_NONE }, 0u, 0u, 0u };
+static const Vmcu_ChipBoard s_wired = { 3u, { 0u, 1u, 1u }, s_nets, 6u, s_sensors, 3u, { VMCU_CS_NONE, 1u, 0u }, 0u, 0u, 0u };
 static Vmcu_SpiBench s_bench;
 
 /* the "chip" and "sensor" lines the board emits, through the vmcu's event hook */
@@ -405,9 +411,9 @@ static const Vmcu_BoardNet s_tcanNets[] = {
     { INT_A, VMCU_NET_TCAN_NINT, 0u, "TCAN_NINT" },
     { VMCU_PIN_NONE, VMCU_NET_TCAN_ESR0, 0u, "TCAN_ESR0" },
 };
-static const Vmcu_ChipBoard s_tcanOnWire = { 0u, { 0u, 0u, 0u }, s_tcanNets, 2u, NULL, 0u, { 1u, VMCU_CS_NONE, VMCU_CS_NONE }, 0u };
-static const Vmcu_ChipBoard s_tcanOff = { 0u, { 0u, 0u, 0u }, s_tcanNets, 2u, NULL, 0u, { VMCU_CS_NONE, VMCU_CS_NONE, VMCU_CS_NONE }, 0u };
-static const Vmcu_ChipBoard s_tcanJumper = { 0u, { 0u, 0u, 0u }, s_tcanNets, 2u, NULL, 0u, { 1u, VMCU_CS_NONE, VMCU_CS_NONE }, 1u };
+static const Vmcu_ChipBoard s_tcanOnWire = { 0u, { 0u, 0u, 0u }, s_tcanNets, 2u, NULL, 0u, { 1u, VMCU_CS_NONE, VMCU_CS_NONE }, 0u, 0u, 0u };
+static const Vmcu_ChipBoard s_tcanOff = { 0u, { 0u, 0u, 0u }, s_tcanNets, 2u, NULL, 0u, { VMCU_CS_NONE, VMCU_CS_NONE, VMCU_CS_NONE }, 0u, 0u, 0u };
+static const Vmcu_ChipBoard s_tcanJumper = { 0u, { 0u, 0u, 0u }, s_tcanNets, 2u, NULL, 0u, { 1u, VMCU_CS_NONE, VMCU_CS_NONE }, 1u, 0u, 0u };
 #define TCAN_WR(a, d) (((uint32_t)(a) << 9) | 0x100u | (uint32_t)(d))
 
 static void tcan_up(const Vmcu_ChipBoard *cb)
@@ -550,6 +556,209 @@ static void jumper_off_the_same_bench_resets_at_600_ms(void)
     EXPECT_EQ(Vmcu_ResetCount(), 1u);
 }
 
+/* ---------------------------------------------------------------- R4: power cycle and reboot (the app's loop, in the test) */
+/* a partner TJA1463 sends one wake-up pattern at 20 ms; the watchdog jumper is on, so nothing else happens by itself */
+static const Vmcu_ChipBoard s_tcanPartner = { 0u, { 0u, 0u, 0u }, s_tcanNets, 2u, NULL, 0u, { 1u, VMCU_CS_NONE, VMCU_CS_NONE }, 1u, 1u, 20u };
+#define PAD7 VMCU_PIN_ID(33u, 7u)                    /* an MCU pin no net touches: only the MCU can drive it */
+
+static unsigned s_boots;
+static uint64_t s_bootAt[4];
+static uint64_t s_limitNs;                           /* the test's own end of the run */
+static void   (*s_init)(unsigned boot);
+
+/* what app/main.c does: Init, idle until the loop ends, reboot; plus a time limit for the tests that would reboot for ever */
+static void app_loop(void (*init)(unsigned boot))
+{
+    s_boots = 0u;
+    s_limitNs = UINT64_MAX;
+    s_init = init;
+    do {
+        s_boots++;
+        if (s_boots < 4u) s_bootAt[s_boots] = Vmcu_Now();
+        s_init(s_boots);
+        while (Vmcu_Running() && Vmcu_Now() < s_limitNs) Vmcu_WaitForInterrupt();
+    } while (Vmcu_Now() < s_limitNs && Vmcu_Reboot());
+}
+
+/* Sleep with VCC1 off (the reset value): the SBC takes the MCU supply away */
+static void tcan_sleep(void)
+{
+    (void)tcan_frame(TCAN_WR(TCAN_REG_SBC_CONFIG, 0x82u | (TCAN_MODE_SEL_SLEEP << TCAN_MODE_SEL_SHIFT)), 2000u);
+}
+
+static void init_sleep_once(unsigned boot)
+{
+    SpiTest_RoutePins();
+    if (boot != 1u) return;
+    drive(7u, 1);
+    (void)tcan_frame(TCAN_WR(TCAN_REG_SCRATCH_PAD, 0x5Au), 2000u);
+    tcan_sleep();
+}
+
+static void sleep_with_vcc1_off_powers_the_mcu_off_and_the_pads_float(void)
+{
+    tcan_up(&s_tcanJumper);
+    SpiTest_RoutePins();
+    drive(7u, 1);
+    EXPECT_EQ(Vmcu_PinState(PAD7), 1);
+    EXPECT_TRUE(Vmcu_Running());
+    tcan_sleep();
+    EXPECT_EQ(DevTcan_Mode(), TCAN_MODE_SLEEP);
+    EXPECT_EQ(Vmcu_PowerOffCount(), 1u);
+    EXPECT_EQ(Vmcu_ResetCount(), 0u);
+    EXPECT_EQ(Vmcu_Running(), 0);                    /* the app's loop ends... */
+    EXPECT_EQ(Vmcu_PinState(PAD7), -1);              /* ...the output is released, nothing pulls the pin */
+    EXPECT_EQ(Vmcu_PinState(INT_A), 1);              /* the board's pull-up still acts on nINT */
+    EXPECT_EQ(Vmcu_BootCount(), 1u);
+    Vmcu_RunFor(10u * 1000u * US);                   /* time goes on without the MCU */
+    EXPECT_TRUE(Vmcu_Now() > 10u * 1000u * US);
+    EXPECT_EQ(Vmcu_Running(), 0);
+}
+
+static void a_partner_wup_powers_the_mcu_on_again_and_keeps_time_and_the_board(void)
+{
+    tcan_up(&s_tcanPartner);
+    app_loop(init_sleep_once);
+    EXPECT_EQ(s_boots, 2u);
+    EXPECT_EQ(Vmcu_BootCount(), 2u);
+    EXPECT_EQ(Vmcu_PowerOffCount(), 1u);
+    EXPECT_EQ(Vmcu_ResetCount(), 0u);                /* a wake gives ESR0 no reset cause */
+    EXPECT_TRUE(s_bootAt[2] > 20u * 1000u * US);     /* the pattern is at 20 ms... */
+    EXPECT_TRUE(s_bootAt[2] >= 22u * 1000u * US);    /* ...and the MCU boots when nRST rises, 2 ms (Restart) later */
+    EXPECT_TRUE(s_bootAt[2] < 23u * 1000u * US);
+    EXPECT_TRUE(Vmcu_Now() >= s_bootAt[2]);          /* simulated time was kept, not restarted */
+    EXPECT_EQ(DevTcan_Reg(TCAN_REG_SCRATCH_PAD), 0x5Au);   /* the chip kept its state */
+    EXPECT_EQ(DevTcan_Mode(), TCAN_MODE_STANDBY);
+    EXPECT_EQ(DevTcan_Vcc1On(), 1);
+    EXPECT_TRUE(CanBus_LastEdge() > 20u * 1000u * US);     /* the bus kept its history */
+    EXPECT_EQ(Vmcu_PinState(PAD7), -1);              /* the registers were reset: the pin is an input again, nothing drives it */
+}
+
+static void init_after_wake_stops_at_once(unsigned boot)
+{
+    SpiTest_RoutePins();
+    if (boot == 2u) s_limitNs = Vmcu_Now();          /* the second boot is all the test wants to see */
+}
+
+static void an_esr0_watchdog_reset_reboots_the_mcu(void)
+{
+    tcan_up(&s_tcanOnWire);                          /* no jumper: the long window runs out at 600 ms */
+    app_loop(init_after_wake_stops_at_once);
+    EXPECT_EQ(s_boots, 2u);
+    EXPECT_EQ(Vmcu_BootCount(), 2u);
+    EXPECT_EQ(Vmcu_ResetCount(), 1u);
+    EXPECT_EQ(Vmcu_PowerOffCount(), 0u);
+    EXPECT_TRUE(s_bootAt[2] >= 602u * 1000u * US);   /* at nRST release, 2 ms after it fell */
+    EXPECT_TRUE(s_bootAt[2] < 604u * 1000u * US);
+    EXPECT_EQ(DevTcan_Nrst(), 1);
+}
+
+static void the_mcu_is_held_in_reset_until_nrst_rises(void)
+{
+    tcan_up(&s_tcanOnWire);
+    SpiTest_RoutePins();
+    drive(7u, 1);
+    Vmcu_RunFor(601u * 1000u * US);
+    EXPECT_EQ(Vmcu_ResetCount(), 1u);
+    EXPECT_EQ(DevTcan_Nrst(), 0);
+    EXPECT_EQ(Vmcu_Running(), 0);
+    EXPECT_EQ(Vmcu_PinState(PAD7), -1);              /* held in reset: the pad is released */
+    EXPECT_EQ(Vmcu_BootCount(), 1u);
+    EXPECT_EQ(Vmcu_Reboot(), 1);
+    EXPECT_EQ(Vmcu_BootCount(), 2u);
+    EXPECT_EQ(DevTcan_Nrst(), 1);
+    EXPECT_TRUE(Vmcu_Now() >= 602u * 1000u * US);
+    EXPECT_EQ(Vmcu_Running(), 1);
+    EXPECT_EQ(Vmcu_Reboot(), 0);                     /* nothing is pending now */
+}
+
+static void an_mcu_off_with_no_wake_planned_ends_the_run(void)
+{
+    tcan_up(&s_tcanJumper);                          /* no partner */
+    app_loop(init_sleep_once);
+    EXPECT_EQ(s_boots, 1u);
+    EXPECT_EQ(Vmcu_BootCount(), 1u);
+    EXPECT_EQ(Vmcu_PowerOffCount(), 1u);
+    EXPECT_EQ(Vmcu_Running(), 0);
+    EXPECT_EQ(Vmcu_Reboot(), 0);
+    EXPECT_EQ(Vmcu_PinState(PAD7), -1);
+}
+
+static void a_partner_without_a_tcan_on_the_wire_changes_nothing(void)
+{
+    static const Vmcu_ChipBoard noTcan = { 0u, { 0u, 0u, 0u }, s_tcanNets, 2u, NULL, 0u, { VMCU_CS_NONE, VMCU_CS_NONE, VMCU_CS_NONE }, 0u, 1u, 20u };
+    tcan_up(&noTcan);
+    Vmcu_RunFor(50u * 1000u * US);
+    EXPECT_EQ(CanBus_EdgeCount(), 0u);
+    EXPECT_EQ(Vmcu_Running(), 1);
+}
+
+/* what app/main.c does before App_Init: the start-up code's RAM init, as the drivers' static data sees it */
+static void ram_init(void)
+{
+    Port_Lab_Reset();
+    Mcu_Lab_Reset();
+    Gpt_Lab_Reset();
+    Spi_Lab_Reset();
+}
+
+static unsigned s_irqsAfterBoot2;
+static void count_irqs(const char *line)
+{
+    if (s_boots >= 2u && strstr(line, "\"type\":\"irq\"") != NULL) s_irqsAfterBoot2++;
+}
+
+static void init_app(unsigned boot)
+{
+    ram_init();
+    App_Init();                                      /* the real app: Mcu, Port, Gpt, the 10 ms task */
+    SpiTest_RoutePins();                             /* the test's own TCAN wiring on top of the app's pins */
+    if (boot == 1u) tcan_sleep();
+    if (boot == 2u) s_limitNs = Vmcu_Now() + 55u * 1000u * US;
+}
+
+static void the_apps_10_ms_task_comes_back_after_a_wake_reboot(void)
+{
+    tcan_up(&s_tcanPartner);
+    s_irqsAfterBoot2 = 0u;
+    Vmcu_SetEventHook(count_irqs);
+    app_loop(init_app);
+    Vmcu_SetEventHook(NULL);
+    EXPECT_EQ(s_boots, 2u);
+    EXPECT_TRUE(s_irqsAfterBoot2 >= 4u);             /* the Gpt tick fires again: Gpt_Init ran on a clean driver */
+}
+
+static void max_ms_ends_the_run_while_the_mcu_is_off(void)
+{
+    char a0[] = "tests", a1[] = "--max-ms", a2[] = "15";
+    char *argv[] = { a0, a1, a2 };
+    char *argv0[] = { a0 };
+    Vmcu_SetEventHook(NULL);
+    s_bench = SpiTest_Bench;
+    s_bench.chips = &s_tcanJumper;                   /* no partner: nothing wakes the MCU */
+    Vmcu_SetSpiBench(&s_bench);
+    Vmcu_Start(3, argv);
+    SpiTest_RoutePins();
+    tcan_sleep();
+    EXPECT_EQ(Vmcu_Running(), 0);
+    EXPECT_EQ(Vmcu_Reboot(), 0);                     /* the run is over at --max-ms, the MCU never booted */
+    EXPECT_EQ(Vmcu_BootCount(), 1u);
+    EXPECT_TRUE(Vmcu_Now() >= 15u * 1000u * US);
+    EXPECT_TRUE(Vmcu_Now() < 16u * 1000u * US);
+    Vmcu_Start(1, argv0);                            /* back to no limit for the cases that follow */
+}
+
+static void no_isr_runs_once_the_mcu_has_lost_power(void)
+{
+    tcan_up(&s_tcanJumper);
+    Vmcu_RunFor(1u * US);
+    tcan_sleep();
+    EXPECT_EQ(Vmcu_Running(), 0);
+    Vmcu_WaitForInterrupt();                         /* the idle step may pass events; no ISR is dispatched */
+    EXPECT_EQ(Vmcu_LedOn(PAD7), 0);
+    EXPECT_EQ(Vmcu_Running(), 0);
+}
+
 static const Tlib_Case s_cases[] = {
     TLIB_CASE(0, chips_wait_in_wake_with_rst_pulled_down),
     TLIB_CASE(0, a_shared_rst_releases_both_chips),
@@ -576,6 +785,15 @@ static const Tlib_Case s_cases[] = {
     TLIB_CASE(0, with_cs_none_there_is_no_tcan),
     TLIB_CASE(0, jumper_on_the_watchdog_never_resets_the_ecu),
     TLIB_CASE(0, jumper_off_the_same_bench_resets_at_600_ms),
+    TLIB_CASE(0, sleep_with_vcc1_off_powers_the_mcu_off_and_the_pads_float),
+    TLIB_CASE(0, a_partner_wup_powers_the_mcu_on_again_and_keeps_time_and_the_board),
+    TLIB_CASE(0, an_esr0_watchdog_reset_reboots_the_mcu),
+    TLIB_CASE(0, the_mcu_is_held_in_reset_until_nrst_rises),
+    TLIB_CASE(0, an_mcu_off_with_no_wake_planned_ends_the_run),
+    TLIB_CASE(0, a_partner_without_a_tcan_on_the_wire_changes_nothing),
+    TLIB_CASE(0, the_apps_10_ms_task_comes_back_after_a_wake_reboot),
+    TLIB_CASE(0, max_ms_ends_the_run_while_the_mcu_is_off),
+    TLIB_CASE(0, no_isr_runs_once_the_mcu_has_lost_power),
 };
 
 const Tlib_Suite Suite_Board = { "Board", setup, s_cases, TLIB_COUNT(s_cases) };

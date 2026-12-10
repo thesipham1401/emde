@@ -252,6 +252,8 @@ static void sleep_switches_vcc1_and_the_mcu_off(void)
     EXPECT_EQ(DevTcan_Mode(), TCAN_MODE_SLEEP);
     EXPECT_EQ(DevTcan_Vcc1On(), 0);
     EXPECT_EQ(Vmcu_PowerOffCount(), 1u);
+    EXPECT_EQ(Vmcu_Running(), 0);                      /* no supply: the app's loop ends, the run does not */
+    EXPECT_EQ(Vmcu_BootCount(), 1u);                   /* the MCU boots again only when VCC1 is back */
     EXPECT_EQ(tcan(RD(TCAN_REG_DEVICE_ID)), 0xFFFFu);  /* no SPI without VCC1 */
 }
 
@@ -540,6 +542,7 @@ static void restart_counter_past_its_limit_sends_the_chip_to_sleep(void)
     EXPECT_EQ(DevTcan_Mode(), TCAN_MODE_SLEEP);
     EXPECT_EQ(DevTcan_Reg(TCAN_REG_INT_3) & TCAN_INT3_RSRT_CNT, TCAN_INT3_RSRT_CNT);
     EXPECT_EQ(Vmcu_PowerOffCount(), 1u);
+    EXPECT_EQ(Vmcu_Running(), 0);
 }
 
 static void restart_counter_clears_by_writing_one(void)

@@ -8,6 +8,7 @@
 #include "dev_l9966.h"
 #include "dev_tcan2451.h"
 #include "can_bus.h"
+#include "dev_tja1463.h"
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
@@ -88,6 +89,10 @@ void Board_Reset(void)
         s_tcan = DevTcan_Init(s_cb->tcanWdJumper);
         SpiWire_Add(s_cb->cs[0], s_tcan);
         (void)CanBus_AddListener(DevTcan_CanEdge);   /* its CAN bus wake-up detector */
+        if (s_cb->partner) {                         /* the partner node: one wake-up pattern at its time */
+            DevTja_Init();
+            DevTja_SendWup((uint64_t)s_cb->partnerWupMs * 1000000ull);
+        }
         s_nint = (int8_t)DevTcan_Nint();
         s_nrst = (int8_t)DevTcan_Nrst();
     }
@@ -198,6 +203,17 @@ void Board_CheckLevels(void)
         for (n = 0u; n < s_cb->netCount; n++)
             if (s_cb->nets[n].kind == VMCU_NET_TCAN_ESR0) { Vmcu_ExternalReset("TCAN2451", DevTcan_NrstCause()); break; }
     }
+}
+
+/* The MCU is held in reset while the TCAN2451 drives nRST low, but only through an ESR0 net (VMCU_NET_TCAN_ESR0):
+ * the board file must wire nRST to ESR0. A TCAN on the wire without that net holds nothing, so the MCU boots as soon
+ * as it has power (at power-on, not at nRST release). Every shipped board has the net. */
+int Board_ResetHeld(void)
+{
+    uint8_t n;
+    if (s_cb == NULL || s_tcan == NULL || DevTcan_Nrst()) return 0;
+    for (n = 0u; n < s_cb->netCount; n++) if (s_cb->nets[n].kind == VMCU_NET_TCAN_ESR0) return 1;
+    return 0;
 }
 
 const SpiWire_Slave *Board_Chip(uint8_t idx) { return idx < VMCU_L9966_MAX ? s_chip[idx] : NULL; }

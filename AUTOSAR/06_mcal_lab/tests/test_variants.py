@@ -120,7 +120,7 @@ class BenchFile(unittest.TestCase):
                      '{ "CoolantTemp", 1u, 4u, VMCU_SENSOR_NTC, 0u, 25, 10000u, 3435u },   '
                      '/* L9966 B IO4, NTC to GND, R25 10000 ohm, beta 3435 K, 25 deg C at reset */',
                      '{ "PedalPos", 2u, 5u, VMCU_SENSOR_POT, 0u, 2500, 0u, 0u },   /* L9966 C IO5, pot, 2500 mV at reset */',
-                     "static const Vmcu_ChipBoard s_chips = { 3u, { 0u, 1u, 1u }, s_nets, 8u, s_sensors, 3u, { 0u, 1u, 2u }, 1u };   "
+                     "static const Vmcu_ChipBoard s_chips = { 3u, { 0u, 1u, 1u }, s_nets, 8u, s_sensors, 3u, { 0u, 1u, 2u }, 1u, 0u, 0u };   "
                      "/* CTRL_CFG LOW, HIGH, OPEN; wire lines of the TCAN2451, the L9966 pair and L9966 C; TCAN2451 watchdog jumper on */",
                      "    &s_chips,\n};"):
             self.assertIn(want, c)
@@ -128,19 +128,19 @@ class BenchFile(unittest.TestCase):
     def test_board_without_sensors(self):
         vs = variants.load_set("aurix-1")
         vs["mcu"]["board"]["sensors"] = []
-        self.assertIn("s_nets, 8u, NULL, 0u, { 0u, 1u, 2u }, 1u };", variants.bench_c(vs))
+        self.assertIn("s_nets, 8u, NULL, 0u, { 0u, 1u, 2u }, 1u, 0u, 0u };", variants.bench_c(vs))
 
     def test_the_watchdog_jumper_is_a_bench_argument(self):
         vs = variants.load_set("aurix-1")
-        self.assertIn("{ 0u, 1u, 2u }, 1u };", variants.bench_c(vs))               # on by default
+        self.assertIn("{ 0u, 1u, 2u }, 1u, 0u, 0u };", variants.bench_c(vs))               # on by default
         off = variants.bench_c(vs, wd_jumper=False)
-        self.assertIn("{ 0u, 1u, 2u }, 0u };", off)
+        self.assertIn("{ 0u, 1u, 2u }, 0u, 0u, 0u };", off)
         self.assertIn("TCAN2451 watchdog jumper off", off)
 
     def test_the_chips_sit_on_the_wire_lines_of_their_cs_outputs(self):
         vs = variants.load_set("aurix-2")   # TC33x QSPI3: P02.4 SLSO0, P02.0 SLSO1, P22.2 SLSO12
         c = variants.bench_c(vs)
-        self.assertIn("{ 0u, 1u, 12u }, 1u };", c)
+        self.assertIn("{ 0u, 1u, 12u }, 1u, 0u, 0u };", c)
         self.assertIn("line 0 P02.4, line 1 P02.0, line 12 P22.2", c)
         self.assertIn("{ 3u, 3u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 3u }", c)   # csAlt up to line 12
 
@@ -172,8 +172,10 @@ class BenchFile(unittest.TestCase):
 
     def test_the_spc58_bench_is_a_null_pointer(self):
         self.assertIn("#define BENCH_CONFIG NULL", variants.bench_h(None))
+        self.assertIn("#define BENCH_HAS_SPI 0", variants.bench_h(None))
         self.assertNotIn("Bench_Config", variants.bench_h(None))
         self.assertIn("#define BENCH_CONFIG (&Bench_Config)", variants.bench_h(variants.load_set("aurix-1")))
+        self.assertIn("#define BENCH_HAS_SPI 1", variants.bench_h(variants.load_set("aurix-1")))
 
 
 class BrokenVariants(unittest.TestCase):
@@ -237,6 +239,43 @@ class BoardVariants(unittest.TestCase):
         self.assertEqual(m["board"]["csLines"], {"tcan": 0, "l9966Pair": 1, "l9966C": 2})   # the SLSOn numbers: wire lines
         self.assertNotIn("sbcCs", m["board"])   # no SBC or EEPROM chip select on any board
         self.assertNotIn("eepromCs", m["board"])
+
+    def expect_top(self, change, message):
+        with Broken("mcu", "aurix-1", change):
+            with self.assertRaises(variants.VariantError) as e:
+                variants.load("mcu", "aurix-1")
+        self.assertIn("devices/mcu/aurix-1.json: " + message, str(e.exception))
+
+    def test_a_partner_is_optional_and_the_shipped_boards_have_none(self):
+        for n in SHIPPED["mcu"]:
+            self.assertNotIn("partner", shipped("mcu", n))
+        self.assertNotIn("partner", variants.load("mcu", "aurix-1"))
+
+    def test_a_valid_partner_loads_and_reaches_the_bench(self):
+        with Broken("mcu", "aurix-1", lambda d: d.update(partner={"part": "TJA1463", "wupAtMs": 250})):
+            vs = variants.load_set("aurix-1")
+            self.assertEqual(vs["mcu"]["partner"], {"part": "TJA1463", "wupAtMs": 250})
+            c = variants.bench_c(vs)
+        self.assertIn("{ 0u, 1u, 2u }, 1u, 1u, 250u };", c)
+        self.assertIn("partner TJA1463 sends a wake-up pattern at 250 ms", c)
+
+    def test_without_a_partner_the_bench_says_none(self):
+        self.assertIn("{ 0u, 1u, 2u }, 1u, 0u, 0u };", variants.bench_c(variants.load_set("aurix-1")))
+
+    def test_partner_must_be_an_object(self):
+        self.expect_top(lambda d: d.update(partner="TJA1463"), "partner: must be an object")
+
+    def test_partner_part_is_checked(self):
+        self.expect_top(lambda d: d.update(partner={"part": "TJA1051", "wupAtMs": 10}), "partner.part: 'TJA1051' is not one of TJA1463")
+        self.expect_top(lambda d: d.update(partner={"wupAtMs": 10}), "partner.part: missing")
+
+    def test_partner_wake_time_is_checked(self):
+        self.expect_top(lambda d: d.update(partner={"part": "TJA1463"}), "partner.wupAtMs: missing")
+        self.expect_top(lambda d: d.update(partner={"part": "TJA1463", "wupAtMs": -1}), "partner.wupAtMs: -1 is outside")
+        self.expect_top(lambda d: d.update(partner={"part": "TJA1463", "wupAtMs": "soon"}), "partner.wupAtMs: must be an integer")
+
+    def test_partner_has_no_other_fields(self):
+        self.expect_top(lambda d: d.update(partner={"part": "TJA1463", "wupAtMs": 5, "count": 2}), "partner.count: is not a field of a partner")
 
     def test_format_1_is_retired(self):
         msg = ('devices/mcu/aurix-1.json: an MCU variant needs "chip" (see devices/mcu/aurix-1.json): variants without a chip, '

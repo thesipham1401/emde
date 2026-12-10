@@ -110,6 +110,8 @@ typedef struct {
     uint8_t                 sensorCount;
     uint8_t                 cs[3];                         /* wire line of the TCAN, the L9966 pair (0 and 1) and L9966 C; VMCU_CS_NONE = off the wire */
     uint8_t                 tcanWdJumper;                  /* lab aid, not a TCAN2451 feature: 1 = the board holds the TCAN watchdog off from power-up (a literal without this field: 0 = off) */
+    uint8_t                 partner;                       /* 1 = a TJA1463 partner node is on the CAN bus and sends one wake-up pattern (0, or no field: none) */
+    uint32_t                partnerWupMs;                  /* simulated time of that pattern in ms */
 } Vmcu_ChipBoard;
 
 int Board_SetSensor(const char *name, int32_t value);   /* changes a sensor at run time; 0 (no change) if there is no
@@ -125,17 +127,29 @@ typedef struct {
 void                 Vmcu_SetSpiBench(const Vmcu_SpiBench *bench);   /* call before Vmcu_Start/Vmcu_Reset; NULL = no SPI bus */
 const Vmcu_SpiBench *Vmcu_GetSpiBench(void);
 
-/* an external chip reset the ECU (SBC watchdog): emits a "reset" event and ends the run */
+/* The MCU's supply and reset. A reset or a power-off does not end the run: Vmcu_Running() turns 0 so the app's loop ends,
+ * and Vmcu_Reboot() carries on (see there). While the MCU is off or held in reset its pads float, so the board's own pulls
+ * decide the nets; the board, the SPI wire, the CAN bus and the chips keep running in simulated time. */
+/* an external chip reset the ECU (SBC watchdog, nRST into ESR0): emits a "reset" event; a boot is pending */
 void     Vmcu_ExternalReset(const char *source, const char *text);
 uint32_t Vmcu_ResetCount(void);
-/* an external chip switched the MCU supply off (SBC Sleep): emits a "power" event and ends the run */
+/* an external chip switched the MCU supply off (SBC Sleep): emits a "power" event (state off) */
 void     Vmcu_PowerOff(const char *source, const char *text);
 uint32_t Vmcu_PowerOffCount(void);
+/* the supply is back (VCC1 on): emits a "power" event (state on); a boot is pending. No effect while powered. */
+void     Vmcu_PowerOn(const char *source, const char *text);
+/* After the app's loop ended: if a reset or a power-on is pending, waits for the supply and for nRST to rise, resets the MCU
+ * as at power-on (time, board, wire, bus and chips kept), counts the boot and emits a "boot" event; returns 1 (run the app
+ * again) or 0 (the run is over: --max-ms, quit, or no event can ever happen again, e.g. the MCU is off and no wake is planned).
+ *   do { App_Init(); while (Vmcu_Running()) Vmcu_WaitForInterrupt(); } while (Vmcu_Reboot());
+ * The MCAL drivers' static data is not reset: App_Init and the Init calls set it up again. */
+int      Vmcu_Reboot(void);
+uint32_t Vmcu_BootCount(void);            /* 1 after Vmcu_Reset; +1 for each boot */
 
 /* ---------- lifecycle ---------- */
-void Vmcu_Reset(void);                    /* registers to reset values, time 0, logs cleared */
+void Vmcu_Reset(void);                    /* everything: registers to reset values, time 0, counters, wire, bus and board; BootCount 1 */
 void Vmcu_Start(int argc, char **argv);   /* --events  --pace <x>  --max-ms <n> */
-int  Vmcu_Running(void);
+int  Vmcu_Running(void);                  /* 0 when the run is over, the MCU is off or a reset is pending */
 int  Vmcu_Finish(void);
 
 /* ---------- clocks ---------- */

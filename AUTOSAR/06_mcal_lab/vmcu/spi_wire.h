@@ -52,6 +52,7 @@ void     SpiWire_Add(uint8_t cs, const SpiWire_Slave *slave);      /* one more c
 void     SpiWire_Detach(uint8_t cs, const SpiWire_Slave *slave);   /* removes one chip */
 uint64_t SpiWire_NextEvent(void);
 void     SpiWire_ProcessEvent(uint64_t t);
+void     SpiWire_ReleaseAll(uint64_t t);             /* the MCU lost its supply or was reset: every CS line floats high, open windows end at t */
 void     SpiBench_Reset(void);                       /* empties the wire (the chips attach in Board_Reset) */
 
 #endif /* SPI_WIRE_H */
