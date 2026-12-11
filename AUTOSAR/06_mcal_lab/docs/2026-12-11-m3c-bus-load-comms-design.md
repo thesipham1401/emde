@@ -13,7 +13,9 @@ configuration before anything runs; step 18 measures it.
 
 On this board the real traffic is light: at sensible clocks it takes a few percent of the bus, and the ISRs a percent
 or less. The budgets therefore fail on real configuration mistakes (a clock far too slow, CS delays far too long,
-routing that hangs jobs, deadlines missed), not on a good configuration. CPU load is measured and shown; it rarely
+routing that hangs jobs, deadlines missed), not on a good configuration. Amended during the build: no reachable SCLK
+alone exceeds the 30 % bus budget on this board (reference about 0.28 %, slowest clock about 13 %); a slow clock fails
+the deadlines instead, and the bus budget fails only with far more data per period. CPU load is measured and shown; it rarely
 decides. The README says so.
 
 ## 2. The traffic table (fixed: every task uses these values verbatim)
@@ -91,7 +93,9 @@ Flavour hook: `int VmcuF_IrqIsSpi(Irq_SourceType src)`; AURIX: the QSPI and DMA 
   (the 100 ms item counted in its window), against `BUS_BUDGET_PCT`. The finding shows the estimate (it is not a hidden
   expected value) and the budget; over budget is an error. A deadline estimate is not made.
 - Tests: the page shows §4; the snapshot has `asyncMode`; routing rule ok/mismatch in both modes; the estimate ok on the
-  reference configuration and an error with SCLK divided by 20.
+  reference configuration (about 0.28 %), rising with a slower SCLK, and an error over budget (a slow clock with a long
+  EB burst). No reachable SCLK alone breaks 30 % on this board (the slowest gives about 13 %): a slow clock fails the
+  deadlines first (§5).
 
 ## 5. Comms app and step 18 (task C, after A and B)
 
@@ -115,9 +119,9 @@ Flavour hook: `int VmcuF_IrqIsSpi(Irq_SourceType src)`; AURIX: the QSPI and DMA 
   and points at `check_config.py` for the estimate.
 - Tests: `tests/test_comms_aurix.c` (C, group "Comms"): the schedule (items started per period in table order), latency
   and deadline accounting, missed when still pending, DMA and interrupt mode both meet the requirements on the
-  reference configuration; faults: SCLK / 20 breaks the bus budget, a QSPI RX node unrouted fails items (M3a/M3b hang
-  timeout). Python: `tools/traffic.py` agrees with `app/Comms.h`; step 18 pass on the reference build and fail on a
-  fixture with SCLK / 20.
+  reference configuration; faults: SCLK / 20 makes items late (deadline missed), a QSPI RX node unrouted fails items
+  (M3a/M3b hang timeout). Python: `tools/traffic.py` agrees with `app/Comms.h`; step 18 pass on the reference build and
+  fail on a fixture with SCLK / 20 (late items).
 - `build.py run --ref` gains the traffic: its summary line adds the comms counts; the new baseline is recorded in the
   README and the milestones doc. Dashboards stay green.
 - README: exercise row 18, the traffic table pointer, the light-traffic note, the budget definitions.
