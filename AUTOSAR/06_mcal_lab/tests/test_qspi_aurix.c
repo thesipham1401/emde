@@ -480,6 +480,191 @@ static void decoder_fields_sit_where_regs_h_puts_them(void)
     EXPECT_EQ(field_of("STATUS", QSPI_STATUS_PT1F, "PT1F"), 1);
 }
 
+/* ---- M3a: the four service requests (SRC_QSPInTX, RX, PT, ERR) ---- */
+#define N_SRC(mod, kind)  (SRC->QSPISR[(mod)][(kind)])
+#define EN_ALL (QSPI_GLOBALCON1_TXEN | QSPI_GLOBALCON1_RXEN | QSPI_GLOBALCON1_PT1EN | QSPI_GLOBALCON1_ERREN)
+
+static int s_n[4];                 /* ISR runs per kind */
+static int s_seq[16], s_seqN;      /* the kinds in the order the ISRs ran */
+static void irq_note(int kind) { s_n[kind]++; if (s_seqN < 16) s_seq[s_seqN++] = kind; }
+static void isr_tx(void)  { irq_note(QSPI_SR_TX); }
+static void isr_rx(void)  { irq_note(QSPI_SR_RX); }
+static void isr_pt(void)  { irq_note(QSPI_SR_PT); }
+static void isr_err(void) { irq_note(QSPI_SR_ERR); }
+
+/* the module's four nodes enabled for CPU0 with the given SRPN each, ISRs installed, GLOBALCON1 = en */
+static void watch_module(unsigned mod, uint32_t en, uint32_t pTx, uint32_t pRx, uint32_t pPt, uint32_t pErr)
+{
+    static void (*const isrs[4])(void) = { isr_tx, isr_rx, isr_pt, isr_err };
+    const uint32_t prio[4] = { pTx, pRx, pPt, pErr };
+    unsigned k;
+    memset(s_n, 0, sizeof s_n);
+    s_seqN = 0;
+    for (k = 0u; k < 4u; k++) {
+        Irq_Install((Irq_SourceType)(IRQ_QSPI0_TX + 4u * mod + k), isrs[k]);
+        VMCU_WRITE32(N_SRC(mod, k), SRC_SRE | prio[k]);
+    }
+    VMCU_WRITE32(QSPI(mod)->GLOBALCON1, en);
+}
+
+static void globalcon1_resets_to_0_and_keeps_its_bits(void)
+{
+    EXPECT_EQ(VMCU_READ32(s_q->GLOBALCON1), 0u);
+    VMCU_WRITE32(s_q->GLOBALCON1, EN_ALL);
+    EXPECT_EQ(VMCU_READ32(s_q->GLOBALCON1), EN_ALL);
+    EXPECT_EQ(Vmcu_WarnCount(), 0u);
+}
+
+static void rx_request_when_a_reply_enters_the_fifo(void)
+{
+    watch_module(0u, QSPI_GLOBALCON1_RXEN, 1u, 1u, 1u, 1u);
+    start();
+    tcan(RD(TCAN_REG_DEVICE_ID));
+    Vmcu_RunFor(30000u);
+    EXPECT_EQ(s_n[QSPI_SR_RX], 1);
+    EXPECT_EQ(s_n[QSPI_SR_TX] + s_n[QSPI_SR_PT] + s_n[QSPI_SR_ERR], 0);
+    tcan(RD(TCAN_REG_DEVICE_ID));
+    Vmcu_RunFor(30000u);
+    EXPECT_EQ(s_n[QSPI_SR_RX], 2);               /* one request per frame */
+}
+
+static void pt_request_when_a_last_frame_ends(void)
+{
+    watch_module(0u, QSPI_GLOBALCON1_PT1EN, 1u, 1u, 1u, 1u);
+    start();
+    tcan_byte(TCAN_REG_DEVICE_ID << 1, 0);       /* not LAST: no request */
+    tcan_byte(0x00u, 0);
+    Vmcu_RunFor(100000u);
+    EXPECT_EQ(s_n[QSPI_SR_PT], 0);
+    tcan_byte(0x00u, 1);
+    Vmcu_RunFor(100000u);
+    EXPECT_EQ(s_n[QSPI_SR_PT], 1);
+    EXPECT_EQ(s_n[QSPI_SR_TX] + s_n[QSPI_SR_RX] + s_n[QSPI_SR_ERR], 0);
+}
+
+static void tx_request_when_the_tx_fifo_has_run_empty(void)
+{
+    watch_module(0u, QSPI_GLOBALCON1_TXEN, 1u, 1u, 1u, 1u);
+    start();
+    tcan(RD(TCAN_REG_DEVICE_ID));
+    tcan(RD(TCAN_REG_DEVICE_ID + 1u));
+    Vmcu_RunFor(TCAN_FRAME_NS + 1000u);          /* the first frame is done, the second is on the wire */
+    EXPECT_EQ(s_n[QSPI_SR_TX], 0);
+    Vmcu_RunFor(30000u);
+    EXPECT_EQ(s_n[QSPI_SR_TX], 1);               /* once: after the second frame, nothing left */
+    EXPECT_EQ(s_n[QSPI_SR_RX] + s_n[QSPI_SR_PT] + s_n[QSPI_SR_ERR], 0);
+}
+
+static void err_request_when_an_errorflags_bit_becomes_set(void)
+{
+    uint8_t i;
+    watch_module(0u, QSPI_GLOBALCON1_ERREN, 1u, 1u, 1u, 1u);
+    for (i = 0u; i < 5u; i++) tcan(0u);          /* the fifth overflows the TX FIFO */
+    Vmcu_RunFor(1000u);
+    EXPECT_EQ(s_n[QSPI_SR_ERR], 1);
+    tcan(0u);                                    /* the flag is still set: it does not become set again */
+    Vmcu_RunFor(1000u);
+    EXPECT_EQ(s_n[QSPI_SR_ERR], 1);
+    VMCU_WRITE32(s_q->FLAGSCLEAR, QSPI_STATUS_ERR_TXOVF);
+    tcan(0u);
+    Vmcu_RunFor(1000u);
+    EXPECT_EQ(s_n[QSPI_SR_ERR], 2);
+    (void)pop();                                 /* RX FIFO empty: RXUDF */
+    Vmcu_RunFor(1000u);
+    EXPECT_EQ(s_n[QSPI_SR_ERR], 3);
+}
+
+static void rx_overflow_raises_err_not_rx(void)
+{
+    uint8_t i;
+    start();
+    for (i = 0u; i < 4u; i++) tcan(RD(TCAN_REG_DEVICE_ID));
+    Vmcu_RunFor(100000u);
+    watch_module(0u, QSPI_GLOBALCON1_ERREN | QSPI_GLOBALCON1_RXEN, 1u, 1u, 1u, 1u);
+    tcan(RD(TCAN_REG_DEVICE_ID));
+    Vmcu_RunFor(30000u);
+    EXPECT_EQ(s_n[QSPI_SR_ERR], 1);
+    EXPECT_EQ(s_n[QSPI_SR_RX], 0);               /* the reply was lost: nothing entered the FIFO */
+}
+
+static void a_request_needs_its_own_enable(void)
+{
+    uint8_t i;
+    unsigned k;
+    watch_module(0u, 0u, 1u, 1u, 1u, 1u);        /* all four nodes ready, no GLOBALCON1 enable */
+    start();
+    tcan(RD(TCAN_REG_DEVICE_ID));
+    for (i = 0u; i < 5u; i++) tcan(0u);          /* a TX overflow too */
+    (void)pop();                                 /* and a read of the empty RX FIFO */
+    Vmcu_RunFor(100000u);
+    for (k = 0u; k < 4u; k++) {
+        EXPECT_EQ(s_n[k], 0);
+        EXPECT_EQ(N_SRC(0u, k) & SRC_SRR, 0u);   /* never even raised */
+    }
+}
+
+static void one_frame_with_all_enables_raises_tx_rx_and_pt(void)
+{
+    watch_module(0u, EN_ALL, 1u, 1u, 1u, 1u);
+    start();
+    tcan(RD(TCAN_REG_DEVICE_ID));
+    Vmcu_RunFor(30000u);
+    EXPECT_EQ(s_seqN, 3);                        /* equal SRPN: source order TX, RX, PT */
+    EXPECT_EQ(s_seq[0], QSPI_SR_TX);
+    EXPECT_EQ(s_seq[1], QSPI_SR_RX);
+    EXPECT_EQ(s_seq[2], QSPI_SR_PT);
+}
+
+static void qspi_requests_run_by_srpn_not_by_kind(void)
+{
+    watch_module(0u, EN_ALL, 3u, 9u, 20u, 1u);
+    start();
+    tcan(RD(TCAN_REG_DEVICE_ID));
+    Vmcu_RunFor(30000u);
+    EXPECT_EQ(s_seqN, 3);
+    EXPECT_EQ(s_seq[0], QSPI_SR_PT);
+    EXPECT_EQ(s_seq[1], QSPI_SR_RX);
+    EXPECT_EQ(s_seq[2], QSPI_SR_TX);
+}
+
+static void a_request_without_sre_sets_srr_and_never_runs(void)
+{
+    watch_module(0u, QSPI_GLOBALCON1_RXEN, 1u, 5u, 1u, 1u);
+    VMCU_WRITE32(N_SRC(0u, QSPI_SR_RX), 5u);     /* SRE off */
+    start();
+    tcan(RD(TCAN_REG_DEVICE_ID));
+    Vmcu_RunFor(30000u);
+    EXPECT_EQ(s_n[QSPI_SR_RX], 0);
+    EXPECT_EQ(N_SRC(0u, QSPI_SR_RX) & SRC_SRR, SRC_SRR);
+    VMCU_WRITE32(N_SRC(0u, QSPI_SR_RX), SRC_CLRR | 5u);
+    EXPECT_EQ(N_SRC(0u, QSPI_SR_RX) & SRC_SRR, 0u);
+}
+
+static void tos_not_zero_on_a_qspi_node_goes_nowhere(void)
+{
+    watch_module(0u, QSPI_GLOBALCON1_RXEN, 1u, 5u, 1u, 1u);
+    VMCU_WRITE32(N_SRC(0u, QSPI_SR_RX), SRC_SRE | (1u << SRC_TOS_SHIFT) | 5u);
+    start();
+    tcan(RD(TCAN_REG_DEVICE_ID));
+    tcan(RD(TCAN_REG_DEVICE_ID));
+    Vmcu_RunFor(60000u);
+    EXPECT_EQ(s_n[QSPI_SR_RX], 0);
+    EXPECT_EQ(Vmcu_WarnCount(), 1u);             /* one warning for the source */
+    EXPECT_TRUE(strstr(Vmcu_LastWarn(), "TOS selects no CPU0") != NULL);
+}
+
+static void the_requests_follow_the_bench_module(void)
+{
+    bench_on(2u);
+    watch_module(0u, EN_ALL, 1u, 1u, 1u, 1u);    /* QSPI0 is not on the wire: its enables do nothing */
+    watch_module(2u, EN_ALL, 1u, 1u, 1u, 1u);
+    start();
+    tcan(RD(TCAN_REG_DEVICE_ID));
+    Vmcu_RunFor(30000u);
+    EXPECT_EQ(s_seqN, 3);
+    EXPECT_EQ(N_SRC(0u, QSPI_SR_RX) & SRC_SRR, 0u);
+}
+
 static const Tlib_Case s_cases[] = {
     TLIB_CASE(0, reset_values),
     TLIB_CASE(0, measured_frame_follows_econ_and_bacon),
@@ -505,6 +690,18 @@ static const Tlib_Case s_cases[] = {
     TLIB_CASE(0, qspi2_sclk_off_its_alt_clocks_nothing),
     TLIB_CASE(0, qspi2_pisel_not_selecting_miso_reads_zero),
     TLIB_CASE(0, bacon_cs_12_reaches_wire_line_12_with_econ_4),
+    TLIB_CASE(0, globalcon1_resets_to_0_and_keeps_its_bits),
+    TLIB_CASE(0, rx_request_when_a_reply_enters_the_fifo),
+    TLIB_CASE(0, pt_request_when_a_last_frame_ends),
+    TLIB_CASE(0, tx_request_when_the_tx_fifo_has_run_empty),
+    TLIB_CASE(0, err_request_when_an_errorflags_bit_becomes_set),
+    TLIB_CASE(0, rx_overflow_raises_err_not_rx),
+    TLIB_CASE(0, a_request_needs_its_own_enable),
+    TLIB_CASE(0, one_frame_with_all_enables_raises_tx_rx_and_pt),
+    TLIB_CASE(0, qspi_requests_run_by_srpn_not_by_kind),
+    TLIB_CASE(0, a_request_without_sre_sets_srr_and_never_runs),
+    TLIB_CASE(0, tos_not_zero_on_a_qspi_node_goes_nowhere),
+    TLIB_CASE(0, the_requests_follow_the_bench_module),
 };
 
 const Tlib_Suite Suite_Qspi = { "Qspi", setup, s_cases, TLIB_COUNT(s_cases) };

@@ -220,10 +220,14 @@ int      VmcuF_PinByName(const char *name);                /* -1 if unknown */
 uint32_t VmcuF_SysClockHz(void);
 uint32_t VmcuF_TimerClockHz(void);
 int      VmcuF_PllLocked(void);
+uint8_t  VmcuF_IrqPriority(Irq_SourceType src);   /* dispatch priority of a pending source: higher runs first, equal in source order
+                                                     (AURIX: the source's SRC SRPN; SPC58: 0) */
+void     VmcuF_IrqTaken(Irq_SourceType src);      /* the CPU takes the source's request (AURIX: clears its SRC SRR; SPC58: nothing) */
 void     VmcuF_EmitMeta(void);
 
 /* core services for the flavour models */
 void     Vmcu_RequestIrq(Irq_SourceType src);
+void     Vmcu_ClearIrq(Irq_SourceType src);            /* drop a pending request of src (SRC CLRR) */
 uint64_t Vmcu_TicksToNs(uint64_t ticks, uint32_t hz);  /* ceil(ticks * 1e9 / hz) */
 uint64_t Vmcu_NsToTicks(uint64_t ns, uint32_t hz);     /* floor(ns * hz / 1e9) */
 void     Vmcu_PinsChanged(void);                       /* re-evaluate pins, emit pin events */

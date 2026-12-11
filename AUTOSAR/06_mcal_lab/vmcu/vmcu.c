@@ -186,6 +186,11 @@ void Vmcu_RequestIrq(Irq_SourceType src)
     if ((int)src >= 0 && (int)src < IRQ_COUNT) s_pending[src] = 1u;
 }
 
+void Vmcu_ClearIrq(Irq_SourceType src)
+{
+    if ((int)src >= 0 && (int)src < IRQ_COUNT) s_pending[src] = 0u;
+}
+
 static int any_pending(void)
 {
     int i;
@@ -193,22 +198,36 @@ static int any_pending(void)
     return 0;
 }
 
+/* the pending source to run next: the highest priority, equal priorities in source order; -1 if none */
+static int next_pending(uint8_t *prio)
+{
+    int i, best = -1;
+    uint8_t bp = 0u;
+    for (i = 0; i < IRQ_COUNT; i++) {
+        uint8_t p;
+        if (!s_pending[i]) continue;
+        p = VmcuF_IrqPriority((Irq_SourceType)i);
+        if (best < 0 || p > bp) { best = i; bp = p; }
+    }
+    *prio = bp;
+    return best;
+}
+
 static void dispatch(void)
 {
     int i, guard = 0;
+    uint8_t prio;
     if (s_inIsr) return;
-    while (any_pending() && guard++ < 1000) {
-        for (i = 0; i < IRQ_COUNT; i++) {
-            if (!s_pending[i]) continue;
-            s_pending[i] = 0u;
-            Vmcu_Emitf("{\"type\":\"irq\",\"t\":%llu,\"source\":%d}", (unsigned long long)s_now, i);
-            if (s_isr[i] != NULL) {
-                s_inIsr = 1;
-                s_isr[i]();
-                s_inIsr = 0;
-            } else {
-                Vmcu_Warn("interrupt %d requested but no ISR installed (Irq_Install)", i);
-            }
+    while (guard++ < 1000 && (i = next_pending(&prio)) >= 0) {
+        s_pending[i] = 0u;
+        VmcuF_IrqTaken((Irq_SourceType)i);
+        Vmcu_Emitf("{\"type\":\"irq\",\"t\":%llu,\"source\":%d,\"prio\":%u}", (unsigned long long)s_now, i, (unsigned)prio);
+        if (s_isr[i] != NULL) {
+            s_inIsr = 1;
+            s_isr[i]();
+            s_inIsr = 0;
+        } else {
+            Vmcu_Warn("interrupt %d requested but no ISR installed (Irq_Install)", i);
         }
     }
 }

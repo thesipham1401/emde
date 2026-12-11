@@ -8,6 +8,7 @@
 
 static const char *const s_portRegs[] = { "OUT", "OMR", "IOCR0", "IOCR4", "IOCR8", "IOCR12", "IN" };
 static const char *const s_stmRegs[] = { "TIM0", "CMP0", "CMP1", "CMCON", "ICR", "ISCR" };
+static const char *const s_srcKinds[] = { "TX", "RX", "PT", "ERR" };
 static const char *const s_scuRegs[] = { "OSCCON", "SYSPLLCON0", "SYSPLLCON1", "SYSPLLSTAT", "CCUCON0" };
 
 int VmcuF_Describe(const volatile void *addr, char *periph, char *name)
@@ -32,12 +33,13 @@ int VmcuF_Describe(const volatile void *addr, char *periph, char *name)
     if (a >= b && a < b + sizeof Vmcu_AurixSrc && ((size_t)(a - b) % 4u) == 0u) {
         size_t r = (size_t)(a - b) / 4u;
         strcpy(periph, "SRC");
-        sprintf(name, "STM%uSR%u", (unsigned)(r / 2u), (unsigned)(r % 2u));
+        if (r < 4u) sprintf(name, "STM%uSR%u", (unsigned)(r / 2u), (unsigned)(r % 2u));
+        else sprintf(name, "QSPI%u%s", (unsigned)((r - 4u) / 4u), s_srcKinds[(r - 4u) % 4u]);
         return 1;
     }
     b = (const volatile uint8_t *)Vmcu_AurixQspi;
     if (a >= b && a < b + sizeof Vmcu_AurixQspi && ((size_t)(a - b) % 4u) == 0u) {
-        static const char *const regs[] = { "GLOBALCON", "ECON0", "ECON1", "ECON2", "ECON3", "ECON4", "ECON5", "ECON6", "ECON7",
+        static const char *const regs[] = { "GLOBALCON", "GLOBALCON1", "ECON0", "ECON1", "ECON2", "ECON3", "ECON4", "ECON5", "ECON6", "ECON7",
                                             "STATUS", "SSOC", "PISEL", "FLAGSCLEAR", "BACONENTRY", "DATAENTRY", "RXEXIT" };
         size_t m = (size_t)(a - b) / sizeof(Vmcu_QspiRegs), r = ((size_t)(a - b) % sizeof(Vmcu_QspiRegs)) / 4u;
         sprintf(periph, "QSPI%u", (unsigned)m);
@@ -57,6 +59,7 @@ int VmcuF_Describe(const volatile void *addr, char *periph, char *name)
 typedef struct { const char *reg; const char *name; unsigned shift, width; } FieldDef;
 static const FieldDef s_qspiFields[] = {
     { "GLOBALCON", "TQ", 0, 8 }, { "GLOBALCON", "EN", 24, 1 }, { "GLOBALCON", "MS", 25, 2 },
+    { "GLOBALCON1", "TXEN", 0, 1 }, { "GLOBALCON1", "RXEN", 1, 1 }, { "GLOBALCON1", "PT1EN", 2, 1 }, { "GLOBALCON1", "ERREN", 3, 1 },
     { "ECON", "Q", 0, 6 }, { "ECON", "A", 6, 2 }, { "ECON", "B", 8, 2 }, { "ECON", "C", 10, 2 },
     { "ECON", "CPH", 12, 1 }, { "ECON", "CPOL", 13, 1 }, { "ECON", "BE", 15, 2 },
     { "STATUS", "ERRORFLAGS", 0, 9 }, { "STATUS", "TXF", 9, 1 }, { "STATUS", "RXF", 10, 1 }, { "STATUS", "PT1F", 11, 1 },
@@ -101,6 +104,8 @@ int Qspi_DecodeJson(const char *regName, uint32_t value, char *buf, unsigned siz
     buf[n] = '\0';
     return any;
 }
+
+#define SRC_FIELDS "[\"SRPN\",0,8],[\"SRE\",10,1],[\"TOS\",11,2],[\"SRR\",24,1]"
 
 static char s_buf[65536];
 static size_t s_len;
@@ -165,7 +170,12 @@ void VmcuF_EmitMeta(void)
     for (i = 0u; i < 4u; i++) {
         char nm[16];
         sprintf(nm, "STM%uSR%u", i / 2u, i % 2u);
-        reg(nm, SRC->STMSR[i / 2u][i % 2u], "[\"SRE\",10,1]");
+        reg(nm, SRC->STMSR[i / 2u][i % 2u], SRC_FIELDS);
+    }
+    for (i = 0u; i < 16u; i++) {
+        char nm[16];
+        sprintf(nm, "QSPI%u%s", i / 4u, s_srcKinds[i % 4u]);
+        reg(nm, SRC->QSPISR[i / 4u][i % 4u], SRC_FIELDS);
     }
     end_list();
     put("]},{\"name\":\"SCU\",\"regs\":[");
@@ -180,6 +190,8 @@ void VmcuF_EmitMeta(void)
         put("]},{\"name\":\"QSPI%u\",\"regs\":[", k);
         qspi_meta_fields("GLOBALCON", f);
         reg("GLOBALCON", q->GLOBALCON, f);
+        qspi_meta_fields("GLOBALCON1", f);
+        reg("GLOBALCON1", q->GLOBALCON1, f);
         qspi_meta_fields("ECON", f);
         for (i = 0u; i < 8u; i++) {
             char nm[16];
@@ -216,7 +228,7 @@ void VmcuF_EmitMeta(void)
             bi->kind == VMCU_BOARD_LED ? "led" : "switch", bi->arg, bi->closedAtReset);
     }
     end_list();
-    put("],\"irqs\":[\"STM0_SR0\",\"STM0_SR1\",\"STM1_SR0\",\"STM1_SR1\"],\"sysHz\":%lu,\"timerHz\":%lu}",
+    put("],\"irqs\":[\"STM0_SR0\",\"STM0_SR1\",\"STM1_SR0\",\"STM1_SR1\",\"QSPI0_TX\",\"QSPI0_RX\",\"QSPI0_PT\",\"QSPI0_ERR\",\"QSPI1_TX\",\"QSPI1_RX\",\"QSPI1_PT\",\"QSPI1_ERR\",\"QSPI2_TX\",\"QSPI2_RX\",\"QSPI2_PT\",\"QSPI2_ERR\",\"QSPI3_TX\",\"QSPI3_RX\",\"QSPI3_PT\",\"QSPI3_ERR\"],\"sysHz\":%lu,\"timerHz\":%lu}",
         (unsigned long)VmcuF_SysClockHz(), (unsigned long)VmcuF_TimerClockHz());
     Vmcu_Emitf("%s", s_buf);
 }

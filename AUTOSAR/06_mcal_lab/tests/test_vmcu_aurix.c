@@ -255,6 +255,234 @@ static void stm_match_without_sre_only_sets_flag(void)
     EXPECT_EQ(STM0->ICR & STM_ICR_CMPIR(0u), STM_ICR_CMPIR(0u));
 }
 
+/* ---- M3a: SRC nodes and the priority dispatch ---- */
+#define T_SRC(i) (SRC->STMSR[(i) / 2][(i) % 2])   /* source 0..3 = IRQ_STM0_SR0 .. IRQ_STM1_SR1 */
+
+static int s_order[8], s_orderN;
+static char s_evt[4096];
+static void collect_evt(const char *line) { if (strstr(line, "\"type\":\"irq\"") != NULL && strlen(s_evt) + strlen(line) + 2u < sizeof s_evt) { strcat(s_evt, line); strcat(s_evt, "\n"); } }
+static void note(int id) { if (s_orderN < 8) s_order[s_orderN++] = id; }
+static void isr0(void) { note(0); }
+static void isr1(void) { note(1); }
+static void isr2(void) { note(2); }
+static void isr3(void) { note(3); }
+
+/* all four STM compares match at tick 1000 (10 us); the SRC nodes have the given SRPN and SRE */
+static void arm_all(const uint32_t srpn[4])
+{
+    unsigned i;
+    static void (*const isrs[4])(void) = { isr0, isr1, isr2, isr3 };
+    s_orderN = 0;
+    s_evt[0] = '\0';
+    for (i = 0u; i < 4u; i++) {
+        Irq_Install((Irq_SourceType)i, isrs[i]);
+        VMCU_WRITE32(T_SRC(i), SRC_SRE | srpn[i]);
+        VMCU_WRITE32(Vmcu_AurixStm[i / 2u].CMCON, (31u << STM_CMCON_MSIZE_SHIFT(0u)) | (31u << STM_CMCON_MSIZE_SHIFT(1u)));
+        VMCU_WRITE32(Vmcu_AurixStm[i / 2u].CMP[i % 2u], 1000u);
+        VMCU_MODIFY32(Vmcu_AurixStm[i / 2u].ICR, 0u, STM_ICR_CMPEN(i % 2u));
+    }
+}
+
+static void highest_srpn_runs_first(void)
+{
+    static const uint32_t prio[4] = { 5u, 200u, 7u, 9u };
+    Vmcu_SetEventHook(collect_evt);
+    arm_all(prio);
+    Vmcu_RunFor(20000u);
+    Vmcu_SetEventHook(NULL);
+    EXPECT_EQ(s_orderN, 4);
+    EXPECT_EQ(s_order[0], 1);
+    EXPECT_EQ(s_order[1], 3);
+    EXPECT_EQ(s_order[2], 2);
+    EXPECT_EQ(s_order[3], 0);
+    EXPECT_TRUE(strstr(s_evt, "\"source\":1,\"prio\":200}") != NULL);
+    EXPECT_TRUE(strstr(s_evt, "\"source\":0,\"prio\":5}") != NULL);
+}
+
+static void equal_srpn_runs_in_source_order(void)
+{
+    static const uint32_t prio[4] = { 9u, 9u, 9u, 9u };
+    arm_all(prio);
+    Vmcu_RunFor(20000u);
+    EXPECT_EQ(s_orderN, 4);
+    EXPECT_EQ(s_order[0], 0);
+    EXPECT_EQ(s_order[1], 1);
+    EXPECT_EQ(s_order[2], 2);
+    EXPECT_EQ(s_order[3], 3);
+}
+
+static void srpn_zero_is_serviced_in_the_lab(void)
+{
+    static const uint32_t prio[4] = { 0u, 0u, 1u, 0u };
+    arm_all(prio);
+    Vmcu_RunFor(20000u);
+    EXPECT_EQ(s_orderN, 4);
+    EXPECT_EQ(s_order[0], 2);
+    EXPECT_EQ(s_order[1], 0);
+}
+
+static void isr_a_raises_higher(void)
+{
+    note(10);
+    Vmcu_RequestIrq(IRQ_STM1_SR1);   /* SRPN 250: still waits until this ISR returns */
+    Vmcu_RunFor(100u);
+    note(11);
+}
+
+static void a_higher_request_does_not_nest(void)
+{
+    s_orderN = 0;
+    Irq_Install(IRQ_STM0_SR0, isr_a_raises_higher);
+    Irq_Install(IRQ_STM1_SR1, isr3);
+    VMCU_WRITE32(T_SRC(0), SRC_SRE | 1u);
+    VMCU_WRITE32(T_SRC(3), SRC_SRE | 250u);
+    Vmcu_RequestIrq(IRQ_STM0_SR0);
+    Vmcu_RunFor(1000u);
+    EXPECT_EQ(s_orderN, 3);
+    EXPECT_EQ(s_order[0], 10);
+    EXPECT_EQ(s_order[1], 11);
+    EXPECT_EQ(s_order[2], 3);
+}
+
+static void srr_is_set_on_a_request_and_cleared_when_taken(void)
+{
+    static const uint32_t prio[4] = { 3u, 3u, 3u, 3u };
+    arm_all(prio);
+    EXPECT_EQ(T_SRC(0) & SRC_SRR, 0u);
+    Vmcu_RunFor(9000u);
+    EXPECT_EQ(T_SRC(0) & SRC_SRR, 0u);       /* not yet */
+    Vmcu_RunFor(1010u);                      /* the match at 10 us: raised and taken in the same step */
+    EXPECT_EQ(s_orderN, 4);
+    EXPECT_EQ(T_SRC(0) & SRC_SRR, 0u);       /* taken: SRR is clear again */
+    EXPECT_EQ(T_SRC(0) & (SRC_SRPN_MASK | SRC_SRE), 3u | SRC_SRE);
+}
+
+static void a_request_raised_with_sre_off_is_served_when_sre_is_set(void)
+{
+    VMCU_WRITE32(STM0->CMCON, 31u << STM_CMCON_MSIZE_SHIFT(0u));
+    VMCU_WRITE32(STM0->CMP[0], 100u);
+    VMCU_WRITE32(STM0->ICR, STM_ICR_CMPEN(0u));
+    s_orderN = 0;
+    Irq_Install(IRQ_STM0_SR0, isr0);
+    Vmcu_RunFor(5000u);
+    EXPECT_EQ(T_SRC(0) & SRC_SRR, SRC_SRR);      /* raised, but SRE = 0: it waits in SRR */
+    EXPECT_EQ(s_orderN, 0);
+    VMCU_WRITE32(T_SRC(0), SRC_SRE | 2u);        /* SRE set: the waiting request reaches the CPU */
+    Vmcu_RunFor(1000u);
+    EXPECT_EQ(s_orderN, 1);
+    EXPECT_EQ(T_SRC(0) & SRC_SRR, 0u);
+}
+
+static void clrr_before_sre_prevents_the_request(void)
+{
+    s_orderN = 0;
+    Irq_Install(IRQ_STM0_SR1, isr1);
+    Aurix_RaiseSrc(IRQ_STM0_SR1);
+    VMCU_WRITE32(T_SRC(1), SRC_CLRR);
+    VMCU_WRITE32(T_SRC(1), SRC_SRE | 2u);
+    Vmcu_RunFor(1000u);
+    EXPECT_EQ(s_orderN, 0);
+}
+
+static void tos_set_back_to_0_releases_a_waiting_request(void)
+{
+    s_orderN = 0;
+    Irq_Install(IRQ_STM0_SR1, isr1);
+    VMCU_WRITE32(T_SRC(1), SRC_SRE | (2u << SRC_TOS_SHIFT) | 2u);
+    Aurix_RaiseSrc(IRQ_STM0_SR1);
+    Vmcu_RunFor(1000u);
+    EXPECT_EQ(s_orderN, 0);
+    VMCU_WRITE32(T_SRC(1), SRC_SRE | 2u);
+    Vmcu_RunFor(1000u);
+    EXPECT_EQ(s_orderN, 1);
+}
+
+static uint32_t s_ownSrr, s_waitSrr, s_bSrr;
+static void isr_a_checks_srr(void)
+{
+    Aurix_RaiseSrc(IRQ_STM1_SR1);                /* raised during an ISR: waits, no nesting */
+    s_ownSrr = T_SRC(0) & SRC_SRR;
+    s_waitSrr = T_SRC(3) & SRC_SRR;
+}
+static void isr_b_checks_srr(void) { s_bSrr = T_SRC(3) & SRC_SRR; note(3); }
+
+static void srr_is_set_while_a_request_waits_and_clear_inside_its_isr(void)
+{
+    s_orderN = 0;
+    Irq_Install(IRQ_STM0_SR0, isr_a_checks_srr);
+    Irq_Install(IRQ_STM1_SR1, isr_b_checks_srr);
+    VMCU_WRITE32(T_SRC(0), SRC_SRE | 1u);
+    VMCU_WRITE32(T_SRC(3), SRC_SRE | 250u);
+    Aurix_RaiseSrc(IRQ_STM0_SR0);
+    Vmcu_RunFor(1000u);
+    EXPECT_EQ(s_ownSrr, 0u);                     /* taken: its own SRR is clear inside its ISR */
+    EXPECT_EQ(s_waitSrr, SRC_SRR);               /* the waiting source shows SRR = 1 */
+    EXPECT_EQ(s_orderN, 1);
+    EXPECT_EQ(s_bSrr, 0u);                       /* and clear again inside its own ISR */
+    EXPECT_EQ(T_SRC(3) & SRC_SRR, 0u);
+}
+
+static void srr_is_read_only(void)
+{
+    VMCU_WRITE32(T_SRC(1), SRC_SRR | SRC_SRE | 4u);
+    EXPECT_EQ(T_SRC(1), SRC_SRE | 4u);
+}
+
+static void clrr_clears_srr_and_the_pending_request(void)
+{
+    s_orderN = 0;
+    Irq_Install(IRQ_STM0_SR1, isr1);
+    VMCU_WRITE32(T_SRC(1), SRC_SRE | 4u);
+    Aurix_RaiseSrc(IRQ_STM0_SR1);
+    EXPECT_EQ(T_SRC(1) & SRC_SRR, SRC_SRR);
+    VMCU_WRITE32(T_SRC(1), SRC_CLRR | SRC_SRE | 4u);
+    EXPECT_EQ(T_SRC(1), SRC_SRE | 4u);           /* CLRR reads back 0 */
+    Vmcu_RunFor(1000u);
+    EXPECT_EQ(s_orderN, 0);                      /* the request is gone */
+}
+
+static void sre_off_blocks_the_cpu_but_not_srr(void)
+{
+    s_orderN = 0;
+    Irq_Install(IRQ_STM0_SR1, isr1);
+    VMCU_WRITE32(T_SRC(1), 4u);
+    Aurix_RaiseSrc(IRQ_STM0_SR1);
+    Vmcu_RunFor(1000u);
+    EXPECT_EQ(s_orderN, 0);
+    EXPECT_EQ(T_SRC(1) & SRC_SRR, SRC_SRR);
+    EXPECT_EQ(Vmcu_WarnCount(), 0u);
+}
+
+static void tos_not_zero_warns_once_and_goes_nowhere(void)
+{
+    s_orderN = 0;
+    Irq_Install(IRQ_STM0_SR1, isr1);
+    VMCU_WRITE32(T_SRC(1), SRC_SRE | (1u << SRC_TOS_SHIFT) | 4u);
+    Aurix_RaiseSrc(IRQ_STM0_SR1);
+    Aurix_RaiseSrc(IRQ_STM0_SR1);
+    Vmcu_RunFor(1000u);
+    EXPECT_EQ(s_orderN, 0);
+    EXPECT_EQ(Vmcu_WarnCount(), 1u);
+    EXPECT_TRUE(strstr(Vmcu_LastWarn(), "TOS selects no CPU0") != NULL);
+    EXPECT_EQ(T_SRC(1) & SRC_SRR, SRC_SRR);
+    VMCU_WRITE32(T_SRC(1), SRC_SRE | 4u);        /* back to CPU0: the waiting request is served */
+    Vmcu_RunFor(1000u);
+    EXPECT_EQ(s_orderN, 1);
+    Aurix_RaiseSrc(IRQ_STM0_SR1);                /* and a new one works again */
+    Vmcu_RunFor(1000u);
+    EXPECT_EQ(s_orderN, 2);
+}
+
+static void src_registers_are_named_for_the_dashboard(void)
+{
+    char periph[32], name[32];
+    EXPECT_EQ(VmcuF_Describe(&SRC->QSPISR[2][3], periph, name), 1);
+    EXPECT_TRUE(strcmp(periph, "SRC") == 0);
+    EXPECT_TRUE(strcmp(name, "QSPI2ERR") == 0);
+    EXPECT_EQ(VmcuF_Describe(&SRC->STMSR[1][0], periph, name), 1);
+    EXPECT_TRUE(strcmp(name, "STM1SR0") == 0);
+}
+
 static void wrong_cmcon_warns(void)
 {
     VMCU_WRITE32(STM0->ICR, STM_ICR_CMPEN(0u));   /* CMCON is 0 after reset: MSIZE0 = 0 */
@@ -299,6 +527,20 @@ static const Tlib_Case s_cases[] = {
     TLIB_CASE(0, stm_compare_interrupt_at_exact_time),
     TLIB_CASE(0, stm_match_without_sre_only_sets_flag),
     TLIB_CASE(0, wrong_cmcon_warns),
+    TLIB_CASE(0, highest_srpn_runs_first),
+    TLIB_CASE(0, equal_srpn_runs_in_source_order),
+    TLIB_CASE(0, srpn_zero_is_serviced_in_the_lab),
+    TLIB_CASE(0, a_higher_request_does_not_nest),
+    TLIB_CASE(0, srr_is_set_on_a_request_and_cleared_when_taken),
+    TLIB_CASE(0, a_request_raised_with_sre_off_is_served_when_sre_is_set),
+    TLIB_CASE(0, clrr_before_sre_prevents_the_request),
+    TLIB_CASE(0, tos_set_back_to_0_releases_a_waiting_request),
+    TLIB_CASE(0, srr_is_set_while_a_request_waits_and_clear_inside_its_isr),
+    TLIB_CASE(0, srr_is_read_only),
+    TLIB_CASE(0, clrr_clears_srr_and_the_pending_request),
+    TLIB_CASE(0, sre_off_blocks_the_cpu_but_not_srr),
+    TLIB_CASE(0, tos_not_zero_warns_once_and_goes_nowhere),
+    TLIB_CASE(0, src_registers_are_named_for_the_dashboard),
 };
 
 const Tlib_Suite Suite_Vmcu = { "Vmcu", setup, s_cases, TLIB_COUNT(s_cases) };

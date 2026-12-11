@@ -2,7 +2,8 @@
  * A write to another module is stored and warns once: nothing is connected to it on this board.
  * A DATAENTRY write queues {current BACONENTRY, data} in the TX FIFO. While GLOBALCON.EN = 1 and MS = 0
  * the unit takes one entry at a time, clocks it on the wire as one frame (one step in virtual time) and,
- * at the frame's end, pushes what MISO carried into the RX FIFO. Service requests come with milestone 3. */
+ * at the frame's end, pushes what MISO carried into the RX FIFO. At the frame's end the unit also raises its service
+ * requests (SRC_QSPInTX/RX/PT/ERR), each only if its GLOBALCON1 enable is set. */
 #include "qspi.h"
 #include "../spi_wire.h"
 #include <string.h>
@@ -40,6 +41,20 @@ static void warn_once(uint8_t kind, const char *text)
     if (s_warned & kind) return;
     s_warned |= kind;
     Vmcu_Warn("QSPI%u %s", (unsigned)s_mod, text);
+}
+
+/* raise one of the module's four service requests if its GLOBALCON1 enable is set */
+static void request(unsigned kind, uint32_t enable)
+{
+    if (Q->GLOBALCON1 & enable) Aurix_RaiseSrc((Irq_SourceType)((unsigned)IRQ_QSPI0_TX + 4u * s_mod + kind));
+}
+
+/* an ERRORFLAGS bit becomes set: the ERR request */
+static void set_error(uint32_t bit)
+{
+    int fresh = !(Q->STATUS & bit);
+    Q->STATUS |= bit;
+    if (fresh) request(QSPI_SR_ERR, QSPI_GLOBALCON1_ERREN);
 }
 
 static uint32_t field(uint32_t v, unsigned shift, uint32_t mask) { return (v >> shift) & mask; }
@@ -145,13 +160,18 @@ static void finish_frame(void)
     s_busy = 0u;
     s_endAt = NEVER;
     if (s_rxCount >= s_depth) {
-        Q->STATUS |= QSPI_STATUS_ERR_RXOVF;   /* the new frame is lost */
+        set_error(QSPI_STATUS_ERR_RXOVF);   /* the new frame is lost */
     } else {
         s_rx[(s_rxHead + s_rxCount) % QSPI_FIFO_MAX] = w;
         s_rxCount++;
         Q->STATUS |= QSPI_STATUS_RXF;
+        request(QSPI_SR_RX, QSPI_GLOBALCON1_RXEN);
     }
-    if (s_frameBacon & QSPI_BACON_LAST) Q->STATUS |= QSPI_STATUS_PT1F;
+    if (s_frameBacon & QSPI_BACON_LAST) {
+        Q->STATUS |= QSPI_STATUS_PT1F;
+        request(QSPI_SR_PT, QSPI_GLOBALCON1_PT1EN);
+    }
+    if (s_txCount == 0u) request(QSPI_SR_TX, QSPI_GLOBALCON1_TXEN);   /* nothing left to send */
     update_status();
 }
 
@@ -168,7 +188,7 @@ int Qspi_OnRead(const volatile void *addr, uint32_t *value)
 {
     if (addr == &Q->RXEXIT) {
         if (s_rxCount == 0u) {
-            Q->STATUS |= QSPI_STATUS_ERR_RXUDF;
+            set_error(QSPI_STATUS_ERR_RXUDF);
             warn_once(W_POP, "RXEXIT read with the RX FIFO empty (STATUS.RXFIFOLEVEL = 0): the value is stale");
             *value = s_lastPop;
             return 1;
@@ -190,7 +210,7 @@ int Qspi_OnWrite(volatile void *addr, uint32_t v)
     if (addr == &Q->DATAENTRY) {
         Q->DATAENTRY = v;
         if (s_txCount >= s_depth) {
-            Q->STATUS |= QSPI_STATUS_ERR_TXOVF;
+            set_error(QSPI_STATUS_ERR_TXOVF);
             warn_once(W_FULL, "DATAENTRY written with the TX FIFO full: the entry is lost");
             update_status();
             return 1;

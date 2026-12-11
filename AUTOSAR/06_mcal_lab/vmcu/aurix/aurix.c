@@ -9,6 +9,7 @@ Vmcu_PortRegs Vmcu_AurixPorts[VMCU_NUM_PORTS];
 const uint8_t Vmcu_AurixPortNumbers[VMCU_NUM_PORTS] = { 0u, 2u, 10u, 11u, 12u, 13u, 14u, 15u, 20u, 21u, 22u, 23u, 32u, 33u, 34u };
 Vmcu_StmRegs Vmcu_AurixStm[2];
 Vmcu_SrcRegs Vmcu_AurixSrc;
+static uint32_t s_srcWarned;   /* bit n: source n has warned about TOS != 0 */
 Vmcu_ScuRegs Vmcu_AurixScu;
 
 typedef struct {
@@ -134,6 +135,7 @@ void VmcuF_Reset(void)
     memset(Vmcu_AurixPorts, 0, sizeof Vmcu_AurixPorts);
     memset(Vmcu_AurixStm, 0, sizeof Vmcu_AurixStm);
     memset(&Vmcu_AurixSrc, 0, sizeof Vmcu_AurixSrc);
+    s_srcWarned = 0u;
     memset(&Vmcu_AurixScu, 0, sizeof Vmcu_AurixScu);
     memset(s_stm, 0, sizeof s_stm);
     memset(s_warnedPin, 0, sizeof s_warnedPin);
@@ -228,6 +230,63 @@ uint32_t VmcuF_OnRead(const volatile void *addr, unsigned size)
     return *(const volatile uint32_t *)addr;
 }
 
+/* ---------------------------------------------------------------- service request nodes */
+
+static volatile uint32_t *src_node(Irq_SourceType src)
+{
+    if ((int)src < 0) return NULL;
+    if ((int)src < 4) return &SRC->STMSR[(int)src / 2][(int)src % 2];
+    if ((int)src < (int)IRQ_COUNT) return &SRC->QSPISR[((int)src - 4) / 4][((int)src - 4) % 4];
+    return NULL;
+}
+
+static int src_of(const volatile void *addr, Irq_SourceType *src)
+{
+    const volatile uint8_t *a = (const volatile uint8_t *)addr, *base = (const volatile uint8_t *)&Vmcu_AurixSrc;
+    if (a < base || a >= base + sizeof Vmcu_AurixSrc || ((size_t)(a - base) % 4u) != 0u) return 0;
+    *src = (Irq_SourceType)((size_t)(a - base) / 4u);
+    return 1;
+}
+
+/* a request takes part in dispatch while SRR = 1, SRE = 1 and TOS = 0 (checked when raised and when the node is written) */
+static void src_forward(Irq_SourceType src)
+{
+    volatile uint32_t *n = src_node(src);
+    uint32_t v, tos;
+    if (n == NULL) return;
+    v = *n;
+    if (!(v & SRC_SRR) || !(v & SRC_SRE)) return;
+    tos = (v >> SRC_TOS_SHIFT) & SRC_TOS_MASK;
+    if (tos != 0u) {
+        if (!(s_srcWarned & (1u << (unsigned)src))) {
+            s_srcWarned |= 1u << (unsigned)src;
+            Vmcu_Warn("SRC node %d: TOS selects no CPU0 (TOS = %u; the lab services TOS 0 only): the request goes nowhere", (int)src, (unsigned)tos);
+        }
+        return;
+    }
+    Vmcu_RequestIrq(src);
+}
+
+void Aurix_RaiseSrc(Irq_SourceType src)
+{
+    volatile uint32_t *n = src_node(src);
+    if (n == NULL) return;
+    *n |= SRC_SRR;
+    src_forward(src);
+}
+
+uint8_t VmcuF_IrqPriority(Irq_SourceType src)
+{
+    volatile uint32_t *n = src_node(src);
+    return n == NULL ? 0u : (uint8_t)(*n & SRC_SRPN_MASK);
+}
+
+void VmcuF_IrqTaken(Irq_SourceType src)
+{
+    volatile uint32_t *n = src_node(src);
+    if (n != NULL) *n &= ~SRC_SRR;
+}
+
 /* ---------------------------------------------------------------- register writes */
 /* the IOCR value as the port keeps it: the bits of a pin the package does not have stay 0 */
 static uint32_t check_pc_codes(uint32_t iocr, int pi, unsigned reg)
@@ -296,6 +355,21 @@ void VmcuF_OnWrite(volatile void *addr, unsigned size, uint32_t v)
         }
         return;
     }
+    {
+        Irq_SourceType sn;
+        if (src_of(addr, &sn)) {
+            volatile uint32_t *n = (volatile uint32_t *)addr;
+            uint32_t keep = SRC_SRPN_MASK | SRC_SRE | (SRC_TOS_MASK << SRC_TOS_SHIFT);
+            *n = (v & keep) | (*n & SRC_SRR);   /* SRR is read-only */
+            if (v & SRC_CLRR) {
+                *n &= ~SRC_SRR;
+                Vmcu_ClearIrq(sn);
+            } else {
+                src_forward(sn);   /* SRR is set and SRE or TOS just changed: the request may reach the CPU now */
+            }
+            return;
+        }
+    }
     if (stm_of(addr, &x, &off)) {
         Vmcu_StmRegs *s = &Vmcu_AurixStm[x];
         if (off == offsetof(Vmcu_StmRegs, TIM0)) {
@@ -356,8 +430,7 @@ void VmcuF_ProcessEvent(uint64_t t)
         for (c = 0; c < 2; c++) {
             if (s_stm[x].match[c] > t) continue;
             Vmcu_AurixStm[x].ICR |= STM_ICR_CMPIR(c);
-            if ((Vmcu_AurixStm[x].ICR & STM_ICR_CMPEN(c)) && (SRC->STMSR[x][c] & SRC_SRE))
-                Vmcu_RequestIrq((Irq_SourceType)(x * 2 + c));
+            if (Vmcu_AurixStm[x].ICR & STM_ICR_CMPEN(c)) Aurix_RaiseSrc((Irq_SourceType)(x * 2 + c));
             stm_schedule_one(x, c);   /* TIM0 == CMP now, so the next match is one full wrap later */
         }
     }

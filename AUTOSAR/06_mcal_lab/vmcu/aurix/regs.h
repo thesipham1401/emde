@@ -90,13 +90,23 @@ extern Vmcu_StmRegs Vmcu_AurixStm[2];
 #define STM_ISCR_CMPIRR(x)        (1u << (2u * (x)))       /* clear CMPxIR */
 #define STM_ISCR_CMPIRS(x)        (1u << (2u * (x) + 1u))  /* set CMPxIR */
 
-/* ---------------- SRC: service request control for the STM compares ---------------- */
+/* ---------------- SRC: service request nodes (lab layout, see the MCU page "Interrupts") ---------------- */
 typedef struct {
-    volatile uint32_t STMSR[2][2];   /* [stm][compare]: SRC_STM0SR0, SRC_STM0SR1, SRC_STM1SR0, SRC_STM1SR1 */
+    volatile uint32_t STMSR[2][2];    /* [stm][compare]: SRC_STM0SR0, SRC_STM0SR1, SRC_STM1SR0, SRC_STM1SR1 */
+    volatile uint32_t QSPISR[4][4];   /* [module][QSPI_SR_TX..QSPI_SR_ERR]: SRC_QSPInTX, RX, PT, ERR */
 } Vmcu_SrcRegs;
 extern Vmcu_SrcRegs Vmcu_AurixSrc;
 #define SRC (&Vmcu_AurixSrc)
-#define SRC_SRE (1u << 10)            /* service request enable */
+#define SRC_SRPN_MASK   0xFFu         /* service request priority, 0..255; higher wins */
+#define SRC_SRE         (1u << 10)    /* service request enable */
+#define SRC_TOS_SHIFT   11u           /* type of service: 0 = CPU0 (lab: 1 is reserved for the DMA, M3b) */
+#define SRC_TOS_MASK    0x3u
+#define SRC_SRR         (1u << 24)    /* request pending (read-only; cleared when the CPU takes it or by CLRR) */
+#define SRC_CLRR        (1u << 25)    /* write 1: clear SRR */
+#define QSPI_SR_TX  0u                /* the TX FIFO became empty */
+#define QSPI_SR_RX  1u                /* a frame's reply entered the RX FIFO */
+#define QSPI_SR_PT  2u                /* a frame with BACON.LAST ended */
+#define QSPI_SR_ERR 3u                /* an ERRORFLAGS bit was set */
 
 /* ---------------- QSPI0..QSPI3: SPI units, master mode only ----------------
  * Only the board's module (Vmcu_SpiBenchMcu.module) is on the wire; the others keep their registers.
@@ -104,6 +114,7 @@ extern Vmcu_SrcRegs Vmcu_AurixSrc;
  * prescalers (IPRE, LPRE, TPRE): one delay unit is (TQ + 1) x (Q + 1) module clocks. */
 typedef struct {
     volatile uint32_t GLOBALCON;     /* TQ, EN, MS */
+    volatile uint32_t GLOBALCON1;    /* lab layout: request enables */
     volatile uint32_t ECON[8];       /* per channel (= CS line): Q, A, B, C, CPH, CPOL, BE */
     volatile uint32_t STATUS;        /* ERRORFLAGS, TXF, RXF, PT1F, FIFO levels; read-only */
     volatile uint32_t SSOC;          /* AOL (active level) and OEN (output enable) per CS */
@@ -126,6 +137,11 @@ extern Vmcu_QspiRegs Vmcu_AurixQspi[VMCU_QSPI_MODULES];
 #define QSPI_GLOBALCON_EN         (1u << 24)
 #define QSPI_GLOBALCON_MS_SHIFT   25u     /* 0 = master; slave modes are not modelled */
 #define QSPI_GLOBALCON_MS_MASK    0x3u
+
+#define QSPI_GLOBALCON1_TXEN   (1u << 0)
+#define QSPI_GLOBALCON1_RXEN   (1u << 1)
+#define QSPI_GLOBALCON1_PT1EN  (1u << 2)
+#define QSPI_GLOBALCON1_ERREN  (1u << 3)
 
 #define QSPI_ECON_Q_SHIFT   0u            /* bit quantum: SCLK = fQSPI / ((TQ + 1)(Q + 1)(A + B + C + 1)) */
 #define QSPI_ECON_Q_MASK    0x3Fu
@@ -202,7 +218,15 @@ typedef enum {
     IRQ_STM0_SR1,      /* STM0 compare 1 */
     IRQ_STM1_SR0,
     IRQ_STM1_SR1,
+    IRQ_QSPI0_TX, IRQ_QSPI0_RX, IRQ_QSPI0_PT, IRQ_QSPI0_ERR,   /* IRQ_QSPI0_TX + 4 * module + QSPI_SR_x */
+    IRQ_QSPI1_TX, IRQ_QSPI1_RX, IRQ_QSPI1_PT, IRQ_QSPI1_ERR,
+    IRQ_QSPI2_TX, IRQ_QSPI2_RX, IRQ_QSPI2_PT, IRQ_QSPI2_ERR,
+    IRQ_QSPI3_TX, IRQ_QSPI3_RX, IRQ_QSPI3_PT, IRQ_QSPI3_ERR,
     IRQ_COUNT
 } Irq_SourceType;
+
+/* provided by aurix.c: a peripheral raises a service request: SRR is set; the request takes part in dispatch while
+ * SRR = 1, SRE = 1 and TOS = 0 (a request raised with SRE = 0 waits in SRR until SRE is set) */
+void Aurix_RaiseSrc(Irq_SourceType src);
 
 #endif /* VMCU_AURIX_REGS_H */

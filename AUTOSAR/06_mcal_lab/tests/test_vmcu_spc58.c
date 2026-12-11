@@ -1,5 +1,6 @@
 /* test_vmcu_spc58.c - step 0: the SPC58 register model itself (no MCAL code involved) */
 #include "tlib.h"
+#include <string.h>
 
 #define PIN_LED    VMCU_PIN_ID(0u, 5u)   /* PA5 */
 #define PIN_OD     VMCU_PIN_ID(0u, 6u)   /* PA6 */
@@ -211,6 +212,37 @@ static void the_next_case_does_not_inherit_the_bench(void)
     EXPECT_TRUE(Vmcu_GetSpiBench() == NULL);
 }
 
+/* M3a: SPC58 has no priorities: pending interrupts run in source order, and the irq event says prio 0 */
+static int s_order[4], s_orderN;
+static char s_irqEvents[512];
+static void note_ch0(void) { s_order[s_orderN++] = 0; }
+static void note_ch1(void) { s_order[s_orderN++] = 1; }
+static void note_ch3(void) { s_order[s_orderN++] = 3; }
+static void keep_irq_events(const char *line)
+{
+    if (strstr(line, "\"type\":\"irq\"") != NULL && strlen(s_irqEvents) + strlen(line) + 1u < sizeof s_irqEvents) strcat(s_irqEvents, line);
+}
+
+static void pending_interrupts_run_in_source_order(void)
+{
+    s_orderN = 0;
+    s_irqEvents[0] = '\0';
+    Irq_Install(IRQ_PIT_CH0, note_ch0);
+    Irq_Install(IRQ_PIT_CH1, note_ch1);
+    Irq_Install(IRQ_PIT_CH3, note_ch3);
+    Vmcu_SetEventHook(keep_irq_events);
+    Vmcu_RequestIrq(IRQ_PIT_CH3);
+    Vmcu_RequestIrq(IRQ_PIT_CH1);
+    Vmcu_RequestIrq(IRQ_PIT_CH0);
+    Vmcu_RunFor(1000u);
+    Vmcu_SetEventHook(NULL);
+    EXPECT_EQ(s_orderN, 3);
+    EXPECT_EQ(s_order[0], 0);
+    EXPECT_EQ(s_order[1], 1);
+    EXPECT_EQ(s_order[2], 3);
+    EXPECT_TRUE(strstr(s_irqEvents, "\"source\":3,\"prio\":0}") != NULL);
+}
+
 static const Tlib_Case s_cases[] = {
     TLIB_CASE(0, a_case_may_register_a_spi_bench),
     TLIB_CASE(0, the_next_case_does_not_inherit_the_bench),
@@ -231,6 +263,7 @@ static const Tlib_Case s_cases[] = {
     TLIB_CASE(0, pit_cval_counts_down),
     TLIB_CASE(0, pit_needs_intc_priority),
     TLIB_CASE(0, pit_stays_off_while_mdis),
+    TLIB_CASE(0, pending_interrupts_run_in_source_order),
 };
 
 const Tlib_Suite Suite_Vmcu = { "Vmcu", setup, s_cases, TLIB_COUNT(s_cases) };
