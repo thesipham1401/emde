@@ -172,16 +172,76 @@ def mcu(vs):
     miso += table(["Value", "Input", "MISO from pin"] + cols, [[str(v), "%s_MRST%s" % (q, chr(ord("A") + v)), p] + cite(p)
                                                                 for v, p in miso_choices(vs)], num=(0,))
     miso += "<p>Values not listed select no pin.</p>\n"
-    later = "<p>Reserved: this section is filled in with the DMA exercises. The lab's Spi driver does not use it yet.</p>\n"
+    qn = int(q[4:])
+    qb = 0xF0001C00 + 0x100 * qn
+    dma_notice = ("<p><b>Not verified:</b> the TC3xx user manual is not in the lab, only the TC36x and TC33x data sheets are. The TC3xx facts on "
+                  "this page (what TOS = 1 and SRPN mean for the DMA, one DMA move per request, the circular buffer, the QSPI and DSPR addresses) "
+                  "come from the user manual as remembered and are <b>not verified against a document in this repo</b>. The register "
+                  "<b>positions</b> and the INTCT and BLKM encodings are <b>lab layout</b>; the register and field <b>names</b> are TC3xx names.</p>\n")
+    dma_ram = ("<p>The DMA is a bus master: it does not see the CPU's address map. The lab has <b>64 KB of CPU0 data RAM</b> (DSPR) the DMA can reach "
+               "(<code>Vmcu_DmaBuf</code> gives a named block of it; on silicon this is a linker section placement). The same RAM has two addresses:</p>\n" +
+               table(["Seen by", "Address", "Use"], [
+                   ["CPU0 (local alias)", "0xD0000000..0xD000FFFF", "what <code>(uint32)&amp;x</code> gives in a CPU0 program"],
+                   ["every bus master, the DMA (global address)", "0x70000000..0x7000FFFF", "what a DMA channel's SADR and DADR must hold"]]) +
+               "<p>The global address of a buffer is its local address minus 0xD0000000 plus 0x70000000. A DMA address that is neither lab RAM (global) "
+               "nor a QSPI register is a <b>bus error</b> (§4.5): the local alias is the usual mistake.</p>\n")
+    dma_regs = ("<p>16 channels; channel n has the registers below (lab layout, TC3xx names; <code>Vmcu_DmaRegs</code> in <code>vmcu/aurix/regs.h</code>). "
+                "Every transfer is 32 bits wide in the lab.</p>\n" + table(["Register", "Field", "Bits", "Use"], [
+                    ["SADR, DADR", "", "31:0", "source and destination address (global addresses, §4.1)"],
+                    ["ADICR", "SMF / DMF", "2:0 / 6:4", "source / destination offset: 4 &lt;&lt; xMF bytes per transfer"],
+                    ["", "INCS / INCD", "3 / 7", "1: the address increments after each transfer, 0: it decrements"],
+                    ["", "CBLS / CBLD", "11:8 / 15:12", "circular buffer size 2<sup>CBL</sup> bytes, used when SCBE / DCBE = 1"],
+                    ["", "SCBE / DCBE", "20 / 21", "source / destination circular buffer enable"],
+                    ["", "INTCT", "27:26", "lab: 2 = channel interrupt when TCOUNT reaches 0; other values: none"],
+                    ["CHCFGR", "TREL", "13:0", "moves per transaction, 1..16383; a write loads CHCSR.TCOUNT from it"],
+                    ["", "BLKM", "18:16", "lab: 0 = 1 transfer per move, 1 = 2 transfers per move; other values warn and act as 0"],
+                    ["", "RROAT", "19", "lab: must be 0 (one move per request); 1 warns and acts as 0"],
+                    ["", "CHDW", "23:21", "lab: 2 = 32-bit transfers; other values warn and act as 2"],
+                    ["CHCSR", "TCOUNT", "13:0", "moves left (read-only)"],
+                    ["", "ICH", "18", "the transaction ended: TCOUNT reached 0 (read-only); CICH (26) = 1 clears it"],
+                    ["", "SCH", "31", "write 1: a software request, one move; reads 0"],
+                    ["TSR", "HTRE", "1", "hardware requests enabled (read-only); ECH (16) = 1 sets it, DCH (17) = 1 clears it"],
+                    ["ERRSR", "SER / DER", "0 / 1", "source / destination bus error; ERRCH (11:8) is the channel of the last error; CLRE: write 1 clears the bit at the same position"]],
+                    num=(2,)))
+    dma_route = ("<p>A service request node (§5.1) routes to the DMA with <b>TOS = 1</b>: its <b>SRPN is then the number of the DMA channel</b> "
+                 "the request triggers (0..15), not a priority. The node must have SRE = 1. The request is delivered while that channel's <b>HTRE = 1</b>: "
+                 "the DMA performs <b>one move</b> (RROAT = 0) and the request is cleared. If HTRE = 0 the request waits in SRR and fires when "
+                 "TSR.ECH is written or the node is written with SRE = 1; a driver that does not want an old request clears it with CLRR first. "
+                 "TOS = 1 with SRPN above 15 names no channel (a warning). The channel then reaches the CPU only through its own node "
+                 "SRC_DMACHn (§5.1) when INTCT = 2.</p>\n"
+                 "<p>One QSPI frame therefore moves like this: <code>SRC_%sTX</code> (TOS = 1, SRPN = the TX channel) makes the TX channel "
+                 "write the next {BACON, data} pair to BACONENTRY and DATAENTRY; <code>SRC_%sRX</code> (TOS = 1, SRPN = the RX channel) makes the RX channel "
+                 "read RXEXIT into the next word of a buffer.</p>\n" % (q, q))
+    dma_move = ("<p>A move is BLKM + 1 transfers. After each transfer the address advances by 4 &lt;&lt; xMF bytes (up or down per INCx). With xCBE = 1 only the "
+                "low CBLx bits of the address change: it wraps inside the aligned 2<sup>CBLx</sup>-byte window. Two uses:</p>\n"
+                "<ul><li>a window of 4 bytes with a step of 4 never moves the address: reading <code>RXEXIT</code> over and over;</li>"
+                "<li>a window of 8 bytes with 2 transfers per move alternates between <code>BACONENTRY</code> and <code>DATAENTRY</code>, "
+                "the two registers that follow each other.</li></ul>\n"
+                "<p>Each move decrements TCOUNT. At 0 the transaction ends: ICH is set, HTRE is cleared (further requests wait) and, if INTCT = 2, "
+                "the channel raises SRC_DMACHn. A request to a channel whose TCOUNT is 0 does nothing (a warning). A move takes no virtual time in the lab. "
+                "A job that sends n frames needs both channels set to n moves; the job is over when the <b>RX</b> channel ends, never "
+                "the TX channel: the TX channel finishes one frame before the last reply is in.</p>\n")
+    dma_err = ("<p>A DMA address that is not lab RAM (global alias) and not a QSPI register is a bus error: the transfer is not done, ERRSR.SER (source) or DER "
+               "(destination) and ERRCH are set, the channel's HTRE is cleared and its transaction stops. The local alias of the lab RAM is such an address.</p>\n")
+    dma_qspi = ("<p>The DMA reaches the registers of the board's module %s at (lab: register k at the base + 4 &times; its position in the register list of §2.1):</p>\n" % q +
+                table(["Register", "Address", "Used by the DMA as"], [
+                    ["BACONENTRY", "0x%08X" % (qb + 4 * 14), "destination of the TX channel (even words of the pairs)"],
+                    ["DATAENTRY", "0x%08X" % (qb + 4 * 15), "destination of the TX channel (odd words: the write pushes the TX FIFO)"],
+                    ["RXEXIT", "0x%08X" % (qb + 4 * 16), "source of the RX channel (the read pops the RX FIFO)"]]) +
+                "<p>The modules are 0x100 apart: module n starts at 0xF0001C00 + 0x100 &times; n.</p>\n")
+    later = (dma_notice + sub("4.1", "Lab DMA RAM and its two addresses", dma_ram) + sub("4.2", "Channel registers (lab layout)", dma_regs) +
+             sub("4.3", "Routing a request to a channel", dma_route) + sub("4.4", "Moves, circular buffers, the end of a job", dma_move) +
+             sub("4.5", "Bus errors", dma_err) + sub("4.6", "QSPI register addresses", dma_qspi))
     src = ("<p>Each interrupt source has a <b>service request node</b> (SRC register). Lab layout: the same fields for every node, "
            "in <code>Vmcu_SrcRegs</code> of <code>vmcu/aurix/regs.h</code>.</p>\n" + table(["Field", "Bits", "Use"], [
                ["SRPN", "7:0", "service request priority, 0..255; higher wins"],
                ["SRE", "10", "service request enable: with SRE = 0 a request is recorded in SRR and waits"],
-               ["TOS", "12:11", "type of service: 0 = CPU0. In the lab 1 is reserved for the DMA (a later exercise); 1..3 reach no CPU0 interrupt"],
+               ["TOS", "12:11", "type of service: 0 = CPU0, 1 = DMA (SRPN is then the channel number, §4.3); 2..3 reach no CPU0 interrupt"],
                ["SRR", "24", "request pending (read-only); cleared when the CPU takes the request or by CLRR"],
                ["CLRR", "25", "write 1: clear SRR and the pending request"]], num=(1,)) +
            "<p>The nodes: SRC_STM0SR0, SRC_STM0SR1, SRC_STM1SR0, SRC_STM1SR1 (the STM compare matches) and, for each module n, "
-           "SRC_QSPInTX, SRC_QSPInRX, SRC_QSPInPT and SRC_QSPInERR (the QSPI requests, §5.2).</p>\n")
+           "SRC_QSPInTX, SRC_QSPInRX, SRC_QSPInPT and SRC_QSPInERR (the QSPI requests, §5.2) and SRC_DMACH0..SRC_DMACH15 "
+           "(<code>DMACH[n]</code>: the end interrupt of DMA channel n, §4.4). A request with TOS = 1 goes to the DMA channel SRPN (§4.3), not to the CPU.</p>\n")
     qspi = ("<p>Lab layout: <code>GLOBALCON1</code> (after GLOBALCON in <code>Vmcu_QspiRegs</code>) holds the request enables of the module; "
             "a request is raised only if its enable is set.</p>\n" + table(["GLOBALCON1 bit", "Enable", "Node", "The request is raised when"], [
                 ["0", "TXEN", "SRC_%sTX" % q, "the TX FIFO becomes empty"],
@@ -193,11 +253,11 @@ def mcu(vs):
             "<li>an interrupt vector installed for the source (<code>Irq_Install</code>).</li></ul>\n")
     disp = ("<p>When several requests are pending the CPU takes the one with the <b>highest SRPN</b> first; "
             "taking a request clears its SRR.</p>\n"
-            "<p>A request takes part in dispatch while <b>SRR = 1, SRE = 1 and TOS = 0</b>. A request raised while SRE = 0 stays in SRR and "
+            "<p>A request takes part in dispatch while <b>SRR = 1, SRE = 1 and TOS = 0</b> (TOS = 1 hands it to a DMA channel instead, §4.3). A request raised while SRE = 0 stays in SRR and "
             "reaches the CPU as soon as SRE is set, as on silicon; a driver that does not want an old request clears it with CLRR before setting SRE.</p>\n"
             "<p>Lab simplification: <b>no nesting</b> (a running ISR delays every other one: a request raised while a handler runs waits until it "
             "returns, whatever its priority); equal priorities run in source order (STM0 SR0, SR1, STM1 SR0, SR1, then each QSPI module in "
-            "turn: TX, RX, PT, ERR); SRPN 0 is serviced (on silicon it never wins); one CPU.</p>\n")
+            "turn: TX, RX, PT, ERR, then DMACH0..DMACH15); SRPN 0 is serviced (on silicon it never wins); one CPU.</p>\n")
     return page(vs, "mcu", "Lab datasheet · microcontroller", title, m["name"], source_of(vs), [
         section(1, "Clocks", sub("1.1", "SPI module clock", clock)),
         section(2, "SPI unit", sub("2.1", "Registers", unit) + sub("2.2", "FIFO depth", fifo) + sub("2.3", "Baud rate", u["baud"]) +

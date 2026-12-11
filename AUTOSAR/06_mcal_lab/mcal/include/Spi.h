@@ -104,6 +104,9 @@ typedef struct {
     uint8                               TimeQuantum;  /* GLOBALCON.TQ (shared by all devices) */
     uint8                               Module;       /* lab SpiLabModule: n of QSPIn */
     uint8                               IrqPriority;  /* lab SpiLabIrqPriority: SRPN of the unit's RX request (1..255) */
+    boolean                             DmaEnable;     /* lab SpiLabDmaEnable: interrupt mode runs jobs by DMA */
+    uint8                               DmaTxChannel;  /* lab SpiLabDmaTxChannel: 0..15 */
+    uint8                               DmaRxChannel;  /* lab SpiLabDmaRxChannel: 0..15, not DmaTxChannel */
 } Spi_ConfigType;
 
 #define SPI_LAB_IB_POOL 64u   /* IB buffer elements of all channels together */

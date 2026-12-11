@@ -480,6 +480,28 @@ class SpiWiring(unittest.TestCase):
             gen_config.walk(m["Spi"], "SpiDriver")[0].params["SpiLabIrqPriority"] = [ok]
             self.assertEqual(gen_config.spi_wiring_problems(m, vs), [])
 
+    def test_dma_parameters_missing_or_invalid_are_problems(self):
+        vs = variants.load_set(variants.default_set("aurix"))
+        cases = ((("SpiLabDmaEnable", None), "SpiLabDmaEnable: (not set), needs true or false"),
+                 (("SpiLabDmaEnable", ["maybe"]), "SpiLabDmaEnable: maybe, needs true or false"),
+                 (("SpiLabDmaTxChannel", None), "SpiLabDmaTxChannel: (not set), needs a DMA channel 0..15"),
+                 (("SpiLabDmaTxChannel", ["16"]), "SpiLabDmaTxChannel: 16, needs a DMA channel 0..15"),
+                 (("SpiLabDmaRxChannel", ["x"]), "SpiLabDmaRxChannel: x, needs a DMA channel 0..15"),
+                 (("SpiLabDmaRxChannel", ["-1"]), "SpiLabDmaRxChannel: -1, needs a DMA channel 0..15"),
+                 (("SpiLabDmaRxChannel", ["4"]), "SpiLabDmaRxChannel: 4, the same channel as SpiLabDmaTxChannel"))
+        for (param, value), want in cases:
+            m = fixture("aurix")
+            drv = gen_config.walk(m["Spi"], "SpiDriver")[0]
+            if value is None:
+                del drv.params[param]
+            else:
+                drv.params[param] = value
+            self.assertIn(want, " ".join(gen_config.spi_wiring_problems(m, vs)), param)
+        m = fixture("aurix")
+        drv = gen_config.walk(m["Spi"], "SpiDriver")[0]
+        drv.params["SpiLabDmaEnable"], drv.params["SpiLabDmaTxChannel"], drv.params["SpiLabDmaRxChannel"] = ["false"], ["0"], ["15"]
+        self.assertEqual(gen_config.spi_wiring_problems(m, vs), [])
+
     def test_non_numeric_port_pin_id_is_a_problem_not_a_traceback(self):
         m = fixture("aurix")
         port_pin(m, "SpiMiso").params["PortPinId"] = ["abc"]

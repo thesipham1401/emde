@@ -19,7 +19,7 @@ import pintable  # noqa: E402
 import variants  # noqa: E402
 
 SECTIONS = {
-    "mcu": ["s1", "s1-1", "s2", "s2-1", "s2-2", "s2-3", "s2-4", "s2-5", "s3", "s3-1", "s3-2", "s4", "s5", "s5-1", "s5-2", "s5-3"],
+    "mcu": ["s1", "s1-1", "s2", "s2-1", "s2-2", "s2-3", "s2-4", "s2-5", "s3", "s3-1", "s3-2", "s4", "s4-1", "s4-2", "s4-3", "s4-4", "s4-5", "s4-6", "s5", "s5-1", "s5-2", "s5-3"],
     "board": ["s1", "s2", "s3", "s4", "s5"],   # §5 CAN bus
     "requirements": ["s1", "s2", "s3"],   # §1 Board chips, §2 TCAN2451 watchdog service, §3 CAN wake
     "index": ["s1"],
@@ -122,6 +122,19 @@ class Mcu(unittest.TestCase):
             self.assertIn(want, t)
         self.assertNotIn("Interrupt sources", t)
         self.assertIn("SRC_QSPI3RX", text(datasheet.mcu(variants.load_set("aurix-2"))))
+
+    def test_mcu_page_has_the_dma_section(self):
+        t = text(datasheet.mcu(variants.load_set("aurix-1")))
+        for want in ("§4 DMA", "§4.1 Lab DMA RAM and its two addresses", "§4.2 Channel registers (lab layout)", "§4.3 Routing a request to a channel",
+                     "§4.4 Moves, circular buffers, the end of a job", "§4.5 Bus errors", "§4.6 QSPI register addresses",
+                     "not verified against a document in this repo", "lab layout", "TC3xx names",
+                     "0xD0000000..0xD000FFFF", "0x70000000..0x7000FFFF", "local address minus 0xD0000000 plus 0x70000000",
+                     "TOS = 1", "SRPN is then the number of the DMA channel", "one move", "RROAT", "HTRE", "INTCT",
+                     "never the TX channel", "SRC_DMACH0..SRC_DMACH15", "bus error",
+                     "BACONENTRY 0xF0001C38", "DATAENTRY 0xF0001C3C", "RXEXIT 0xF0001C40"):
+            self.assertIn(want, t)
+        self.assertNotIn("Reserved: this section", t)
+        self.assertIn("RXEXIT 0xF0001F40", text(datasheet.mcu(variants.load_set("aurix-2"))))   # QSPI3: 0x300 further
 
     def test_aurix_status_and_frame_length_follow_the_model(self):
         t = text(datasheet.mcu(variants.load_set("aurix-1")))

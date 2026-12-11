@@ -414,10 +414,42 @@ class InvalidSpiConfigurations(InvalidConfigurations):
     def test_layout_includes_the_irq_priority(self):
         st = gen_config.config_layout()["structs"]["Spi_ConfigType"]
         f = st["fields"]
-        self.assertEqual(list(f)[-1], "IrqPriority")
+        self.assertEqual(list(f)[-4:], ["IrqPriority", "DmaEnable", "DmaTxChannel", "DmaRxChannel"])
         self.assertEqual((f["IrqPriority"]["offset"], f["IrqPriority"]["size"]), (f["Module"]["offset"] + 1, 1))
-        self.assertGreaterEqual(st["size"], f["IrqPriority"]["offset"] + 1)
-        self.assertIn("offsetof(Spi_ConfigType, IrqPriority)", gen_config.config_layout_check_c(gen_config.config_layout()))
+        self.assertGreaterEqual(st["size"], f["DmaRxChannel"]["offset"] + 1)
+        check = gen_config.config_layout_check_c(gen_config.config_layout())
+        for name in ("IrqPriority", "DmaEnable", "DmaTxChannel", "DmaRxChannel"):
+            self.assertIn("offsetof(Spi_ConfigType, %s)" % name, check)
+
+    def test_dma_parameters_are_generated(self):
+        rc, _, _, c = Arxml().generate("Spi_PBcfg.c")
+        self.assertEqual(rc, 0)
+        self.assertIn("    TRUE,  /* SpiLabDmaEnable: interrupt mode runs jobs by DMA */\n    4u,   /* SpiLabDmaTxChannel */\n"
+                      "    5u,   /* SpiLabDmaRxChannel */\n};", c)
+        rc, _, _, c = Arxml().set("SpiDriver", "SpiLabDmaEnable", "false").set("SpiDriver", "SpiLabDmaTxChannel", 15) \
+            .set("SpiDriver", "SpiLabDmaRxChannel", 0).generate("Spi_PBcfg.c")
+        self.assertEqual(rc, 0)
+        self.assertIn("    FALSE, /* SpiLabDmaEnable", c)
+        self.assertIn("    15u,   /* SpiLabDmaTxChannel */\n    0u,   /* SpiLabDmaRxChannel */", c)
+
+    def test_dma_parameters_missing_or_invalid(self):
+        for param in ("SpiLabDmaEnable", "SpiLabDmaTxChannel", "SpiLabDmaRxChannel"):
+            self.expect_error(Arxml().remove("SpiDriver", param), "/SpiDriver/" + param, "missing parameter " + param)
+        self.expect_error(Arxml().set("SpiDriver", "SpiLabDmaEnable", "maybe"), "/SpiDriver/SpiLabDmaEnable", "must be true or false")
+        self.expect_error(Arxml().set("SpiDriver", "SpiLabDmaTxChannel", 16), "/SpiDriver/SpiLabDmaTxChannel", "16 is outside 0..15")
+        self.expect_error(Arxml().set("SpiDriver", "SpiLabDmaTxChannel", -1), "/SpiDriver/SpiLabDmaTxChannel", "-1 is outside 0..15")
+        self.expect_error(Arxml().set("SpiDriver", "SpiLabDmaRxChannel", 16), "/SpiDriver/SpiLabDmaRxChannel", "16 is outside 0..15")
+        self.expect_error(Arxml().set("SpiDriver", "SpiLabDmaRxChannel", 4), "/SpiDriver/SpiLabDmaRxChannel", "same channel as SpiLabDmaTxChannel")
+
+    def test_dma_job_frame_limit(self):
+        burst = Arxml().set("L9966Burst", "SpiEbMaxLength", 64)
+        rc, _, _, _ = burst.generate("Spi_PBcfg.c")
+        self.assertEqual(rc, 0)   # exactly 64 frames
+        self.expect_error(Arxml().set("L9966Burst", "SpiEbMaxLength", 64).set_ref("PairBurstJob", "SpiChannelAssignment", 1, "L9966Frame"),
+                          "/PairBurstJob", "has 65 frames")
+        rc, _, _, _ = Arxml().set("SpiDriver", "SpiLabDmaEnable", "false").set("L9966Burst", "SpiEbMaxLength", 64) \
+            .set_ref("PairBurstJob", "SpiChannelAssignment", 1, "L9966Frame").generate("Spi_PBcfg.c")
+        self.assertEqual(rc, 0)   # the limit is DMA mode's
 
     def test_spc58_refuses_a_spi_module(self):
         a = Arxml("spc58")

@@ -30,6 +30,7 @@ GPT_HW = {
 }
 TOLERANCE = 0.005   # PLL target frequency must be reached within +/- 0.5 %
 SPI_IB_POOL = 64    # IB buffer elements in the driver (SPI_LAB_IB_POOL in Spi.h)
+SPI_LAB_DMA_MAX_FRAMES = 64   # frames one job may have in DMA mode (the staging tables of Mcal_Hw.h SPI_LAB_DMA_MAX_FRAMES)
 SPI_MAX_TABLE = 16  # SpiChannel / SpiJob / SpiSequence containers the driver's tables hold (SPI_LAB_MAX_* in reference/Spi.c)
 SPC58_NO_SPI = "SPC58 has no SPI steps"   # the generator refuses a Spi module in an SPC58 configuration
 
@@ -184,7 +185,7 @@ def spi_outputs(mcu):
 def spi_wiring_problems(modules, vs):
     """The configuration against the board of a variant set: every SPI output pin in its alternate
     function, MISO an input, SpiLabModule, SpiLabMisoSelect and SpiLabModuleClockHz as the MCU variant needs,
-    SpiLabIrqPriority set (1..255).
+    SpiLabIrqPriority set (1..255), SpiLabDmaEnable true or false, SpiLabDmaTxChannel and SpiLabDmaRxChannel 0..15 and different.
     Returns a list of problems (empty if the configuration fits)."""
     mcu = vs["mcu"]
     fl, pins = mcu["flavor"], mcu["pins"]
@@ -234,6 +235,23 @@ def spi_wiring_problems(modules, vs):
         ok = False
     if not ok:
         problems.append("%s/SpiLabIrqPriority: %s, needs an interrupt priority 1..255 (the SRPN of the RX request)" % (drv.path, prio))
+    dma_en = first(drv, "SpiLabDmaEnable")
+    if dma_en.lower() not in ("true", "false", "1", "0"):
+        problems.append("%s/SpiLabDmaEnable: %s, needs true or false" % (drv.path, dma_en))
+    dma_ch = {}
+    for param in ("SpiLabDmaTxChannel", "SpiLabDmaRxChannel"):
+        v = first(drv, param)
+        try:
+            n = int(v, 0)
+            ok = 0 <= n <= 15
+        except ValueError:
+            ok = False
+        if ok:
+            dma_ch[param] = n
+        else:
+            problems.append("%s/%s: %s, needs a DMA channel 0..15" % (drv.path, param, v))
+    if len(dma_ch) == 2 and dma_ch["SpiLabDmaTxChannel"] == dma_ch["SpiLabDmaRxChannel"]:
+        problems.append("%s/SpiLabDmaRxChannel: %d, the same channel as SpiLabDmaTxChannel (they must differ)" % (drv.path, dma_ch["SpiLabDmaRxChannel"]))
     return problems + side_pin_problems(modules, port_pins, mcu)
 
 
@@ -704,11 +722,23 @@ class Gen:
         if irq_prio is not None and not 1 <= irq_prio <= 255:
             self.error(drv.path + "/SpiLabIrqPriority", "%d is outside 1..255" % irq_prio)
             irq_prio = None
+        dma_en = self.need_bool(drv, "SpiLabDmaEnable")
+        dma_tx = self.need_int(drv, "SpiLabDmaTxChannel")
+        dma_rx = self.need_int(drv, "SpiLabDmaRxChannel")
+        if dma_tx is not None and not 0 <= dma_tx <= 15:
+            self.error(drv.path + "/SpiLabDmaTxChannel", "%d is outside 0..15" % dma_tx)
+            dma_tx = None
+        if dma_rx is not None and not 0 <= dma_rx <= 15:
+            self.error(drv.path + "/SpiLabDmaRxChannel", "%d is outside 0..15" % dma_rx)
+            dma_rx = None
+        if dma_tx is not None and dma_tx == dma_rx:
+            self.error(drv.path + "/SpiLabDmaRxChannel", "%d is the same channel as SpiLabDmaTxChannel (the two must differ)" % dma_rx)
+            dma_rx = None
         self.spi_clock_hz = self.need_int(drv, "SpiLabModuleClockHz")
         if self.spi_clock_hz is not None and not 1000000 <= self.spi_clock_hz <= 300000000:
             self.error(drv.path + "/SpiLabModuleClockHz", "%d Hz is outside 1 MHz..300 MHz" % self.spi_clock_hz)
             self.spi_clock_hz = None
-        if self.spi_clock_hz is None or module is None or irq_prio is None:
+        if self.spi_clock_hz is None or module is None or irq_prio is None or None in (dma_en, dma_tx, dma_rx):
             return
         if miso is not None and not 0 <= miso <= 7:
             self.error(drv.path + "/SpiLabMisoSelect", "%d is outside 0..7" % miso)
@@ -800,6 +830,12 @@ class Gen:
             if notif == "":
                 self.error(c.path + "/SpiJobEndNotification", "notification is configured but has no function name")
                 continue
+            if dma_en:
+                lens = {ch["id"]: ch["len"] for ch in channels}
+                frames = sum(lens.get(x, 0) for x in chans)
+                if frames > SPI_LAB_DMA_MAX_FRAMES:
+                    self.error(c.path, "the job has %d frames (the sum of its channels' SpiIbNBuffers / SpiEbMaxLength); DMA mode stages at most %d "
+                               "(SpiLabDmaEnable)" % (frames, SPI_LAB_DMA_MAX_FRAMES))
             jobs.append({"name": c.name, "path": c.path, "id": jid, "prio": prio, "dev": dev[0], "chans": chans, "notif": notif})
         job_names = self.spi_ids(jobs, "SpiJobId", "job")
 
@@ -828,7 +864,7 @@ class Gen:
             return
         if self.errors:
             return
-        self.write_spi(devices, channels, jobs, seqs, miso, module, irq_prio, level, buffers, inter_ok, hw_api, cancel_api)
+        self.write_spi(devices, channels, jobs, seqs, miso, module, irq_prio, (dma_en, dma_tx, dma_rx), level, buffers, inter_ok, hw_api, cancel_api)
 
     def spi_cs(self, c):
         """The device's SpiCsIdentifier: CS0..CS15 (BACON.CS is 4 bits)."""
@@ -873,7 +909,7 @@ class Gen:
         d["note"] = "%d Hz (asked %.0f), %s" % (d["hz"], d["baud"], ", ".join(notes))
         return True
 
-    def write_spi(self, devices, channels, jobs, seqs, miso, module, irq_prio, level, buffers, inter_ok, hw_api, cancel_api):
+    def write_spi(self, devices, channels, jobs, seqs, miso, module, irq_prio, dma, level, buffers, inter_ok, hw_api, cancel_api):
         onoff = lambda b: "STD_ON" if b else "STD_OFF"
         h = self.header("Spi_Cfg.h") + "#ifndef SPI_CFG_H\n#define SPI_CFG_H\n\n"
         h += "#define SPI_LEVEL_DELIVERED           %du\n" % level
@@ -924,7 +960,10 @@ class Gen:
         c += "    Spi_Channels, %du, Spi_Jobs, %du, Spi_Sequences, %du, Spi_Devices, %du,\n" % (
             len(channels), len(jobs), len(seqs), len(devices))
         c += ("    %du,   /* SpiLabMisoSelect */\n    0u,    /* GLOBALCON.TQ */\n    %du,   /* SpiLabModule: QSPI%d */\n"
-              "    %du,   /* SpiLabIrqPriority: SRPN of the RX request */\n};\n") % (miso, module, module, irq_prio)
+              "    %du,   /* SpiLabIrqPriority: SRPN of the RX request */\n"
+              "    %s /* SpiLabDmaEnable: interrupt mode runs jobs by DMA */\n"
+              "    %du,   /* SpiLabDmaTxChannel */\n    %du,   /* SpiLabDmaRxChannel */\n};\n") % (
+                  miso, module, module, irq_prio, "TRUE, " if dma[0] else "FALSE,", dma[1], dma[2])
         self.files["Spi_Cfg.h"] = h
         self.files["Spi_PBcfg.c"] = c
 
@@ -1056,7 +1095,8 @@ LAYOUT_STRUCTS = [   # in the order of Spi.h
     ("Spi_ConfigType", [
         ("Channels", "pointer"), ("ChannelCount", "Spi_ChannelType"), ("Jobs", "pointer"), ("JobCount", "Spi_JobType"),
         ("Sequences", "pointer"), ("SequenceCount", "Spi_SequenceType"), ("Devices", "pointer"), ("DeviceCount", "uint8"),
-        ("MisoSelect", "uint8"), ("TimeQuantum", "uint8"), ("Module", "uint8"), ("IrqPriority", "uint8")]),
+        ("MisoSelect", "uint8"), ("TimeQuantum", "uint8"), ("Module", "uint8"), ("IrqPriority", "uint8"),
+        ("DmaEnable", "boolean"), ("DmaTxChannel", "uint8"), ("DmaRxChannel", "uint8")]),
 ]
 LAYOUT_ELEMENTS = {   # arrays the configuration points to: element type and size
     "Channels": "Spi_ChannelConfigType", "Jobs": "Spi_JobConfigType", "Sequences": "Spi_SequenceConfigType",
