@@ -75,8 +75,9 @@ generated reference configuration (`tools/refcfg.py`); value 10 in the shipped r
   priorities run in source order. Priority comes from a flavour hook `uint8_t VmcuF_IrqPriority(Irq_SourceType src)`:
   AURIX returns the source's SRC `SRPN`; SPC58 returns 0. Taking an interrupt clears its SRC `SRR` (AURIX). Still no
   nesting: a request raised during an ISR waits until it returns. The `irq` event gains `"prio"`.
-- **SRC behaviour:** raising a request sets `SRR`. It reaches the CPU only if `SRE` = 1 and `TOS` = 0 at that moment
-  (the existing STM path, extended). `TOS` = 1..3: the request goes nowhere in M3a (one warning per source, "TOS
+- **SRC behaviour:** raising a request sets `SRR`. A request takes part in dispatch while `SRR` = 1, `SRE` = 1 and
+  `TOS` = 0: a request raised while `SRE` = 0 stays in `SRR` and reaches the CPU as soon as `SRE` is set (as on
+  silicon), so a driver that does not want an old request clears it with `CLRR` before setting `SRE`. `TOS` = 1..3: the request goes nowhere in M3a (one warning per source, "TOS
   selects no CPU0"). `CLRR` written 1 clears `SRR` and a pending request of that source. The existing STM SRC users
   write `SRE` only, so `SRPN` = 0, `TOS` = 0: unchanged behaviour.
 - **QSPI requests** (`vmcu/aurix/qspi.c`): on the board's module, TX when the TX FIFO becomes empty, RX when a reply
