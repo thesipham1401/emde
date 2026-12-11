@@ -172,14 +172,40 @@ def mcu(vs):
     miso += table(["Value", "Input", "MISO from pin"] + cols, [[str(v), "%s_MRST%s" % (q, chr(ord("A") + v)), p] + cite(p)
                                                                 for v, p in miso_choices(vs)], num=(0,))
     miso += "<p>Values not listed select no pin.</p>\n"
-    later = "<p>Reserved: this section is filled in with the interrupt and DMA exercises. The lab's Spi driver does not use it yet.</p>\n"
+    later = "<p>Reserved: this section is filled in with the DMA exercises. The lab's Spi driver does not use it yet.</p>\n"
+    src = ("<p>Each interrupt source has a <b>service request node</b> (SRC register). Lab layout: the same fields for every node, "
+           "in <code>Vmcu_SrcRegs</code> of <code>vmcu/aurix/regs.h</code>.</p>\n" + table(["Field", "Bits", "Use"], [
+               ["SRPN", "7:0", "service request priority, 0..255; higher wins"],
+               ["SRE", "10", "service request enable: with SRE = 0 a request is recorded in SRR and waits"],
+               ["TOS", "12:11", "type of service: 0 = CPU0. In the lab 1 is reserved for the DMA (a later exercise); 1..3 reach no CPU0 interrupt"],
+               ["SRR", "24", "request pending (read-only); cleared when the CPU takes the request or by CLRR"],
+               ["CLRR", "25", "write 1: clear SRR and the pending request"]], num=(1,)) +
+           "<p>The nodes: SRC_STM0SR0, SRC_STM0SR1, SRC_STM1SR0, SRC_STM1SR1 (the STM compare matches) and, for each module n, "
+           "SRC_QSPInTX, SRC_QSPInRX, SRC_QSPInPT and SRC_QSPInERR (the QSPI requests, §5.2).</p>\n")
+    qspi = ("<p>Lab layout: <code>GLOBALCON1</code> (after GLOBALCON in <code>Vmcu_QspiRegs</code>) holds the request enables of the module; "
+            "a request is raised only if its enable is set.</p>\n" + table(["GLOBALCON1 bit", "Enable", "Node", "The request is raised when"], [
+                ["0", "TXEN", "SRC_%sTX" % q, "the TX FIFO becomes empty"],
+                ["1", "RXEN", "SRC_%sRX" % q, "a frame's reply enters the RX FIFO"],
+                ["2", "PT1EN", "SRC_%sPT" % q, "a frame with BACON.LAST ends"],
+                ["3", "ERREN", "SRC_%sERR" % q, "an ERRORFLAGS bit becomes set"]], num=(0,)) +
+            "<p>The request is raised at the end of the frame, at the same moment as the STATUS flags. Its handler runs only if all three are set:</p>\n"
+            "<ul><li>the peripheral's enable (GLOBALCON1);</li><li>the node: SRE = 1, TOS = 0 and a priority in SRPN;</li>"
+            "<li>an interrupt vector installed for the source (<code>Irq_Install</code>).</li></ul>\n")
+    disp = ("<p>When several requests are pending the CPU takes the one with the <b>highest SRPN</b> first; "
+            "taking a request clears its SRR.</p>\n"
+            "<p>A request takes part in dispatch while <b>SRR = 1, SRE = 1 and TOS = 0</b>. A request raised while SRE = 0 stays in SRR and "
+            "reaches the CPU as soon as SRE is set, as on silicon; a driver that does not want an old request clears it with CLRR before setting SRE.</p>\n"
+            "<p>Lab simplification: <b>no nesting</b> (a running ISR delays every other one: a request raised while a handler runs waits until it "
+            "returns, whatever its priority); equal priorities run in source order (STM0 SR0, SR1, STM1 SR0, SR1, then each QSPI module in "
+            "turn: TX, RX, PT, ERR); SRPN 0 is serviced (on silicon it never wins); one CPU.</p>\n")
     return page(vs, "mcu", "Lab datasheet · microcontroller", title, m["name"], source_of(vs), [
         section(1, "Clocks", sub("1.1", "SPI module clock", clock)),
         section(2, "SPI unit", sub("2.1", "Registers", unit) + sub("2.2", "FIFO depth", fifo) + sub("2.3", "Baud rate", u["baud"]) +
                 sub("2.4", "Chip-select delays", u["delays"]) + sub("2.5", "Frame attributes", u["frame"])),
         section(3, "Pin mux", sub("3.1", outs_title, outs) + sub("3.2", "MISO input select", miso)),
         section(4, "DMA", later),
-        section(5, "Interrupt sources", later)], note)
+        section(5, "Interrupts", sub("5.1", "Service request nodes", src) + sub("5.2", "QSPI requests", qspi) +
+                sub("5.3", "Dispatch", disp))], note)
 
 
 # ----------------------------------------------------------------------------- board

@@ -100,6 +100,7 @@ typedef struct {
     uint8                               MisoSelect;   /* lab SpiLabMisoSelect: PISEL.MRIS */
     uint8                               TimeQuantum;  /* GLOBALCON.TQ (shared by all devices) */
     uint8                               Module;       /* lab SpiLabModule: n of QSPIn */
+    uint8                               IrqPriority;  /* lab SpiLabIrqPriority: SRPN of the unit's RX request (1..255) */
 } Spi_ConfigType;
 
 #define SPI_LAB_IB_POOL 64u   /* IB buffer elements of all channels together */

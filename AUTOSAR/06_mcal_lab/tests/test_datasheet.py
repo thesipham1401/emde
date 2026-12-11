@@ -19,7 +19,7 @@ import pintable  # noqa: E402
 import variants  # noqa: E402
 
 SECTIONS = {
-    "mcu": ["s1", "s1-1", "s2", "s2-1", "s2-2", "s2-3", "s2-4", "s2-5", "s3", "s3-1", "s3-2", "s4", "s5"],
+    "mcu": ["s1", "s1-1", "s2", "s2-1", "s2-2", "s2-3", "s2-4", "s2-5", "s3", "s3-1", "s3-2", "s4", "s5", "s5-1", "s5-2", "s5-3"],
     "board": ["s1", "s2", "s3", "s4", "s5"],   # §5 CAN bus
     "requirements": ["s1", "s2", "s3"],   # §1 Board chips, §2 TCAN2451 watchdog service, §3 CAN wake
     "index": ["s1"],
@@ -106,6 +106,22 @@ class Mcu(unittest.TestCase):
             self.assertIn(want, t)
         self.assertNotIn("A made-up lab part", t)
         self.assertEqual(datasheet.miso_choices(variants.load_set("aurix-1")), [(0, "P20.12")])
+
+    def test_mcu_page_has_the_interrupts_section(self):
+        t = text(datasheet.mcu(variants.load_set("aurix-1")))
+        for want in ("§5 Interrupts", "§5.1 Service request nodes", "§5.2 QSPI requests", "§5.3 Dispatch",
+                     "SRPN 7:0 service request priority, 0..255; higher wins", "SRE 10 service request enable",
+                     "TOS 12:11 type of service: 0 = CPU0", "SRR 24 request pending", "CLRR 25 write 1: clear SRR",
+                     "Lab layout", "SRC_QSPI0RX", "0 TXEN SRC_QSPI0TX the TX FIFO becomes empty",
+                     "1 RXEN SRC_QSPI0RX a frame's reply enters the RX FIFO", "2 PT1EN SRC_QSPI0PT a frame with BACON.LAST ends",
+                     "3 ERREN SRC_QSPI0ERR an ERRORFLAGS bit becomes set", "highest SRPN", "Lab simplification: no nesting (a running ISR delays every other one", "equal priorities run in source order", "SRPN 0 is serviced", "one CPU"):
+            self.assertIn(want, t)
+        for want in ("takes part in dispatch while SRR = 1, SRE = 1 and TOS = 0",
+                     "raised while SRE = 0 stays in SRR and reaches the CPU as soon as SRE is set, as on silicon",
+                     "clears it with CLRR before setting SRE"):
+            self.assertIn(want, t)
+        self.assertNotIn("Interrupt sources", t)
+        self.assertIn("SRC_QSPI3RX", text(datasheet.mcu(variants.load_set("aurix-2"))))
 
     def test_aurix_status_and_frame_length_follow_the_model(self):
         t = text(datasheet.mcu(variants.load_set("aurix-1")))

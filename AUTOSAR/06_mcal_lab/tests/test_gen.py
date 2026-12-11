@@ -397,6 +397,28 @@ class InvalidSpiConfigurations(InvalidConfigurations):
         self.expect_error(Arxml().remove("SpiDriver", "SpiLabModule"), "/SpiDriver/SpiLabModule", "missing parameter SpiLabModule")
         self.expect_error(Arxml().set("SpiDriver", "SpiLabModule", 4), "/SpiDriver/SpiLabModule", "4 is outside 0..3")
 
+    def test_irq_priority_is_generated(self):
+        rc, _, _, c = Arxml().generate("Spi_PBcfg.c")
+        self.assertEqual(rc, 0)
+        self.assertIn("    10u,   /* SpiLabIrqPriority: SRPN of the RX request */", c)
+        for v in (1, 255):
+            rc, _, _, c = Arxml().set("SpiDriver", "SpiLabIrqPriority", v).generate("Spi_PBcfg.c")
+            self.assertEqual(rc, 0)
+            self.assertIn("    %du,   /* SpiLabIrqPriority" % v, c)
+
+    def test_irq_priority_missing_or_out_of_range(self):
+        self.expect_error(Arxml().remove("SpiDriver", "SpiLabIrqPriority"), "/SpiDriver/SpiLabIrqPriority", "missing parameter SpiLabIrqPriority")
+        self.expect_error(Arxml().set("SpiDriver", "SpiLabIrqPriority", 0), "/SpiDriver/SpiLabIrqPriority", "0 is outside 1..255")
+        self.expect_error(Arxml().set("SpiDriver", "SpiLabIrqPriority", 256), "/SpiDriver/SpiLabIrqPriority", "256 is outside 1..255")
+
+    def test_layout_includes_the_irq_priority(self):
+        st = gen_config.config_layout()["structs"]["Spi_ConfigType"]
+        f = st["fields"]
+        self.assertEqual(list(f)[-1], "IrqPriority")
+        self.assertEqual((f["IrqPriority"]["offset"], f["IrqPriority"]["size"]), (f["Module"]["offset"] + 1, 1))
+        self.assertGreaterEqual(st["size"], f["IrqPriority"]["offset"] + 1)
+        self.assertIn("offsetof(Spi_ConfigType, IrqPriority)", gen_config.config_layout_check_c(gen_config.config_layout()))
+
     def test_spc58_refuses_a_spi_module(self):
         a = Arxml("spc58")
         spi = next(m for m in ET.parse(fixture("aurix")).iter(Q + "ECUC-MODULE-CONFIGURATION-VALUES") if m.find(Q + "SHORT-NAME").text == "Spi")

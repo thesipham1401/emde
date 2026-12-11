@@ -463,6 +463,23 @@ class SpiWiring(unittest.TestCase):
         self.assertIn("/EcucConfig/Spi/SpiDriver/SpiLabMisoSelect: 0, aurix-2 needs 3", p)   # TC33x P22.1 is QSPI3_MRSTD
         self.assertIn("/EcucConfig/Spi/SpiDriver/SpiLabModuleClockHz: 100000000, aurix-2 needs 80000000", p)
 
+    def test_irq_priority_missing_or_out_of_range_is_a_problem(self):
+        vs = variants.load_set(variants.default_set("aurix"))
+        for value, want in ((None, "SpiLabIrqPriority: (not set), needs an interrupt priority 1..255"),
+                            (["0"], "SpiLabIrqPriority: 0, needs"), (["256"], "SpiLabIrqPriority: 256, needs"),
+                            (["x"], "SpiLabIrqPriority: x, needs")):
+            m = fixture("aurix")
+            drv = gen_config.walk(m["Spi"], "SpiDriver")[0]
+            if value is None:
+                del drv.params["SpiLabIrqPriority"]
+            else:
+                drv.params["SpiLabIrqPriority"] = value
+            self.assertIn(want, " ".join(gen_config.spi_wiring_problems(m, vs)))
+        for ok in ("1", "255", "10"):
+            m = fixture("aurix")
+            gen_config.walk(m["Spi"], "SpiDriver")[0].params["SpiLabIrqPriority"] = [ok]
+            self.assertEqual(gen_config.spi_wiring_problems(m, vs), [])
+
     def test_non_numeric_port_pin_id_is_a_problem_not_a_traceback(self):
         m = fixture("aurix")
         port_pin(m, "SpiMiso").params["PortPinId"] = ["abc"]

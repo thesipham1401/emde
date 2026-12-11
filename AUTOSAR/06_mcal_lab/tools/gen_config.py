@@ -183,7 +183,8 @@ def spi_outputs(mcu):
 
 def spi_wiring_problems(modules, vs):
     """The configuration against the board of a variant set: every SPI output pin in its alternate
-    function, MISO an input, SpiLabModule, SpiLabMisoSelect and SpiLabModuleClockHz as the MCU variant needs.
+    function, MISO an input, SpiLabModule, SpiLabMisoSelect and SpiLabModuleClockHz as the MCU variant needs,
+    SpiLabIrqPriority set (1..255).
     Returns a list of problems (empty if the configuration fits)."""
     mcu = vs["mcu"]
     fl, pins = mcu["flavor"], mcu["pins"]
@@ -226,6 +227,13 @@ def spi_wiring_problems(modules, vs):
         got = first(drv, param)
         if got != str(want):
             problems.append("%s/%s: %s, %s needs %d" % (drv.path, param, got, mcu["name"], want))
+    prio = first(drv, "SpiLabIrqPriority")
+    try:
+        ok = 1 <= int(prio, 0) <= 255
+    except ValueError:
+        ok = False
+    if not ok:
+        problems.append("%s/SpiLabIrqPriority: %s, needs an interrupt priority 1..255 (the SRPN of the RX request)" % (drv.path, prio))
     return problems + side_pin_problems(modules, port_pins, mcu)
 
 
@@ -692,11 +700,15 @@ class Gen:
         if module is not None and not 0 <= module <= 3:
             self.error(drv.path + "/SpiLabModule", "%d is outside 0..3" % module)
             module = None
+        irq_prio = self.need_int(drv, "SpiLabIrqPriority")
+        if irq_prio is not None and not 1 <= irq_prio <= 255:
+            self.error(drv.path + "/SpiLabIrqPriority", "%d is outside 1..255" % irq_prio)
+            irq_prio = None
         self.spi_clock_hz = self.need_int(drv, "SpiLabModuleClockHz")
         if self.spi_clock_hz is not None and not 1000000 <= self.spi_clock_hz <= 300000000:
             self.error(drv.path + "/SpiLabModuleClockHz", "%d Hz is outside 1 MHz..300 MHz" % self.spi_clock_hz)
             self.spi_clock_hz = None
-        if self.spi_clock_hz is None or module is None:
+        if self.spi_clock_hz is None or module is None or irq_prio is None:
             return
         if miso is not None and not 0 <= miso <= 7:
             self.error(drv.path + "/SpiLabMisoSelect", "%d is outside 0..7" % miso)
@@ -816,7 +828,7 @@ class Gen:
             return
         if self.errors:
             return
-        self.write_spi(devices, channels, jobs, seqs, miso, module, level, buffers, inter_ok, hw_api, cancel_api)
+        self.write_spi(devices, channels, jobs, seqs, miso, module, irq_prio, level, buffers, inter_ok, hw_api, cancel_api)
 
     def spi_cs(self, c):
         """The device's SpiCsIdentifier: CS0..CS15 (BACON.CS is 4 bits)."""
@@ -861,7 +873,7 @@ class Gen:
         d["note"] = "%d Hz (asked %.0f), %s" % (d["hz"], d["baud"], ", ".join(notes))
         return True
 
-    def write_spi(self, devices, channels, jobs, seqs, miso, module, level, buffers, inter_ok, hw_api, cancel_api):
+    def write_spi(self, devices, channels, jobs, seqs, miso, module, irq_prio, level, buffers, inter_ok, hw_api, cancel_api):
         onoff = lambda b: "STD_ON" if b else "STD_OFF"
         h = self.header("Spi_Cfg.h") + "#ifndef SPI_CFG_H\n#define SPI_CFG_H\n\n"
         h += "#define SPI_LEVEL_DELIVERED           %du\n" % level
@@ -911,8 +923,8 @@ class Gen:
         c += "};\n\nconst Spi_ConfigType Spi_Config = {\n"
         c += "    Spi_Channels, %du, Spi_Jobs, %du, Spi_Sequences, %du, Spi_Devices, %du,\n" % (
             len(channels), len(jobs), len(seqs), len(devices))
-        c += "    %du,   /* SpiLabMisoSelect */\n    0u,    /* GLOBALCON.TQ */\n    %du,   /* SpiLabModule: QSPI%d */\n};\n" % (
-            miso, module, module)
+        c += ("    %du,   /* SpiLabMisoSelect */\n    0u,    /* GLOBALCON.TQ */\n    %du,   /* SpiLabModule: QSPI%d */\n"
+              "    %du,   /* SpiLabIrqPriority: SRPN of the RX request */\n};\n") % (miso, module, module, irq_prio)
         self.files["Spi_Cfg.h"] = h
         self.files["Spi_PBcfg.c"] = c
 
@@ -1044,7 +1056,7 @@ LAYOUT_STRUCTS = [   # in the order of Spi.h
     ("Spi_ConfigType", [
         ("Channels", "pointer"), ("ChannelCount", "Spi_ChannelType"), ("Jobs", "pointer"), ("JobCount", "Spi_JobType"),
         ("Sequences", "pointer"), ("SequenceCount", "Spi_SequenceType"), ("Devices", "pointer"), ("DeviceCount", "uint8"),
-        ("MisoSelect", "uint8"), ("TimeQuantum", "uint8"), ("Module", "uint8")]),
+        ("MisoSelect", "uint8"), ("TimeQuantum", "uint8"), ("Module", "uint8"), ("IrqPriority", "uint8")]),
 ]
 LAYOUT_ELEMENTS = {   # arrays the configuration points to: element type and size
     "Channels": "Spi_ChannelConfigType", "Jobs": "Spi_JobConfigType", "Sequences": "Spi_SequenceConfigType",

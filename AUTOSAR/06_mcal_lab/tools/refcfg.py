@@ -118,6 +118,7 @@ def _fit_mcu(root, vs):
     _set(drv, "SpiLabModule", spi_module(mcu))
     _set(drv, "SpiLabMisoSelect", mcu["pins"]["miso"]["select"])
     _set(drv, "SpiLabModuleClockHz", mcu["spiClockHz"])
+    _set(drv, "SpiLabIrqPriority", 10)
     for cname in DEVICE_OF_ROLE.values():
         _set(_container(spi, cname), "SpiHwUnit", mcu["spiUnit"])
     for role, _ in CS_ROLES:   # each chip's device on the wire line of its CS output
