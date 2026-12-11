@@ -2,6 +2,7 @@
 // dashboard.mjs - local bridge between the virtual-MCU program and the browser dashboard.
 //
 //   node tools/dashboard.mjs [--flavor aurix|spc58] [--variant MCU | --seed N] [--ref] [--port 8090] [--no-build] [--app]
+//   node tools/dashboard.mjs --scenario N [--port 8090] [--no-build] [--app]      a planted-fault scenario (M4, tools/scenario.py)
 //
 // Builds build/<flavor>/app.exe (python tools/build.py app), runs it with --events --pace 1,
 // serves tools/dashboard.html on 127.0.0.1 only, relays the program's JSON events to the page
@@ -12,7 +13,7 @@
 // Node 22, no npm packages.
 import http from 'node:http';
 import { spawn, spawnSync } from 'node:child_process';
-import { readFileSync, existsSync, statSync } from 'node:fs';
+import { readFileSync, existsSync, statSync, readdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createInterface } from 'node:readline';
@@ -23,6 +24,10 @@ const ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
 const args = process.argv.slice(2);
 const opt = (name, dflt) => { const i = args.indexOf(name); return i >= 0 && i + 1 < args.length ? args[i + 1] : dflt; };
 const variant = opt('--variant', null);
+const scenarioArg = opt('--scenario', null);
+if (scenarioArg !== null && (!/^\d{1,2}$/.test(scenarioArg) || ['--variant', '--seed', '--ref', '--flavor'].some((o) => args.includes(o)))) {
+  console.error('--scenario takes a scenario number and no --variant, --seed, --ref or --flavor (the scenario fixes them)'); process.exit(2);
+}
 const seed = opt('--seed', null);
 // a variant set names its MCU variant (aurix-1, aurix-2, seed:N:aurix), and that fixes the flavour
 // a variant set is one MCU variant name: the flavour is the part before the dash, or the last field of seed:N:<flavour>
@@ -36,21 +41,34 @@ const flavorArg = opt('--flavor', null);
 if (variantFlavor && flavorArg && flavorArg !== variantFlavor) {
   console.error(`--flavor ${flavorArg} disagrees with the flavour of --variant (${variantFlavor}): leave --flavor out`); process.exit(2);
 }
-const flavor = flavorArg || variantFlavor || 'aurix';
+const flavor = scenarioArg !== null ? 'aurix' : flavorArg || variantFlavor || 'aurix';
 const port = Number(opt('--port', '8090'));
 const ref = args.includes('--ref');
-const exe = join(ROOT, 'build', flavor, process.platform === 'win32' ? 'app.exe' : 'app');
+const scenDir = scenarioArg === null ? null : join(ROOT, 'build', 'scenario', String(Number(scenarioArg)).padStart(2, '0'));
+const exe = join(scenDir || join(ROOT, 'build', flavor), process.platform === 'win32' ? 'app.exe' : 'app');
 const python = process.env.PYTHON || (process.platform === 'win32' ? 'python' : 'python3');
 
 if (!['aurix', 'spc58'].includes(flavor)) { console.error('--flavor must be aurix or spc58'); process.exit(2); }
 
-if (!args.includes('--no-build')) {
+if (scenarioArg !== null && !args.includes('--no-build')) {
+  const b = spawnSync(python, [join(ROOT, 'tools', 'scenario.py'), scenarioArg, '--build-only'], { cwd: ROOT, stdio: 'inherit' });
+  if (b.status !== 0) { console.error('scenario build failed'); process.exit(1); }
+} else if (!args.includes('--no-build')) {
   const set = variant ? ['--variant', variant] : seed ? ['--seed', seed, '--flavor', flavor] : ['--flavor', flavor];
   const b = spawnSync(python, [join(ROOT, 'tools', 'build.py'), 'app', ...set, ...(ref ? ['--ref'] : [])],
                       { cwd: ROOT, stdio: 'inherit' });
   if (b.status !== 0) { console.error('build failed'); process.exit(1); }
 }
 if (!existsSync(exe)) { console.error(`missing ${exe}: run without --no-build`); process.exit(1); }
+
+// the scenario's title and symptom for the page header (never its faults)
+let scenarioInfo = null;
+if (scenarioArg !== null) {
+  const file = readdirSync(join(ROOT, 'scenarios')).find((f) => f.startsWith(String(Number(scenarioArg)).padStart(2, '0') + '_'));
+  if (!file) { console.error(`no scenario ${scenarioArg}`); process.exit(2); }
+  const s = JSON.parse(readFileSync(join(ROOT, 'scenarios', file), 'utf-8'));
+  scenarioInfo = { type: 'scenario', id: s.id, title: s.title, symptom: s.symptom, variant: s.variant };
+}
 
 // ---------------------------------------------------------------- the program
 const clients = new Set();
@@ -63,6 +81,7 @@ function broadcast(ev) {
 
 function start() {
   resetState();
+  if (scenarioInfo) remember(scenarioInfo);
   child = spawn(exe, ['--events', '--pace', '1'], { cwd: ROOT, stdio: ['pipe', 'pipe', 'inherit'] });
   const me = child;
   createInterface({ input: child.stdout }).on('line', (line) => {
@@ -133,7 +152,7 @@ function cleanCommand(c) {
 
 // ---------------------------------------------------------------- HTTP
 const page = () => readFileSync(join(ROOT, 'tools', 'dashboard.html'));
-const SHEETS = join(ROOT, 'build', flavor, 'datasheet');
+const SHEETS = scenDir ? join(scenDir, 'datasheet') : join(ROOT, 'build', flavor, 'datasheet');
 // /datasheet/ and /datasheet/<page>.html: only plain page names, so no path can leave the folder
 function datasheet(req, res) {
   if (flavor !== 'aurix') {
@@ -194,7 +213,7 @@ const server = http.createServer((req, res) => {
 start();
 server.listen(port, '127.0.0.1', () => {
   const url = `http://127.0.0.1:${server.address().port}/`;
-  console.log(`MCAL lab dashboard (${flavor}${ref ? ', reference drivers' : ''}): ${url}`);
+  console.log(`MCAL lab dashboard (${scenarioInfo ? `scenario ${scenarioInfo.id}: ${scenarioInfo.title}` : flavor + (ref ? ', reference drivers' : '')}): ${url}`);
   if (args.includes('--app')) openWindow(url);
 });
 

@@ -52,8 +52,9 @@ RESULT (aurix): 30/31 passed
 │   └── reference/        complete drivers, for comparison
 ├── config/<flavour>/     Mcal.arxml + board.json for the door-lock app (yours to edit)
 ├── app/                  App.c, DoorLock.c, main.c: the same source for both chips
-├── tests/                C test suites, test_gen.py, test_variants.py, test_datasheet.py, test_dashboard.mjs, test_spi_view.mjs, fixture configs
-└── tools/                build.py, gen_config.py, variants.py, refcfg.py, datasheet.py, dashboard.mjs, dashboard.html, spi_view.mjs (SPI tab logic)
+├── scenarios/            NN_<name>.json: the fault scenarios (symptom, faults, hints, answers)
+├── tests/                C test suites, test_gen.py, test_variants.py, test_datasheet.py, test_scenarios.py, test_scenario_runs.py, test_dashboard.mjs, test_spi_view.mjs, fixture configs
+└── tools/                build.py, gen_config.py, variants.py, refcfg.py, datasheet.py, scenario.py, dashboard.mjs, dashboard.html, spi_view.mjs (SPI tab logic)
 ```
 
 Each driver has two parts, joined by `mcal/include/Mcal_Hw.h`:
@@ -201,6 +202,42 @@ The **SPI** tab draws the traffic of the Comms app (step 18) from the program's 
 
 A page that opens late gets the statistics so far and the newest 4000 frames (the bridge keeps them); counts start again at each `Comms_Init` (a reboot).
 
+`node tools/dashboard.mjs --scenario N [--port P] [--app]` runs scenario N (below) instead of your build; a banner under the header shows its title and symptom.
+
+## Scenarios
+
+A scenario is a board that misbehaves: one planted fault (or two that act together) in the configuration, a driver, the application or the board file, and a symptom to explain. The faults go into copies in `build/scenario/NN/`, built on the reference drivers and the reference configuration of the board, so your `config/` and `mcal/src` are never touched and every learner sees the same thing. You are told the symptom, never the fault.
+
+```
+python tools/scenario.py --list
+python tools/scenario.py 6               build and run scenario 6, print the symptom and where to look
+node tools/dashboard.mjs --scenario 6    watch it live (the SPI tab is the main tool)
+python tools/scenario.py 6 --hint        a hint; three levels, each call gives the next
+python tools/scenario.py 6 --answer trail
+python tools/scenario.py 6 --give-up     the answer and the full explanation
+```
+
+An answer is the parameter, register field or file that is wrong (`SpiTimeClk2Cs`, `ECON.CPH`, `Spi_Hw.c`), or the data-sheet name of the limit (`tnCSH`); case and punctuation are ignored. `scenario.py N` also prints the checker command for the scenario's ARXML, snapshot and image: some faults are caught by the checker, some only by the analyzer, the latency table or the event log.
+
+| # | Symptom | Best caught with |
+|---|---|---|
+| 1 | the board does not come up; the L9966s look fine | checker, analyzer |
+| 2 | MISO contention on the L9966 pair's line | checker, analyzer |
+| 3 | nobody answers on the pair's line | analyzer cursors, checker |
+| 4 | L9966 C reads shifted, the pair works | analyzer (SPI mode), checker |
+| 5 | (aurix-2) every read returns the same bits | register snapshot, checker (Pins) |
+| 6 | every TCAN2451 reply carries INT_3 | analyzer trigger on INT_3, checker |
+| 7 | with the watchdog jumper off the ECU keeps resetting | Events (reset, boot), analyzer |
+| 8 | PedalPos on L9966 C never changes what is read | analyzer CS lines, decoded windows |
+| 9 | `l9966_c_inputs` late now and then, bus load low | latency table, analyzer (checker is clean) |
+| 10 | two items missed every period | latency table, ARXML (checker is clean) |
+| 11 | the checker finds nothing in the ARXML, yet `BoardUp_Init` fails | register snapshot, checker with `--snapshot` |
+| 12 | DMA bus errors, every job fails | `dma` events, MCU page DMA (checker is clean) |
+| 13 | frames go out, jobs hang and fail, no DMA error | register snapshot, checker (Interrupts) |
+| 14 | three items late every period, nothing failed | latency table, Events (checker is clean) |
+
+The tests: `python tests/test_scenarios.py` (format, fault targets, answers; part of `build.py test`) and `python -m unittest tests.test_scenario_runs` (builds and runs all 14 and checks each symptom and checker verdict; slow, not part of `build.py test`).
+
 ## Reading a checker report
 
 `python tools/check_config.py` compares the sources of the SPI unit against the data sheets of the chips on the board: the **ARXML** (what you configured), the **image** (the configuration as it would sit in flash: `Spi_Config` and its tables read from `config.elf`, from `build.py image`), the **snapshot** (the QSPI registers your `Spi` driver wrote, from `build.py snapshot`) and the **wire** (the frames the unit sent, measured in the snapshot run). Only errors and warnings are printed, one block per finding (device, area, rule and the data-sheet section, then one line per source):
@@ -244,6 +281,7 @@ Options: `--variant SET` (the board, e.g. `aurix-2` or `seed:7:aurix`; default `
 | `python tools/build.py app --flavor F [--ref]` | build `build/F/app.exe` only |
 | `python tools/build.py gen --flavor F` | run the generator only (both configurations) |
 | `node tools/dashboard.mjs --flavor F [--variant S \| --seed N] [--ref]` | the live dashboard, with the datasheets at `/datasheet/` |
+| `python tools/scenario.py [--list \| N [--hint \| --answer T \| --give-up]]` | the fault scenarios (see Scenarios); `node tools/dashboard.mjs --scenario N` shows one live |
 | `node tests/test_dashboard.mjs --flavor F` | smoke test of the dashboard bridge (builds with `--ref`) |
 | `node tests/test_spi_view.mjs` | the SPI tab's windows, timing, decoders, triggers and statistics (`tools/spi_view.mjs`) |
 | `python tests/test_gen.py` | generator tests only |

@@ -82,6 +82,8 @@
   .k-chip { color: #8a5a0f; } .k-sensor { color: #0f6a8a; } .k-power, .k-boot { color: var(--bad); } .k-partner { color: #8a5a0f; }
   #mcu { font-weight: 600; color: #fff; background: var(--bad); border-radius: 6px; padding: 2px 10px; }
   #mcu[hidden] { display: none; }
+  #scen { background: #fff4dc; border-bottom: 1px solid #f0d9a8; padding: 8px 18px; font-size: 13px; }
+  #scen b { margin-right: 8px; }
   /* scope */
   .scope-bar { display: flex; gap: 8px 12px; flex-wrap: wrap; align-items: center; margin-bottom: 8px; font-size: 13px; }
   .scope-bar .ch { display: inline-flex; align-items: center; gap: 4px; }
@@ -136,6 +138,7 @@
   <label>Speed <select id="speed"><option value="1">×1</option><option value="10">×10</option><option value="100">×100</option></select></label>
   <button id="restart">Restart</button>
 </header>
+<div id="scen" hidden></div>
 <main id="boardTab">
   <div class="col">
     <section><h2>Board</h2><div id="board"></div><div id="chips"></div></section>
@@ -539,6 +542,12 @@ function handle(ev) {
     case 'partner': eventHistory.push(ev); log(ev); break;
     case 'gpt': case 'irq': case 'det': case 'warn': eventHistory.push(ev); log(ev); break;
     case 'history': for (const h of ev.events) { eventHistory.push(h); log(h); } break;
+    case 'scenario': {   // a planted-fault scenario (tools/scenario.py): its title and symptom, never the fault
+      const b = $('scen');
+      b.hidden = false; b.textContent = '';
+      b.append(el('b', '', `Scenario ${ev.id}: ${ev.title}`), ev.symptom, el('span', 'note', `  ·  answer with python tools/scenario.py ${ev.id} --answer <token>`));
+      break;
+    }
     case 'job': case 'dma': spiEvent(ev); eventHistory.push(ev); log(ev); break;
     case 'spi': case 'load': case 'comms': case 'spiStats': spiEvent(ev); break;
     case 'busHistory':

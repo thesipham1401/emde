@@ -76,7 +76,7 @@ if (b.status !== 0) { console.log(b.stdout, b.stderr); process.exit(1); }
 
 const bridge = spawn(process.execPath, [join(ROOT, 'tools', 'dashboard.mjs'), '--flavor', flavor, '--port', '0', '--no-build'],
                      { cwd: ROOT, stdio: ['ignore', 'pipe', 'inherit'] });
-const timer = setTimeout(() => { console.log('FAIL  dashboard timed out'); bridge.kill(); process.exit(1); }, 20000);
+const timer = setTimeout(() => { console.log('FAIL  dashboard timed out'); bridge.kill(); process.exit(1); }, 90000);   // the scenario build takes a while
 
 const url = await new Promise((resolve) => {
   let out = '';
@@ -267,8 +267,39 @@ const again = await waitFor((e) => e.type === 'restart');
 const meta2 = again && await waitFor((e) => e.type === 'meta');
 check('restart runs the program again', !!meta2);
 
-clearTimeout(timer);
 stream.cancel();
 bridge.kill();
+
+// a planted-fault scenario (M4): the bridge builds and runs it, the page gets its title and symptom right after meta, never its faults
+if (flavor === 'aurix') {
+  const bad = spawnSync(process.execPath, [join(ROOT, 'tools', 'dashboard.mjs'), '--scenario', '1', '--ref'], { cwd: ROOT, encoding: 'utf-8' });
+  check('--scenario refuses --ref (the scenario fixes the build)', bad.status === 2 && bad.stderr.includes('--scenario takes'), bad.stderr);
+  const sb = spawn(process.execPath, [join(ROOT, 'tools', 'dashboard.mjs'), '--scenario', '8', '--port', '0'], { cwd: ROOT, stdio: ['ignore', 'pipe', 'inherit'] });
+  const surl = await new Promise((resolve) => {
+    let out = '';
+    sb.stdout.on('data', (d) => { out += d; const m = /http:\/\/127\.0\.0\.1:\d+\//.exec(out); if (m) resolve({ url: m[0], out }); });
+  });
+  check('--scenario 8 builds and serves the scenario', surl.out.includes('scenario 8: Chip C never sees a frame'), surl.out);
+  const ss = (await fetch(surl.url + 'events')).body.getReader();
+  let sbuf = '';
+  const seen = [];
+  while (!seen.some((e) => e.type === 'spi')) {
+    const { value, done } = await ss.read();
+    if (done) break;
+    sbuf += decoder.decode(value, { stream: true });
+    let n;
+    while ((n = sbuf.indexOf('\n\n')) >= 0) { const c = sbuf.slice(0, n); sbuf = sbuf.slice(n + 2); if (c.startsWith('data: ')) seen.push(JSON.parse(c.slice(6))); }
+  }
+  ss.cancel();
+  const sc = seen.find((e) => e.type === 'scenario');
+  check('the page gets the scenario title and symptom right after meta, and no fault', seen[0].type === 'meta' && seen[1] === sc && sc.id === 8 &&
+        sc.symptom.startsWith('Everything meets its deadlines') && !JSON.stringify(sc).includes('SpiCsIdentifier'), JSON.stringify(sc));
+  const sheet = await fetch(surl.url + 'datasheet/');
+  check("serves the scenario board's datasheets", sheet.status === 200 && (await sheet.text()).includes('aurix-1'));
+  check('page has the scenario banner', pageText.includes('id="scen" hidden') && pageText.includes("case 'scenario'"));
+  sb.kill();
+}
+
+clearTimeout(timer);
 console.log(`RESULT dashboard (${flavor}): ${passed}/${passed + failed} passed`);
 process.exit(failed ? 1 : 0);

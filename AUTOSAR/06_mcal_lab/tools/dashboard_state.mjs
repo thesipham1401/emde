@@ -7,7 +7,7 @@ const RECENT = 500;
 const BUS_KEEP = { spi: 4000, job: 400, load: 200, dma: 200 };
 let state;
 export function resetState() {
-  state = { meta: null, chips: null, clock: null, time: null, regs: new Map(), pins: new Map(), switches: new Map(),
+  state = { scenario: null, meta: null, chips: null, clock: null, time: null, regs: new Map(), pins: new Map(), switches: new Map(),
             chipState: new Map(), sensors: new Map(), recent: [], power: null, ended: null,
             comms: null, jobs: new JobTable(), load: new LoadStats(), bus: [], busCount: { spi: 0, job: 0, load: 0, dma: 0 }, busSeq: 0 };
 }
@@ -15,6 +15,7 @@ export function resetState() {
 export function remember(ev) {
   switch (ev.type) {
     case 'meta': state.meta = ev; break;
+    case 'scenario': state.scenario = ev; break;
     case 'chips': state.chips = ev; break;
     case 'chip': state.chipState.set(ev.idx, ev); break;
     case 'sensor': state.sensors.set(ev.name, ev); break;
@@ -50,6 +51,7 @@ export function remember(ev) {
 export function snapshot() {
   const out = [];
   if (state.meta) out.push(state.meta);
+  if (state.scenario) out.push(state.scenario);
   if (state.chips) out.push(state.chips);
   if (state.clock) out.push(state.clock);
   // reg/switch/chip/sensor snapshot items only restore the page state; the history item fills the log
