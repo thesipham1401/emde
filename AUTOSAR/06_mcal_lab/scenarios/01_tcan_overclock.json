@@ -1,0 +1,50 @@
+{
+  "id": 1,
+  "title": "The board does not come up",
+  "variant": "aurix-1",
+  "symptom": "At start-up the application warns that BoardUp_Init failed and runs without SPI traffic. The L9966s look fine.",
+  "faults": [
+    {
+      "kind": "arxml",
+      "container": "Tcan",
+      "param": "SpiBaudrate",
+      "value": "1.0E7"
+    }
+  ],
+  "expect": [
+    {
+      "type": "warn",
+      "where": {
+        "text": "~BoardUp_Init failed"
+      }
+    },
+    {
+      "type": "spi",
+      "where": {
+        "cs": 0,
+        "viol": {
+          "and": 2
+        }
+      }
+    }
+  ],
+  "runMs": 1000,
+  "tools": [
+    "checker (Timing rule)",
+    "analyzer (red TCAN2451 frames)",
+    "warnings"
+  ],
+  "hints": [
+    "Which chip fails first? The SPI tab shows the first frames of the bring-up: look at the CS line of each.",
+    "Compare the TCAN2451's SCLK in the analyzer (hover a frame) with the Requirements page §1.",
+    "The TCAN2451 allows 4 MHz in one-byte mode (SLLSFO8C §6.9). Which parameter of the Tcan device sets SCLK?"
+  ],
+  "answer": [
+    "Tcan.SpiBaudrate",
+    "SpiBaudrate",
+    "Tcan SpiBaudrate",
+    "baudrate",
+    "SCLK"
+  ],
+  "explanation": "The Tcan SpiExternalDevice has SpiBaudrate 10 MHz; the TCAN2451 allows 4 MHz in one-byte mode (SLLSFO8C §6.9). Above it the chip samples garbage, its DEVICE_ID read fails and BoardUp_Init gives up. The wire warns once; the analyzer marks every TCAN2451 frame red (SCLK too fast) and check_config.py's timing rule names the parameter. Fix: 2 MHz as in the reference, or anything up to 4 MHz the module clock can divide to."
+}

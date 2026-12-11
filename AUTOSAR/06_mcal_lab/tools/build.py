@@ -60,15 +60,15 @@ def rel(p):
         return p
 
 
-def gen(flavor, kind, variant, arxml=None, out=None):
+def gen(flavor, kind, variant, arxml=None, out=None, board=None):
     """kind 'app' uses config/<flavor>, kind 'test' uses the fixture in tests/config/<flavor> (or arxml). out: the folder
-    of the generated files (default build/<flavor>/gen/<kind>)."""
+    of the generated files (default build/<flavor>/gen/<kind>). board: another board.json (scenarios)."""
     src = os.path.join(ROOT, "config" if kind == "app" else os.path.join("tests", "config"), flavor)
     arxml = arxml or os.path.join(src, "Mcal.arxml")
     out = out or os.path.join(ROOT, "build", flavor, "gen", kind)
     shutil.rmtree(out, ignore_errors=True)   # no file of an older configuration (a retired Spi_PBcfg.c) may be compiled
     r = subprocess.run([sys.executable, os.path.join(ROOT, "tools", "gen_config.py"), "--flavor", flavor,
-                        "--arxml", arxml, "--board", os.path.join(src, "board.json"), "--out", out] +
+                        "--arxml", arxml, "--board", board or os.path.join(src, "board.json"), "--out", out] +
                        (["--variant", variant] if variant is not None else []))
     if r.returncode != 0:
         sys.exit("configuration generator failed (%s)" % rel(arxml))
@@ -478,16 +478,17 @@ def image_run(cmd, what):
     return r.stdout
 
 
-def build_image(ref, vset, outdir=None, test_mcu=None):
+def build_image(ref, vset, outdir=None, test_mcu=None, gendir=None):
     """Compiles Spi_PBcfg.c of the generated configuration (and only that file: the other *_PBcfg.c need the learner's Mcu.h, Port.h
     and Gpt.h, which are exercise files; the Spi structs are all the checker reads) with config_layout_check.c, links them at
-    IMAGE_BASE and writes config.elf, config.hex and config.map to outdir. Returns the ELF path. Raises ImageToolchainMissing."""
+    IMAGE_BASE and writes config.elf, config.hex and config.map to outdir. gendir: an already generated configuration (scenarios).
+    Returns the ELF path. Raises ImageToolchainMissing."""
     tools = image_tools()
     import gen_config
     outdir = outdir or IMAGE_DIR
-    if ref:
+    if gendir is None and ref:
         gendir = gen("aurix", "test", vset, test_arxml("aurix", None if vset == default_set("aurix") else vset))
-    else:
+    elif gendir is None:
         gendir = gen("aurix", "app", vset)
     os.makedirs(outdir, exist_ok=True)   # outdir may be the user's: only the files this build writes are replaced, nothing else is deleted
     for n in IMAGE_FILES:
@@ -633,7 +634,8 @@ def run_checks(step, ref, flavor, variant, test_mcu=None):
 
 # Python test files: (exercise step, suite name, file)
 PY_TESTS = [(0, "Variants", "test_variants.py"), (0, "Pintable", "test_pintable.py"), (0, "Datasheet", "test_datasheet.py"),
-            (0, "Chipspec", "test_chipspec.py"), (0, "Checker", "test_checker.py"), (0, "Traffic", "test_traffic.py"), (0, "Image", "test_image.py"), (7, "Gen", "test_gen.py")]
+            (0, "Chipspec", "test_chipspec.py"), (0, "Checker", "test_checker.py"), (0, "Traffic", "test_traffic.py"), (0, "Image", "test_image.py"),
+            (0, "Scenarios", "test_scenarios.py"), (7, "Gen", "test_gen.py")]
 
 
 def run_py_tests(step, name, script):

@@ -1,0 +1,43 @@
+{
+  "id": 14,
+  "title": "Everything late, nothing failed",
+  "variant": "aurix-1",
+  "symptom": "Step 18 fails: tcan_status, l9966_inputs and l9966_c_inputs are late in every period; the ADC item and the bus load are fine.",
+  "faults": [
+    {
+      "kind": "app",
+      "file": "App.c",
+      "find": "    Comms_MainFunction();   /* only starts",
+      "replace": "    Comms_MainFunction(); Vmcu_RunFor(1500000u);   /* busy 1.5 ms (scenario 14); only starts"
+    }
+  ],
+  "expect": [
+    {
+      "type": "job",
+      "where": {
+        "item": "tcan_status",
+        "late": true
+      },
+      "min": 10
+    }
+  ],
+  "runMs": 1000,
+  "tools": [
+    "latency table",
+    "analyzer (when the frames run)",
+    "Events (irq, gpt)"
+  ],
+  "hints": [
+    "The frames are short. Look at when they run relative to the 10 ms tick.",
+    "This lab's interrupts do not nest: an interrupt waits until the running one returns. Which ISR runs at the tick?",
+    "Read App_Gpt10msNotification."
+  ],
+  "answer": [
+    "App_Gpt10msNotification",
+    "App.c",
+    "Gpt ISR",
+    "ISR",
+    "notification"
+  ],
+  "explanation": "The scenario's App_Gpt10msNotification starts the sequences and then stays busy for 1.5 ms. It runs in the Gpt interrupt, and in this lab interrupts do not nest, so the Spi/DMA end interrupts wait for it: every 10 ms item ends after 1.5 ms, beyond its 1 ms deadline (the ADC item has 2 ms). The analyzer shows the frames on time; it is their end that is late. Keep notifications short."
+}

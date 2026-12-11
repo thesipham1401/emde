@@ -1,0 +1,51 @@
+{
+  "id": 10,
+  "title": "Two items are always missed",
+  "variant": "aurix-1",
+  "symptom": "l9966_inputs and l9966_c_inputs are reported missed every period after the first. The TCAN2451 and the ADC items are fine.",
+  "faults": [
+    {
+      "kind": "arxml",
+      "container": "PairSeq",
+      "param": "SpiSeqEndNotification",
+      "value": null
+    }
+  ],
+  "expect": [
+    {
+      "type": "job",
+      "where": {
+        "item": "l9966_inputs",
+        "result": "missed"
+      },
+      "min": 10
+    },
+    {
+      "type": "job",
+      "where": {
+        "item": "l9966_c_inputs",
+        "result": "missed"
+      },
+      "min": 10
+    }
+  ],
+  "runMs": 1000,
+  "tools": [
+    "latency table",
+    "decoded windows",
+    "ARXML"
+  ],
+  "hints": [
+    "missed means the item's previous sequence still counts as pending when its period comes round. Does PairSeq end on the bus?",
+    "The application learns of a sequence's end only through its end notification (app/Comms.h names them).",
+    "Look at PairSeq in the ARXML."
+  ],
+  "answer": [
+    "PairSeq.SpiSeqEndNotification",
+    "SpiSeqEndNotification",
+    "Comms_End_PairSeq",
+    "end notification",
+    "notification"
+  ],
+  "explanation": "PairSeq has no SpiSeqEndNotification. The frame goes out and the driver ends the sequence, but Comms_End_PairSeq is never called, so the application thinks the sequence is still pending and marks every later period missed; CSeq is started from that notification, so l9966_c_inputs never starts either. The decoded windows show one pair frame and then none. Fix: SpiSeqEndNotification = Comms_End_PairSeq (app/Comms.h lists all four)."
+}

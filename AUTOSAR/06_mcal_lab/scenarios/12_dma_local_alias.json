@@ -1,0 +1,48 @@
+{
+  "id": 12,
+  "title": "DMA bus errors, every job fails",
+  "variant": "aurix-1",
+  "symptom": "Every sequence fails with the runtime error SPI_E_HARDWARE_ERROR, and the event log is full of dma error events.",
+  "faults": [
+    {
+      "kind": "driver",
+      "file": "aurix/Spi_Hw.c",
+      "find": "a = a - VMCU_DMA_RAM_LOCAL + VMCU_DMA_RAM_GLOBAL;",
+      "replace": "(void)0;   /* the address as the CPU sees it */"
+    }
+  ],
+  "expect": [
+    {
+      "type": "dma",
+      "where": {
+        "kind": "error"
+      }
+    },
+    {
+      "type": "det",
+      "where": {
+        "error": "SPI_E_HARDWARE_ERROR"
+      }
+    }
+  ],
+  "runMs": 1000,
+  "tools": [
+    "dma error events",
+    "analyzer trigger (DMA error)",
+    "MCU page §4"
+  ],
+  "hints": [
+    "Read the warning of the first dma error: which address did the channel use?",
+    "The DMA RAM has two addresses: the CPU's local alias and the global address the bus masters use (MCU page §4).",
+    "Which driver function turns a buffer pointer into a DMA address?"
+  ],
+  "answer": [
+    "dma_addr",
+    "global address",
+    "local alias",
+    "Spi_Hw.c",
+    "SADR",
+    "DADR"
+  ],
+  "explanation": "The scenario's dma_addr() in Spi_Hw.c hands the DMA the CPU-local alias of the buffer (0xD000_0000 range). Only the CPU sees its local RAM there; the DMA, a separate bus master, needs the global address (0x7000_0000 range, MCU page §4). Each transaction ends in a bus error, no reply arrives, the hang timeout fails the sequence with SPI_E_HARDWARE_ERROR (lab value 0x5A)."
+}

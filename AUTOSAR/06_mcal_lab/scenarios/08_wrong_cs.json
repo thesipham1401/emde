@@ -1,0 +1,49 @@
+{
+  "id": 8,
+  "title": "Chip C never sees a frame",
+  "variant": "aurix-1",
+  "symptom": "Everything meets its deadlines, but the PedalPos input of L9966 C never changes what l9966_c_inputs reads.",
+  "faults": [
+    {
+      "kind": "arxml",
+      "container": "L9966C",
+      "param": "SpiCsIdentifier",
+      "value": "CS1"
+    }
+  ],
+  "expect": [
+    {
+      "type": "spi",
+      "where": {
+        "cs": 2
+      },
+      "absent": true
+    },
+    {
+      "type": "job",
+      "where": {
+        "item": "l9966_c_inputs",
+        "result": "ok"
+      }
+    }
+  ],
+  "runMs": 1000,
+  "tools": [
+    "analyzer (CS lines)",
+    "decoded windows",
+    "checker (CS line rule)",
+    "Board page"
+  ],
+  "hints": [
+    "Filter the decoded windows by CS. Which line carries chip C's frames?",
+    "Chips A and B share CS1; C has a line of its own (Board page). B and C have the same chip address 11b.",
+    "Which parameter puts a device on a chip select?"
+  ],
+  "answer": [
+    "L9966C.SpiCsIdentifier",
+    "SpiCsIdentifier",
+    "CS",
+    "chip select"
+  ],
+  "explanation": "L9966C has SpiCsIdentifier CS1, the pair's line. C's frames go to A and B; B has the same chip address as C (11b, CTRL_CFG straps), so B answers and every read looks valid. C's own CS line never moves. The analyzer shows no CS2 traffic, the decoded windows name L9966 B for the C item, and the checker's CS line rule compares SpiCsIdentifier with the Board page."
+}

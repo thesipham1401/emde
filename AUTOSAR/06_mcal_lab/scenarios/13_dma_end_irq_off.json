@@ -1,0 +1,54 @@
+{
+  "id": 13,
+  "title": "Jobs hang, then fail",
+  "variant": "aurix-1",
+  "symptom": "Frames go out on the bus, but every sequence fails with SPI_E_HARDWARE_ERROR. There is no DMA error.",
+  "faults": [
+    {
+      "kind": "driver",
+      "file": "aurix/Spi_Hw.c",
+      "find": "VMCU_WRITE32(*end, (uint32)s_prio | SRC_SRE);",
+      "replace": "VMCU_WRITE32(*end, (uint32)s_prio);"
+    }
+  ],
+  "expect": [
+    {
+      "type": "det",
+      "where": {
+        "error": "SPI_E_HARDWARE_ERROR"
+      }
+    },
+    {
+      "type": "dma",
+      "where": {
+        "kind": "error"
+      },
+      "absent": true
+    },
+    {
+      "type": "job",
+      "where": {
+        "result": "failed"
+      }
+    }
+  ],
+  "runMs": 1000,
+  "tools": [
+    "register snapshot (SRC_DMACH)",
+    "checker (Interrupt routing rule)",
+    "Events (irq)"
+  ],
+  "hints": [
+    "The frames are on the bus, so the transfer works. What tells the driver that the job ended?",
+    "In DMA mode the job ends with the RX channel's interrupt (step 17). Is that interrupt ever taken? Show irq events.",
+    "Look at the service request node of the RX channel in the snapshot: SRE, SRPN, TOS (MCU page §5)."
+  ],
+  "answer": [
+    "SRE",
+    "SRC_DMACH",
+    "SRC.SRE",
+    "Spi_Hw.c",
+    "interrupt enable"
+  ],
+  "explanation": "The scenario's driver sets up SRC_DMACH<rx> without SRE. The DMA moves every frame, the channel raises its end request, but the node never forwards it to the CPU: the job never ends, Spi_MainFunction_Handling's hang timeout fails it with SPI_E_HARDWARE_ERROR. The register snapshot shows SRE = 0 and the checker's interrupt routing rule names it."
+}

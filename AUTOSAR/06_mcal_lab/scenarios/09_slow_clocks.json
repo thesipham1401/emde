@@ -1,0 +1,52 @@
+{
+  "id": 9,
+  "title": "l9966_c_inputs is late now and then",
+  "variant": "aurix-1",
+  "symptom": "Step 18 fails: l9966_c_inputs misses its 1 ms deadline in some periods. The bus load is far under budget.",
+  "faults": [
+    {
+      "kind": "arxml",
+      "container": "Tcan",
+      "param": "SpiBaudrate",
+      "value": "1.6666666666666666E5"
+    },
+    {
+      "kind": "arxml",
+      "container": "L9966Pair",
+      "param": "SpiBaudrate",
+      "value": "1.6666666666666666E5"
+    },
+    {
+      "kind": "arxml",
+      "container": "L9966C",
+      "param": "SpiBaudrate",
+      "value": "1.6666666666666666E5"
+    }
+  ],
+  "expect": [
+    {
+      "type": "job",
+      "where": {
+        "item": "l9966_c_inputs",
+        "late": true
+      }
+    }
+  ],
+  "runMs": 1000,
+  "tools": [
+    "latency table",
+    "analyzer (zoomed out)",
+    "checker: clean, the bus budget holds"
+  ],
+  "hints": [
+    "The deadline counts from the 10 ms tick. What runs on the bus between the tick and the C item?",
+    "l9966_c_inputs starts only after l9966_inputs ends (shared IB channel), behind the TCAN2451 and, every 100 ms, the ADC burst.",
+    "Measure one frame's length in the analyzer. Which parameter sets it?"
+  ],
+  "answer": [
+    "SpiBaudrate",
+    "baudrate",
+    "SCLK"
+  ],
+  "explanation": "All three devices run SCLK at 166 kHz. The load stays low (about 13 %), but the C item waits behind the TCAN2451 frame, the pair's frame and, in every tenth period, the ADC burst: then it ends after its 1 ms deadline. The latency table shows the late periods, the analyzer zoomed out shows the queue. Raise SpiBaudrate (2 MHz TCAN2451, 10 MHz L9966 in the reference)."
+}

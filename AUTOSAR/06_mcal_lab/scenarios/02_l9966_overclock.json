@@ -1,0 +1,55 @@
+{
+  "id": 2,
+  "title": "Garbage and contention on the L9966 pair",
+  "variant": "aurix-1",
+  "symptom": "BoardUp_Init fails and the wire reports MISO contention on the pair's CS line, although only one chip should answer.",
+  "faults": [
+    {
+      "kind": "arxml",
+      "container": "L9966Pair",
+      "param": "SpiBaudrate",
+      "value": "2.0E7"
+    }
+  ],
+  "expect": [
+    {
+      "type": "warn",
+      "where": {
+        "text": "~BoardUp_Init failed"
+      }
+    },
+    {
+      "type": "warn",
+      "where": {
+        "text": "~MISO contention"
+      }
+    },
+    {
+      "type": "spi",
+      "where": {
+        "cs": 1,
+        "viol": {
+          "and": 2
+        }
+      }
+    }
+  ],
+  "runMs": 1000,
+  "tools": [
+    "checker (Timing rule)",
+    "analyzer",
+    "warnings"
+  ],
+  "hints": [
+    "Two L9966 share one CS line and answer only to their chip address. What could make both answer?",
+    "The address is the first two bits of the frame. Look at how fast those bits go by.",
+    "The L9966 allows fSPICLK 10 MHz (DS12459 §13.1, Table 39). Check the L9966Pair device."
+  ],
+  "answer": [
+    "L9966Pair.SpiBaudrate",
+    "SpiBaudrate",
+    "baudrate",
+    "SCLK"
+  ],
+  "explanation": "L9966Pair runs SCLK at 20 MHz, twice the L9966's 10 MHz (DS12459 §13.1, Table 39). Overclocked, both chips mis-read the chip-address bits, both think the frame is theirs and drive MISO together: the wire reports contention (wired-AND) and BoardUp_Init's DEV_ID check fails. The contention is a consequence, not the fault: the timing rule of check_config.py points at SpiBaudrate."
+}

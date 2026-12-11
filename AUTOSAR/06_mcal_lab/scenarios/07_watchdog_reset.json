@@ -1,0 +1,48 @@
+{
+  "id": 7,
+  "title": "The ECU resets every few hundred milliseconds",
+  "variant": "aurix-1",
+  "symptom": "On this development board the watchdog jumper is removed (config board.json tcanWatchdogJumper false). The ECU now resets again and again.",
+  "faults": [
+    {
+      "kind": "board",
+      "key": "tcanWatchdogJumper",
+      "value": false
+    },
+    {
+      "kind": "arxml",
+      "container": "Tcan",
+      "param": "SpiTimeClk2Cs",
+      "value": "2.0E-8"
+    }
+  ],
+  "expect": [
+    {
+      "type": "reset",
+      "where": {
+        "source": "TCAN2451"
+      },
+      "min": 2
+    }
+  ],
+  "runMs": 2000,
+  "tools": [
+    "Events log (reset, boot)",
+    "analyzer",
+    "checker (Timing rule)"
+  ],
+  "hints": [
+    "BoardUp_Init switches the TCAN2451 watchdog off with a write to WD_CONFIG_1. Did that write arrive?",
+    "Trigger the analyzer on TCAN2451 INT_3, or look at the warnings: what does the chip do with the frames?",
+    "A write the chip flags as an SPI error is not executed. Check the TCAN2451 CS timing against SLLSFO8C §6.9."
+  ],
+  "answer": [
+    "Tcan.SpiTimeClk2Cs",
+    "SpiTimeClk2Cs",
+    "trail",
+    "tnCSH",
+    "trail time",
+    "Clk2Cs"
+  ],
+  "explanation": "The jumper only hid the real fault. BoardUp_Init writes WD_CONFIG_1 = 00b to disable the watchdog, but SpiTimeClk2Cs of Tcan is shorter than tnCSH (100 ns, SLLSFO8C §6.9): the chip drops every window as an SPI error, so the watchdog stays on, expires in its initial long window and resets the ECU through nRST and ESR0. With the jumper the watchdog was held off, so the dropped writes went unnoticed (scenario 6 shows the same fault with it)."
+}

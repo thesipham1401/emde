@@ -1,0 +1,50 @@
+{
+  "id": 3,
+  "title": "Nobody answers on the pair's line",
+  "variant": "aurix-1",
+  "symptom": "BoardUp_Init fails. On the pair's CS line MISO is not driven at all: no L9966 answers.",
+  "faults": [
+    {
+      "kind": "arxml",
+      "container": "L9966Pair",
+      "param": "SpiLabTimeCs2ClkNs",
+      "value": "100"
+    }
+  ],
+  "expect": [
+    {
+      "type": "warn",
+      "where": {
+        "text": "~BoardUp_Init failed"
+      }
+    },
+    {
+      "type": "spi",
+      "where": {
+        "cs": 1,
+        "viol": {
+          "and": 4
+        }
+      }
+    }
+  ],
+  "runMs": 1000,
+  "tools": [
+    "analyzer (cursors: CS fall to first SCLK edge)",
+    "checker (Timing rule)"
+  ],
+  "hints": [
+    "A chip that does not drive MISO did not recognise the frame as its own. What does it read first?",
+    "Measure from CS falling to the first SCLK edge with the two cursors.",
+    "The L9966 needs tlead 180 ns (DS12459 §13.6 Table 39). Which parameter sets the CS-to-clock delay?"
+  ],
+  "answer": [
+    "L9966Pair.SpiLabTimeCs2ClkNs",
+    "SpiLabTimeCs2ClkNs",
+    "lead",
+    "tlead",
+    "lead time",
+    "Cs2Clk"
+  ],
+  "explanation": "SpiLabTimeCs2ClkNs of L9966Pair is 100 ns; the L9966 needs tlead 180 ns (DS12459 §13.6 Table 39). Too short, the chip misses the first SCLK edge: the first bit of the chip address is lost, the address is wrong, neither chip of the pair answers (MISO stays undriven) and BoardUp_Init fails. With the cursors: CS fall to the first edge is 100 ns."
+}

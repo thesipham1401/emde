@@ -1,0 +1,49 @@
+{
+  "id": 4,
+  "title": "L9966 C reads shifted",
+  "variant": "aurix-1",
+  "symptom": "BoardUp_Init fails at L9966 C. The pair works.",
+  "faults": [
+    {
+      "kind": "arxml",
+      "container": "L9966C",
+      "param": "SpiDataShiftEdge",
+      "value": "TRAILING"
+    }
+  ],
+  "expect": [
+    {
+      "type": "warn",
+      "where": {
+        "text": "~BoardUp_Init failed"
+      }
+    },
+    {
+      "type": "spi",
+      "where": {
+        "cs": 2,
+        "viol": {
+          "and": 16
+        }
+      }
+    }
+  ],
+  "runMs": 1000,
+  "tools": [
+    "analyzer (SPI mode differs)",
+    "checker (Frame rule)"
+  ],
+  "hints": [
+    "Compare a frame to the pair with a frame to chip C in the analyzer: what differs besides the CS line?",
+    "Hover a frame: the bar shows the SPI mode. The L9966 is CPOL 0, CPHA 1 (DS12459 §13.3).",
+    "In this lab's ARXML, SpiDataShiftEdge LEADING is CPHA 1 (the Pair device has it)."
+  ],
+  "answer": [
+    "L9966C.SpiDataShiftEdge",
+    "SpiDataShiftEdge",
+    "CPHA",
+    "SPI mode",
+    "mode"
+  ],
+  "explanation": "L9966C has SpiDataShiftEdge TRAILING (CPHA 0); the L9966 samples in mode 1, CPOL 0 / CPHA 1 (DS12459 §13.3). Each bit is read half a clock off, so chip C reads a shifted frame and BoardUp_Init's DEV_ID check fails. The analyzer marks the frames 'SPI mode differs'; the checker's frame rule compares CPHA with the data sheet."
+}

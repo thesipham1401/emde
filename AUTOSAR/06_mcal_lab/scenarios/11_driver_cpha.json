@@ -1,0 +1,49 @@
+{
+  "id": 11,
+  "title": "Configuration right, chips confused",
+  "variant": "aurix-1",
+  "symptom": "BoardUp_Init fails. check_config.py finds nothing wrong in the ARXML.",
+  "faults": [
+    {
+      "kind": "driver",
+      "file": "aurix/Spi_Hw.c",
+      "find": "(d->Cpha == 0u ? QSPI_ECON_CPH : 0u)",
+      "replace": "(d->Cpha != 0u ? QSPI_ECON_CPH : 0u)"
+    }
+  ],
+  "expect": [
+    {
+      "type": "warn",
+      "where": {
+        "text": "~BoardUp_Init failed"
+      }
+    },
+    {
+      "type": "spi",
+      "where": {
+        "viol": {
+          "and": 16
+        }
+      }
+    }
+  ],
+  "runMs": 1000,
+  "tools": [
+    "register snapshot (ECON.CPH)",
+    "checker with --snapshot",
+    "analyzer (SPI mode differs)"
+  ],
+  "hints": [
+    "If the ARXML is right, the generated configuration or the driver must be wrong. Which source does the checker compare next?",
+    "Run the checker with the scenario's --snapshot: it reads the QSPI registers the driver wrote.",
+    "ECON.CPH = 1 latches on the leading edge, which is SPI CPHA 0 (MCU page §2)."
+  ],
+  "answer": [
+    "ECON.CPH",
+    "CPH",
+    "Spi_Hw.c",
+    "ECON",
+    "driver"
+  ],
+  "explanation": "The scenario's Spi_Hw.c writes ECON.CPH inverted: CPH = 1 means the QSPI latches on the leading edge, i.e. SPI CPHA 0, and the driver sets it for CPHA 1. Every device runs in the wrong mode. The ARXML and the generated configuration are right, so the ARXML rules pass; the register snapshot shows ECON against the expected mode and the checker names the driver layer. A fault only the registers reveal."
+}

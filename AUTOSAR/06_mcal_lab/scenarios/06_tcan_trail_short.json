@@ -1,0 +1,52 @@
+{
+  "id": 6,
+  "title": "The SBC keeps flagging SPI errors",
+  "variant": "aurix-1",
+  "symptom": "The traffic runs and meets every deadline, but every TCAN2451 reply carries INT_GLOBAL.INT_3, however often the application reads INT_3.",
+  "faults": [
+    {
+      "kind": "arxml",
+      "container": "Tcan",
+      "param": "SpiTimeClk2Cs",
+      "value": "2.0E-8"
+    }
+  ],
+  "expect": [
+    {
+      "type": "spi",
+      "where": {
+        "cs": 0,
+        "miso": {
+          "and": 4096
+        }
+      },
+      "min": 50
+    },
+    {
+      "type": "job",
+      "where": {
+        "item": "tcan_status",
+        "result": "ok"
+      }
+    }
+  ],
+  "runMs": 1000,
+  "tools": [
+    "analyzer trigger (TCAN2451 INT_GLOBAL.INT_3)",
+    "checker (Timing rule)"
+  ],
+  "hints": [
+    "INT_3 holds SPIERR and CRCERR (SLLSFO8C §9.1.66). Which one, and what makes a frame an SPI error?",
+    "The chip ignores a window with a broken SCLK or CS limit. Measure the end of a TCAN2451 frame.",
+    "tnCSH, last SCLK edge to CS rising, is 100 ns minimum (SLLSFO8C §6.9)."
+  ],
+  "answer": [
+    "Tcan.SpiTimeClk2Cs",
+    "SpiTimeClk2Cs",
+    "trail",
+    "tnCSH",
+    "trail time",
+    "Clk2Cs"
+  ],
+  "explanation": "SpiTimeClk2Cs of Tcan is 20 ns (the module rounds it up to 50 ns); the TCAN2451 needs tnCSH 100 ns (SLLSFO8C §6.9). The chip loses the last bit and flags the window as an SPI error (INT_3.SPIERR) instead of executing it. Reads still return data, so the deadlines are met, but no write reaches the chip: INT_3 is write-1-to-clear and the application only reads it. The analyzer trigger on INT_3 stops on the first such reply."
+}

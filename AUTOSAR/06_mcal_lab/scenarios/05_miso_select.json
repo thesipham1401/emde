@@ -1,0 +1,47 @@
+{
+  "id": 5,
+  "title": "Every read returns the same value",
+  "variant": "aurix-2",
+  "symptom": "BoardUp_Init fails already at the first chip: whatever is read, the driver receives the same bits. The analyzer shows the chips answering.",
+  "faults": [
+    {
+      "kind": "arxml",
+      "container": "SpiDriver",
+      "param": "SpiLabMisoSelect",
+      "value": "1"
+    }
+  ],
+  "expect": [
+    {
+      "type": "warn",
+      "where": {
+        "text": "~BoardUp_Init failed"
+      }
+    },
+    {
+      "type": "spi",
+      "where": {
+        "misoDrivers": 1
+      }
+    }
+  ],
+  "runMs": 1000,
+  "tools": [
+    "register snapshot (PISEL)",
+    "checker (Pins rule)",
+    "MCU page §3"
+  ],
+  "hints": [
+    "The chip drives MISO (the analyzer shows it). So the bits get lost between the pin and the QSPI. What sits there?",
+    "The QSPI has several MRST inputs; one register selects which pin feeds the module (MCU page §3).",
+    "On this board the MISO pin is input A or B? Check SpiLabMisoSelect against the MCU page pin table."
+  ],
+  "answer": [
+    "SpiLabMisoSelect",
+    "PISEL",
+    "MRIS",
+    "MISO select",
+    "MRST"
+  ],
+  "explanation": "SpiLabMisoSelect selects input 1 of the QSPI's MRST mux, but the board's MISO pin is another input (MCU page §3: the MRST inputs of the module and their pins). The chips answer on the wire, the module listens to a pin nobody drives and every read returns the same bits. The analyzer looks fine because it shows the pins; the register snapshot (PISEL) and the checker's pin rule show the mismatch."
+}
