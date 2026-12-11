@@ -209,6 +209,37 @@ def fixture_arxml(vs):
     return _xml(root)
 
 
+COMMS_SEQUENCES = ("TcanSeq", "PairSeq", "CSeq", "PairBurstSeq")   # the sequences of tools/traffic.py: app/Comms.c ends each in Comms_End_<name>
+
+
+def with_comms_notifications(text):
+    """ARXML text with SpiSeqEndNotification = Comms_End_<name> on each traffic sequence (app/Comms.h): the configuration the
+    application runs on. The test fixture names its own notifications on some of them, so they are replaced."""
+    ET.register_namespace("", NS)
+    root = ET.fromstring(text)
+    spi = _module(root, "Spi")
+    for name in COMMS_SEQUENCES:
+        seq = _container(spi, name)
+        try:
+            _set(seq, "SpiSeqEndNotification", "Comms_End_" + name)
+            continue
+        except KeyError:
+            pass
+        params = next(c for c in seq if strip_ns(c.tag) == "PARAMETER-VALUES")
+        p = ET.SubElement(params, "{%s}ECUC-TEXTUAL-PARAM-VALUE" % NS)
+        d = ET.SubElement(p, "{%s}DEFINITION-REF" % NS)
+        d.set("DEST", "ECUC-FUNCTION-NAME-DEF")
+        d.text = "/AUTOSAR/EcucDefs/Spi/SpiDriver/SpiSequence/SpiSeqEndNotification"
+        ET.SubElement(p, "{%s}VALUE" % NS).text = "Comms_End_" + name
+    return _xml(root)
+
+
+def app_arxml(vs):
+    """ARXML text of the configuration the reference application runs on: the test fixture moved onto the board of vs, with the
+    traffic sequences' end notifications of app/Comms.c (build.py run --ref, step 18 --ref)."""
+    return with_comms_notifications(fixture_arxml(vs))
+
+
 def reference_arxml(vs):
     """ARXML text of the reference configuration of variant set vs (from variants.load_set)."""
     ET.register_namespace("", NS)

@@ -585,7 +585,8 @@ class SpiTraffic(unittest.TestCase):
         t = self.page()
         for want in ("Bus load 30 % in every 10 ms window", "the idle gap after a frame is not counted",
                      "Interrupt time 5 % in every 10 ms window", "Spi and DMA interrupt handlers",
-                     "The time from the Spi_AsyncTransmit call of the sequence to its end notification", "counts as missed",
+                     "The time from the 10 ms tick that starts the period to the sequence's end notification", "started from its end notification",
+                     "counts as missed",
                      "The traffic is light", "tools/check_config.py"):
             self.assertIn(want, t)
 

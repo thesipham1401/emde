@@ -116,8 +116,9 @@ if (flavor === 'aurix') {
         JSON.stringify(chips));
   const states = early.filter((e) => e.type === 'chip' && typeof e.idx === 'number');
   const tcan = early.find((e) => e.type === 'chip' && e.idx === 'TCAN2451');
-  check('sends each chip waiting in WAKE with RST low', states.length === 3 &&
-        states.every((s) => s.mode === 'WAKE' && s.rst === 0 && s.sync === 0 && s.int === 1), JSON.stringify(states));
+  // the application's Comms_Init (M3c) has brought the board up before the snapshot: RST and SYNC high, every chip in NORMAL
+  check('sends each chip in NORMAL with RST and SYNC high (brought up by the Comms app)', states.length === 3 &&
+        states.every((s) => s.mode === 'NORMAL' && s.rst === 1 && s.sync === 1 && s.int === 1), JSON.stringify(states));
   check('sends the TCAN2451 in Standby with nINT low and nRST high', tcan && tcan.mode === 'Standby' && tcan.nint === 0 && tcan.nrst === 1, JSON.stringify(tcan));
   // the partner node: the bench always has a TJA1463 node on the CAN bus of a board with a TCAN2451; a variant's partner only plans a wake
   check('sends the TJA1463 partner node, with no planned wake on aurix-1', chips && chips.partner && chips.partner.name === 'TJA1463' &&

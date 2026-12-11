@@ -39,7 +39,7 @@ int main(int argc, char **argv)
         const Tlib_Suite *su = Tlib_Suites[s];
         int step;
         if (only != NULL && strcmp(only, su->name) != 0) continue;
-        for (step = 0; step <= maxStep && step < 18; step++) {   /* steps 0..14, 16 and 17; step 15 (the checker) is a Python source check in build.py */
+        for (step = 0; step <= maxStep && step < 19; step++) {   /* steps 0..14, 16, 17 and 18; step 15 (the checker) and the end-to-end run of step 18 are Python source checks in build.py */
             unsigned run = 0u, ok = 0u;
             for (c = 0u; c < su->count; c++) {
                 const Tlib_Case *tc = &su->cases[c];

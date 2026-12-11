@@ -9,6 +9,7 @@
 #include "Gpt.h"
 #if BENCH_HAS_SPI   /* SPC58 has no SPI driver (R3b-2) */
 #include "Spi.h"
+#include "Comms.h"
 #endif
 
 int main(int argc, char **argv)
@@ -27,6 +28,9 @@ int main(int argc, char **argv)
         Spi_Lab_Reset();
 #endif
         App_Init();
+#if BENCH_HAS_SPI
+        (void)Comms_Init();   /* E_NOT_OK: a warning says why, and the application runs without SPI traffic */
+#endif
         while (Vmcu_Running()) {
             Vmcu_WaitForInterrupt();   /* stand-in for the OS idle loop */
         }

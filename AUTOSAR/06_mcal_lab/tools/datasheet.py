@@ -599,15 +599,17 @@ def spi_traffic_section(vs):
     return section(4, "SPI traffic", (
         "<p>The application talks to the board's chips over SPI on a fixed schedule. Every item below is one sequence of the Spi "
         "driver, started by the application from the same 10 ms tick, in table order; the items of a period start together, so a "
-        "sequence waits for the ones before it on the one SPI unit. The register addresses and fields are the chips' own, cited from "
+        "sequence waits for the ones before it on the one SPI unit (the wire order is tcan, pair, burst, C: l9966_c_inputs follows the pair's "
+        "sequence, see Deadline). The register addresses and fields are the chips' own, cited from "
         "their data sheets.</p>\n" +
         table(["Item", "What it reads", "Source", "Sequence", "Period", "Deadline"], [list(r) for r in spi_traffic(vs)]) +
-        "<p><b>Deadline.</b> The time from the <code>Spi_AsyncTransmit</code> call of the sequence to its end notification. A sequence "
-        "still pending when its next period starts is not started again and counts as missed.</p>\n"
+        "<p><b>Deadline.</b> The time from the 10 ms tick that starts the period to the sequence's end notification. Every item calls "
+        "<code>Spi_AsyncTransmit</code> at the tick except l9966_c_inputs, which shares the IB channel L9966Frame with l9966_inputs and is "
+        "started from its end notification, so the time it waits counts. A sequence still pending when its next period starts is not started again and counts as missed.</p>\n"
         "<p><b>Budgets.</b> The configuration must make the traffic meet every deadline and these budgets, in every window:</p>\n" +
         table(["Budget", "Value", "Definition"], [list(r) for r in budgets]) +
         "<p><b>The traffic is light.</b> At sensible clocks the items above take a few percent of the bus or less, and the interrupt "
-        "handlers a percent or less. The budgets therefore fail on real configuration mistakes (an SPI clock far too slow, CS delays far "
+        "handlers a percent or less. The budgets therefore fail on real configuration mistakes (an SPI clock too slow to meet the deadlines, CS delays far "
         "too long, interrupt routing that leaves jobs hanging, missed deadlines), not on a good configuration. The checker "
         "(<code>tools/check_config.py</code>) estimates the bus load from the configuration before anything runs: for each item it adds "
         "the lead time, the bits at the real SCLK and the trail time of every job of its sequence, and compares the busiest window with "

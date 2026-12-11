@@ -12,7 +12,7 @@ interrupt priority and routing in `Mcal.arxml`, and an efficient driver. The che
 configuration before anything runs; step 18 measures it.
 
 On this board the real traffic is light: at sensible clocks it takes a few percent of the bus, and the ISRs a percent
-or less. The budgets therefore fail on real configuration mistakes (a clock far too slow, CS delays far too long,
+or less. The budgets therefore fail on real configuration mistakes (a clock too slow to meet the deadlines, CS delays far too long,
 routing that hangs jobs, deadlines missed), not on a good configuration. Amended during the build: no reachable SCLK
 alone exceeds the 30 % bus budget on this board (reference about 0.28 %, slowest clock about 13 %); a slow clock fails
 the deadlines instead, and the bus budget fails only with far more data per period. CPU load is measured and shown; it rarely
@@ -36,8 +36,10 @@ SPI_ISR_BUDGET_PCT = 5.0     # virtual time in Spi and DMA ISRs, every 10 ms win
 WINDOW_MS = 10
 ```
 
-A deadline runs from the `Spi_AsyncTransmit` call to the sequence's end notification. All items of a period start in
-table order from the same 10 ms tick, so queueing on the one SPI unit counts against the deadline.
+A deadline runs from the 10 ms tick that starts the period to the sequence's end notification. Every item calls
+`Spi_AsyncTransmit` at the tick except `l9966_c_inputs`, which shares the IB channel `L9966Frame` with `l9966_inputs` and
+is started from that sequence's end notification, so the time it waits counts against its deadline. Queueing on the one SPI
+unit counts too (the wire order is tcan, pair, burst, C, not table order).
 
 ## 3. Measurement (task A)
 
@@ -103,14 +105,17 @@ Flavour hook: `int VmcuF_IrqIsSpi(Irq_SourceType src)`; AURIX: the QSPI and DMA 
   - `Std_ReturnType Comms_Init(void)`: `BoardUp_Init` (as step 13; the TCAN watchdog stays off), starts the L9966
     sequencer the ADC item reads (the way BoardUp/the step 12 tests do), sets `Spi_SetAsyncMode(SPI_INTERRUPT_MODE)`
     (DMA when `SpiLabDmaEnable`), then `Vmcu_LoadReset()`; E_NOT_OK stops the app's comms with a warning.
-  - `void Comms_MainFunction(void)` from `App_Gpt10msNotification`: starts the due items in table order with
-    `Spi_SetupEB`/IB writes and `Spi_AsyncTransmit`; an item whose previous sequence is still pending is not started
-    and counts as **missed**.
+  - `void Comms_MainFunction(void)` from `App_Gpt10msNotification`: first calls `Spi_MainFunction_Handling` (supervision, see below), then
+    starts the due items in table order with `Spi_SetupEB`/IB writes and `Spi_AsyncTransmit`, except CSeq, which is
+    started from PairSeq's end notification (shared IB channel); an item whose previous sequence is still pending is
+    not started and counts as **missed**.
   - The sequence end notifications record each latency and emit
     `{"type":"job","t":..,"item":"<name>","seq":n,"result":"ok"|"failed"|"missed","latencyNs":..,"deadlineNs":..}`.
   - `Comms_GetStats` (counts per item: done, late, failed, missed, max latency) for tests.
-  - `App.c`/`main.c`: `Comms_Init` after `App_Init`'s drivers, `Spi_MainFunction_Handling` stays unused by the app
-    (interrupt/DMA mode only; the README says why).
+  - `App.c`/`main.c`: `Comms_Init` after `App_Init`'s drivers, the app calls `Spi_MainFunction_Handling` every
+    10 ms as the supervisor of the hang timeout (M3a section 5): in interrupt mode it starts and reads no frame and only
+    fails a sequence whose frame never ended, so its end notification runs, the item counts **failed** and the DET
+    runtime error `SPI_E_HARDWARE_ERROR` (lab value 0x5A) appears. The app never polls frames. The README says why.
 - Step 18 `[18] App comms_meet_requirements` in `tools/build.py`, run like step 15 (its own build directory
   `build/aurix/step18/`): build the app (learner: the learner's drivers and `config/aurix/Mcal.arxml`; `--ref`: the
   reference drivers and the fixture moved onto the board), run 1000 ms of virtual time with events, and pass when
@@ -119,9 +124,10 @@ Flavour hook: `int VmcuF_IrqIsSpi(Irq_SourceType src)`; AURIX: the QSPI and DMA 
   and points at `check_config.py` for the estimate.
 - Tests: `tests/test_comms_aurix.c` (C, group "Comms"): the schedule (items started per period in table order), latency
   and deadline accounting, missed when still pending, DMA and interrupt mode both meet the requirements on the
-  reference configuration; faults: SCLK / 20 makes items late (deadline missed), a QSPI RX node unrouted fails items
-  (M3a/M3b hang timeout). Python: `tools/traffic.py` agrees with `app/Comms.h`; step 18 pass on the reference build and
-  fail on a fixture with SCLK / 20 (late items).
+  reference configuration; faults: the slowest SCLK the generator accepts (TCAN / 12, L9966 / 60) makes `l9966_c_inputs` late, a long
+  lower-priority ISR makes every item late, a QSPI RX node or the DMA end interrupt unrouted fails the items with the
+  runtime error (hang timeout, with and without DMA); "missed" is a task that runs again before the sequences ended. Python: `tools/traffic.py` agrees with `app/Comms.h`; step 18 pass on the reference build and
+  fail on the slowest accepted clocks (late items).
 - `build.py run --ref` gains the traffic: its summary line adds the comms counts; the new baseline is recorded in the
   README and the milestones doc. Dashboards stay green.
 - README: exercise row 18, the traffic table pointer, the light-traffic note, the budget definitions.
