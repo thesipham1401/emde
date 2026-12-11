@@ -57,7 +57,7 @@ class SnapshotRef(unittest.TestCase):
 
     def test_registers_are_there_raw_and_decoded(self):
         regs = self.snap["regs"]
-        self.assertEqual(sorted(regs), sorted(["GLOBALCON", "PISEL", "SSOC"] + ["ECON%d" % n for n in range(8)]))
+        self.assertEqual(sorted(regs), sorted(["GLOBALCON", "GLOBALCON1", "PISEL", "SSOC"] + ["ECON%d" % n for n in range(8)]))
         for name, r in regs.items():
             self.assertIsInstance(r["raw"], int, name)
             self.assertTrue(r["fields"], name)
@@ -69,6 +69,31 @@ class SnapshotRef(unittest.TestCase):
         g = regs["GLOBALCON"]
         self.assertEqual((g["fields"]["EN"], g["fields"]["MS"]), (1, 0))   # enabled, master
         self.assertEqual(g["fields"]["TQ"], g["raw"] & 255)
+
+    def test_interrupt_mode_is_on_and_the_routing_is_in_the_snapshot(self):
+        s = self.snap
+        self.assertEqual((s["asyncMode"], s["asyncModeResult"]), ("interrupt", 0))
+        src = s["src"]
+        self.assertEqual(sorted(src), sorted(["QSPI%d%s" % (m, k) for m in range(4) for k in ("TX", "RX", "PT", "ERR")] +
+                                             ["DMACH%d" % c for c in range(16)]))
+        for name, node in src.items():
+            self.assertEqual(sorted(node["fields"]), ["SRE", "SRPN", "SRR", "TOS"], name)
+            self.assertEqual((node["fields"]["SRPN"], node["fields"]["SRE"], node["fields"]["TOS"]),
+                             (node["raw"] & 255, node["raw"] >> 10 & 1, node["raw"] >> 11 & 3), name)
+        m = s["module"]
+        g = s["regs"]["GLOBALCON1"]["fields"]
+        self.assertEqual(sorted(g), ["ERREN", "PT1EN", "RXEN", "TXEN"])
+        self.assertEqual(g["RXEN"], 1)
+        rx, tx = src["QSPI%dRX" % m]["fields"], src["QSPI%dTX" % m]["fields"]
+        self.assertEqual((rx["SRE"], tx["SRE"] == 1, g["TXEN"]), (1, g["TXEN"] == 1, g["TXEN"]))
+        if g["TXEN"]:   # DMA mode (the reference configuration): TX and RX go to DMA channels, the RX channel's end interrupt to CPU0
+            self.assertEqual((tx["TOS"], rx["TOS"]), (1, 1))
+            end = src["DMACH%d" % rx["SRPN"]]["fields"]
+            self.assertEqual((end["SRE"], end["TOS"]), (1, 0))
+        else:
+            self.assertEqual(rx["TOS"], 0)
+        others = [n for n, v in src.items() if v["raw"] and n not in ("QSPI%dRX" % m, "QSPI%dTX" % m) and not n.startswith("DMACH")]
+        self.assertEqual(others, [])
 
     def test_the_driver_picked_the_boards_module_and_miso_select(self):
         s = self.snap

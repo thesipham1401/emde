@@ -18,6 +18,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "tools"))
 import check_config as cc  # noqa: E402
 import gen_config  # noqa: E402
+import traffic  # noqa: E402
 from variants import load_set, pin_by_name, spi_module  # noqa: E402
 
 ARXML = os.path.join(ROOT, "tests", "config", "aurix", "Mcal.arxml")
@@ -54,9 +55,24 @@ def make_snapshot(vs, modules):
                       "frame": {"sclkHz": d["hz"], "leadNs": round((lead + 1) * unit), "trailNs": round((trail + 1) * unit),
                                 "idleNs": round((idle + 1) * unit), "cpol": d["cpol"], "cpha": d["cpha"], "lsbFirst": lsb, "bits": bits,
                                 "windowBits": cc.window_options(chans)[0], "windows": 2, "csInFunction": 1}})
+    # Spi_SetAsyncMode(SPI_INTERRUPT_MODE) as the generator's DmaEnable / IrqPriority / channels say it routes the requests
+    en, tx, rx = cap["dma"]
+    mod, prio = spi_module(vs["mcu"]), cap["irq"]
+    src = {"QSPI%d%s" % (m, k): src_node(0, 0, 0) for m in range(4) for k in ("TX", "RX", "PT", "ERR")}
+    src.update({"DMACH%d" % c: src_node(0, 0, 0) for c in range(16)})
+    if en:
+        src["QSPI%dTX" % mod], src["QSPI%dRX" % mod], src["DMACH%d" % rx] = src_node(tx, 1, 1), src_node(rx, 1, 1), src_node(prio, 1, 0)
+    else:
+        src["QSPI%dRX" % mod] = src_node(prio, 1, 0)
+    regs["GLOBALCON1"] = {"raw": 3 if en else 2, "fields": {"TXEN": int(bool(en)), "RXEN": 1, "PT1EN": 0, "ERREN": 0}}
     return {"format": 1, "variant": vs["name"], "build": "ref", "module": spi_module(vs["mcu"]), "moduleOk": 1,
             "benchModule": spi_module(vs["mcu"]), "benchMisoSelect": vs["mcu"]["pins"]["miso"]["select"], "fQspiHz": f,
-            "sequences": [{"id": 0, "result": 0}], "regs": regs, "lines": lines}
+            "asyncMode": "interrupt", "asyncModeResult": 0,
+            "sequences": [{"id": 0, "result": 0}], "regs": regs, "src": src, "lines": lines}
+
+
+def src_node(srpn, sre, tos):
+    return {"raw": srpn | sre << 10 | tos << 11, "fields": {"SRPN": srpn, "SRE": sre, "TOS": tos, "SRR": 0}}
 
 
 BASE_SNAP = make_snapshot(VS, BASE_MODULES)
@@ -493,6 +509,203 @@ class Report(unittest.TestCase):
         f = cc.Finding("Board", "Sources", "a note", "", "", [cc.Row("ARXML", "x", "warn")])
         self.assertIn("WARNING Board", cc.render([f], False))
         self.assertEqual(cc.count([f]), (0, 1))
+
+
+def dma_off(mods):
+    """The reference configuration with SpiLabDmaEnable false (the interrupt mode alone)."""
+    mods["Spi"] and next(c for c in gen_config.walk(mods["Spi"], "SpiDriver")).params.__setitem__("SpiLabDmaEnable", ["false"])
+    return mods
+
+
+def node(F, name):
+    return next(f for f in F if f.area == "Interrupts" and f.title.endswith("SRC_" + name))
+
+
+class InterruptRouting(unittest.TestCase):
+    """Rule "Interrupt routing": the SRC nodes and GLOBALCON1 after Spi_SetAsyncMode(SPI_INTERRUPT_MODE), MCU §4, §5"""
+
+    def routing(self, F):
+        return [f for f in F if f.area == "Interrupts"]
+
+    def test_reference_dma_mode_is_routed(self):
+        F = run(modules(), snapshot())
+        self.assertEqual(sorted(f.title for f in self.routing(F)), sorted(
+            ["service request node SRC_QSPI0TX", "service request node SRC_QSPI0RX", "service request node SRC_DMACH5",
+             "request enables in QSPI0.GLOBALCON1"]))
+        self.assertEqual([f.severity for f in self.routing(F)], ["ok"] * 4)
+        self.assertTrue(all(f.cite == "MCU §4, §5" for f in self.routing(F)))
+
+    def test_reference_interrupt_mode_without_dma_is_routed(self):
+        m = dma_off(modules())
+        F = run(m, make_snapshot(VS, m))
+        self.assertEqual(sorted(f.title for f in self.routing(F)), ["request enables in QSPI0.GLOBALCON1", "service request node SRC_QSPI0RX"])
+        self.assertEqual(errors(F), [])
+        self.assertEqual(node(F, "QSPI0RX").rows[1].text, "SRC_QSPI0RX: SRE = 1, TOS = 0, SRPN = 10")
+
+    def test_dma_mode_mismatches_name_the_driver(self):
+        for mutate, title, where in (
+                (lambda s: s["src"]["QSPI0TX"]["fields"].update(SRPN=5), "SRC_QSPI0TX", "SRC_QSPI0TX"),
+                (lambda s: s["src"]["QSPI0RX"]["fields"].update(TOS=0), "SRC_QSPI0RX", "SRC_QSPI0RX"),
+                (lambda s: s["src"]["QSPI0RX"]["fields"].update(SRE=0), "SRC_QSPI0RX", "SRC_QSPI0RX"),
+                (lambda s: s["src"]["DMACH5"]["fields"].update(SRPN=11), "SRC_DMACH5", "SRC_DMACH5"),
+                (lambda s: s["src"]["DMACH5"]["fields"].update(TOS=1), "SRC_DMACH5", "SRC_DMACH5"),
+                (lambda s: s["src"]["DMACH4"].update(fields={"SRPN": 10, "SRE": 1, "TOS": 0, "SRR": 0}), None, None),   # a stray node: not judged
+                (lambda s: s["regs"]["GLOBALCON1"]["fields"].update(TXEN=0), "GLOBALCON1", "GLOBALCON1.RXEN/TXEN"),
+                (lambda s: s["regs"]["GLOBALCON1"]["fields"].update(RXEN=0), "GLOBALCON1", "GLOBALCON1.RXEN/TXEN")):
+            s = snapshot()
+            mutate(s)
+            F = run(modules(), s)
+            if title is None:
+                self.assertEqual(errors(F), [])
+                continue
+            bad = errors(F)
+            self.assertEqual(len(bad), 1, title)
+            self.assertIn(title, bad[0].title)
+            self.assertEqual(bad[0].layer, "the driver wrote " + where)
+            self.assertEqual([r.status for r in bad[0].rows], ["ok", "bad"])
+
+    def test_interrupt_mode_mismatches(self):
+        m = dma_off(modules())
+        for mutate in (lambda s: s["src"]["QSPI0RX"]["fields"].update(TOS=1), lambda s: s["src"]["QSPI0RX"]["fields"].update(SRPN=3),
+                       lambda s: s["src"]["QSPI0RX"]["fields"].update(SRE=0), lambda s: s["regs"]["GLOBALCON1"]["fields"].update(RXEN=0)):
+            s = make_snapshot(VS, m)
+            mutate(s)
+            bad = errors(run(m, s))
+            self.assertEqual(len(bad), 1)
+            self.assertTrue(bad[0].layer.startswith("the driver wrote "), bad[0].layer)
+
+    def test_the_arxml_decides_what_the_snapshot_must_show(self):
+        s = snapshot()   # a driver that ignored SpiLabDmaEnable = false and the changed priority
+        m = dma_off(modules())
+        self.assertEqual([f.title for f in errors(run(m, s))], ["service request node SRC_QSPI0RX"])
+        m = modules()
+        next(c for c in gen_config.walk(m["Spi"], "SpiDriver")).params["SpiLabIrqPriority"] = ["20"]
+        bad = errors(run(m, snapshot()))
+        self.assertEqual([f.title for f in bad], ["service request node SRC_DMACH5"])
+        self.assertEqual(bad[0].layer, "the driver wrote SRC_DMACH5")
+
+    def test_interrupt_mode_that_cannot_be_switched_on_is_one_finding(self):
+        s = snapshot()
+        s["asyncMode"], s["asyncModeResult"] = "failed", 1
+        bad = errors(run(modules(), s))
+        self.assertEqual([f.title for f in bad], ["interrupt mode switched on"])
+        self.assertEqual(bad[0].layer, "the driver: interrupt mode cannot be switched on")
+        self.assertIn("returned 1", bad[0].rows[1].why)
+
+    def test_an_old_snapshot_is_not_measured_never_a_pass(self):
+        s = snapshot()
+        del s["asyncMode"], s["asyncModeResult"], s["src"]
+        bad = errors(run(modules(), s))
+        self.assertEqual([f.title for f in bad], ["interrupt mode switched on"])
+        self.assertEqual(bad[0].rows[1].status, "nm")
+        s = snapshot()
+        del s["src"]
+        self.assertEqual([r.status for f in errors(run(modules(), s)) for r in f.rows if r.source == "snapshot"], ["nm"] * 3)
+        s = snapshot()
+        del s["regs"]["GLOBALCON1"]
+        self.assertEqual([r.status for f in errors(run(modules(), s)) for r in f.rows if r.source == "snapshot"], ["nm"])
+
+    def test_report_and_reveal(self):
+        s = snapshot()
+        s["src"]["DMACH5"]["fields"]["SRPN"] = 11
+        F = run(modules(), s)
+        text = cc.render(F, False)
+        self.assertIn("ERROR Board  Interrupts  service request node SRC_DMACH5 (MCU §4, §5)", text)
+        self.assertIn("SRC_DMACH5: SRE = 1, TOS = 0, SRPN = 11", text)
+        self.assertIn("MISMATCH: the driver wrote SRC_DMACH5", text)
+        self.assertNotIn("expected", text)
+        self.assertIn("expected     SRE = 1, TOS = 0, SRPN = 10 (the end interrupt of DMA channel 5 goes to CPU0 with priority 10)", cc.render(F, True))
+
+    def test_no_arxml_no_routing_rule(self):
+        self.assertEqual(self.routing(run(None, snapshot())), [])
+
+
+def slow(mods, div=20, burst_words=64, width=32):
+    """The L9966 devices at 1/div of the SCLK, the burst channel at its largest."""
+    for n in ("L9966Pair", "L9966C"):
+        d = device(mods, n)
+        d.params["SpiBaudrate"] = [str(int(float(d.params["SpiBaudrate"][0]) / div))]
+    ch = channel(mods, "L9966Burst")
+    ch.params["SpiEbMaxLength"] = [str(burst_words)]
+    ch.params["SpiDataWidth"] = [str(width)]
+    return mods
+
+
+def estimate(F):
+    return next(f for f in F if f.title == "bus load estimate")
+
+
+class BusLoadEstimate(unittest.TestCase):
+    """Rule "Bus load estimate": the ARXML (and the image) against traffic.BUS_BUDGET_PCT; Requirements §4"""
+
+    def test_reference_is_inside_the_budget_and_shows_the_estimate(self):
+        f = estimate(run(modules(), snapshot()))
+        self.assertEqual((f.severity, f.cite, [r.source for r in f.rows]), ("ok", "Requirements §4", ["ARXML"]))
+        self.assertRegex(f.rows[0].text, r"^estimated bus load 0\.\d\d % in the busiest 10 ms window \(TcanSeq [\d.]+ us \+ PairSeq [\d.]+ us \+ "
+                                         r"CSeq [\d.]+ us; PairBurstSeq [\d.]+ us every 100 ms\), budget 30 %$")
+
+    def test_the_estimate_is_the_sum_of_lead_bits_and_trail_of_the_jobs(self):
+        arx = cc.decode_arxml(modules(), VS)
+        bus = arx["bus"]
+        d = bus["devs"][bus["jobs"][arx["bus"]["seqs"]["TcanSeq"][0]]["dev"]]
+        want = d["lead"] + 16 * 1e9 / d["hz"] + d["trail"]   # the TCAN2451 frame: one 16-bit channel
+        self.assertAlmostEqual(cc.item_ns(bus, arx["bus"]["seqs"]["TcanSeq"]), want, places=6)
+        items, worst, pct = cc.bus_estimate(bus, bus["seqs"])
+        self.assertAlmostEqual(worst, sum(ns for _, _, _, ns in items), places=6)   # the 100 ms item starts in the 10 ms items' window
+        self.assertAlmostEqual(pct, 100.0 * worst / 1e7, places=9)
+
+    def test_slow_l9966_clock_and_a_large_burst_is_an_error_in_the_configuration(self):
+        bus = cc.decode_arxml(modules(), VS)["bus"]
+        base = cc.bus_estimate(bus, bus["seqs"])[2]
+        f = estimate(run(slow(modules()), None))
+        self.assertEqual((f.severity, f.layer), ("error", "configuration"))
+        pct = float(f.rows[0].text.split()[3])
+        self.assertGreater(pct, traffic.BUS_BUDGET_PCT)
+        self.assertGreater(pct, base)
+        self.assertIn("budget 30 %", f.rows[0].text)
+
+    def test_sclk_divided_by_20_multiplies_the_bus_time_of_the_l9966_items(self):
+        base = cc.decode_arxml(modules(), VS)["bus"]
+        m = modules()
+        for n in ("L9966Pair", "L9966C"):
+            d = device(m, n)
+            d.params["SpiBaudrate"] = [str(int(float(d.params["SpiBaudrate"][0]) / 20))]
+        arx = cc.decode_arxml(m, VS)
+        self.assertEqual(arx["errors"], [])
+        for seq, lo in (("PairSeq", 12), ("CSeq", 12), ("PairBurstSeq", 12)):
+            a, b = cc.item_ns(base, base["seqs"][seq]), cc.item_ns(arx["bus"], arx["bus"]["seqs"][seq])
+            self.assertGreater(b / a, lo, seq)
+        self.assertAlmostEqual(cc.item_ns(base, base["seqs"]["TcanSeq"]), cc.item_ns(arx["bus"], arx["bus"]["seqs"]["TcanSeq"]), places=6)
+
+    def test_a_sequence_the_configuration_lacks_is_left_out_with_a_note(self):
+        arx = cc.decode_arxml(modules(), VS)
+        del arx["bus"]["seqs"]["PairBurstSeq"]
+        f = cc.load_findings(arx, None, "config.elf")[0]
+        self.assertEqual(f.severity, "warning")
+        self.assertEqual(f.rows[0].status, "warn")
+        self.assertIn("traffic item l9966_adc (PairBurstSeq): no sequence PairBurstSeq, left out of the estimate", f.rows[0].text)
+        self.assertEqual(f.rows[1].status, "ok")
+        self.assertNotIn("every 100 ms", f.rows[1].text)
+
+    def test_the_image_is_estimated_too_and_names_the_image_when_it_differs(self):
+        arx = cc.decode_arxml(modules(), VS)
+        bus = arx["bus"]
+        slowed = {"devs": [dict(d, hz=d["hz"] / 20) for d in bus["devs"]], "jobs": {k: dict(j) for k, j in bus["jobs"].items()}}
+        slowed["jobs"][2] = {"dev": bus["jobs"][2]["dev"], "chans": [(32, 64)] * 8}
+        fine = cc.load_findings(arx, {"bus": bus}, "config.elf")[0]
+        self.assertEqual((fine.severity, [r.source for r in fine.rows]), ("ok", ["ARXML", "image"]))
+        bad = cc.load_findings(arx, {"bus": slowed}, "config.elf")[0]
+        self.assertEqual((bad.severity, bad.layer, [r.status for r in bad.rows]), ("error", "image built from another configuration", ["ok", "bad"]))
+        self.assertTrue(bad.rows[1].text.startswith("estimated bus load "))
+
+    def test_an_arxml_the_generator_rejects_has_no_estimate(self):
+        m = modules()
+        device(m, "L9966C").params["SpiBaudrate"] = ["10"]
+        self.assertEqual([f for f in run(m, None) if f.title == "bus load estimate"], [])
+
+    def test_the_table_is_the_one_in_traffic_py(self):
+        self.assertEqual([t[1] for t in traffic.TRAFFIC], ["TcanSeq", "PairSeq", "CSeq", "PairBurstSeq"])
+        self.assertEqual((traffic.BUS_BUDGET_PCT, traffic.WINDOW_MS), (30.0, 10))
 
 
 class CommandLine(unittest.TestCase):

@@ -7,7 +7,7 @@
 Pages: mcu (clocks, SPI unit, pin mux), board (schematic and nets), requirements (what the TCAN2451 and the
 L9966 need from the MCU), plus index.html. An MCU variant is a real MCU whose pin
 options come from its data sheet (tools/pintable.py), on a board with the real chips' side nets (§4 of the board
-page) and their needs (the requirements page: §1 board chips, §2 the TCAN2451 watchdog service). Section numbers
+page) and their needs (the requirements page: §1 board chips, §2 the TCAN2451 watchdog service, §3 CAN wake, §4 SPI traffic). Section numbers
 are the same for every variant, so checker messages and hints can cite them ("Board §4"). SPC58 has no SPI board and no pages.
 Every value comes from the variant files (devices/mcu/<name>.json) through variants.load_set.
 Standard library only.
@@ -20,6 +20,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import chipspec  # noqa: E402
 import pintable  # noqa: E402
+import traffic  # noqa: E402
 from variants import CS_ROLES, DEVICES, FIXTURE_DEVICES, L9966_NAMES, VariantError, chip_nets, load_set  # noqa: E402
 
 CSS = """
@@ -566,6 +567,53 @@ def can_wake_requirements(vs):
     ]
 
 
+def traffic_sources():
+    """{traffic item name: data-sheet citation of the registers it reads}, as vmcu/dev_*.h and mcal/reference/BoardUp.c cite them
+    (checked against the PDFs in D:/Embedded/datasheet/SBC)."""
+    dig_in = "%s §16.27 Table 80, page 109 (DIG_IN_STAT, address E0h)" % L9966_DS
+    return {
+        "tcan_status": "%s §9.1.64 Table 9-66, page 179 (INT_1, 51h); §9.1.65 Table 9-67, page 180 (INT_2, 52h); "
+                       "§9.1.66 Table 9-68, page 181 (INT_3, 53h); nINT is low while an unmasked flag is set, §8.3.8, page 46" % TCAN_DS,
+        "l9966_inputs": dig_in,
+        "l9966_c_inputs": dig_in,
+        "l9966_adc": "%s §16.28 Tables 81 and 82, page 110 (SQNCR_RESULT_[1:15], addresses E1h to EFh, read as one burst: only the first "
+                     "instruction is sent while CS stays low, §13.5, page 55)" % L9966_DS,
+    }
+
+
+def spi_traffic(vs):
+    """The rows of §4: (item, what it reads, data-sheet source, sequence, period, deadline) of tools/traffic.py."""
+    src = traffic_sources()
+    return [(name, what, src[name], "<code>%s</code>" % seq, "%d ms" % period, "%g ms" % (deadline / 1000.0))
+            for name, seq, period, deadline, what in traffic.TRAFFIC]
+
+
+def spi_traffic_section(vs):
+    budgets = [
+        ("Bus load", "%g %% in every %d ms window" % (traffic.BUS_BUDGET_PCT, traffic.WINDOW_MS),
+         "the time the CS lines are active, all lines together, divided by the window: each frame counts from CS low (the lead time) through "
+         "its bits and the trail time up to CS high; two frames at the same time count once; the idle gap after a frame is not counted"),
+        ("Interrupt time", "%g %% in every %d ms window" % (traffic.SPI_ISR_BUDGET_PCT, traffic.WINDOW_MS),
+         "the virtual time spent in the Spi and DMA interrupt handlers (from their entry to their return), divided by the window"),
+    ]
+    return section(4, "SPI traffic", (
+        "<p>The application talks to the board's chips over SPI on a fixed schedule. Every item below is one sequence of the Spi "
+        "driver, started by the application from the same 10 ms tick, in table order; the items of a period start together, so a "
+        "sequence waits for the ones before it on the one SPI unit. The register addresses and fields are the chips' own, cited from "
+        "their data sheets.</p>\n" +
+        table(["Item", "What it reads", "Source", "Sequence", "Period", "Deadline"], [list(r) for r in spi_traffic(vs)]) +
+        "<p><b>Deadline.</b> The time from the <code>Spi_AsyncTransmit</code> call of the sequence to its end notification. A sequence "
+        "still pending when its next period starts is not started again and counts as missed.</p>\n"
+        "<p><b>Budgets.</b> The configuration must make the traffic meet every deadline and these budgets, in every window:</p>\n" +
+        table(["Budget", "Value", "Definition"], [list(r) for r in budgets]) +
+        "<p><b>The traffic is light.</b> At sensible clocks the items above take a few percent of the bus or less, and the interrupt "
+        "handlers a percent or less. The budgets therefore fail on real configuration mistakes (an SPI clock far too slow, CS delays far "
+        "too long, interrupt routing that leaves jobs hanging, missed deadlines), not on a good configuration. The checker "
+        "(<code>tools/check_config.py</code>) estimates the bus load from the configuration before anything runs: for each item it adds "
+        "the lead time, the bits at the real SCLK and the trail time of every job of its sequence, and compares the busiest window with "
+        "the bus budget.</p>\n"))
+
+
 def requirements_page(vs):
     chips = chip_requirements(vs)
     sections = [
@@ -579,7 +627,8 @@ def requirements_page(vs):
         section(3, "CAN wake", (
             "<p>How the ECU is woken from Sleep over the CAN bus (Board §5): the wake-up pattern the TCAN2451 accepts and what the "
             "lab's partner node sends.</p>\n") +
-            table(["Requirement", "Value", "Source"], [list(r) for r in can_wake_requirements(vs)]))]
+            table(["Requirement", "Value", "Source"], [list(r) for r in can_wake_requirements(vs)])),
+        spi_traffic_section(vs)]
     return page(vs, "requirements", "Lab requirements sheet", "Requirements", vs["name"], source_of(vs), sections,
                 "Every chip figure quotes the real TCAN2451 and L9966 data sheets; the lab facts (the board's lines and the "
                 "watchdog jumper) come from the board file.")
@@ -588,7 +637,7 @@ def requirements_page(vs):
 def index(vs):
     rows = [['<a href="%s.html">%s</a>' % (k, label), what] for (k, label), what in zip(PAGES, [
         "%s: clocks, SPI unit, pin mux" % e(vs["mcu"]["name"]), "schematic and nets of %s" % e(vs["mcu"]["name"]),
-        "what the TCAN2451 and the L9966 need, with the TCAN2451 watchdog service"])]
+        "what the TCAN2451 and the L9966 need, with the TCAN2451 watchdog service, the CAN wake and the SPI traffic"])]
     return page(vs, "index", "Lab datasheets", "Datasheets of the variant set", vs["name"], source_of(vs), [
         section(1, "Pages", table(["Page", "Content"], rows) +
                 "<p>Configure <code>config/%s/Mcal.arxml</code> from these pages alone.</p>\n" % e(vs["flavor"]))],

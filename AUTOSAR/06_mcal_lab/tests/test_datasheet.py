@@ -21,7 +21,7 @@ import variants  # noqa: E402
 SECTIONS = {
     "mcu": ["s1", "s1-1", "s2", "s2-1", "s2-2", "s2-3", "s2-4", "s2-5", "s3", "s3-1", "s3-2", "s4", "s4-1", "s4-2", "s4-3", "s4-4", "s4-5", "s4-6", "s5", "s5-1", "s5-2", "s5-3"],
     "board": ["s1", "s2", "s3", "s4", "s5"],   # §5 CAN bus
-    "requirements": ["s1", "s2", "s3"],   # §1 Board chips, §2 TCAN2451 watchdog service, §3 CAN wake
+    "requirements": ["s1", "s2", "s3", "s4"],   # §1 Board chips, §2 TCAN2451 watchdog service, §3 CAN wake, §4 SPI traffic
     "index": ["s1"],
 }
 
@@ -253,10 +253,10 @@ class Board(unittest.TestCase):
 
 
 class Requirements(unittest.TestCase):
-    def test_no_sbc_or_eeprom_traffic_or_budgets(self):
+    def test_no_sbc_or_eeprom_content(self):
         for spec in ("aurix-1",):
             t = text(datasheet.requirements_page(variants.load_set(spec)))
-            for gone in ("Traffic", "Budgets", "WD_TRIG", "STATUS", "EEPROM", "SBC watchdog", "SPI bus load", "LSBC"):
+            for gone in ("WD_TRIG", "STATUS", "EEPROM", "SBC watchdog", "SPI bus load", "LSBC"):
                 self.assertNotIn(gone, t, (spec, gone))
         self.assertFalse(hasattr(datasheet, "requirements"))
 
@@ -554,6 +554,44 @@ class BuildCommand(unittest.TestCase):
         code, out = build("sheets", "--seed", "7", "--variant", "aurix-1")
         self.assertNotEqual(code, 0)
         self.assertIn("give --variant or --seed, not both", out)
+
+
+class SpiTraffic(unittest.TestCase):
+    """Requirements §4 SPI traffic: the table of tools/traffic.py, cited, and the two budgets"""
+    def page(self):
+        return text(datasheet.requirements_page(variants.load_set("aurix-1")))
+
+    def test_the_section_shows_every_item_with_its_sequence_period_and_deadline(self):
+        import traffic
+        t = self.page()
+        self.assertIn("§4 SPI traffic", t)
+        for name, seq, period, deadline, what in traffic.TRAFFIC:
+            self.assertIn("%s %s" % (name, what), t)
+            self.assertIn("%s %d ms %g ms" % (seq, period, deadline / 1000.0), t)
+
+    def test_each_item_cites_the_chip_data_sheet(self):
+        rows = {r[0]: r for r in datasheet.spi_traffic(variants.load_set("aurix-1"))}
+        self.assertEqual(sorted(rows), ["l9966_adc", "l9966_c_inputs", "l9966_inputs", "tcan_status"])
+        self.assertIn("TCAN2451-Q1 data sheet (SLLSFO8C) §9.1.64 Table 9-66, page 179 (INT_1, 51h); §9.1.65 Table 9-67, page 180 (INT_2, 52h); "
+                      "§9.1.66 Table 9-68, page 181 (INT_3, 53h)", rows["tcan_status"][2])
+        for k in ("l9966_inputs", "l9966_c_inputs"):
+            self.assertEqual(rows[k][2], "L9966 data sheet (DS12459 Rev 10) §16.27 Table 80, page 109 (DIG_IN_STAT, address E0h)")
+        self.assertIn("§16.28 Tables 81 and 82, page 110 (SQNCR_RESULT_[1:15], addresses E1h to EFh", rows["l9966_adc"][2])
+        self.assertIn("§13.5, page 55", rows["l9966_adc"][2])
+        self.assertEqual(rows["tcan_status"][3:], ("<code>TcanSeq</code>", "10 ms", "1 ms"))
+        self.assertEqual(rows["l9966_adc"][3:], ("<code>PairBurstSeq</code>", "100 ms", "2 ms"))
+
+    def test_budgets_deadline_and_the_light_traffic_note(self):
+        t = self.page()
+        for want in ("Bus load 30 % in every 10 ms window", "the idle gap after a frame is not counted",
+                     "Interrupt time 5 % in every 10 ms window", "Spi and DMA interrupt handlers",
+                     "The time from the Spi_AsyncTransmit call of the sequence to its end notification", "counts as missed",
+                     "The traffic is light", "tools/check_config.py"):
+            self.assertIn(want, t)
+
+    def test_the_section_is_on_every_aurix_variants_page(self):
+        for spec in ("aurix-1", "aurix-2", "aurix-fx-q1", "seed:6:aurix"):
+            self.assertIn("§4 SPI traffic", text(datasheet.requirements_page(variants.load_set(spec))), spec)
 
 
 if __name__ == "__main__":

@@ -21,6 +21,11 @@ limit already holds the chip maker's margin). The warning category is kept for n
 ERROR, never a pass: a rule that cannot be verified must not be reported as met, and a driver that leaves the chip-select to
 a GPIO or never transmits to a device has not met the lab's requirements.
 
+Two rules of the SPI traffic (Requirements §4, tools/traffic.py): "Interrupt routing" (the snapshot, taken after
+Spi_SetAsyncMode(SPI_INTERRUPT_MODE): the SRC nodes and GLOBALCON1 against SpiLabDmaEnable, SpiLabIrqPriority and the DMA channels
+of the ARXML) and "Bus load estimate" (ARXML, and the image when given: the time the four traffic sequences keep the bus busy in
+the busiest 10 ms window, with the real SCLK and CS lead and trail of the devices, against the bus budget; no deadline estimate).
+
 For import (step 15 of build.py): check(sources) -> [Finding], render(findings, reveal) -> text, count(findings) -> (errors, warnings).
 Standard library only.
 """
@@ -33,6 +38,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import chipspec  # noqa: E402
 import image as imagemod  # noqa: E402
+import traffic  # noqa: E402
 from gen_config import Gen, read_arxml, spi_wiring_problems, walk  # noqa: E402
 from variants import VariantError, default_set, load_set, spi_module  # noqa: E402
 
@@ -41,6 +47,8 @@ FLAVOR = "aurix"
 LABEL = {"tcan": "TCAN2451", "l9966ab": "L9966 A/B", "l9966c": "L9966 C"}
 CHIP_OF_DEVICE = {v: k for k, v in chipspec.DEVICE_OF_CHIP.items()}
 PIN_CITE = "MCU §1, §3; Board §4"
+IRQ_CITE = "MCU §4, §5"
+LOAD_CITE = "Requirements §4"
 
 
 # ----------------------------------------------------------------------------- findings
@@ -142,14 +150,27 @@ def options_text(o):
 class _Capture(Gen):
     """The generator's Spi pass without writing: keeps the devices, channels and jobs it computed."""
 
-    def write_spi(self, devices, channels, jobs, seqs, miso, module, *rest):
-        self.cap = {"devices": devices, "channels": channels, "jobs": jobs, "miso": miso, "module": module}
+    def write_spi(self, devices, channels, jobs, seqs, miso, module, irq_prio=None, dma=None, *rest):
+        self.cap = {"devices": devices, "channels": channels, "jobs": jobs, "seqs": seqs, "miso": miso, "module": module,
+                    "irq": irq_prio, "dma": dma}
+
+
+def arxml_bus(cap, f):
+    """What the bus load estimate needs from the ARXML, as bus_model: per device the real SCLK and CS lead and trail (the
+    generator's prescaler arithmetic), per job its device and channel sizes, per sequence the ids of its jobs."""
+    by_id = {c["id"]: c for c in cap["channels"]}
+    devs = []
+    for d in cap["devices"]:
+        unit = ((d["timing"] & 0x3F) + 1) * 1e9 / f
+        devs.append({"hz": d["hz"], "lead": (((d["delays"] >> 10) & 7) + 1) * unit, "trail": (((d["delays"] >> 16) & 7) + 1) * unit})
+    jobs = {j["id"]: {"dev": j["dev"], "chans": [(by_id[k]["width"], by_id[k]["len"]) for k in j["chans"]]} for j in cap["jobs"]}
+    return {"devs": devs, "jobs": jobs, "seqs": {q["name"]: list(q["jobs"]) for q in cap["seqs"]}}
 
 
 def decode_arxml(modules, vs):
     """The ARXML as {chip key: record} through the generator (its prescaler arithmetic gives the real SCLK and CS times), plus the
     module, MISO select and module clock of the SpiDriver and the generator's errors."""
-    out = {"devices": {}, "errors": [], "driver": {}}
+    out = {"devices": {}, "errors": [], "driver": {}, "bus": None, "irq": None}
     if "Spi" not in modules:
         out["errors"].append("%s: no Spi module" % "ARXML")
         return out
@@ -167,6 +188,9 @@ def decode_arxml(modules, vs):
     if g.errors or cap is None:
         return out
     f = g.spi_clock_hz
+    out["bus"] = arxml_bus(cap, f)
+    out["irq"] = {"module": cap["module"], "prio": cap["irq"], "dma": cap["dma"][0] if cap["dma"] else None,
+                  "tx": cap["dma"][1] if cap["dma"] else None, "rx": cap["dma"][2] if cap["dma"] else None}
     for d in cap["devices"]:
         chip = CHIP_OF_DEVICE.get(d["name"])
         if chip is None:
@@ -227,6 +251,8 @@ def decode_image(img, vs):
         t["idle"] = "%s 0x%08X: %s.HwDelays 0x%X, idle field %d gives %s" % (nm, fa["HwDelays"], sd, dl, (dl >> 4) & 7, ns_text(dev["idle"]))
         t["cs"] = "%s 0x%08X: %s.CsId = CS%d" % (nm, fa["CsId"], sd, dev["cs"])
         out["devices"].append(r)
+    out["bus"] = {"devs": [{"hz": dev["hz"], "lead": dev["lead"], "trail": dev["trail"]} for dev in d["devices"]],
+                  "jobs": {j["idx"]: {"dev": j["dev"], "chans": [(c["width"], c["len"]) for c in j["chans"]]} for j in d["jobs"]}}
     return out
 
 
@@ -318,6 +344,122 @@ def rules(spec):
         ("idle", "Timing", "CS idle time between frames", "idle_min_ns", "at least %d ns" % spec["idle_min_ns"],
          lambda r, s: judge_min(r["idle"], spec["idle_min_ns"])),
     ]
+
+
+# ----------------------------------------------------------------------------- SPI traffic rules
+def item_ns(bus, job_ids):
+    """The time a sequence keeps the bus busy: per job one CS-low window = lead + all its bits at the real SCLK + trail (the
+    jobs' frames follow each other with CS low; the idle gap after the window is not counted). An EB channel counts its
+    SpiEbMaxLength elements. None if a job or its device is missing or has no SCLK."""
+    total = 0.0
+    for k in job_ids:
+        job = bus["jobs"].get(k)
+        if job is None or job["dev"] >= len(bus["devs"]):
+            return None
+        d = bus["devs"][job["dev"]]
+        if not d["hz"]:
+            return None
+        total += d["lead"] + sum(w * n for w, n in job["chans"]) * 1e9 / d["hz"] + d["trail"]
+    return total
+
+
+def bus_estimate(bus, seq_jobs):
+    """(items, worst window ns, worst window pct): items = [(traffic item, ns or None)]; None = the sequence is not in the
+    configuration (or cannot be timed) and is left out. A 10 ms window holds the items whose period starts in it; the 100 ms
+    item starts in its window together with the 10 ms items, which is the busiest one."""
+    items = []
+    for name, seq, period, _, _ in traffic.TRAFFIC:
+        ids = seq_jobs.get(seq)
+        items.append((name, seq, period, item_ns(bus, ids) if ids is not None else None))
+    horizon = 1
+    for _, _, period, _ in items:
+        horizon = max(horizon, period // traffic.WINDOW_MS)
+    worst = 0.0
+    for k in range(horizon):
+        t = sum(ns for _, _, period, ns in items if ns is not None and (k * traffic.WINDOW_MS) % period == 0)
+        worst = max(worst, t)
+    return items, worst, 100.0 * worst / (traffic.WINDOW_MS * 1e6)
+
+
+def us_text(ns):
+    return "%.1f us" % (ns / 1000.0)
+
+
+def load_findings(arx, idec, imgname):
+    """Rule "Bus load estimate": the estimate of the ARXML, and of the image when it is given, against traffic.BUS_BUDGET_PCT.
+    A traffic sequence the configuration does not have is left out of the estimate with a note."""
+    if arx is None or arx.get("bus") is None:
+        return []
+    seq_jobs = arx["bus"]["seqs"]
+    rows = []
+    for source, bus, label in (("ARXML", arx["bus"], "ARXML"), ("image", idec["bus"] if idec is not None else None, imgname)):
+        if bus is None:
+            continue
+        items, worst, pct = bus_estimate(bus, seq_jobs)
+        for name, seq, _, ns in items:
+            if ns is None:
+                why = "no sequence %s" % seq if seq not in seq_jobs else "its jobs cannot be timed in %s" % label
+                rows.append(Row(source, "traffic item %s (%s): %s, left out of the estimate" % (name, seq, why), "warn"))
+        parts = " + ".join("%s %s" % (seq, us_text(ns)) for _, seq, period, ns in items if ns is not None and period == traffic.WINDOW_MS)
+        slow = ", ".join("%s %s every %d ms" % (seq, us_text(ns), period) for _, seq, period, ns in items if ns is not None and period != traffic.WINDOW_MS)
+        text = "estimated bus load %.2f %% in the busiest %d ms window (%s%s), budget %g %%" % (
+            pct, traffic.WINDOW_MS, parts or "no 10 ms item", "; " + slow if slow else "", traffic.BUS_BUDGET_PCT)
+        rows.append(Row(source, text, "bad" if pct > traffic.BUS_BUDGET_PCT + 1e-9 else "ok"))
+    if not rows:
+        return []
+    return [Finding("Board", "Load", "bus load estimate", LOAD_CITE, "at most %g %% of the bus busy in every %d ms window" % (
+        traffic.BUS_BUDGET_PCT, traffic.WINDOW_MS), rows)]
+
+
+def src_text(name, f):
+    return "SRC_%s: SRE = %d, TOS = %d, SRPN = %d" % (name, f["SRE"], f["TOS"], f["SRPN"])
+
+
+def routing_findings(arx, snap):
+    """Rule "Interrupt routing": after Spi_SetAsyncMode(SPI_INTERRUPT_MODE) the SRC nodes and GLOBALCON1 of the snapshot are routed as
+    SpiLabDmaEnable, SpiLabIrqPriority, SpiLabDmaTxChannel and SpiLabDmaRxChannel say. Without DMA the module's RX request goes to
+    CPU0 (TOS 0) with SRPN = SpiLabIrqPriority; with DMA the TX and RX requests go to the DMA (TOS 1, SRPN = the channel) and the RX
+    channel's end interrupt SRC_DMACHn goes to CPU0 with SRPN = SpiLabIrqPriority."""
+    irq = arx.get("irq") if arx is not None else None
+    if irq is None or irq["module"] is None or irq["prio"] is None:
+        return []
+    n, dma = irq["module"], bool(irq["dma"])
+    arx_text = ("SpiLabDmaEnable = true, SpiLabDmaTxChannel = %d, SpiLabDmaRxChannel = %d, SpiLabIrqPriority = %d" % (irq["tx"], irq["rx"], irq["prio"])
+                if dma else "SpiLabDmaEnable = false, SpiLabIrqPriority = %d" % irq["prio"])
+    arx_row = Row("ARXML", arx_text, "ok")
+    mode = snap.get("asyncMode")
+    if mode != "interrupt":
+        why = "the snapshot has no asyncMode (take it again: python tools/build.py snapshot)" if mode is None else \
+            "Spi_SetAsyncMode(SPI_INTERRUPT_MODE) returned %s" % snap.get("asyncModeResult")
+        return [Finding("Board", "Interrupts", "interrupt mode switched on", IRQ_CITE, "Spi_SetAsyncMode(SPI_INTERRUPT_MODE) returns E_OK",
+                        [arx_row, Row("snapshot", "asyncMode = %s" % (mode if mode is not None else "(missing)"), "bad" if mode else "nm",
+                                      "Spi_SetAsyncMode", why=why, layer="the driver: interrupt mode cannot be switched on" if mode else "")])]
+    src, regs = snap.get("src"), snap.get("regs")
+    want = ([("QSPI%dTX" % n, 1, 1, irq["tx"], "the TX request triggers DMA channel %d" % irq["tx"]),
+             ("QSPI%dRX" % n, 1, 1, irq["rx"], "the RX request triggers DMA channel %d" % irq["rx"]),
+             ("DMACH%d" % irq["rx"], 1, 0, irq["prio"], "the end interrupt of DMA channel %d goes to CPU0 with priority %d" % (irq["rx"], irq["prio"]))]
+            if dma else [("QSPI%dRX" % n, 1, 0, irq["prio"], "the RX request goes to CPU0 with priority %d" % irq["prio"])])
+    F = []
+    for node, sre, tos, srpn, what in want:
+        got = src.get(node) if isinstance(src, dict) else None
+        expected = "SRE = %d, TOS = %d, SRPN = %d (%s)" % (sre, tos, srpn, what)
+        if got is None:
+            row = Row("snapshot", "SRC_%s: not in the snapshot" % node, "nm", why="the snapshot has no SRC nodes (take it again: python tools/build.py snapshot)")
+        else:
+            f = got["fields"]
+            row = Row("snapshot", src_text(node, f), "ok" if (f["SRE"], f["TOS"], f["SRPN"]) == (sre, tos, srpn) else "bad", "SRC_" + node,
+                      detail="SRE = %d, TOS = %d, SRPN = %d" % (sre, tos, srpn))
+        F.append(Finding("Board", "Interrupts", "service request node SRC_%s" % node, IRQ_CITE, expected, [arx_row, row]))
+    g = regs["GLOBALCON1"]["fields"] if isinstance(regs, dict) and "GLOBALCON1" in regs else None
+    need = (("RXEN", "TXEN") if dma else ("RXEN",))
+    if g is None:
+        row = Row("snapshot", "GLOBALCON1: not in the snapshot", "nm", why="no GLOBALCON1 register (no registers of the module, or an old snapshot)")
+    else:
+        row = Row("snapshot", "GLOBALCON1 = 0x%X: %s" % (regs["GLOBALCON1"]["raw"], ", ".join("%s = %d" % (k, g[k]) for k in need)),
+                  "ok" if all(g[k] == 1 for k in need) else "bad", "GLOBALCON1." + "/".join(need), detail=" and ".join("%s = 1" % k for k in need))
+    F.append(Finding("Board", "Interrupts", "request enables in QSPI%d.GLOBALCON1" % n, IRQ_CITE,
+                     " and ".join("%s = 1" % k for k in need) + (" (both requests are used)" if dma else " (the RX request is used)"), [arx_row, row]))
+    return F
 
 
 def short_cite(spec, key):
@@ -564,6 +706,11 @@ def check(sources):
                                  [Row("ARXML", A["txt"]["window"], "ok"),
                                   Row("wire", r["txt"]["window"], "ok" if ok else "bad", "a frame no job of the ARXML sends")]))
 
+    # the SPI traffic: interrupt routing (snapshot) and the bus load estimate (ARXML, image)
+    if arx is not None and snap is not None:
+        F += routing_findings(arx, snap)
+    if arx is not None:
+        F += load_findings(arx, idec, img.elf.name if img is not None else "config.elf")
     # CS lines nobody is configured on
     if sn is not None:
         used = set(cs_used.values())

@@ -3,7 +3,8 @@
  * variant set as the tests and the app (tools/build.py snapshot). It runs
  *     Mcu_Init, Mcu_InitClock, Port_Init, Spi_Init(&Spi_Config), then Spi_SyncTransmit once per sequence, twice round
  * (the second round gives the wire a second window on each line, so the idle time between windows can be measured;
- * what the chips answer does not matter), and writes the JSON to the file named by --out (default snapshot.json).
+ * what the chips answer does not matter), then Spi_SetAsyncMode(SPI_INTERRUPT_MODE) (as the Comms app does: the SRC routing
+ * of the driver, in DMA mode too, is then in the snapshot), and writes the JSON to the file named by --out (default snapshot.json).
  * Usage: snapshot --variant NAME --build ref|learner [--out FILE]
  *
  * JSON format ("format": 1), one object:
@@ -18,8 +19,13 @@
  *               (a driver on the wrong module or MISO select sees no frames: every "lines" entry has frame null)
  *   "fQspiHz"   module clock of the bench in Hz (0 = the system clock was used)
  *   "sequences" [ {"id":n, "result":Std_ReturnType of Spi_SyncTransmit}, ... ] (both rounds: the second one wins)
+ *   "asyncMode" "interrupt" if Spi_SetAsyncMode(SPI_INTERRUPT_MODE) returned E_OK, else "failed"
+ *   "asyncModeResult"  the Std_ReturnType Spi_SetAsyncMode returned
  *   "regs"      the configured module's registers (null if moduleOk is 0), each {"raw":n, "fields":{"NAME":n,...}} (the field tables of vmcu/aurix/meta.c):
- *               "GLOBALCON", "PISEL", "SSOC", "ECON0" .. "ECON7"
+ *               "GLOBALCON", "GLOBALCON1", "PISEL", "SSOC", "ECON0" .. "ECON7". Read after Spi_SetAsyncMode: GLOBALCON1 shows the
+ *               request enables TXEN and RXEN of the mode
+ *   "src"       the service request nodes after Spi_SetAsyncMode, each {"raw":n, "fields":{"SRPN":n,"SRE":n,"TOS":n,"SRR":n}}:
+ *               "QSPI0TX", "QSPI0RX", "QSPI0PT", "QSPI0ERR" .. "QSPI3ERR" and "DMACH0" .. "DMACH15" (names as vmcu/aurix/meta.c)
  *   "lines"     one entry per CS line 0..15 on which a BACONENTRY was written or a frame was seen, in line order.
  *               Only the bench's module is on the wire, so lines of another module have bacon null and frame null.
  *               CS 8..15 share the registers ECON[cs & 7] (line 12 uses ECON4).
@@ -55,6 +61,13 @@
 #include <stdio.h>
 #include <string.h>
 
+static void src_json(FILE *f, const char *name, uint32_t v)
+{
+    fprintf(f, "    \"%s\": {\"raw\": %lu, \"fields\": {\"SRPN\": %lu, \"SRE\": %lu, \"TOS\": %lu, \"SRR\": %lu}}", name, (unsigned long)v,
+            (unsigned long)(v & SRC_SRPN_MASK), (unsigned long)((v & SRC_SRE) ? 1u : 0u),
+            (unsigned long)((v >> SRC_TOS_SHIFT) & SRC_TOS_MASK), (unsigned long)((v & SRC_SRR) ? 1u : 0u));
+}
+
 static void reg_json(FILE *f, const char *name, const char *table, uint32_t v)
 {
     char fields[1024];
@@ -73,6 +86,7 @@ int main(int argc, char **argv)
     uint16_t seq;
     Std_ReturnType result[64];
     uint32_t polls;
+    Std_ReturnType asyncResult;
     int i, firstLine = 1;
 
     for (i = 1; i + 1 < argc; i += 2) {
@@ -100,6 +114,7 @@ int main(int argc, char **argv)
             result[seq] = Spi_SyncTransmit((Spi_SequenceType)seq);
         }
     }
+    asyncResult = Spi_SetAsyncMode(SPI_INTERRUPT_MODE);
     Vmcu_RunFor(10000u);
 
     mod = Spi_Config.Module;
@@ -108,9 +123,11 @@ int main(int argc, char **argv)
     f = fopen(out, "wb");
     if (f == NULL) { fprintf(stderr, "snapshot: cannot write %s\n", out); return 2; }
     fprintf(f, "{\n  \"format\": 1,\n  \"variant\": \"%s\",\n  \"build\": \"%s\",\n  \"module\": %u,\n  \"moduleOk\": %u,\n"
-            "  \"benchModule\": %u,\n  \"benchMisoSelect\": %u,\n  \"fQspiHz\": %lu,\n",
+            "  \"benchModule\": %u,\n  \"benchMisoSelect\": %u,\n  \"fQspiHz\": %lu,\n"
+            "  \"asyncMode\": \"%s\",\n  \"asyncModeResult\": %d,\n",
             variant, build, (unsigned)mod, (unsigned)modOk, (unsigned)BENCH_CONFIG->mcu.module,
-            (unsigned)BENCH_CONFIG->mcu.misoSelect, (unsigned long)BENCH_CONFIG->mcu.clockHz);
+            (unsigned)BENCH_CONFIG->mcu.misoSelect, (unsigned long)BENCH_CONFIG->mcu.clockHz,
+            asyncResult == E_OK ? "interrupt" : "failed", (int)asyncResult);
     fprintf(f, "  \"sequences\": [");
     for (seq = 0u; seq < Spi_Config.SequenceCount && seq < 64u; seq++)
         fprintf(f, "%s{\"id\": %u, \"result\": %d}", seq ? ", " : "", (unsigned)seq, (int)result[seq]);
@@ -118,6 +135,7 @@ int main(int argc, char **argv)
     if (q != NULL) {
         fprintf(f, "{\n");
         reg_json(f, "GLOBALCON", "GLOBALCON", q->GLOBALCON); fprintf(f, ",\n");
+        reg_json(f, "GLOBALCON1", "GLOBALCON1", q->GLOBALCON1); fprintf(f, ",\n");
         reg_json(f, "PISEL", "PISEL", q->PISEL); fprintf(f, ",\n");
         reg_json(f, "SSOC", "SSOC", q->SSOC); fprintf(f, ",\n");
         for (n = 0u; n < 8u; n++) {
@@ -130,7 +148,26 @@ int main(int argc, char **argv)
     } else {
         fprintf(f, "null");
     }
-    fprintf(f, ",\n  \"lines\": [");
+    fprintf(f, ",\n  \"src\": {\n");
+    {
+        static const char *const kinds[] = { "TX", "RX", "PT", "ERR" };
+        uint8_t m, k, c;
+        for (m = 0u; m < VMCU_QSPI_MODULES; m++) {
+            for (k = 0u; k < 4u; k++) {
+                char nm[16];
+                sprintf(nm, "QSPI%u%s", (unsigned)m, kinds[k]);
+                src_json(f, nm, SRC->QSPISR[m][k]);
+                fprintf(f, ",\n");
+            }
+        }
+        for (c = 0u; c < VMCU_DMA_CHANNELS; c++) {
+            char nm[16];
+            sprintf(nm, "DMACH%u", (unsigned)c);
+            src_json(f, nm, SRC->DMACH[c]);
+            fprintf(f, c + 1u < VMCU_DMA_CHANNELS ? ",\n" : "\n");
+        }
+    }
+    fprintf(f, "  },\n  \"lines\": [");
     for (cs = 0u; cs < VMCU_SPI_CS_LINES; cs++) {
         uint32_t bacon = 0u;
         int hasBacon = Qspi_LastBacon(cs, &bacon);
