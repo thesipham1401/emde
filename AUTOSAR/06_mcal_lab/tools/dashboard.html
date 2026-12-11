@@ -93,12 +93,40 @@
   #scopeMeas { width: 100%; border-collapse: collapse; font-family: ui-monospace, Consolas, monospace; font-size: 12px; margin-top: 6px; }
   #scopeMeas th { text-align: left; color: var(--muted); font-weight: 500; border-bottom: 1px solid var(--line); padding: 3px 6px; }
   #scopeMeas td { border-bottom: 1px solid #eef0f4; padding: 3px 6px; font-variant-numeric: tabular-nums; }
+  /* tabs */
+  [hidden] { display: none !important; }
+  #tabs { display: flex; gap: 4px; }
+  #tabs button.on { background: var(--accent); color: #fff; border-color: var(--accent); }
+  /* SPI tab (M3d) */
+  #spiTab .wide { grid-column: 1 / -1; }
+  #la { width: 100%; height: 360px; display: block; background: #10141c; border-radius: 6px; cursor: crosshair; }
+  #la.drag { cursor: grabbing; }
+  #laInfo { font-family: ui-monospace, Consolas, monospace; font-size: 12px; color: var(--muted); margin-top: 6px; min-height: 2.8em; white-space: pre-wrap; }
+  #laLive.on { background: #22a553; color: #fff; border-color: #22a553; }
+  #trigArm.armed { background: var(--warn); color: #fff; border-color: var(--warn); }
+  #trigArm.hit { background: var(--bad); color: #fff; border-color: var(--bad); }
+  .tbl { width: 100%; border-collapse: collapse; font-family: ui-monospace, Consolas, monospace; font-size: 12px; }
+  .tbl th { text-align: left; color: var(--muted); font-weight: 500; border-bottom: 1px solid var(--line); padding: 3px 6px; position: sticky; top: 0; background: var(--panel); }
+  .tbl td { border-bottom: 1px solid #eef0f4; padding: 3px 6px; vertical-align: top; font-variant-numeric: tabular-nums; }
+  .tbl tr.bad td { color: var(--bad); }
+  .tbl tr.bad td:first-child { box-shadow: inset 3px 0 var(--bad); }
+  #winTable tbody tr { cursor: pointer; }
+  #winTable td:nth-child(-n+3), #latTable td { white-space: nowrap; }
+  #winTable tbody tr:hover td { background: #f1f5fd; }
+  #winTable tr.sel td { background: #e3ecfc; }
+  .winwrap { max-height: 420px; overflow: auto; }
+  .loadcv { width: 100%; display: block; background: #10141c; border-radius: 6px; }
+  #loadBus { height: 170px; } #loadIsr { height: 110px; margin-top: 8px; }
+  #loadStats { font-family: ui-monospace, Consolas, monospace; font-size: 12px; margin-top: 8px; }
+  .bar { display: inline-block; height: 8px; background: #22a553; border-radius: 2px; vertical-align: middle; }
+  .bar.over { background: var(--bad); }
   @media (max-width: 1100px) { main { grid-template-columns: 1fr; } }
 </style>
 </head>
 <body>
 <header>
   <h1>MCAL lab · <span id="flavor">…</span></h1>
+  <nav id="tabs"><button id="tabBoard" class="on">Board</button><button id="tabSpi" hidden>SPI</button></nav>
   <span id="time">t = 0.000 ms</span>
   <span id="status">connecting…</span>
   <span id="mcu" hidden>MCU off</span>
@@ -108,7 +136,7 @@
   <label>Speed <select id="speed"><option value="1">×1</option><option value="10">×10</option><option value="100">×100</option></select></label>
   <button id="restart">Restart</button>
 </header>
-<main>
+<main id="boardTab">
   <div class="col">
     <section><h2>Board</h2><div id="board"></div><div id="chips"></div></section>
     <section><h2>Oscilloscope</h2>
@@ -148,9 +176,42 @@
     </section>
   </div>
 </main>
+<main id="spiTab" hidden>
+  <section class="wide"><h2>Logic analyzer</h2>
+    <div class="scope-bar">
+      <button id="laLive" class="on" title="follow the newest frame">Live</button>
+      <button id="laOut" title="zoom out">−</button><button id="laIn" title="zoom in">+</button>
+      <button id="laFit" title="zoom to the selected or the last CS window">Zoom to window</button>
+      <label>Trigger <select id="trigKind"><option value="">off</option></select></label>
+      <button id="trigArm">Arm</button>
+      <span id="trigState" class="note" style="margin:0"></span>
+    </div>
+    <canvas id="la"></canvas>
+    <div id="laInfo">Wheel zooms, drag pans · click sets cursor A, shift-click or right-click sets B</div>
+    <p class="note">Redrawn from the <code>spi</code> events: one line per CS, SCLK, MOSI, MISO (dashed: no chip drives it, red: two do) and the decoded words. Red frames broke a chip's timing (lead, trail, idle, SCLK or SPI mode). Edge placement is the lab model's.</p>
+  </section>
+  <section><h2>Decoded windows</h2>
+    <div class="scope-bar"><label>CS <select id="winCs"><option value="">all</option></select></label><label><input type="checkbox" id="winBad"> problems only</label><span id="winCount" class="note" style="margin:0"></span></div>
+    <div class="winwrap"><table class="tbl" id="winTable"><thead><tr><th>time</th><th>CS</th><th>chip</th><th>decoded</th><th>problems</th></tr></thead><tbody></tbody></table></div>
+  </section>
+  <div class="col">
+    <section><h2>Load</h2>
+      <canvas id="loadBus" class="loadcv"></canvas>
+      <canvas id="loadIsr" class="loadcv"></canvas>
+      <div id="loadStats">waiting for the first 10 ms window…</div>
+    </section>
+    <section><h2>Latency</h2>
+      <table class="tbl" id="latTable"><thead><tr><th>item</th><th>sequence</th><th>period</th><th>deadline</th><th>done</th><th>late</th><th>failed</th><th>missed</th><th>last</th><th>max</th><th>max / deadline</th></tr></thead><tbody></tbody></table>
+      <p class="note">From the <code>job</code> events of the Comms app: a deadline runs from the item's 10 ms tick to its sequence end notification (Requirements §4). A row turns red when a sequence was late, failed or missed.</p>
+    </section>
+  </div>
+</main>
 <script>
 const $ = (id) => document.getElementById(id);
-const KINDS = ['gpt', 'irq', 'det', 'warn', 'switch', 'sensor', 'chip', 'reg', 'power', 'boot', 'partner'];
+const KINDS = ['gpt', 'irq', 'det', 'warn', 'switch', 'sensor', 'chip', 'reg', 'power', 'boot', 'partner', 'job', 'dma'];
+// the SPI tab lives in the module script below; events that come before it has loaded wait here
+const spiPending = [];
+function spiEvent(ev) { if (window.spiView) window.spiView.handle(ev); else spiPending.push(ev); }
 const shown = new Set(['gpt', 'det', 'warn', 'switch', 'sensor', 'power', 'boot', 'partner']);
 let meta = null, regs = new Map(), pins = new Map(), switches = new Map(), paused = false, ended = false;
 
@@ -171,6 +232,8 @@ function onMeta(ev) {
   $('timlabel').textContent = ev.flavor === 'aurix' ? 'fSTM (Gpt timer)' : 'fPER (PIT clock)';
   document.title = `MCAL lab · ${ev.flavor}`;
   $('sheets').hidden = ev.flavor !== 'aurix';   // SPC58 has no SPI board, so no datasheets
+  $('tabSpi').hidden = ev.flavor !== 'aurix';   // ... and no SPI tab
+  if (ev.flavor !== 'aurix') showTab('board');
   for (const p of ev.periphs) for (const r of p.regs) if (!regs.has(`${p.name}.${r.name}`)) regs.set(`${p.name}.${r.name}`, { new: r.value });
   // pins grouped by port
   const ports = new Map();
@@ -391,6 +454,8 @@ function describe(ev) {
     case 'boot': return `MCU boot ${ev.n}`;
     case 'partner': return `partner ECU sends a wake-up pattern: dominant ${ev.dom1} ns, recessive ${ev.rec} ns, dominant ${ev.dom2} ns`;
     case 'reg': return `${ev.periph}.${ev.reg} = ${hex(ev.new)} (was ${hex(ev.old)}) by ${ev.func}:${ev.line}`;
+    case 'job': return `${ev.item} sequence ${ev.seq}: ${ev.result}${ev.result === 'missed' ? '' : `, ${(ev.latencyNs / 1000).toFixed(1)} µs`} (deadline ${ev.deadlineNs / 1000} µs)`;
+    case 'dma': return ev.kind === 'error' ? `DMA channel ${ev.ch}: bus error at 0x${(ev.addr >>> 0).toString(16).toUpperCase()} (${ev.dir})` : `DMA channel ${ev.ch}: transaction done`;
     default: return '';
   }
 }
@@ -436,6 +501,7 @@ function flush() {
   dirtyRegs.clear();
   if (newLog.length) { logMany(newLog); newLog = []; }
   if (scope.dirty || (scope.running && simNow !== scope.drawnAt)) { scope.drawnAt = simNow; drawScope(); }
+  if (window.spiView) window.spiView.frame();
   if (eventHistory.length > 2000) eventHistory.splice(0, eventHistory.length - 2000);
 }
 
@@ -473,6 +539,12 @@ function handle(ev) {
     case 'partner': eventHistory.push(ev); log(ev); break;
     case 'gpt': case 'irq': case 'det': case 'warn': eventHistory.push(ev); log(ev); break;
     case 'history': for (const h of ev.events) { eventHistory.push(h); log(h); } break;
+    case 'job': case 'dma': spiEvent(ev); eventHistory.push(ev); log(ev); break;
+    case 'spi': case 'load': case 'comms': case 'spiStats': spiEvent(ev); break;
+    case 'busHistory':
+      spiEvent(ev);
+      for (const h of ev.events) if (h.type === 'job' || h.type === 'dma') { eventHistory.push(h); log(h); }
+      break;
     case 'end': case 'exit': ended = true; setStatus(); break;
     case 'restart':
       meta = null; regs = new Map(); pins = new Map(); switches = new Map(); eventHistory.length = 0;
@@ -480,6 +552,7 @@ function handle(ev) {
       dirtyPins.clear(); dirtyRegs.clear(); newLog = [];
       traces.clear(); simNow = 0; scope.frozenNow = 0; scope.lastTrig = null; scope.markT = null; scope.dirty = true;
       $('log').innerHTML = ''; ended = false; paused = false; $('speed').value = '1'; setStatus();
+      spiPending.length = 0; if (window.spiView) window.spiView.reset();
       break;
     default: break;
   }
@@ -718,6 +791,16 @@ for (const k of KINDS) {
   $('filters').append(l);
 }
 $('periph').onchange = drawRegs;
+function showTab(name) {
+  $('boardTab').hidden = name !== 'board'; $('spiTab').hidden = name !== 'spi';
+  $('tabBoard').classList.toggle('on', name === 'board'); $('tabSpi').classList.toggle('on', name === 'spi');
+  if (name === 'board') scope.dirty = true; else if (window.spiView) window.spiView.shown();
+  if (!frame) frame = requestAnimationFrame(flush);
+}
+$('tabBoard').onclick = () => showTab('board');
+$('tabSpi').onclick = () => { showTab('spi'); history.replaceState(null, '', '#spi'); };
+$('tabBoard').addEventListener('click', () => history.replaceState(null, '', '#'));
+if (location.hash === '#spi') showTab('spi');   // a link straight to the SPI tab (AURIX; SPC58 falls back to the board at its meta)
 $('pause').onclick = () => { paused = !paused; post({ cmd: paused ? 'pause' : 'resume' }); setStatus(); };
 $('speed').onchange = (e) => post({ cmd: 'speed', x: Number(e.target.value) });
 $('restart').onclick = () => post({ cmd: 'restart' });
@@ -726,6 +809,448 @@ const es = new EventSource('/events');
 es.onopen = () => setStatus();
 es.onmessage = (m) => enqueue(JSON.parse(m.data));
 es.onerror = () => { $('status').textContent = 'disconnected: is tools/dashboard.mjs still running?'; };
+</script>
+<script type="module">
+// ---------------------------------------------------------------- SPI tab (M3d): logic analyzer, decoded windows, load, latency
+// The logic (windows, timing, decoders, triggers, statistics) is tools/spi_view.mjs, tested by tests/test_spi_view.mjs; this script draws.
+import { groupWindows, frameTiming, decodeWindow, matchTrigger, TRIGGERS, JobTable, LoadStats, niceScale, violNames } from '/spi_view.mjs';
+
+const MAX_FRAMES = 20000, MAX_WINDOWS = 4000, TABLE_ROWS = 200, LOAD_WINDOWS = 100, PRE_TRIG = 0.2;
+const CS_COLORS = ['#f2c94c', '#4fd1e8', '#e86fd1', '#6fe08a', '#ff9f5a', '#a98bff', '#5ab0ff', '#ff6f8f'];
+const csColor = (cs) => CS_COLORS[((cs % CS_COLORS.length) + CS_COLORS.length) % CS_COLORS.length];
+const S = {
+  frames: [], windows: [], pending: new Map(), csSeen: new Map(), loads: [], jobs: new JobTable(), load: new LoadStats(),
+  comms: null, dmaSeen: false, live: true, view: { t0: 0, span: 40000 }, curA: null, curB: null, hoverX: null, sel: null,
+  trig: { kind: '', armed: false, hitAt: null }, dirty: true, tableDirty: true, loadDirty: true, tableAt: -1e9, tableTimer: 0, geom: null,
+};
+const fmtT = (ns) => { const a = Math.abs(ns); return a >= 1e6 ? +(ns / 1e6).toFixed(4) + ' ms' : a >= 1e3 ? +(ns / 1e3).toFixed(3) + ' µs' : Math.round(ns) + ' ns'; };
+const fmtAbs = (ns) => (ns / 1e6).toFixed(4) + ' ms';
+const pct = (v) => v === null || v === undefined ? '–' : v.toFixed(2) + ' %';
+const esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+
+// ---------------------------------------------------------------- events
+function addFrame(f, live) {
+  f.first = !S.pending.has(f.cs);
+  S.frames.push(f);
+  if (S.frames.length > MAX_FRAMES * 1.25) S.frames.splice(0, S.frames.length - MAX_FRAMES);
+  if (!S.csSeen.has(f.cs)) { S.csSeen.set(f.cs, f.slave); fillSelects(); }
+  const list = S.pending.get(f.cs) || [];
+  list.push(f);
+  if (f.cont) S.pending.set(f.cs, list);
+  else {
+    S.pending.delete(f.cs);
+    const w = groupWindows(list)[0];
+    w.decode = decodeWindow(w, chipInfo);
+    S.windows.push(w);
+    if (S.windows.length > MAX_WINDOWS * 1.25) S.windows.splice(0, S.windows.length - MAX_WINDOWS);
+    S.tableDirty = true;
+  }
+  if (live) trigger(f, { opensWindow: f.first });
+  S.dirty = true;
+}
+function addLoad(ev) { S.loads.push(ev); if (S.loads.length > LOAD_WINDOWS) S.loads.shift(); S.loadDirty = true; }
+
+function trigger(ev, ctx) {
+  if (!S.trig.armed || !S.trig.kind) return;
+  const t = matchTrigger(S.trig.kind, ev, ctx);
+  if (t === null) return;
+  S.trig.armed = false; S.trig.hitAt = t; S.live = false;
+  S.view.t0 = t - S.view.span * PRE_TRIG;
+  S.curA = t;
+  drawTrigState(); drawLive();
+  S.dirty = true;
+}
+
+function handle(ev) {
+  switch (ev.type) {
+    case 'spi': addFrame(ev, true); break;
+    case 'load': S.load.add(ev); addLoad(ev); break;
+    case 'job': S.jobs.add(ev); S.loadDirty = true; trigger(ev, {}); S.dirty = true; break;
+    case 'dma': if (!S.dmaSeen) { S.dmaSeen = true; S.loadDirty = true; } trigger(ev, {}); S.dirty = true; break;
+    case 'comms': S.comms = ev; S.jobs.reset(ev.items); S.load.reset(); S.loads = []; S.loadDirty = true; break;
+    case 'spiStats': S.jobs.restore(ev.jobs); S.load.restore(ev.load); S.loadDirty = true; break;
+    case 'busHistory':   // a late page: draw what came before, count nothing again (spiStats has the counts)
+      for (const h of ev.events) {
+        if (h.type === 'spi') addFrame(h, false);
+        else if (h.type === 'load') addLoad(h);
+        else if (h.type === 'dma') S.dmaSeen = true;
+      }
+      S.loadDirty = true;
+      break;
+    default: break;
+  }
+}
+
+function reset() {
+  Object.assign(S, { frames: [], windows: [], pending: new Map(), csSeen: new Map(), loads: [], comms: null, dmaSeen: false, live: true,
+                     curA: null, curB: null, sel: null, dirty: true, tableDirty: true, loadDirty: true });
+  S.jobs.reset([]); S.load.reset();
+  S.trig.armed = false; S.trig.hitAt = null;
+  fillSelects(); drawTrigState(); drawLive();
+}
+
+// ---------------------------------------------------------------- controls
+function fillSelects() {
+  const lines = [...S.csSeen.entries()].sort((a, b) => a[0] - b[0]);
+  const tk = $('trigKind'), prev = tk.value;
+  tk.innerHTML = '<option value="">off</option>' + lines.map(([cs, sl]) => `<option value="cs:${cs}">frame on CS${cs} (${esc(sl)})</option>`).join('') +
+    TRIGGERS.map(([k, n]) => `<option value="${k}">${esc(n)}</option>`).join('');
+  tk.value = [...tk.options].some((o) => o.value === prev) ? prev : '';
+  const wc = $('winCs'), wprev = wc.value;
+  wc.innerHTML = '<option value="">all</option>' + lines.map(([cs, sl]) => `<option value="${cs}">CS${cs} ${esc(sl)}</option>`).join('');
+  wc.value = [...wc.options].some((o) => o.value === wprev) ? wprev : '';
+}
+function drawTrigState() {
+  const b = $('trigArm');
+  b.classList.toggle('armed', S.trig.armed); b.classList.toggle('hit', !S.trig.armed && S.trig.hitAt !== null);
+  b.textContent = S.trig.armed ? 'Disarm' : 'Arm';
+  $('trigState').textContent = S.trig.armed ? 'armed: waiting for the trigger' : S.trig.hitAt !== null ? `triggered at ${fmtAbs(S.trig.hitAt)} (cursor A)` :
+    S.trig.kind ? 'single shot: Arm, and the analyzer stops on the first match' : '';
+}
+function drawLive() { $('laLive').classList.toggle('on', S.live); }
+function zoom(factor, atT) {
+  const v = S.view, at = atT ?? v.t0 + v.span / 2, span = Math.min(Math.max(v.span * factor, 200), 2e9);
+  v.t0 = at - (at - v.t0) * (span / v.span); v.span = span;
+  S.dirty = true;
+}
+function zoomToWindow(w) {
+  if (!w) return;
+  const d = Math.max(w.t1 - w.t0, 200);
+  S.view.span = d * 1.3; S.view.t0 = w.t0 - d * 0.15; S.live = false; drawLive(); S.dirty = true;
+}
+$('laLive').onclick = () => { S.live = !S.live; drawLive(); S.dirty = true; };
+$('laIn').onclick = () => { zoom(0.5); };
+$('laOut').onclick = () => { zoom(2); };
+$('laFit').onclick = () => zoomToWindow(S.sel || S.windows[S.windows.length - 1]);
+$('trigKind').onchange = (e) => { S.trig.kind = e.target.value; S.trig.armed = false; S.trig.hitAt = null; drawTrigState(); };
+$('trigArm').onclick = () => {
+  if (!S.trig.kind) { $('trigState').textContent = 'pick a trigger first'; return; }
+  S.trig.armed = !S.trig.armed; S.trig.hitAt = null;
+  if (S.trig.armed) { S.live = true; drawLive(); }
+  drawTrigState();
+};
+$('winCs').onchange = () => { S.tableDirty = true; };
+$('winBad').onchange = () => { S.tableDirty = true; };
+
+const cv = $('la');
+let drag = null;
+const tOfX = (x) => { const g = S.geom; return g ? S.view.t0 + (x - g.LEFT) / g.plotW * S.view.span : null; };
+const xOfEv = (e) => e.clientX - cv.getBoundingClientRect().left;
+cv.addEventListener('wheel', (e) => { e.preventDefault(); S.live = false; drawLive(); zoom(e.deltaY > 0 ? 1.25 : 0.8, tOfX(xOfEv(e))); }, { passive: false });
+cv.onmousedown = (e) => { if (e.button === 0) drag = { x: xOfEv(e), t0: S.view.t0, moved: false }; };
+window.addEventListener('mouseup', (e) => {
+  if (!drag) return;
+  const d = drag; drag = null; cv.classList.remove('drag');
+  if (!d.moved && S.geom) { const t = tOfX(xOfEv(e)); if (e.shiftKey) S.curB = t; else S.curA = t; S.dirty = true; }
+});
+cv.onmousemove = (e) => {
+  const x = xOfEv(e);
+  S.hoverX = x;
+  if (drag && Math.abs(x - drag.x) > 3) {
+    drag.moved = true; cv.classList.add('drag'); S.live = false; drawLive();
+    S.view.t0 = drag.t0 - (x - drag.x) / S.geom.plotW * S.view.span;
+  }
+  S.dirty = true;
+};
+cv.onmouseleave = () => { S.hoverX = null; S.dirty = true; };
+cv.oncontextmenu = (e) => { e.preventDefault(); S.curB = tOfX(xOfEv(e)); S.dirty = true; };
+$('winTable').tBodies[0].onclick = (e) => {
+  const tr = e.target.closest('tr');
+  if (!tr) return;
+  const w = S.windows.find((x) => x.t0 === Number(tr.dataset.t0) && x.cs === Number(tr.dataset.cs));
+  if (w) { S.sel = w; S.curA = w.t0; S.curB = w.t1; zoomToWindow(w); S.tableDirty = true; }
+};
+
+// ---------------------------------------------------------------- the analyzer
+function firstFrameAt(t) {   // index of the first frame that ends at or after t
+  const f = S.frames;
+  let lo = 0, hi = f.length;
+  while (lo < hi) { const m = (lo + hi) >> 1; if (f[m].t < t) lo = m + 1; else hi = m; }
+  return lo;
+}
+function windowAt(t) {
+  for (let i = S.windows.length - 1; i >= 0 && S.windows[i].t1 >= t - 1e9; i--) { const w = S.windows[i]; if (t >= w.t0 && t <= w.t1) return w; }
+  return null;
+}
+
+function drawAnalyzer() {
+  const dpr = window.devicePixelRatio || 1, W = cv.clientWidth, H = cv.clientHeight;
+  if (!W) return;
+  if (cv.width !== Math.round(W * dpr) || cv.height !== Math.round(H * dpr)) { cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); }
+  const g = cv.getContext('2d');
+  g.setTransform(dpr, 0, 0, dpr, 0, 0);
+  g.fillStyle = '#10141c'; g.fillRect(0, 0, W, H);
+  const LEFT = 120, TOP = 6, plotW = W - LEFT - 10, AXIS = 18;
+  if (S.live && S.frames.length) { const last = S.frames[S.frames.length - 1]; S.view.t0 = last.t + S.view.span * 0.05 - S.view.span; }
+  const v = S.view, xOf = (t) => LEFT + (t - v.t0) / v.span * plotW, t1 = v.t0 + v.span;
+  S.geom = { LEFT, plotW };
+  const css = [...S.csSeen.keys()].sort((a, b) => a - b);
+  // lanes: one per CS line, SCLK, MOSI, MISO, two decode rows
+  const lanes = [];
+  let y = TOP;
+  for (const cs of css) { lanes.push({ kind: 'cs', cs, y, h: 22 }); y += 22; }
+  for (const k of ['sclk', 'mosi', 'miso']) { lanes.push({ kind: k, y, h: 32 }); y += 32; }
+  lanes.push({ kind: 'dmosi', y, h: 24 }); y += 24;
+  lanes.push({ kind: 'dmiso', y, h: 24 }); y += 24;
+  const bottom = Math.min(y, H - AXIS);
+  const lane = Object.fromEntries(lanes.filter((l) => l.kind !== 'cs').map((l) => [l.kind, l]));
+  g.font = '11px ui-monospace, Consolas, monospace';
+  g.textBaseline = 'middle';
+  for (const l of lanes) {
+    g.strokeStyle = '#252c3a'; g.beginPath(); g.moveTo(0, Math.round(l.y + l.h) + 0.5); g.lineTo(W, Math.round(l.y + l.h) + 0.5); g.stroke();
+    g.textAlign = 'left';
+    const label = l.kind === 'cs' ? `CS${l.cs} ${S.csSeen.get(l.cs)}` : { sclk: 'SCLK', mosi: 'MOSI', miso: 'MISO', dmosi: 'MOSI decoded', dmiso: 'MISO decoded' }[l.kind];
+    g.fillStyle = l.kind === 'cs' ? csColor(l.cs) : '#9aa3b5';
+    g.fillText(label.length > 17 ? label.slice(0, 16) + '…' : label, 6, l.y + l.h / 2);
+  }
+  // time axis
+  g.textAlign = 'center'; g.textBaseline = 'alphabetic';
+  for (let i = 0; i <= 10; i++) {
+    const x = Math.round(LEFT + i * plotW / 10) + 0.5;
+    g.strokeStyle = i === 0 || i === 10 ? '#3a4254' : '#1c2230';
+    g.beginPath(); g.moveTo(x, TOP); g.lineTo(x, bottom); g.stroke();
+    if (i % 2 === 0) { g.fillStyle = '#7d8799'; g.textAlign = i === 0 ? 'left' : i === 10 ? 'right' : 'center'; g.fillText(fmtAbs(v.t0 + i * v.span / 10), x, H - 5); }
+  }
+  g.save(); g.beginPath(); g.rect(LEFT, 0, plotW, H); g.clip();
+  const hiY = (l) => l.y + l.h * 0.22, loY = (l) => l.y + l.h * 0.78, midY = (l) => l.y + l.h / 2;
+  // CS lines: high, low over each window
+  for (const l of lanes.filter((x) => x.kind === 'cs')) {
+    g.strokeStyle = csColor(l.cs); g.lineWidth = 1.4;
+    g.beginPath(); g.moveTo(LEFT, hiY(l));
+    const inView = S.windows.filter((w) => w.cs === l.cs && w.t1 >= v.t0 && w.t0 <= t1);
+    const open = S.pending.get(l.cs);
+    if (open && open.length) inView.push({ t0: open[0].t0, t1: open[open.length - 1].t, viol: 0 });
+    for (const w of inView) { g.lineTo(xOf(w.t0), hiY(l)); g.lineTo(xOf(w.t0), loY(l)); g.lineTo(xOf(w.t1), loY(l)); g.lineTo(xOf(w.t1), hiY(l)); }
+    g.lineTo(LEFT + plotW, hiY(l)); g.stroke();
+    for (const w of inView) {
+      if (!w.decode || !(w.decode.bad || w.viol)) continue;
+      g.fillStyle = 'rgba(200,66,59,.35)'; g.fillRect(xOf(w.t0), l.y + 1, Math.max(xOf(w.t1) - xOf(w.t0), 2), l.h - 2);
+    }
+  }
+  // SCLK, MOSI, MISO per frame
+  const fi0 = firstFrameAt(v.t0);
+  const idle = { sclk: [], mosi: [], miso: [] };
+  for (let i = fi0; i < S.frames.length && S.frames[i].t0 <= t1; i++) {
+    const f = S.frames[i], tm = frameTiming(f, f.first), pxBit = 2 * f.halfPeriodNs / v.span * plotW;
+    const sc = lane.sclk;
+    if (pxBit >= 3) {
+      g.strokeStyle = f.viol & 2 ? '#ff6b5f' : '#d8dee9'; g.lineWidth = 1.2; g.beginPath();
+      let lv = f.cpol;
+      const yv = (b) => b ? hiY(sc) : loY(sc);
+      g.moveTo(xOf(f.t0), yv(lv));
+      for (const e of tm.edges) { g.lineTo(xOf(e), yv(lv)); lv ^= 1; g.lineTo(xOf(e), yv(lv)); }
+      g.lineTo(xOf(f.t), yv(lv)); g.stroke();
+    } else {
+      g.fillStyle = f.viol & 2 ? 'rgba(255,107,95,.6)' : 'rgba(216,222,233,.35)';
+      const x0 = xOf(tm.edges[0] ?? f.t0), x1 = xOf((tm.edges[tm.edges.length - 1] ?? f.t));
+      g.fillRect(x0, hiY(sc), Math.max(x1 - x0, 1), loY(sc) - hiY(sc));
+    }
+    for (const k of ['mosi', 'miso']) {
+      const l = lane[k], val = k === 'mosi' ? f.mosi : f.miso, notDriven = k === 'miso' && f.misoDrivers === 0, clash = k === 'miso' && f.misoDrivers > 1;
+      const color = clash ? '#ff6b5f' : k === 'mosi' ? '#f2c94c' : '#4fd1e8';
+      if (pxBit >= 3) {
+        g.strokeStyle = color; g.lineWidth = 1.4; g.setLineDash(notDriven ? [4, 3] : []);
+        g.beginPath();
+        tm.cells.forEach((c, b) => {
+          const bit = f.lsb ? (val >>> b) & 1 : (val >>> (f.bits - 1 - b)) & 1, yy = notDriven ? midY(l) : bit ? hiY(l) : loY(l);
+          if (b === 0) g.moveTo(xOf(c.t0), yy); else g.lineTo(xOf(c.t0), yy);
+          g.lineTo(xOf(c.t1), yy);
+        });
+        g.stroke(); g.setLineDash([]);
+        if (pxBit >= 14) {   // sample points and bit values
+          g.fillStyle = '#7d8799'; g.textAlign = 'center'; g.textBaseline = 'middle';
+          tm.cells.forEach((c, b) => { if (!notDriven) g.fillText(String(f.lsb ? (val >>> b) & 1 : (val >>> (f.bits - 1 - b)) & 1), xOf(c.tSample), l.y + l.h - 3); });
+        }
+      } else {
+        const x0 = xOf(f.t0), x1 = xOf(f.t), m = midY(l), d = Math.min(4, (x1 - x0) / 2);
+        g.strokeStyle = color; g.lineWidth = 1.2; g.setLineDash(notDriven ? [4, 3] : []);
+        g.beginPath(); g.moveTo(x0, m); g.lineTo(x0 + d, hiY(l)); g.lineTo(x1 - d, hiY(l)); g.lineTo(x1, m); g.lineTo(x1 - d, loY(l)); g.lineTo(x0 + d, loY(l)); g.closePath(); g.stroke();
+        g.setLineDash([]);
+        const txt = (val >>> 0).toString(16).toUpperCase().padStart(Math.ceil(f.bits / 4), '0');
+        if (x1 - x0 > g.measureText(txt).width + 8) { g.fillStyle = color; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(txt, (x0 + x1) / 2, m); }
+      }
+    }
+  }
+  // decoded fields (zoomed in) or one box per window
+  for (const w of S.windows) {
+    if (w.t1 < v.t0 || w.t0 > t1) continue;
+    const d = w.decode, x0 = xOf(w.t0), x1 = xOf(w.t1), bad = d.bad || w.viol;
+    const pxBit = 2 * w.frames[0].halfPeriodNs / v.span * plotW;
+    if (pxBit >= 3 && d.fields.length) {
+      const cells = w.frames.flatMap((f) => frameTiming(f, f.first).cells);
+      for (const fl of d.fields) {
+        const l = fl.lane === 'mosi' ? lane.dmosi : lane.dmiso, c0 = cells[fl.bit0], c1 = cells[Math.min(fl.bit0 + fl.bits, cells.length) - 1];
+        if (!c0 || !c1) continue;
+        box(g, xOf(c0.t0), xOf(c1.t1), l, fl.text, fl.bad);
+      }
+    } else {
+      box(g, x0, x1, lane.dmosi, d.summary, bad, w === S.sel);
+      if (bad && d.notes.length) box(g, x0, x1, lane.dmiso, d.notes[0], true);
+    }
+  }
+  // cursors, trigger mark, hover
+  const vline = (t, color, dash) => { const x = Math.round(xOf(t)) + 0.5; g.strokeStyle = color; g.setLineDash(dash); g.beginPath(); g.moveTo(x, TOP); g.lineTo(x, bottom); g.stroke(); g.setLineDash([]); };
+  if (S.trig.hitAt !== null) { const x = xOf(S.trig.hitAt); g.fillStyle = '#ff7a59'; g.beginPath(); g.moveTo(x - 5, TOP); g.lineTo(x + 5, TOP); g.lineTo(x, TOP + 7); g.fill(); }
+  if (S.curA !== null) vline(S.curA, '#ff7a59', []);
+  if (S.curB !== null) vline(S.curB, '#59c3ff', []);
+  let info = 'Wheel zooms, drag pans · click sets cursor A, shift-click or right-click sets B';
+  if (S.hoverX !== null && S.hoverX >= LEFT && S.hoverX <= LEFT + plotW) {
+    vline(tOfX(S.hoverX), '#d8dee9', [3, 3]);
+    info = hoverText(tOfX(S.hoverX));
+  }
+  g.restore();
+  if (S.curA !== null || S.curB !== null) {
+    const parts = [];
+    if (S.curA !== null) parts.push(`A ${fmtAbs(S.curA)}`);
+    if (S.curB !== null) parts.push(`B ${fmtAbs(S.curB)}`);
+    if (S.curA !== null && S.curB !== null) { const d = Math.abs(S.curB - S.curA); parts.push(`Δt ${fmtT(d)}${d > 0 ? ` (1/Δt ${(1e9 / d / 1e3).toPrecision(4)} kHz)` : ''}`); }
+    info += '\n' + parts.join('  ·  ');
+  }
+  $('laInfo').textContent = info;
+  if (!S.frames.length) { g.fillStyle = '#7d8799'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('no SPI frames yet', LEFT + plotW / 2, (TOP + bottom) / 2); }
+}
+
+function box(g, x0, x1, l, text, bad, sel) {
+  if (x1 - x0 < 1) x1 = x0 + 1;
+  g.fillStyle = bad ? 'rgba(200,66,59,.30)' : sel ? 'rgba(47,111,214,.35)' : 'rgba(255,255,255,.06)';
+  g.strokeStyle = bad ? '#ff6b5f' : '#4a5366';
+  g.fillRect(x0, l.y + 3, x1 - x0, l.h - 6); g.strokeRect(Math.round(x0) + 0.5, Math.round(l.y + 3) + 0.5, Math.max(Math.round(x1 - x0) - 1, 0), l.h - 7);
+  const room = x1 - x0 - 6;
+  if (room < 12) return;
+  let t = text;
+  while (t.length > 1 && g.measureText(t).width > room) t = t.slice(0, -2) + '…';
+  if (g.measureText(t).width > room) return;
+  g.fillStyle = bad ? '#ffb3ad' : '#d8dee9'; g.textAlign = 'left'; g.textBaseline = 'middle';
+  g.fillText(t, x0 + 3, l.y + l.h / 2);
+}
+
+function hoverText(t) {
+  let s = `t ${fmtAbs(t)}`;
+  const i = firstFrameAt(t), f = S.frames[i];
+  if (f && f.t0 <= t) {
+    const tm = frameTiming(f, f.first), b = tm.cells.findIndex((c) => t >= c.t0 && t < c.t1);
+    s += `  ·  CS${f.cs} ${f.slave}  ${f.bits} bits, SCLK ${(5e8 / f.halfPeriodNs / 1e6).toPrecision(4)} MHz, mode ${f.cpol * 2 + f.cpha}`;
+    if (b >= 0) {
+      const bit = (v) => f.lsb ? (v >>> b) & 1 : (v >>> (f.bits - 1 - b)) & 1;
+      s += `  ·  bit ${b}: MOSI ${bit(f.mosi)} MISO ${f.misoDrivers ? bit(f.miso) : '–'}`;
+    }
+    if (f.viol) s += `  ·  ${violNames(f.viol).join(', ')}`;
+  }
+  const w = windowAt(t);
+  if (w) s += `\n${w.decode.summary}${w.decode.notes.length ? '  ·  ' + w.decode.notes.join('; ') : ''}`;
+  return s;
+}
+
+// ---------------------------------------------------------------- decoded windows table
+function drawTable() {
+  const cs = $('winCs').value, badOnly = $('winBad').checked, rows = [];
+  for (let i = S.windows.length - 1; i >= 0 && rows.length < TABLE_ROWS; i--) {
+    const w = S.windows[i];
+    if (cs !== '' && w.cs !== Number(cs)) continue;
+    if (badOnly && !(w.decode.bad || w.viol)) continue;
+    rows.push(w);
+  }
+  $('winTable').tBodies[0].innerHTML = rows.map((w) => `<tr data-t0="${w.t0}" data-cs="${w.cs}" class="${w.decode.bad || w.viol ? 'bad' : ''}${w === S.sel ? ' sel' : ''}">` +
+    `<td>${fmtAbs(w.t0)}</td><td style="color:${csColor(w.cs)};background:#10141c">CS${w.cs}</td><td>${esc(w.decode.chip)}</td>` +
+    `<td>${esc(w.decode.summary)}</td><td>${esc(w.decode.notes.join('; '))}</td></tr>`).join('');
+  $('winCount').textContent = `${S.windows.length} windows kept, newest ${rows.length} shown`;
+}
+
+// ---------------------------------------------------------------- load and latency
+function chartCanvas(c) {
+  const dpr = window.devicePixelRatio || 1, W = c.clientWidth, H = c.clientHeight;
+  if (!W) return null;
+  if (c.width !== Math.round(W * dpr) || c.height !== Math.round(H * dpr)) { c.width = Math.round(W * dpr); c.height = Math.round(H * dpr); }
+  const g = c.getContext('2d');
+  g.setTransform(dpr, 0, 0, dpr, 0, 0); g.fillStyle = '#10141c'; g.fillRect(0, 0, W, H);
+  g.font = '11px ui-monospace, Consolas, monospace';
+  return { g, W, H };
+}
+function axis(g, W, H, top, budget, shown, title, L, T, B) {
+  g.fillStyle = '#7d8799'; g.textAlign = 'right'; g.textBaseline = 'middle';
+  for (const f of [0, 0.5, 1]) {
+    const yy = T + (H - T - B) * (1 - f);
+    g.strokeStyle = '#1c2230'; g.beginPath(); g.moveTo(L, Math.round(yy) + 0.5); g.lineTo(W - 6, Math.round(yy) + 0.5); g.stroke();
+    g.fillText(`${+(top * f).toPrecision(3)} %`, L - 4, yy);
+  }
+  g.textAlign = 'left'; g.fillStyle = '#9aa3b5'; g.fillText(title, L + 4, 9);
+  if (shown) {
+    const yy = T + (H - T - B) * (1 - budget / top);
+    g.strokeStyle = '#ff6b5f'; g.setLineDash([5, 4]); g.beginPath(); g.moveTo(L, yy); g.lineTo(W - 6, yy); g.stroke(); g.setLineDash([]);
+    g.fillStyle = '#ff6b5f'; g.textAlign = 'right'; g.fillText(`budget ${budget} %`, W - 8, yy - 7);
+  } else { g.fillStyle = '#ff6b5f'; g.textAlign = 'right'; g.fillText(`budget ${budget} % (off scale)`, W - 8, 9); }
+}
+function drawLoad() {
+  const busBudget = S.comms ? S.comms.busBudgetPct : 30, isrBudget = S.comms ? S.comms.spiIsrBudgetPct : 5;
+  const L = 52, T = 18, B = 6;
+  const a = chartCanvas($('loadBus'));
+  if (a) {
+    const { g, W, H } = a, maxBus = Math.max(0, ...S.loads.map((l) => l.busPct)), sc = niceScale(maxBus, busBudget);
+    axis(g, W, H, sc.top, busBudget, sc.budgetShown, `bus load per CS, ${LOAD_WINDOWS} windows of 10 ms`, L, T, B);
+    const slot = (W - 6 - L) / LOAD_WINDOWS, plotH = H - T - B;
+    S.loads.forEach((l, i) => {
+      let yy = H - B;
+      const x = L + (LOAD_WINDOWS - S.loads.length + i) * slot;
+      for (const [cs, p] of Object.entries(l.busPctCs || {}).sort((p, q) => p[0] - q[0])) {
+        const h = p / sc.top * plotH;
+        g.fillStyle = csColor(Number(cs)); g.fillRect(x + 0.5, yy - h, Math.max(slot - 1, 1), h); yy -= h;
+      }
+    });
+    g.textBaseline = 'middle'; g.textAlign = 'left';
+    let lx = L + 12 + g.measureText(`bus load per CS, ${LOAD_WINDOWS} windows of 10 ms`).width;   // legend after the title
+    for (const cs of S.load.summary().cs) {
+      const label = `CS${cs}`; g.fillStyle = csColor(cs); g.fillRect(lx, 5, 8, 8); g.fillStyle = '#9aa3b5'; g.fillText(label, lx + 11, 9); lx += g.measureText(label).width + 22;
+    }
+  }
+  const b = chartCanvas($('loadIsr'));
+  if (b) {
+    const { g, W, H } = b, mx = Math.max(0, ...S.loads.map((l) => Math.max(l.isrPct, l.spiIsrPct))), sc = niceScale(mx, isrBudget);
+    axis(g, W, H, sc.top, isrBudget, sc.budgetShown, 'ISR time: all (grey), Spi and DMA (green)', L, T, B);
+    const slot = (W - 6 - L) / LOAD_WINDOWS, plotH = H - T - B;
+    for (const [k, color] of [['isrPct', '#9aa3b5'], ['spiIsrPct', '#6fe08a']]) {
+      g.strokeStyle = color; g.lineWidth = 1.5; g.beginPath();
+      S.loads.forEach((l, i) => { const x = L + (LOAD_WINDOWS - S.loads.length + i + 0.5) * slot, yy = H - B - l[k] / sc.top * plotH; if (i) g.lineTo(x, yy); else g.moveTo(x, yy); });
+      g.stroke();
+    }
+  }
+  const s = S.load.summary();
+  $('loadStats').innerHTML = !S.comms && !s.windows ? 'waiting for the Comms app (no comms event yet)…' :
+    `transfer mode <b>${S.dmaSeen ? 'DMA' : 'interrupt'}</b> · ${s.windows} windows · bus last ${pct(s.last)}, average ${pct(s.avg)}, ` +
+    `<b${s.maxBus > busBudget ? ' style="color:var(--bad)"' : ''}>max ${pct(s.maxBus)}</b> (budget ${busBudget} %) · ISR max ${pct(s.maxIsr)} · ` +
+    `<b${s.maxSpiIsr > isrBudget ? ' style="color:var(--bad)"' : ''}>Spi ISR max ${pct(s.maxSpiIsr)}</b> (budget ${isrBudget} %)`;
+  const us = (ns) => ns === null || ns === undefined ? '–' : (ns / 1000).toFixed(1) + ' µs';
+  $('latTable').tBodies[0].innerHTML = S.jobs.rows().map((r) => {
+    const frac = r.deadlineNs ? r.max / r.deadlineNs : 0;
+    return `<tr class="${r.bad ? 'bad' : ''}"><td>${esc(r.name)}</td><td>${esc(r.seq)}</td><td>${r.periodMs ?? '–'} ms</td><td>${us(r.deadlineNs)}</td>` +
+      `<td>${r.done}</td><td>${r.late}</td><td>${r.failed}</td><td>${r.missed}</td><td>${us(r.last)}</td><td>${us(r.max)}</td>` +
+      `<td><span class="bar${frac > 1 ? ' over' : ''}" style="width:${Math.max(1, Math.min(frac, 1) * 80).toFixed(0)}px"></span> ${(frac * 100).toFixed(1)} %</td></tr>`;
+  }).join('') || '<tr><td colspan="11">no traffic items yet</td></tr>';
+}
+
+// ---------------------------------------------------------------- frame hook (called from the page's animation frame)
+// each panel draws on its own: an error in one shows in the page and in the console, and the others still draw
+function guarded(name, fn) {
+  try { fn(); } catch (err) { console.error(`SPI tab ${name}:`, err); $('laInfo').textContent = `SPI tab ${name} failed: ${err && err.stack || err}`; }
+}
+function frameHook() {
+  if ($('spiTab').hidden) return;
+  if (S.dirty || S.live && S.frames.length) { S.dirty = false; guarded('analyzer', drawAnalyzer); }
+  const now = performance.now();
+  if (S.tableDirty && now - S.tableAt > 250) { S.tableDirty = false; S.tableAt = now; guarded('table', drawTable); }
+  else if (S.tableDirty && !S.tableTimer) S.tableTimer = setTimeout(() => { S.tableTimer = 0; kick(); }, 260);   // events may stop meanwhile
+  if (S.loadDirty) { S.loadDirty = false; guarded('load panel', drawLoad); }
+}
+window.addEventListener('resize', () => { S.dirty = S.loadDirty = true; });
+// a click, drag or wheel draws at once, also while the program is paused and no events come in
+const kick = () => { if (!frame) frame = requestAnimationFrame(flush); };
+for (const type of ['mousemove', 'mouseout', 'wheel', 'click', 'change', 'contextmenu']) $('spiTab').addEventListener(type, kick);
+window.addEventListener('mouseup', kick);
+window.spiView = {
+  handle, reset, frame: frameHook,
+  shown() { S.dirty = S.tableDirty = S.loadDirty = true; S.tableAt = -1e9; },
+};
+for (const ev of spiPending.splice(0)) handle(ev);
+fillSelects(); drawTrigState();
 </script>
 </body>
 </html>

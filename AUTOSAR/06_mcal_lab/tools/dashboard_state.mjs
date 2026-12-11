@@ -1,10 +1,15 @@
 // dashboard_state.mjs - what the bridge (dashboard.mjs) remembers of the program, so that a page joining late can be brought up to date.
 // A module of its own so that tests/test_dashboard.mjs can feed it synthetic events without starting the bridge or the program.
+import { JobTable, LoadStats } from './spi_view.mjs';
+
 const RECENT = 500;
+// the SPI tab's history for a late page (M3d): the newest events of each kind, replayed in arrival order
+const BUS_KEEP = { spi: 4000, job: 400, load: 200, dma: 200 };
 let state;
 export function resetState() {
   state = { meta: null, chips: null, clock: null, time: null, regs: new Map(), pins: new Map(), switches: new Map(),
-            chipState: new Map(), sensors: new Map(), recent: [], power: null, ended: null };
+            chipState: new Map(), sensors: new Map(), recent: [], power: null, ended: null,
+            comms: null, jobs: new JobTable(), load: new LoadStats(), bus: [], busCount: { spi: 0, job: 0, load: 0, dma: 0 }, busSeq: 0 };
 }
 
 export function remember(ev) {
@@ -20,7 +25,20 @@ export function remember(ev) {
     case 'pin': state.pins.set(ev.pin, ev); break;
     case 'switch': state.switches.set(ev.pin, ev); break;
     case 'end': case 'exit': state.ended = ev; break;
+    case 'comms': state.comms = ev; state.jobs.reset(ev.items); state.load.reset(); break;   // a new Comms_Init: new statistics
+    case 'job': state.jobs.add(ev); break;
+    case 'load': state.load.add(ev); break;
     default: break;
+  }
+  if (ev.type in BUS_KEEP) {
+    state.bus.push(ev);
+    state.busCount[ev.type]++;
+    // drop the oldest of a kind that is over its share; compacted in one pass once the list is twice the total
+    if (state.bus.length > 2 * Object.values(BUS_KEEP).reduce((a, b) => a + b, 0)) {
+      const over = {};
+      for (const k of Object.keys(BUS_KEEP)) over[k] = Math.max(0, state.busCount[k] - BUS_KEEP[k]);
+      state.bus = state.bus.filter((e) => { if (over[e.type] > 0) { over[e.type]--; state.busCount[e.type]--; return false; } return true; });
+    }
   }
   if (ev.type === 'reg') state.regs.set(`${ev.periph}.${ev.reg}`, ev);
   if (['reg', 'irq', 'gpt', 'det', 'warn', 'switch', 'chip', 'sensor', 'power', 'boot', 'partner'].includes(ev.type)) {
@@ -41,6 +59,13 @@ export function snapshot() {
   if (state.power) out.push({ ...state.power, snap: true });
   out.push(...state.pins.values());
   out.push({ type: 'history', events: state.recent });
+  if (state.comms) out.push(state.comms);
+  if (state.comms || state.bus.length) {
+    out.push({ type: 'spiStats', jobs: state.jobs.rows(), load: state.load.summary() });
+    const left = { ...BUS_KEEP }, keep = [];
+    for (let i = state.bus.length - 1; i >= 0; i--) { const e = state.bus[i]; if (left[e.type]-- > 0) keep.push(e); }
+    out.push({ type: 'busHistory', events: keep.reverse() });
+  }
   if (state.time) out.push(state.time);
   if (state.ended) out.push(state.ended);
   return out;

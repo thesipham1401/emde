@@ -1,21 +1,23 @@
 #!/usr/bin/env node
 // dashboard.mjs - local bridge between the virtual-MCU program and the browser dashboard.
 //
-//   node tools/dashboard.mjs [--flavor aurix|spc58] [--variant MCU | --seed N] [--ref] [--port 8090] [--no-build]
+//   node tools/dashboard.mjs [--flavor aurix|spc58] [--variant MCU | --seed N] [--ref] [--port 8090] [--no-build] [--app]
 //
 // Builds build/<flavor>/app.exe (python tools/build.py app), runs it with --events --pace 1,
 // serves tools/dashboard.html on 127.0.0.1 only, relays the program's JSON events to the page
 // with Server-Sent Events (GET /events) and the page's commands to the program's stdin (POST /cmd).
 // GET /datasheet/ serves the datasheets of the variant set that the build wrote to build/<flavor>/datasheet/ (AURIX only:
-// SPC58 has no SPI board, so no datasheets).
+// SPC58 has no SPI board, so no datasheets). GET /spi_view.mjs serves the SPI tab's logic (M3d). --app opens the page in an Edge or
+// Chrome app window, or the default browser when neither is there.
 // Node 22, no npm packages.
 import http from 'node:http';
 import { spawn, spawnSync } from 'node:child_process';
-import { readFileSync, existsSync } from 'node:fs';
+import { readFileSync, existsSync, statSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createInterface } from 'node:readline';
 import { resetState, remember, snapshot } from './dashboard_state.mjs';
+import { browserCandidates } from './spi_view.mjs';
 
 const ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
 const args = process.argv.slice(2);
@@ -152,6 +154,9 @@ const server = http.createServer((req, res) => {
   if (req.method === 'GET' && (req.url === '/' || req.url === '/index.html')) {
     res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' });
     res.end(page());
+  } else if (req.method === 'GET' && req.url === '/spi_view.mjs') {
+    res.writeHead(200, { 'content-type': 'text/javascript; charset=utf-8', 'cache-control': 'no-store' });
+    res.end(readFileSync(join(ROOT, 'tools', 'spi_view.mjs')));
   } else if (req.method === 'GET' && req.url.startsWith('/datasheet')) {
     datasheet(req, res);
   } else if (req.method === 'GET' && req.url === '/events') {
@@ -188,8 +193,29 @@ const server = http.createServer((req, res) => {
 
 start();
 server.listen(port, '127.0.0.1', () => {
-  console.log(`MCAL lab dashboard (${flavor}${ref ? ', reference drivers' : ''}): http://127.0.0.1:${server.address().port}/`);
+  const url = `http://127.0.0.1:${server.address().port}/`;
+  console.log(`MCAL lab dashboard (${flavor}${ref ? ', reference drivers' : ''}): ${url}`);
+  if (args.includes('--app')) openWindow(url);
 });
+
+// --app: the first candidate that starts; a launcher that exits non-zero (cmd start, open -na) moves on to the next
+function openWindow(url) {
+  const isFile = (p) => { try { return statSync(p).isFile(); } catch { return false; } };
+  const list = browserCandidates(process.platform, process.env, isFile, url);
+  const tryAt = (i) => {
+    if (i >= list.length) { console.log(`could not open a browser: open ${url} yourself`); return; }
+    const c = list[i];
+    let done = false;
+    const next = () => { if (!done) { done = true; tryAt(i + 1); } };
+    try {
+      const p = spawn(c.cmd, c.args, { detached: true, stdio: 'ignore', windowsHide: true });
+      p.on('error', next);
+      p.on('exit', (code) => { if (code) next(); else done = true; });   // a browser that stays open never exits here: fine
+      p.unref();
+    } catch { next(); }
+  };
+  tryAt(0);
+}
 
 function shutdown() {
   if (child && child.exitCode === null) child.kill();

@@ -52,8 +52,8 @@ RESULT (aurix): 30/31 passed
 │   └── reference/        complete drivers, for comparison
 ├── config/<flavour>/     Mcal.arxml + board.json for the door-lock app (yours to edit)
 ├── app/                  App.c, DoorLock.c, main.c: the same source for both chips
-├── tests/                C test suites, test_gen.py, test_variants.py, test_datasheet.py, test_dashboard.mjs, fixture configs
-└── tools/                build.py, gen_config.py, variants.py, refcfg.py, datasheet.py, dashboard.mjs, dashboard.html
+├── tests/                C test suites, test_gen.py, test_variants.py, test_datasheet.py, test_dashboard.mjs, test_spi_view.mjs, fixture configs
+└── tools/                build.py, gen_config.py, variants.py, refcfg.py, datasheet.py, dashboard.mjs, dashboard.html, spi_view.mjs (SPI tab logic)
 ```
 
 Each driver has two parts, joined by `mcal/include/Mcal_Hw.h`:
@@ -180,7 +180,7 @@ For Spi the generator turns `SpiBaudrate` and the CS times into the unit's presc
 
 ## Dashboard
 
-`node tools/dashboard.mjs --flavor aurix [--variant S | --seed N] [--ref] [--port 8090]` builds the app, runs it in real time and serves the page at `http://127.0.0.1:8090/` (local only). The **Datasheets** link in the header opens the datasheets of the variant set.
+`node tools/dashboard.mjs --flavor aurix [--variant S | --seed N] [--ref] [--port 8090] [--app]` builds the app, runs it in real time and serves the page at `http://127.0.0.1:8090/` (local only). `--app` also opens it in an Edge or Chrome app window (the default browser when neither is installed). The **Datasheets** link in the header opens the datasheets of the variant set. The header has two tabs, **Board** (below) and **SPI** (AURIX only; `http://127.0.0.1:8090/#spi` opens it directly).
 
 - **Board**: the LEDs light up; click a switch to close or open it. On a real board (`aurix-1`) each L9966 shows its mode and its RST, SYNC and INT levels (an INT pulse lasts 16 µs; its lamp holds it for 300 ms), and each sensor has a control: a toggle for a switch, a °C slider for an NTC, an mV slider for a pot.
 - **Pins**: every pin's level (high, low, floating), direction and alternate function.
@@ -190,6 +190,16 @@ For Spi the generator turns `SpiBaudrate` and the CS times into the unit's presc
 - **Partner ECU**: on a board with a TCAN2451 the Board panel has a **Partner ECU: send wake-up** button. It sends the command `wup`, which makes the TJA1463 partner send a valid wake-up pattern now (5, 5, 5 µs): a TCAN2451 in Sleep wakes and the MCU boots again. In Standby or Normal the pattern changes nothing. The test-only command `{"cmd":"wup","dom1":N,"rec":N,"dom2":N}` (nanoseconds) sends any pattern, for example one that is too short.
 - **MCU off**: while the MCU has lost its supply (the TCAN2451 in Sleep with VCC1 off) the header shows **MCU off**. Each power-off, power-on and boot is in the Events log (`power`, `boot`, `partner`); the badge goes away at the boot.
 - **Controls**: pause, speed ×1/×10/×100, restart.
+
+The **SPI** tab draws the traffic of the Comms app (step 18) from the program's `spi`, `job`, `load` and `dma` events:
+
+- **Logic analyzer**: one line per CS (low while its window is open), SCLK, MOSI and MISO (dashed while no chip drives it, red when two do), and two decode rows. Zoomed in, the decode rows show each byte or word (TCAN2451: R/W and register, INT_GLOBAL, data; L9966: chip by its address, R/W, register, TRANS_F, each data word, burst addresses counted up); zoomed out, one summary per window. Wheel zooms, drag pans, **Live** follows the newest frame. Click sets cursor A, shift-click or right-click cursor B; the line below shows Δt. A frame that broke a chip's timing (CS lead, trail or idle, SCLK above the chip's maximum, SPI mode) or a decode problem (parity, TRANS_F, INT_3, wrong length, no answer) is red; hover names the problem. Edges are placed by the lab model: first SCLK edge one lead time after CS falls, one bit per SCLK period.
+- **Trigger** (single shot): pick a CS line, a timing violation or MISO contention, TCAN2451 INT_GLOBAL.INT_3, an L9966 TRANS_F or parity error, a DMA bus error, or a late, failed or missed job, then **Arm**: the analyzer stops on the first match with it 20 % from the left and cursor A on it.
+- **Decoded windows**: the newest 200 CS windows with their decode and problems; filter by CS or problems only; click a row to zoom to it.
+- **Load**: the bus load per CS of the last 100 windows of 10 ms, stacked, and the interrupt time (all ISRs, Spi and DMA ISRs) with the Requirements §4 budgets; the axis grows with the data, so a budget far above it is shown as "off scale". The transfer mode reads DMA once `dma` events arrive.
+- **Latency**: per traffic item the done, late, failed and missed sequences, the last and the longest latency against the deadline; a row with any late, failed or missed sequence is red.
+
+A page that opens late gets the statistics so far and the newest 4000 frames (the bridge keeps them); counts start again at each `Comms_Init` (a reboot).
 
 ## Reading a checker report
 
@@ -235,6 +245,7 @@ Options: `--variant SET` (the board, e.g. `aurix-2` or `seed:7:aurix`; default `
 | `python tools/build.py gen --flavor F` | run the generator only (both configurations) |
 | `node tools/dashboard.mjs --flavor F [--variant S \| --seed N] [--ref]` | the live dashboard, with the datasheets at `/datasheet/` |
 | `node tests/test_dashboard.mjs --flavor F` | smoke test of the dashboard bridge (builds with `--ref`) |
+| `node tests/test_spi_view.mjs` | the SPI tab's windows, timing, decoders, triggers and statistics (`tools/spi_view.mjs`) |
 | `python tests/test_gen.py` | generator tests only |
 | `python -m unittest discover -s tests -p "test_comms.py"` | step 18 on the reference build and at the slowest SPI clocks (builds the app, so it is not part of `build.py test`; `tests/test_traffic.py`, the table check, is) |
 

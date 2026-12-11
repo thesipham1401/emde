@@ -3,7 +3,7 @@
 //   node tests/test_dashboard.mjs [--flavor aurix|spc58]
 // Builds the app with --ref, starts the bridge on a free port, and checks the page, the event
 // stream, a switch command, the chips panel data and the sensor command (aurix-1), an unknown command,
-// the datasheet pages and a restart.
+// the datasheet pages and a restart; the SPI tab (M3d): /spi_view.mjs, the comms, spi, job and load events, the late-page memory.
 import { spawn, spawnSync } from 'node:child_process';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -45,6 +45,30 @@ const check = (name, ok, detail = '') => {
   remember({ type: 'power', t: 4000, state: 'off', source: 'x', text: 'again' });
   resetState();   // a restart of the program
   check('snapshot: a restart forgets the off state', power().length === 0 && types().length === 1 && types()[0] === 'history');
+}
+
+// the SPI tab's memory for a late page (M3d): comms, statistics and the newest bus events, synthetic
+{
+  const find = (t) => snapshot().find((e) => e.type === t);
+  resetState();
+  remember({ type: 'meta', t: 0 });
+  check('snapshot: no SPI items before any SPI traffic (SPC58, or before Comms_Init)', !find('comms') && !find('spiStats') && !find('busHistory'));
+  const items = [{ name: 'tcan_status', seq: 'TcanSeq', periodMs: 10, deadlineNs: 1000000 }];
+  remember({ type: 'comms', t: 5, windowMs: 10, busBudgetPct: 30, spiIsrBudgetPct: 5, items });
+  for (let i = 0; i < 4500; i++) remember({ type: 'spi', t: 100 + i, t0: 99 + i, cs: 0, slave: 'TCAN2451', bits: 16, cont: 0, mosi: i, miso: 0, viol: 0 });
+  for (let i = 0; i < 3; i++) remember({ type: 'job', t: 200 + i, item: 'tcan_status', seq: 0, result: i === 2 ? 'missed' : 'ok', latencyNs: 1000 * (i + 1), deadlineNs: 1000000 });
+  remember({ type: 'load', t: 300, windowNs: 10000000, busPct: 0.28, busPctCs: { 0: 0.28 }, isrPct: 0, spiIsrPct: 0 });
+  const types = snapshot().map((e) => e.type), bus = find('busHistory').events, st = find('spiStats');
+  check('snapshot: comms, spiStats and busHistory come after the history, in that order',
+        types.indexOf('history') < types.indexOf('comms') && types.indexOf('comms') < types.indexOf('spiStats') && types.indexOf('spiStats') < types.indexOf('busHistory'), types.join(','));
+  check('snapshot: busHistory keeps the newest 4000 frames and every job and load event, in arrival order',
+        bus.filter((e) => e.type === 'spi').length === 4000 && bus.find((e) => e.type === 'spi').mosi === 500 &&
+        bus.filter((e) => e.type === 'job').length === 3 && bus[bus.length - 1].type === 'load', `${bus.length}`);
+  check('snapshot: spiStats counts every job and load window', st.jobs[0].done === 2 && st.jobs[0].missed === 1 && st.jobs[0].max === 2000 &&
+        st.load.windows === 1 && st.load.maxBus === 0.28, JSON.stringify(st));
+  remember({ type: 'comms', t: 400, windowMs: 10, busBudgetPct: 30, spiIsrBudgetPct: 5, items });
+  check('snapshot: a new comms event (Comms_Init after a reboot) starts the statistics again', find('spiStats').jobs[0].done === 0 && find('spiStats').load.windows === 0);
+  resetState();
 }
 
 const b = spawnSync(python, [join(ROOT, 'tools', 'build.py'), 'app', '--flavor', flavor, '--ref'], { cwd: ROOT, encoding: 'utf-8' });
@@ -102,6 +126,14 @@ async function waitFor(pred) {
   }
 }
 
+const lib = await fetch(url + 'spi_view.mjs');
+const libText = await lib.text();
+check('serves the SPI tab logic as JavaScript', lib.status === 200 && lib.headers.get('content-type').startsWith('text/javascript') &&
+      libText.includes('export function decodeWindow'));
+check('page has the SPI tab: tab button, analyzer, decode table, load charts, latency table, and imports /spi_view.mjs',
+      ['id="tabSpi"', 'id="la"', 'id="winTable"', 'id="loadBus"', 'id="loadIsr"', 'id="latTable"', 'id="trigKind"', "from '/spi_view.mjs'"].every((k) => pageText.includes(k)) &&
+      pageText.includes("$('tabSpi').hidden = ev.flavor !== 'aurix'"));
+
 const meta = await waitFor((e) => e.type === 'meta');
 check('sends the register and pin metadata', meta && meta.flavor === flavor && meta.periphs.length > 0 && meta.pins.length > 0);
 const early = [];   // what comes between meta and the first Gpt notification: the board's chips and their state
@@ -128,6 +160,12 @@ if (flavor === 'aurix') {
   // the MCU off/boot display: the app of this suite never sleeps, so the events come from the synthetic stream above; what the page does
   // with them (setMcu, the log lines) needs a browser DOM and is not run here; only the element it switches is looked for
   check('page has the "MCU off" element the power and boot events switch', pageText.includes('id="mcu" hidden>MCU off<'));
+  const comms = early.find((e) => e.type === 'comms');
+  check('sends the comms event: the four traffic items in table order and the budgets', comms && comms.windowMs === 10 && comms.busBudgetPct === 30 &&
+        comms.spiIsrBudgetPct === 5 && comms.items.map((i) => `${i.name}:${i.seq}:${i.periodMs}:${i.deadlineNs}`).join() ===
+        'tcan_status:TcanSeq:10:1000000,l9966_inputs:PairSeq:10:1000000,l9966_c_inputs:CSeq:10:1000000,l9966_adc:PairBurstSeq:100:2000000', JSON.stringify(comms));
+  const frame = await waitFor((e) => e.type === 'spi');   // live: the frames before the page came are in its busHistory
+  check('sends spi frames with the viol mask (0 on the reference build)', frame && frame.viol === 0 && typeof frame.misoDrivers === 'number', JSON.stringify(frame));
   const temp = early.find((e) => e.type === 'sensor' && e.name === 'CoolantTemp');
   check('sends each sensor value at the start', temp && temp.value === 25);
   const r = await fetch(url + 'cmd', { method: 'POST', body: JSON.stringify({ cmd: 'sensor', name: 'CoolantTemp', value: 85 }) });
@@ -136,8 +174,13 @@ if (flavor === 'aurix') {
   await fetch(url + 'cmd', { method: 'POST', body: JSON.stringify({ cmd: 'sensor', name: 'CoolantTemp', value: 200 }) });
   const w = await waitFor((e) => e.type === 'warn' && e.text.startsWith('sensor CoolantTemp'));
   check('a value outside the range is refused with a warning', w && w.text === 'sensor CoolantTemp: 200 is outside -40..150', w && w.text);
+  const job = await waitFor((e) => e.type === 'job');
+  check('relays the job events of the Comms app', job && job.result === 'ok' && job.latencyNs < job.deadlineNs, JSON.stringify(job));
+  const load = await waitFor((e) => e.type === 'load');
+  check('relays the load events (bus load per 10 ms window)', load && load.windowNs === 10000000 && load.busPct > 0 && load.busPct < 30, JSON.stringify(load));
 } else {
   check('a lab board sends no chips', chips === undefined);
+  check('a board without SPI sends no comms or spi events', !early.some((e) => e.type === 'comms' || e.type === 'spi'));
 }
 
 if (flavor === 'aurix') {
@@ -196,16 +239,27 @@ check('own Origin is accepted', own.status === 204, `got ${own.status}`);
   const late = (await fetch(url + 'events')).body.getReader();
   let lb = '';
   const types = [];
-  while (!types.includes('history')) {
+  const until = flavor === 'aurix' ? 'busHistory' : 'history';
+  const items = [];
+  while (!types.includes(until)) {
     const { value, done } = await late.read();
     if (done) break;
     lb += decoder.decode(value, { stream: true });
     let n;
-    while ((n = lb.indexOf('\n\n')) >= 0) { const c = lb.slice(0, n); lb = lb.slice(n + 2); if (c.startsWith('data: ')) types.push(JSON.parse(c.slice(6)).type); }
+    while ((n = lb.indexOf('\n\n')) >= 0) {
+      const c = lb.slice(0, n); lb = lb.slice(n + 2);
+      if (c.startsWith('data: ')) { const e = JSON.parse(c.slice(6)); types.push(e.type); items.push(e); }
+    }
   }
   late.cancel();
   check('late-joining page gets meta first and a history', types[0] === 'meta' && types.includes('history'), types.join(','));
-  if (flavor === 'aurix') check('late-joining page gets the chips right after meta', types[1] === 'chips', types.join(','));
+  if (flavor === 'aurix') {
+    check('late-joining page gets the chips right after meta', types[1] === 'chips', types.join(','));
+    const st = items.find((e) => e.type === 'spiStats'), bh = items.find((e) => e.type === 'busHistory');
+    check('late-joining page gets comms, spiStats and the bus history with frames', types.includes('comms') && st && st.jobs.length === 4 &&
+          st.jobs.every((r) => r.done > 0 && !r.bad) && bh && bh.events.some((e) => e.type === 'spi') && bh.events.some((e) => e.type === 'job'),
+          JSON.stringify(st));
+  }
 }
 
 await fetch(url + 'cmd', { method: 'POST', body: JSON.stringify({ cmd: 'restart' }) });
