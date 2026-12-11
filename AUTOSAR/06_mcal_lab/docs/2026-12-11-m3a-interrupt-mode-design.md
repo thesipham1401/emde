@@ -111,8 +111,13 @@ generated reference configuration (`tools/refcfg.py`); value 10 in the shipped r
     fails its job (`SPI_JOB_FAILED`) and sequence (`SPI_SEQ_FAILED`), calls the end notifications, and reports
     `Det_ReportRuntimeError(SPI_MODULE_ID, 0, 0x10 (Spi_MainFunction_Handling), SPI_E_HARDWARE_ERROR)`. Checked in
     `Spi_MainFunction_Handling`, which in interrupt mode only supervises (lab extension; the README says so).
-- `mcal/reference/aurix/Spi_Hw.c`: `Spi_Hw_SetInterruptMode` sets `GLOBALCON1.RXEN`, the board module's
-  `SRC_QSPInRX` (`SRPN` = `IrqPriority`, `SRE`, `TOS` 0) and `Irq_Install`s the RX ISR, which calls
+    AUTOSAR reports `SPI_E_HARDWARE_ERROR` to the Dem as an extended production error; the lab has no Dem, so it
+    reports it with `Det_ReportRuntimeError` and the lab value 0x5A (a lab stand-in, stated in Spi.h and the README).
+    The unsent jobs of a failed sequence end `SPI_JOB_FAILED`. The timeout uses `Vmcu_Now` and the frame duration
+    DataWidth / configured baud rate.
+- `mcal/reference/aurix/Spi_Hw.c`: `Spi_Hw_SetInterruptMode` installs the RX ISR (`Irq_Install`) first, then clears
+  a stale request (`CLRR`), sets the board module's `SRC_QSPInRX` (`SRPN` = `IrqPriority`, `SRE`, `TOS` 0) and
+  `GLOBALCON1.RXEN`; the ISR which calls
   `Spi_Lab_FrameIrq`. Off: RXEN and SRE cleared. `Spi_Hw_DeInit` turns it off.
 - The learner's `mcal/src` is not changed (the user's work in progress): the learner build links (no test calls the
   new hooks directly) and step 16 fails until the learner implements them.

@@ -43,18 +43,20 @@ static uint16_t ld(uint16_t v) { v &= 0x7FFFu; return odd(v) ? v : (uint16_t)(v 
 #define L_MASK 0x3FFFFFFFu
 #define L_DEV_ID 0x5Au   /* DEV_ID (13.7) */
 
-static uint32_t s_tcanJobEnd, s_tcanSeqEnd, s_boardSeqEnd;
+uint32_t s_tcanJobEnd, s_tcanSeqEnd, s_boardSeqEnd;   /* also read by test_spi_irq_aurix.c */
 
 /* notifications named in the fixture configuration */
-void Test_SpiTcanJobEnd(void) { s_tcanJobEnd++; }
-void Test_SpiTcanSeqEnd(void) { s_tcanSeqEnd++; }
-void Test_SpiBoardSeqEnd(void) { s_boardSeqEnd++; }
+void (*Test_SpiNotifyHook)(int which);   /* step 16 tests: runs inside the notification (0 Tcan job, 1 Tcan sequence, 2 Board sequence) */
+void Test_SpiTcanJobEnd(void) { s_tcanJobEnd++; if (Test_SpiNotifyHook != NULL) Test_SpiNotifyHook(0); }
+void Test_SpiTcanSeqEnd(void) { s_tcanSeqEnd++; if (Test_SpiNotifyHook != NULL) Test_SpiNotifyHook(1); }
+void Test_SpiBoardSeqEnd(void) { s_boardSeqEnd++; if (Test_SpiNotifyHook != NULL) Test_SpiNotifyHook(2); }
 
 static void setup(void)
 {
     Lab_Fresh();
     Vmcu_SetSpiBench(&Bench_Config);
     Vmcu_Reset();
+    Test_SpiNotifyHook = NULL;
     s_tcanJobEnd = s_tcanSeqEnd = s_boardSeqEnd = 0u;
 }
 
@@ -259,7 +261,7 @@ static void results_start_ok_and_polling_is_the_only_async_mode(void)
     EXPECT_EQ(Spi_GetSequenceResult(SpiConf_SpiSequence_BoardSeq), SPI_SEQ_OK);
     EXPECT_EQ(Spi_GetHWUnitStatus(0u), SPI_IDLE);
     EXPECT_EQ(Spi_SetAsyncMode(SPI_POLLING_MODE), E_OK);
-    EXPECT_EQ(Spi_SetAsyncMode(SPI_INTERRUPT_MODE), E_NOT_OK);   /* lab: arrives with milestone 3 */
+    EXPECT_EQ(Spi_SetAsyncMode((Spi_AsyncModeType)2), E_NOT_OK);   /* no such mode (interrupt mode is step 16) */
     EXPECT_NO_DET();
     EXPECT_EQ(Spi_GetHWUnitStatus(1u), SPI_UNINIT);
     EXPECT_DET(SPI_MODULE_ID, SPI_SID_GET_HW_UNIT_STATUS, SPI_E_PARAM_UNIT);

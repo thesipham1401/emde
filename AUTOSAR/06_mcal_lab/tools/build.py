@@ -142,13 +142,13 @@ def write_sheets(flavor, variant, out=None):
     return index
 
 
-SUITE_ORDER = ["vmcu", "spi_wire", "can_bus", "dev_tcan2451", "dev_l9966", "qspi", "port", "dio", "mcu", "gpt", "app", "spi", "boardup", "wake"]   # exercise-step order; other files follow
+SUITE_ORDER = ["vmcu", "spi_wire", "can_bus", "dev_tcan2451", "dev_l9966", "qspi", "port", "dio", "mcu", "gpt", "app", "spi", "boardup", "wake", "spi_irq"]   # exercise-step order; other files follow
 
 
 def suite_rank(path):
     stem = os.path.basename(path)[len("test_"):-len(".c")]
     ranks = [i for i, s in enumerate(SUITE_ORDER) if stem == s or stem.startswith(s + "_")]
-    return (ranks[0] if ranks else len(SUITE_ORDER), path)
+    return (max(ranks, key=lambda i: len(SUITE_ORDER[i])) if ranks else len(SUITE_ORDER), path)   # the longest name wins: spi_irq is not spi
 
 
 def write_suites(flavor, test_files):

@@ -381,7 +381,7 @@ function describe(ev) {
   switch (ev.type) {
     case 'gpt': return `channel ${ev.channel} notification`;
     case 'irq': return `interrupt ${meta ? meta.irqs[ev.source] : ev.source}`;
-    case 'det': return `${ev.module} instance ${ev.instance}: ${ev.api} → ${ev.error}`;
+    case 'det': return `${ev.kind === 'runtime' ? 'runtime error, ' : ''}${ev.module} instance ${ev.instance}: ${ev.api} → ${ev.error}`;
     case 'warn': return ev.text;
     case 'switch': return `${ev.pin} ${ev.closed ? 'closed' : 'opened'}`;
     case 'chip': if (typeof ev.idx === 'string') return `${ev.idx}: ${ev.mode}, nINT ${ev.nint}, nRST ${ev.nrst}`;

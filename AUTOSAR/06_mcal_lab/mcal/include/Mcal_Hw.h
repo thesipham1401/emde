@@ -45,6 +45,9 @@ void    Spi_Hw_DeInit(void);                      /* unit off, registers as afte
 void    Spi_Hw_StartFrame(const Spi_ExternalDeviceConfigType *dev, const Spi_ChannelConfigType *ch,
                           Spi_DataBufferType data, boolean last);
 boolean Spi_Hw_FrameDone(Spi_DataBufferType *rx);   /* TRUE once the frame's reply is in *rx; FALSE while it runs */
+void    Spi_Hw_SetInterruptMode(boolean on);   /* on: RX request enabled at the configured priority to CPU0 and the
+                                                  ISR installed; off: the RX request disabled */
+void    Spi_Lab_FrameIrq(void);                /* generic part, called by Spi_Hw's RX ISR when a frame's reply is in */
 #endif
 
 #endif /* MCAL_HW_H */

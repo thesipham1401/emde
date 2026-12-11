@@ -34,6 +34,9 @@
 #define SPI_E_SEQ_PENDING         0x2Au
 #define SPI_E_SEQ_IN_PROCESS      0x3Au
 #define SPI_E_ALREADY_INITIALIZED 0x4Au
+/* runtime error. Lab stand-in: AUTOSAR reports SPI_E_HARDWARE_ERROR to the Dem as an extended production error and has no Det
+ * code for it; the lab has no Dem, so the reference uses Det_ReportRuntimeError and the invented value 0x5A. */
+#define SPI_E_HARDWARE_ERROR      0x5Au   /* a frame was not done in time (lab extension, step 16) */
 
 typedef uint8  Spi_ChannelType;
 typedef uint16 Spi_JobType;

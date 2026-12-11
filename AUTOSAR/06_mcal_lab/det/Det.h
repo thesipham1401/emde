@@ -7,6 +7,10 @@
 #define DET_MODULE_ID 15u
 
 Std_ReturnType Det_ReportError(uint16 ModuleId, uint8 InstanceId, uint8 ApiId, uint8 ErrorId);
+/* runtime errors (AUTOSAR R4.4 Det_ReportRuntimeError): a fault that is not a misuse of the API, e.g. a hardware that never answers.
+ * Recorded by the test spy; the event stream and the dashboard mark it "kind":"runtime" (development errors: "development").
+ * Lab stand-in: the SPI hang report SPI_E_HARDWARE_ERROR is a Dem production error in AUTOSAR; the lab has no Dem. */
+Std_ReturnType Det_ReportRuntimeError(uint16 ModuleId, uint8 InstanceId, uint8 ApiId, uint8 ErrorId);
 
 /* ---- test spy ---- */
 typedef struct {

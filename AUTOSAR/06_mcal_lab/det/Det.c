@@ -37,7 +37,7 @@ static const NameEntry s_errors[] = {
     { 83u, 0x0Au, "SPI_E_PARAM_CHANNEL" }, { 83u, 0x0Bu, "SPI_E_PARAM_JOB" }, { 83u, 0x0Cu, "SPI_E_PARAM_SEQ" },
     { 83u, 0x0Du, "SPI_E_PARAM_LENGTH" }, { 83u, 0x0Eu, "SPI_E_PARAM_UNIT" }, { 83u, 0x10u, "SPI_E_PARAM_POINTER" },
     { 83u, 0x1Au, "SPI_E_UNINIT" }, { 83u, 0x2Au, "SPI_E_SEQ_PENDING" }, { 83u, 0x3Au, "SPI_E_SEQ_IN_PROCESS" },
-    { 83u, 0x4Au, "SPI_E_ALREADY_INITIALIZED" },
+    { 83u, 0x4Au, "SPI_E_ALREADY_INITIALIZED" }, { 83u, 0x5Au, "SPI_E_HARDWARE_ERROR" },
 };
 
 static DetSpy_EntryType s_last;
@@ -63,7 +63,7 @@ static const char *module_name(uint16 module)
     }
 }
 
-Std_ReturnType Det_ReportError(uint16 ModuleId, uint8 InstanceId, uint8 ApiId, uint8 ErrorId)
+static Std_ReturnType report(uint16 ModuleId, uint8 InstanceId, uint8 ApiId, uint8 ErrorId, const char *kind)
 {
     char a[8], e[8];
     s_last.ModuleId = ModuleId;
@@ -71,11 +71,21 @@ Std_ReturnType Det_ReportError(uint16 ModuleId, uint8 InstanceId, uint8 ApiId, u
     s_last.ApiId = ApiId;
     s_last.ErrorId = ErrorId;
     s_count++;
-    Vmcu_Emitf("{\"type\":\"det\",\"t\":%llu,\"module\":\"%s\",\"moduleId\":%u,\"instance\":%u,\"api\":\"%s\",\"error\":\"%s\"}",
-               (unsigned long long)Vmcu_Now(), module_name(ModuleId), (unsigned)ModuleId, (unsigned)InstanceId,
+    Vmcu_Emitf("{\"type\":\"det\",\"kind\":\"%s\",\"t\":%llu,\"module\":\"%s\",\"moduleId\":%u,\"instance\":%u,\"api\":\"%s\",\"error\":\"%s\"}",
+               kind, (unsigned long long)Vmcu_Now(), module_name(ModuleId), (unsigned)ModuleId, (unsigned)InstanceId,
                lookup(s_apis, sizeof s_apis / sizeof s_apis[0], ModuleId, ApiId, a),
                lookup(s_errors, sizeof s_errors / sizeof s_errors[0], ModuleId, ErrorId, e));
     return E_OK;
+}
+
+Std_ReturnType Det_ReportError(uint16 ModuleId, uint8 InstanceId, uint8 ApiId, uint8 ErrorId)
+{
+    return report(ModuleId, InstanceId, ApiId, ErrorId, "development");
+}
+
+Std_ReturnType Det_ReportRuntimeError(uint16 ModuleId, uint8 InstanceId, uint8 ApiId, uint8 ErrorId)
+{
+    return report(ModuleId, InstanceId, ApiId, ErrorId, "runtime");
 }
 
 void DetSpy_Reset(void)
