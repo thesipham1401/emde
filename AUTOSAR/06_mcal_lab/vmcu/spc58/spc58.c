@@ -72,6 +72,7 @@ static void update_clocks(void)
 uint32_t VmcuF_SysClockHz(void) { return s_sysHz; }
 uint32_t VmcuF_TimerClockHz(void) { return s_perHz; }
 uint8_t  VmcuF_IrqPriority(Irq_SourceType src) { (void)src; return 0u; }   /* no priorities: source order */
+int      VmcuF_IrqIsSpi(Irq_SourceType src) { (void)src; return 0; }   /* no SPI unit */
 void     VmcuF_IrqTaken(Irq_SourceType src) { (void)src; }
 int      VmcuF_PllLocked(void) { return (PLLDIG->PLL0SR & PLLDIG_PLL0SR_LOCK) != 0u; }
 

@@ -188,6 +188,22 @@ int         Vmcu_EventsOn(void);                /* --events, or a test's event h
 void        Vmcu_Emitf(const char *fmt, ...);   /* emits one JSON line when events are on */
 void        Vmcu_SetEventHook(void (*hook)(const char *line));   /* tests: each emitted line goes to hook; NULL ends it */
 
+/* ---------- bus load and ISR time, 10 ms windows of virtual time (vmcu/load.c) ---------- */
+typedef struct {
+    uint32_t windows;              /* complete 10 ms windows since Vmcu_LoadReset */
+    uint32_t busPctMaxX100;        /* highest bus load of a window, in 1/100 % */
+    uint32_t busPctAvgX100;
+    uint32_t isrPctMaxX100;        /* all ISRs */
+    uint32_t spiIsrPctMaxX100;     /* Spi and DMA ISRs only */
+} Vmcu_LoadStats;
+void Vmcu_LoadReset(void);                    /* windows restart at the current virtual time */
+void Vmcu_LoadGet(Vmcu_LoadStats *out);
+void Vmcu_LoadBusy(int cs, uint64_t startNs, uint64_t endNs);   /* spi_wire.c: one frame's CS-active interval */
+/* core hooks (vmcu.c): time advanced to now (closes windows), an ISR is entered or returns */
+void Vmcu_LoadAdvance(uint64_t now);
+void Vmcu_LoadIsrEnter(int isSpi, uint64_t now);
+void Vmcu_LoadIsrLeave(uint64_t now);
+
 /* ---------- register log (used by tests) ---------- */
 void     RegLog_Clear(void);
 uint32_t RegLog_WritesTo(const volatile void *reg);
@@ -222,6 +238,7 @@ uint32_t VmcuF_TimerClockHz(void);
 int      VmcuF_PllLocked(void);
 uint8_t  VmcuF_IrqPriority(Irq_SourceType src);   /* dispatch priority of a pending source: higher runs first, equal in source order
                                                      (AURIX: the source's SRC SRPN; SPC58: 0) */
+int      VmcuF_IrqIsSpi(Irq_SourceType src);      /* 1 for the Spi and DMA interrupt sources (bus-load accounting; SPC58: 0) */
 void     VmcuF_IrqTaken(Irq_SourceType src);      /* the CPU takes the source's request (AURIX: clears its SRC SRR; SPC58: nothing) */
 void     VmcuF_EmitMeta(void);
 

@@ -346,6 +346,11 @@ uint8_t VmcuF_IrqPriority(Irq_SourceType src)
     return n == NULL ? 0u : (uint8_t)(*n & SRC_SRPN_MASK);
 }
 
+int VmcuF_IrqIsSpi(Irq_SourceType src)
+{
+    return (src >= IRQ_QSPI0_TX && src <= IRQ_QSPI3_ERR) || (src >= IRQ_DMA_CH0 && src <= IRQ_DMA_CH15);
+}
+
 void VmcuF_IrqTaken(Irq_SourceType src)
 {
     volatile uint32_t *n = src_node(src);

@@ -173,6 +173,7 @@ static void advance_to(uint64_t t)
         emit_clock();
     }
     if (t > s_now) s_now = t;
+    Vmcu_LoadAdvance(s_now);
 }
 
 /* ---------------------------------------------------------------- interrupts */
@@ -224,7 +225,9 @@ static void dispatch(void)
         Vmcu_Emitf("{\"type\":\"irq\",\"t\":%llu,\"source\":%d,\"prio\":%u}", (unsigned long long)s_now, i, (unsigned)prio);
         if (s_isr[i] != NULL) {
             s_inIsr = 1;
+            Vmcu_LoadIsrEnter(VmcuF_IrqIsSpi((Irq_SourceType)i), s_now);
             s_isr[i]();
+            Vmcu_LoadIsrLeave(s_now);
             s_inIsr = 0;
         } else {
             Vmcu_Warn("interrupt %d requested but no ISR installed (Irq_Install)", i);
@@ -512,6 +515,7 @@ void Vmcu_Reset(void)
             s_switchClosed[s_board[i].pin] = s_board[i].closedAtReset;
     }
     Board_Reset();                                   /* after the switches, so the chip inputs see their reset state */
+    Vmcu_LoadReset();
 }
 
 void Vmcu_SetSpiBench(const Vmcu_SpiBench *bench) { s_bench = bench; }
@@ -842,6 +846,7 @@ int Vmcu_Reboot(void)
     while (!s_stop && (!s_powered || Board_ResetHeld())) idle_step();
     if (s_stop) return 0;
     mcu_reset();
+    Vmcu_LoadReset();                                /* no load window spans a reset */
     s_reboot = 0;
     s_bootCount++;
     Vmcu_Emitf("{\"type\":\"boot\",\"t\":%llu,\"n\":%lu}", (unsigned long long)s_now, (unsigned long)s_bootCount);
@@ -852,6 +857,7 @@ int Vmcu_Reboot(void)
 
 int Vmcu_Finish(void)
 {
+    Vmcu_LoadAdvance(s_now);                         /* the complete windows up to the end of the run */
     Vmcu_Emitf("{\"type\":\"end\",\"t\":%llu,\"warnings\":%lu}", (unsigned long long)s_now, (unsigned long)s_warnCount);
     return 0;
 }

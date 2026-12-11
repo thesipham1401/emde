@@ -415,6 +415,7 @@ uint32_t SpiWire_Transfer(const SpiWire_Frame *f)
         }
     }
     Board_CheckLevels();                            /* a frame can change a chip's interrupt output (W1C of a flag) */
+    Vmcu_LoadBusy(cs < L ? (int)cs : -1, f->startNs, end);
     Vmcu_Emitf("{\"type\":\"spi\",\"t\":%llu,\"t0\":%llu,\"cs\":%d,\"slave\":\"%s\",\"bits\":%u,\"cpol\":%u,\"cpha\":%u,\"lsb\":%u,"
                "\"halfPeriodNs\":%lu,\"tLeadNs\":%lu,\"tTrailNs\":%lu,\"cont\":%u,\"mosi\":%lu,\"miso\":%lu,\"slaveRx\":%lu,\"slaveRxBits\":%u,"
                "\"misoDrivers\":%u}",

@@ -148,6 +148,9 @@ static void kick(void)
     if (bits < 32u) s_frame.mosi &= (1u << bits) - 1u;
     s_frameBacon = bacon;
     s_endAt = s_frame.startNs + SpiWire_Duration(&s_frame);
+    /* the CS-active interval counts as bus load from the start: a window that closes while the frame is on the wire
+     * must already have its share (SpiWire_Transfer registers the same interval at the end; the union counts it once) */
+    Vmcu_LoadBusy(s_frame.cs < VMCU_SPI_CS_LINES ? (int)s_frame.cs : -1, s_frame.startNs, s_endAt);
     if (!s_frame.cont)
         s_idleUntil = s_endAt + ns_of((uint64_t)unit * (field(bacon, QSPI_BACON_IDLE_SHIFT, QSPI_BACON_DELAY_MASK) + 1u), hz);
     s_busy = 1u;
