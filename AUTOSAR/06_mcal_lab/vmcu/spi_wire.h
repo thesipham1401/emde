@@ -12,6 +12,9 @@
 #define SPIWIRE_VIOL_OVERCLOCK   2u   /* a frame ran SCLK above the chip's maximum */
 #define SPIWIRE_VIOL_LEAD_SHORT  4u   /* CS-to-first-edge was below the chip's minimum */
 #define SPIWIRE_VIOL_TRAIL_SHORT 8u   /* last-edge-to-CS was below the chip's minimum */
+/* the "viol" mask of a frame's spi event: the OR over the chips on its line of SPIWIRE_SEL_IDLE_SHORT and SPIWIRE_VIOL_* (idle and
+ * lead on the window's first frame, trail on its last, overclock on every frame), and this (dashboard only: the chips handle it) */
+#define SPIWIRE_FRAME_MODE      16u   /* the master's CPOL/CPHA differs from a chip's mode */
 
 typedef struct {
     const char *name;

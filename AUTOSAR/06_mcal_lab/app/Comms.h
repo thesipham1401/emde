@@ -21,6 +21,12 @@
     X(l9966_c_inputs, CSeq,          10u,  1000u) \
     X(l9966_adc,      PairBurstSeq,  100u, 2000u)
 
+/* the budgets of the Requirements page (§4, tools/traffic.py): bus load of all CS lines and time in the Spi and DMA ISRs, each in every
+ * window of COMMS_WINDOW_MS; in 1/100 % */
+#define COMMS_WINDOW_MS               10u
+#define COMMS_BUS_BUDGET_PCT_X100     3000u
+#define COMMS_SPI_ISR_BUDGET_PCT_X100 500u
+
 #define COMMS_ITEM_ENUM(n, s, p, d) COMMS_ITEM_##n,
 enum { COMMS_ITEMS(COMMS_ITEM_ENUM) COMMS_ITEM_COUNT };
 #undef COMMS_ITEM_ENUM

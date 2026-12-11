@@ -8,6 +8,7 @@
  *     for a burst: only the first instruction is sent while CS stays low (13.4, 13.5); DIG_IN_STAT E0h (16.27); SQNCR_CMD_x C1h..CFh (16.24):
  *     NXT_PC [6:3], PUP_DIV [2:1], R_VOLT_MEAS_SELECT [0]; SQNCR_CTRL D0h (16.25): EU1_EN [0], INIT_PC_EU1 [4:1]; SQNCR_RSLT_COPY_CMD DFh,
  *     a read copies the buffers to the results (9.2, Table 25); SQNCR_RESULT_x E1h..EFh (16.28). */
+#include <stdio.h>
 #include "Comms.h"
 
 #if BENCH_HAS_SPI
@@ -37,11 +38,14 @@ typedef struct {
     uint16           periodMs;
     uint32           deadlineUs;
     const char      *name;
+    const char      *seqName;
 } ItemDefType;
 
-#define COMMS_ITEM_DEF(n, s, p, d) { SpiConf_SpiSequence_##s, p, d, #n },
+#define COMMS_ITEM_DEF(n, s, p, d) { SpiConf_SpiSequence_##s, p, d, #n, #s },
 static const ItemDefType s_def[COMMS_ITEM_COUNT] = { COMMS_ITEMS(COMMS_ITEM_DEF) };
 #undef COMMS_ITEM_DEF
+
+static void emit_comms(void);
 
 static Comms_StatsType s_stats;
 static boolean  s_pending[COMMS_ITEM_COUNT];    /* the item's sequence has been started (or is waiting to be) and has not ended */
@@ -178,7 +182,28 @@ Std_ReturnType Comms_Init(void)
     if (Spi_SetAsyncMode(SPI_INTERRUPT_MODE) != E_OK) return fail("Spi_SetAsyncMode(SPI_INTERRUPT_MODE) failed");
     s_stats.up = TRUE;
     Vmcu_LoadReset();   /* the load windows begin with the traffic */
+    emit_comms();
     return E_OK;
+}
+
+/* the traffic table and the budgets, for the dashboard's SPI tab (M3d); the page tells DMA mode from the dma events it sees */
+static void emit_comms(void)
+{
+    char items[512];
+    size_t n = 0u;
+    uint8 i;
+    items[0] = '\0';
+    for (i = 0u; i < COMMS_ITEM_COUNT && n < sizeof items; i++) {
+        int k = snprintf(items + n, sizeof items - n, "%s{\"name\":\"%s\",\"seq\":\"%s\",\"periodMs\":%u,\"deadlineNs\":%llu}",
+                         i ? "," : "", s_def[i].name, s_def[i].seqName, (unsigned)s_def[i].periodMs,
+                         (unsigned long long)s_def[i].deadlineUs * 1000ull);
+        if (k < 0) break;
+        n += (size_t)k;
+    }
+    Vmcu_Emitf("{\"type\":\"comms\",\"t\":%llu,\"windowMs\":%u,\"busBudgetPct\":%u.%02u,\"spiIsrBudgetPct\":%u.%02u,\"items\":[%s]}",
+               (unsigned long long)Vmcu_Now(), (unsigned)COMMS_WINDOW_MS,
+               (unsigned)(COMMS_BUS_BUDGET_PCT_X100 / 100u), (unsigned)(COMMS_BUS_BUDGET_PCT_X100 % 100u),
+               (unsigned)(COMMS_SPI_ISR_BUDGET_PCT_X100 / 100u), (unsigned)(COMMS_SPI_ISR_BUDGET_PCT_X100 % 100u), items);
 }
 
 static void emit_job(uint8 item, const char *result, uint64 latencyNs)

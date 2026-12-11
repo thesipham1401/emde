@@ -21,9 +21,10 @@ deadline. Nothing new is measured: the tab draws the `spi`, `load`, `job` and `d
   the first frame of a window, 8 on the frame that ends it, 2 and 16 on every frame. The warnings stay as they are (once
   per line and chip); the mask is per frame, so the analyzer can mark every bad frame.
 - **`comms`** (new, `app/Comms.c`, at the end of a successful `Comms_Init`):
-  `{"type":"comms","t":..,"mode":"interrupt"|"dma","windowMs":10,"busBudgetPct":30.00,"spiIsrBudgetPct":5.00,
-  "items":[{"name":"tcan_status","seq":"TcanSeq","periodMs":10,"deadlineNs":1000000},...]}` in table order. `mode` is
-  `dma` when the configuration enables `SpiLabDmaEnable`. `app/Comms.h` gains `COMMS_WINDOW_MS 10u`,
+  `{"type":"comms","t":..,"windowMs":10,"busBudgetPct":30.00,"spiIsrBudgetPct":5.00,
+  "items":[{"name":"tcan_status","seq":"TcanSeq","periodMs":10,"deadlineNs":1000000},...]}` in table order. It carries no
+  transfer mode: the app cannot tell which configuration the driver was started with (the tests start it with copies), so
+  the page shows "DMA" once `dma` events arrive and "interrupt" otherwise. `app/Comms.h` gains `COMMS_WINDOW_MS 10u`,
   `COMMS_BUS_BUDGET_PCT_X100 3000u` and `COMMS_SPI_ISR_BUDGET_PCT_X100 500u`; `tests/test_traffic.py` checks them
   against `tools/traffic.py` as it checks the items.
 
@@ -85,7 +86,7 @@ A tab bar in the header: **Board** (everything that is there now) and **SPI** (h
 - **Decoded windows**: a table of the last 200 windows (time, CS, chip, MOSI decode, MISO decode, problems), newest on
   top, filter by CS; a click on a row zooms the analyzer to it and stops Live.
 - **Load panel**: stacked bars of the bus load per CS for the last 100 windows (1 s) with the budget line; a second chart
-  with the ISR and Spi ISR load and their budget; the transfer mode from `comms`, last / average / maximum.
+  with the ISR and Spi ISR load and their budget; the transfer mode (DMA once `dma` events arrive), last / average / maximum.
 - **Latency table**: one row per traffic item from `comms` (sequence, period, deadline, done, late, failed, missed, last,
   max, a bar of max against the deadline); a row is red when anything is late, failed or missed.
 - The event log gains the kinds `job` and `dma` (off by default).
@@ -110,8 +111,8 @@ on a `comms` event (statistics only; frames stay).
 
 - C: `tests/test_spi_wire.c` — the `spi` event carries `viol` 0 on a clean frame, 4 lead short, 8 trail short, 2
   overclock, 1 idle short, 16 mode mismatch, and the lead bit only on the window's first frame.
-  `tests/test_comms_aurix.c` — `Comms_Init` emits one `comms` event with the four items in table order, the budgets and
-  the mode (`interrupt`; `dma` with the shipped DMA configuration).
+  `tests/test_comms_aurix.c` — `Comms_Init` emits one `comms` event with the four items in table order, the budgets, with
+  and without DMA.
 - Python: `tests/test_traffic.py` — the three new constants agree with `tools/traffic.py`.
 - Node: `tests/test_spi_view.mjs` (new) — windows (single, `cont` bursts, an open window, two CS lines interleaved), timing
   (CPHA 0 and 1, the lead only on the first frame), TCAN2451 decode (read, write, 24 bits, INT_3 flagged, wrong length),

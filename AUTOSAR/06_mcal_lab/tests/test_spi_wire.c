@@ -1,5 +1,6 @@
 /* test_spiwire.c - step 0: the SPI wire (no SPI unit, no MCAL code: frames go straight to the wire) */
 #include "spi_test.h"
+#include <stdlib.h>
 #include <string.h>
 
 /* a probe chip on CS0: records what it samples, drives a fixed byte */
@@ -246,6 +247,74 @@ static void overclocking_corrupts_bits_the_same_way_each_run(void)
     f.halfPeriodNs = 25u;
     (void)run(&f);
     EXPECT_EQ(s_probe.rx, first);
+}
+
+/* ---------------------------------------------------------------- the viol mask of the spi event (M3d) */
+static long s_viol[8];
+static unsigned s_violN;
+static void viol_hook(const char *line)
+{
+    const char *p = strstr(line, "\"viol\":");
+    if (strstr(line, "\"type\":\"spi\"") != NULL && p != NULL && s_violN < 8u) s_viol[s_violN++] = strtol(p + 7, NULL, 10);
+}
+static void watch_viol(void) { s_violN = 0u; Vmcu_SetEventHook(viol_hook); }
+
+static void event_viol_is_zero_on_a_clean_frame(void)
+{
+    SpiWire_Frame f = frame(0xB4u);
+    watch_viol();
+    (void)run(&f);
+    Vmcu_SetEventHook(NULL);
+    EXPECT_EQ(s_violN, 1u);
+    EXPECT_EQ(s_viol[0], 0L);
+}
+
+static void event_viol_names_each_timing_problem(void)
+{
+    SpiWire_Frame f = frame(0xB4u), g;
+    watch_viol();
+    f.leadNs = 20u;                                     /* lead short */
+    (void)run(&f);
+    f = frame(0xB4u);
+    f.trailNs = 20u;                                    /* trail short */
+    (void)run(&f);
+    f = frame(0xB4u);
+    f.halfPeriodNs = 25u;                               /* 20 MHz: overclock */
+    (void)run(&f);
+    f = frame(0xB4u);
+    (void)SpiWire_Transfer(&f);
+    g = frame(0xB4u);
+    g.startNs = f.startNs + SpiWire_Duration(&f) + 50u;  /* idle 50 ns, the probe needs 100 */
+    (void)SpiWire_Transfer(&g);
+    Vmcu_RunFor(1000u);
+    f = frame(0xB4u);
+    f.cpha = 1u;                                        /* the probe samples in mode 0 */
+    (void)run(&f);
+    Vmcu_SetEventHook(NULL);
+    EXPECT_EQ(s_violN, 6u);
+    EXPECT_EQ(s_viol[0], (long)SPIWIRE_VIOL_LEAD_SHORT);
+    EXPECT_EQ(s_viol[1], (long)SPIWIRE_VIOL_TRAIL_SHORT);
+    EXPECT_EQ(s_viol[2], (long)SPIWIRE_VIOL_OVERCLOCK);
+    EXPECT_EQ(s_viol[3], 0L);
+    EXPECT_EQ(s_viol[4], (long)SPIWIRE_SEL_IDLE_SHORT);
+    EXPECT_EQ(s_viol[5], (long)SPIWIRE_FRAME_MODE);
+}
+
+static void event_viol_lead_only_on_the_first_frame_of_a_window(void)
+{
+    SpiWire_Frame a = frame(0x12u), b;
+    watch_viol();
+    a.cont = 1u;
+    a.leadNs = 20u;
+    (void)run(&a);
+    b = frame(0x34u);
+    b.leadNs = 20u;                                     /* inside the window: no lead */
+    b.trailNs = 20u;
+    (void)run(&b);
+    Vmcu_SetEventHook(NULL);
+    EXPECT_EQ(s_violN, 2u);
+    EXPECT_EQ(s_viol[0], (long)SPIWIRE_VIOL_LEAD_SHORT);
+    EXPECT_EQ(s_viol[1], (long)SPIWIRE_VIOL_TRAIL_SHORT);
 }
 
 /* ---------------------------------------------------------------- several chips on one line */
@@ -508,6 +577,9 @@ static const Tlib_Case s_cases[] = {
     TLIB_CASE(0, short_trail_loses_the_last_bit),
     TLIB_CASE(0, short_idle_is_flagged_to_the_chip),
     TLIB_CASE(0, overclocking_corrupts_bits_the_same_way_each_run),
+    TLIB_CASE(0, event_viol_is_zero_on_a_clean_frame),
+    TLIB_CASE(0, event_viol_names_each_timing_problem),
+    TLIB_CASE(0, event_viol_lead_only_on_the_first_frame_of_a_window),
     TLIB_CASE(0, two_chips_on_one_line_both_receive),
     TLIB_CASE(0, two_drivers_read_as_wired_and_with_a_warning),
     TLIB_CASE(0, detach_leaves_the_other_chip),

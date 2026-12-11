@@ -27,6 +27,14 @@ class Table(unittest.TestCase):
     def test_traffic_py_agrees_with_comms_h(self):
         self.assertEqual(comms_h_table(), [(n, s, p, d) for n, s, p, d, _ in traffic.TRAFFIC])
 
+    def test_budgets_and_window_agree_with_comms_h(self):
+        with open(os.path.join(ROOT, "app", "Comms.h"), encoding="utf-8") as f:
+            text = f.read()
+        val = lambda name: int(re.search(r"#define %s\s+(\d+)u" % name, text).group(1))
+        self.assertEqual(val("COMMS_WINDOW_MS"), traffic.WINDOW_MS)
+        self.assertEqual(val("COMMS_BUS_BUDGET_PCT_X100"), round(traffic.BUS_BUDGET_PCT * 100))
+        self.assertEqual(val("COMMS_SPI_ISR_BUDGET_PCT_X100"), round(traffic.SPI_ISR_BUDGET_PCT * 100))
+
     def test_every_traffic_sequence_gets_an_end_notification_in_the_application_configuration(self):
         self.assertEqual(list(refcfg.COMMS_SEQUENCES), [s for _, s, _, _, _ in traffic.TRAFFIC])
         text = refcfg.app_arxml(load_set(default_set("aurix")))

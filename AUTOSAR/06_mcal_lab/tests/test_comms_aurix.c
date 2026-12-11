@@ -172,6 +172,38 @@ static void init_brings_the_board_up_and_starts_the_sequencer_and_the_load_windo
     EXPECT_EQ(l.busPctMaxX100, 0u);    /* ... and the start-up traffic is not in them */
 }
 
+/* M3d: the dashboard's SPI tab learns the table, the budgets and the mode from one comms event */
+static char s_comms[700];
+static int s_commsN;
+static void comms_hook(const char *line)
+{
+    if (strstr(line, "\"type\":\"comms\"") == NULL) return;
+    strncpy(s_comms, line, sizeof s_comms - 1u);
+    s_comms[sizeof s_comms - 1u] = '\0';
+    s_commsN++;
+}
+
+static void init_emits_the_comms_event_with_the_table_and_budgets(void)
+{
+    boolean dma;
+    for (dma = FALSE; dma <= TRUE; dma++) {
+        const char *a, *b, *c, *d;
+        app_start(dma);
+        s_commsN = 0;
+        Vmcu_SetEventHook(comms_hook);
+        EXPECT_EQ(Comms_Init(), E_OK);
+        Vmcu_SetEventHook(NULL);
+        EXPECT_EQ(s_commsN, 1);
+        EXPECT_TRUE(strstr(s_comms, "\"windowMs\":10,\"busBudgetPct\":30.00,\"spiIsrBudgetPct\":5.00,") != NULL);
+        a = strstr(s_comms, "{\"name\":\"tcan_status\",\"seq\":\"TcanSeq\",\"periodMs\":10,\"deadlineNs\":1000000}");
+        b = strstr(s_comms, "{\"name\":\"l9966_inputs\",\"seq\":\"PairSeq\",\"periodMs\":10,\"deadlineNs\":1000000}");
+        c = strstr(s_comms, "{\"name\":\"l9966_c_inputs\",\"seq\":\"CSeq\",\"periodMs\":10,\"deadlineNs\":1000000}");
+        d = strstr(s_comms, "{\"name\":\"l9966_adc\",\"seq\":\"PairBurstSeq\",\"periodMs\":100,\"deadlineNs\":2000000}");
+        EXPECT_TRUE(a != NULL && b != NULL && c != NULL && d != NULL && a < b && b < c && c < d);   /* table order */
+        if (!dma) setup();   /* a fresh bench for the DMA round */
+    }
+}
+
 static void a_board_that_does_not_answer_stops_the_comms_with_a_warning(void)
 {
     app_start(TRUE);
@@ -379,6 +411,7 @@ static void an_unrouted_rx_node_fails_the_items_with_the_runtime_error(void) { h
 static const Tlib_Case s_cases[] = {
     TLIB_CASE(18, the_table_is_the_requirements_page_table),
     TLIB_CASE(18, init_brings_the_board_up_and_starts_the_sequencer_and_the_load_windows),
+    TLIB_CASE(18, init_emits_the_comms_event_with_the_table_and_budgets),
     TLIB_CASE(18, a_board_that_does_not_answer_stops_the_comms_with_a_warning),
     TLIB_CASE(18, the_first_tick_starts_every_item_in_table_order),
     TLIB_CASE(18, the_items_run_at_their_periods_and_take_their_registers_in_turn),

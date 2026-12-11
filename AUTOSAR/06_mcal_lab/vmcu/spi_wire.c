@@ -248,6 +248,7 @@ uint32_t SpiWire_Transfer(const SpiWire_Frame *f)
     uint64_t end = f->startNs + SpiWire_Duration(f);
     uint32_t w = 0u, mask = f->bits >= 32u ? 0xFFFFFFFFu : ((1u << f->bits) - 1u), slaveRx = 0u;
     unsigned slaveRxBits = 0u, e, nEdges, maxDrivers = 0u;
+    uint32_t viol = 0u;                               /* the frame's timing problems, for its spi event (SPIWIRE_FRAME_*) */
     unsigned slaveSamples[K], slaveSeen[K];
     int lowDuring = 0, lowAfter = 0, active = 0, fast = 0, mosiFn;
     int fastK[K], trailShort[K];
@@ -295,6 +296,7 @@ uint32_t SpiWire_Transfer(const SpiWire_Frame *f)
                 if (sl[k] == NULL) continue;
                 if (s_releasedAt[cs] != NEVER && f->startNs - s_releasedAt[cs] < sl[k]->idleMinNs) {
                     flags |= SPIWIRE_SEL_IDLE_SHORT;
+                    viol |= SPIWIRE_SEL_IDLE_SHORT;
                     warn_once(cs, k, W_IDLE, "SPI CS%u (%s): CS high for %lu ns before this frame, the chip needs %lu ns (datasheet section 3)",
                               (unsigned long)(f->startNs - s_releasedAt[cs]), (unsigned long)sl[k]->idleMinNs);
                 }
@@ -305,6 +307,7 @@ uint32_t SpiWire_Transfer(const SpiWire_Frame *f)
                 if (f->leadNs < sl[k]->leadMinNs) {
                     s_dropFirst[cs][k] = 1u;
                     s_viol[cs][k] |= SPIWIRE_VIOL_LEAD_SHORT;
+                    viol |= SPIWIRE_VIOL_LEAD_SHORT;
                     warn_once(cs, k, W_LEAD, "SPI CS%u (%s): CS lead time %lu ns is below the chip's minimum %lu ns (datasheet section 3): its first bit is lost",
                               (unsigned long)f->leadNs, (unsigned long)sl[k]->leadMinNs);
                 }
@@ -317,15 +320,18 @@ uint32_t SpiWire_Transfer(const SpiWire_Frame *f)
         active = s_inWindow[cs];
         for (k = 0u; active && k < K; k++) {
             if (sl[k] == NULL) continue;
+            if (sl[k]->cpol != f->cpol || sl[k]->cpha != f->cpha) viol |= SPIWIRE_FRAME_MODE;
             if (f->halfPeriodNs > 0u && 1000000000ull > (uint64_t)sl[k]->sclkMaxHz * 2u * f->halfPeriodNs) {
                 fastK[k] = fast = 1;
                 s_viol[cs][k] |= SPIWIRE_VIOL_OVERCLOCK;
+                viol |= SPIWIRE_VIOL_OVERCLOCK;
                 warn_once(cs, k, W_FAST, "SPI CS%u (%s): SCLK %lu Hz is above the chip's maximum %lu Hz (datasheet section 3): bits are corrupted",
                           (unsigned long)(1000000000ull / (2ull * f->halfPeriodNs)), (unsigned long)sl[k]->sclkMaxHz);
             }
             if (!lowAfter && f->trailNs < sl[k]->trailMinNs) {
                 trailShort[k] = 1;
                 s_viol[cs][k] |= SPIWIRE_VIOL_TRAIL_SHORT;
+                viol |= SPIWIRE_VIOL_TRAIL_SHORT;
                 warn_once(cs, k, W_TRAIL, "SPI CS%u (%s): CS trail time %lu ns is below the chip's minimum %lu ns (datasheet section 3): its last bit is lost",
                           (unsigned long)f->trailNs, (unsigned long)sl[k]->trailMinNs);
             }
@@ -418,10 +424,10 @@ uint32_t SpiWire_Transfer(const SpiWire_Frame *f)
     Vmcu_LoadBusy(cs < L ? (int)cs : -1, f->startNs, end);
     Vmcu_Emitf("{\"type\":\"spi\",\"t\":%llu,\"t0\":%llu,\"cs\":%d,\"slave\":\"%s\",\"bits\":%u,\"cpol\":%u,\"cpha\":%u,\"lsb\":%u,"
                "\"halfPeriodNs\":%lu,\"tLeadNs\":%lu,\"tTrailNs\":%lu,\"cont\":%u,\"mosi\":%lu,\"miso\":%lu,\"slaveRx\":%lu,\"slaveRxBits\":%u,"
-               "\"misoDrivers\":%u}",
+               "\"misoDrivers\":%u,\"viol\":%lu}",
                (unsigned long long)end, (unsigned long long)f->startNs, cs < L ? (int)cs : -1,
                line_names(cs, names, sizeof names), (unsigned)f->bits, (unsigned)f->cpol, (unsigned)f->cpha, (unsigned)f->lsbFirst,
                (unsigned long)f->halfPeriodNs, (unsigned long)f->leadNs, (unsigned long)f->trailNs, (unsigned)f->cont,
-               (unsigned long)(f->mosi & mask), (unsigned long)w, (unsigned long)slaveRx, slaveRxBits, maxDrivers);
+               (unsigned long)(f->mosi & mask), (unsigned long)w, (unsigned long)slaveRx, slaveRxBits, maxDrivers, (unsigned long)viol);
     return w;
 }
