@@ -142,7 +142,7 @@ def write_sheets(flavor, variant, out=None):
     return index
 
 
-SUITE_ORDER = ["vmcu", "spi_wire", "can_bus", "dev_tcan2451", "dev_l9966", "qspi", "port", "dio", "mcu", "gpt", "app", "spi", "boardup", "wake", "spi_irq"]   # exercise-step order; other files follow
+SUITE_ORDER = ["vmcu", "spi_wire", "can_bus", "dev_tcan2451", "dev_l9966", "qspi", "port", "dio", "mcu", "gpt", "app", "spi", "boardup", "wake", "spi_irq", "spi_dma"]   # exercise-step order; other files follow
 
 
 def suite_rank(path):

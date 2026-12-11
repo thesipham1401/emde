@@ -48,6 +48,18 @@ boolean Spi_Hw_FrameDone(Spi_DataBufferType *rx);   /* TRUE once the frame's rep
 void    Spi_Hw_SetInterruptMode(boolean on);   /* on: RX request enabled at the configured priority to CPU0 and the
                                                   ISR installed; off: the RX request disabled */
 void    Spi_Lab_FrameIrq(void);                /* generic part, called by Spi_Hw's RX ISR when a frame's reply is in */
+#define SPI_LAB_DMA_MAX_FRAMES 64u   /* frames one job may have in DMA mode (the staging tables' size) */
+void    Spi_Hw_SetDmaMode(boolean on);   /* on: the module's TX and RX requests routed to the configured DMA channels,
+                                            the RX channel's end interrupt to CPU0 at IrqPriority, ISR installed;
+                                            off: all of it disabled */
+void    Spi_Hw_DmaBegin(void);           /* start staging a job: no frames */
+void    Spi_Hw_DmaAddFrame(const Spi_ExternalDeviceConfigType *dev, const Spi_ChannelConfigType *ch,
+                           Spi_DataBufferType data, boolean last);   /* append one {BACON, data} pair */
+void    Spi_Hw_DmaStart(void);           /* program both channels for the staged frames, clear stale requests,
+                                            enable them and kick the first pair */
+Spi_DataBufferType Spi_Hw_DmaRx(uint16 i);   /* frame i's reply, valid after the job end */
+void    Spi_Hw_DmaAbort(void);           /* both channels' hardware requests off (a failed job) */
+void    Spi_Lab_JobDmaDone(void);        /* generic part, called by Spi_Hw's DMA ISR at the job end */
 #endif
 
 #endif /* MCAL_HW_H */

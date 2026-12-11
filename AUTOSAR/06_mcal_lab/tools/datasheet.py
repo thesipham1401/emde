@@ -236,9 +236,9 @@ def mcu(vs):
            "in <code>Vmcu_SrcRegs</code> of <code>vmcu/aurix/regs.h</code>.</p>\n" + table(["Field", "Bits", "Use"], [
                ["SRPN", "7:0", "service request priority, 0..255; higher wins"],
                ["SRE", "10", "service request enable: with SRE = 0 a request is recorded in SRR and waits"],
-               ["TOS", "12:11", "type of service: 0 = CPU0, 1 = DMA (SRPN is then the channel number, §4.3); 2..3 reach no CPU0 interrupt"],
+               ["TOS", "12:11", "type of service: 0 = CPU0, 1 = DMA (SRPN is then the channel number, §4.3; TC3xx fact, unverified, see §4); 2..3 reach no CPU0 interrupt"],
                ["SRR", "24", "request pending (read-only); cleared when the CPU takes the request or by CLRR"],
-               ["CLRR", "25", "write 1: clear SRR and the pending request"]], num=(1,)) +
+               ["CLRR", "25", "write 1: clear SRR and the pending request; the same write sets SRPN, SRE and TOS, so write them together (read-modify-write)"]], num=(1,)) +
            "<p>The nodes: SRC_STM0SR0, SRC_STM0SR1, SRC_STM1SR0, SRC_STM1SR1 (the STM compare matches) and, for each module n, "
            "SRC_QSPInTX, SRC_QSPInRX, SRC_QSPInPT and SRC_QSPInERR (the QSPI requests, §5.2) and SRC_DMACH0..SRC_DMACH15 "
            "(<code>DMACH[n]</code>: the end interrupt of DMA channel n, §4.4). A request with TOS = 1 goes to the DMA channel SRPN (§4.3), not to the CPU.</p>\n")
@@ -253,7 +253,7 @@ def mcu(vs):
             "<li>an interrupt vector installed for the source (<code>Irq_Install</code>).</li></ul>\n")
     disp = ("<p>When several requests are pending the CPU takes the one with the <b>highest SRPN</b> first; "
             "taking a request clears its SRR.</p>\n"
-            "<p>A request takes part in dispatch while <b>SRR = 1, SRE = 1 and TOS = 0</b> (TOS = 1 hands it to a DMA channel instead, §4.3). A request raised while SRE = 0 stays in SRR and "
+            "<p>A request takes part in dispatch while <b>SRR = 1, SRE = 1 and TOS = 0</b> (TOS = 1 hands it to a DMA channel instead, §4.3; unverified, see §4). A request raised while SRE = 0 stays in SRR and "
             "reaches the CPU as soon as SRE is set, as on silicon; a driver that does not want an old request clears it with CLRR before setting SRE.</p>\n"
             "<p>Lab simplification: <b>no nesting</b> (a running ISR delays every other one: a request raised while a handler runs waits until it "
             "returns, whatever its priority); equal priorities run in source order (STM0 SR0, SR1, STM1 SR0, SR1, then each QSPI module in "

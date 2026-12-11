@@ -5,8 +5,11 @@
  * reports when its reply is in. Spi_SyncTransmit waits for each frame; in asynchronous polling mode
  * Spi_MainFunction_Handling advances the transmission by one frame per call; in interrupt mode the
  * unit's RX interrupt does it (Spi_Lab_FrameIrq) and Spi_MainFunction_Handling only supervises.
+ * DMA mode (interrupt mode with SpiLabDmaEnable): a whole job is staged and handed to two DMA channels; the one interrupt
+ * at the job's end (Spi_Lab_JobDmaDone) stores the replies and ends the job. Spi_SyncTransmit stays CPU-driven.
  * Lab extension, both asynchronous modes: a frame that is not done within max(1 ms, 10 x its duration)
- * fails its job and sequence and is reported with Det_ReportRuntimeError. */
+ * (in DMA mode: a job not done within max(1 ms, 10 x the sum of its frames' durations)) fails its job and sequence and
+ * is reported with Det_ReportRuntimeError. */
 #include "Mcal_Hw.h"
 #include "Det.h"
 #include "vmcu.h"   /* lab: only for Vmcu_Now, the time source of the hang timeout (a real driver reads a timer) */
@@ -46,6 +49,7 @@ static uint8                 s_queue[SPI_LAB_MAX_SEQUENCES];        /* pending s
 static uint8                 s_queueCount;
 static Spi_CurrentType       s_cur;
 static boolean               s_advancing;                            /* the engine is running end notifications: Spi_AsyncTransmit must not start a job */
+static boolean               s_dma;                                  /* interrupt mode runs jobs by DMA */
 static boolean               s_sync;                                 /* Spi_SyncTransmit is running */
 static uint64                s_frameStart;                           /* Vmcu_Now when the frame in flight was started */
 static uint64                s_frameTimeout;                         /* ns after which that frame has hung */
@@ -114,6 +118,30 @@ static boolean last_frame(void)
         if (channel_length(job->Channels[p]) > 0u) return FALSE;
     }
     return TRUE;
+}
+
+/* DMA mode: stage every frame of the job at s_cur and start the channels */
+static void start_job_dma(void)
+{
+    const Spi_JobConfigType *job = &s_cfg->Jobs[s_cur.job];
+    const Spi_ExternalDeviceConfigType *dev = &s_cfg->Devices[job->Device];
+    uint16 total = 0u, n = 0u;
+    uint64 ns = 0u;
+    uint8 p;
+    Spi_NumberOfDataType k;
+    for (p = 0u; p < job->ChannelCount; p++) total = (uint16)(total + channel_length(job->Channels[p]));
+    Spi_Hw_DmaBegin();
+    for (p = 0u; p < job->ChannelCount; p++) {
+        Spi_ChannelType ch = job->Channels[p];
+        for (k = 0u; k < channel_length(ch); k++) {
+            n++;
+            Spi_Hw_DmaAddFrame(dev, &s_cfg->Channels[ch], tx_data(ch, k), n == total);
+            ns += ((uint64)s_cfg->Channels[ch].DataWidth * 1000000000ull + dev->BaudrateHz - 1u) / dev->BaudrateHz;
+        }
+    }
+    s_frameTimeout = 10ull * ns > SPI_LAB_MIN_TIMEOUT_NS ? 10ull * ns : SPI_LAB_MIN_TIMEOUT_NS;
+    s_frameStart = Vmcu_Now();
+    Spi_Hw_DmaStart();
 }
 
 static void start_frame(void)
@@ -207,7 +235,7 @@ static void start_next_job(uint8 last)
     while (s_queueCount > 0u) {
         uint8 seq = pick_sequence(last);
         begin_job(seq, s_cfg->Sequences[seq].Jobs[s_seqNext[seq]]);
-        if (seek_frame()) { start_frame(); break; }
+        if (seek_frame()) { if (s_dma) start_job_dma(); else start_frame(); break; }
         end_async_job();   /* a job whose EB channels are all empty sends nothing */
         last = seq;
     }
@@ -215,7 +243,8 @@ static void start_next_job(uint8 last)
 }
 
 /* the frame in flight never finished: its job and sequence fail, the notifications run, the next queued sequence starts.
- * Lab limit: only one reply already in the RX FIFO is dropped; a reply still on the wire answers the next frame. */
+ * Polling and interrupt mode: only one reply already in the RX FIFO is dropped (lab limit; a reply still on the wire answers the
+ * next frame). DMA mode: the TX channel may already have sent every frame of the job, so the whole RX FIFO is drained. */
 static void fail_async_job(void)
 {
     Spi_CurrentType before = s_cur;
@@ -224,7 +253,9 @@ static void fail_async_job(void)
     const Spi_JobConfigType *job;
     Spi_DataBufferType late = 0u;
     uint8 j;
-    (void)Spi_Hw_FrameDone(&late);   /* drain first: a reply that came after all (a missed interrupt) must not answer the next frame */
+    if (s_dma) Spi_Hw_DmaAbort();   /* no more requests from the unit while the job is given up */
+    if (s_dma) { while (Spi_Hw_FrameDone(&late)) { } }   /* every reply the sent frames left in the FIFO, not only one */
+    else (void)Spi_Hw_FrameDone(&late);   /* drain first: a reply that came after all (a missed interrupt) must not answer the next frame */
     if (s_cur.seq != before.seq || s_cur.job != before.job || s_cur.chPos != before.chPos || s_cur.frame != before.frame) return;   /* the read let an interrupt move on */
     seq = s_cur.seq;
     sq = &s_cfg->Sequences[seq];
@@ -242,17 +273,21 @@ static void fail_async_job(void)
     start_next_job(NONE);
 }
 
+/* the job in transmission is complete: results, notifications, the next job */
+static void finish_job(void)
+{
+    uint8 last = s_cur.seq;
+    s_advancing = TRUE;
+    end_async_job();
+    s_advancing = FALSE;
+    start_next_job(last);
+}
+
 /* the frame in flight is done: store its reply, then the next frame, or the job's end and the next job */
 static void advance_async(Spi_DataBufferType rx)
 {
     if (finish_frame(rx)) { start_frame(); return; }
-    {
-        uint8 last = s_cur.seq;
-        s_advancing = TRUE;
-        end_async_job();
-        s_advancing = FALSE;
-        start_next_job(last);
-    }
+    finish_job();
 }
 
 /* ---------------------------------------------------------------- API */
@@ -260,6 +295,7 @@ void Spi_Lab_Reset(void)
 {
     s_cfg = NULL_PTR;
     s_mode = SPI_POLLING_MODE;
+    s_dma = FALSE;
     s_advancing = FALSE;
 }
 
@@ -269,6 +305,20 @@ void Spi_Lab_FrameIrq(void)
     Spi_DataBufferType rx = 0u;
     if (s_cfg == NULL_PTR || s_mode != SPI_INTERRUPT_MODE || s_sync || s_cur.seq == NONE) return;
     if (Spi_Hw_FrameDone(&rx)) advance_async(rx);
+}
+
+/* DMA mode: the RX channel's transaction ended, every reply of the job is in the table */
+void Spi_Lab_JobDmaDone(void)
+{
+    uint16 i = 0u;
+    if (s_cfg == NULL_PTR || s_mode != SPI_INTERRUPT_MODE || !s_dma || s_sync || s_cur.seq == NONE) return;
+    s_cur.chPos = 0u;
+    s_cur.frame = 0u;
+    while (seek_frame()) {
+        rx_data(s_cfg->Jobs[s_cur.job].Channels[s_cur.chPos], s_cur.frame, Spi_Hw_DmaRx(i++));
+        s_cur.frame++;
+    }
+    finish_job();
 }
 
 void Spi_Init(const Spi_ConfigType *ConfigPtr)
@@ -299,6 +349,7 @@ void Spi_Init(const Spi_ConfigType *ConfigPtr)
     s_sync = FALSE;
     s_advancing = FALSE;
     s_mode = SPI_POLLING_MODE;
+    s_dma = FALSE;
     Spi_Hw_Init(ConfigPtr);
     s_cfg = ConfigPtr;
 }
@@ -310,6 +361,7 @@ Std_ReturnType Spi_DeInit(void)
     Spi_Hw_DeInit();
     s_cfg = NULL_PTR;
     s_mode = SPI_POLLING_MODE;
+    s_dma = FALSE;
     return E_OK;
 }
 
@@ -456,7 +508,9 @@ Std_ReturnType Spi_SetAsyncMode(Spi_AsyncModeType Mode)
     if (s_queueCount > 0u || s_sync) return E_NOT_OK;   /* not while a transmission runs */
     if (Mode != SPI_POLLING_MODE && Mode != SPI_INTERRUPT_MODE) return E_NOT_OK;
     if (Mode != s_mode) {
-        Spi_Hw_SetInterruptMode(Mode == SPI_INTERRUPT_MODE);
+        boolean on = (Mode == SPI_INTERRUPT_MODE);
+        if (s_cfg->DmaEnable) { Spi_Hw_SetDmaMode(on); s_dma = on; }
+        else Spi_Hw_SetInterruptMode(on);
         s_mode = Mode;
     }
     return E_OK;

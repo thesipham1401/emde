@@ -258,7 +258,8 @@ static int src_of(const volatile void *addr, Irq_SourceType *src)
 }
 
 /* a request takes part in dispatch while SRR = 1, SRE = 1 and TOS = 0 (checked when raised and when the node is written);
- * with TOS = 1 it is handed to DMA channel SRPN while that channel's HTRE = 1 (the move runs in dma_flush) */
+ * with TOS = 1 it is handed to DMA channel SRPN while that channel's HTRE = 1 (the move runs in dma_flush).
+ * TC3xx fact, unverified (no user manual in the repo; see MCU §4) */
 static void src_forward(Irq_SourceType src)
 {
     volatile uint32_t *n = src_node(src);

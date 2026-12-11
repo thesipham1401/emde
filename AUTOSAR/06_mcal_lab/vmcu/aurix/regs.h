@@ -100,7 +100,7 @@ extern Vmcu_SrcRegs Vmcu_AurixSrc;
 #define SRC (&Vmcu_AurixSrc)
 #define SRC_SRPN_MASK   0xFFu         /* service request priority, 0..255; higher wins */
 #define SRC_SRE         (1u << 10)    /* service request enable */
-#define SRC_TOS_SHIFT   11u           /* type of service: 0 = CPU0, 1 = DMA channel SRPN */
+#define SRC_TOS_SHIFT   11u           /* type of service: 0 = CPU0, 1 = DMA channel SRPN (TC3xx fact, unverified, see MCU §4) */
 #define SRC_TOS_MASK    0x3u
 #define SRC_SRR         (1u << 24)    /* request pending (read-only; cleared when the CPU takes it or by CLRR) */
 #define SRC_CLRR        (1u << 25)    /* write 1: clear SRR */
@@ -247,7 +247,7 @@ extern Vmcu_DmaRegs Vmcu_AurixDma;
 #define DMA_ERRSR_DER          (1u << 1)    /* destination bus error */
 #define DMA_ERRSR_ERRCH_SHIFT  8u           /* channel of the last error */
 #define DMA_ERRSR_ERRCH_MASK   0xFu
-#define SRC_TOS_DMA            1u           /* SRC.TOS value that routes a request to DMA channel SRPN */
+#define SRC_TOS_DMA            1u           /* SRC.TOS value that routes a request to DMA channel SRPN (TC3xx fact, unverified, see MCU §4) */
 
 /* ---------------- SCU clock control (lab layout for bit positions) ---------------- */
 typedef struct {
@@ -296,7 +296,8 @@ typedef enum {
 
 /* provided by aurix.c: a peripheral raises a service request: SRR is set; the request takes part in dispatch while
  * SRR = 1, SRE = 1 and TOS = 0 (a request raised with SRE = 0 waits in SRR until SRE is set); with TOS = 1 it goes to
- * DMA channel SRPN when that channel's HTRE = 1 (the move runs after the peripheral's handler has returned) */
+ * DMA channel SRPN when that channel's HTRE = 1 (the move runs after the peripheral's handler has returned).
+ * TC3xx fact, unverified (no user manual in the repo; see MCU §4) */
 void Aurix_RaiseSrc(Irq_SourceType src);
 
 #endif /* VMCU_AURIX_REGS_H */

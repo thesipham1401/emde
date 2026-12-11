@@ -53,6 +53,10 @@ static void setup(void)
 /* ---- the board, as in test_spi_aurix.c ---- */
 static uint8_t addr_of(int idx) { return Bench_Config.chips->ctrlCfgHigh[idx] ? 1u : 0u; }
 
+/* the generated configuration with DmaEnable FALSE: the shipped one runs interrupt mode by DMA (step 17), these tests are
+ * about the per-frame interrupt */
+static Spi_ConfigType s_cfgNoDma;
+
 static void init_wired(void)
 {
     const Vmcu_SpiBenchMcu *m = &Bench_Config.mcu;
@@ -66,7 +70,9 @@ static void init_wired(void)
     for (n = 0u; n < cb->netCount; n++)
         if (cb->nets[n].kind == VMCU_NET_L9966_RST) SpiTest_PinGpioOut(cb->nets[n].pin, 1);
     Vmcu_RunFor(200u * US);   /* the L9966 blanking time PB */
-    Spi_Init(&Spi_Config);
+    s_cfgNoDma = Spi_Config;
+    s_cfgNoDma.DmaEnable = FALSE;
+    Spi_Init(&s_cfgNoDma);
 }
 
 static void init_irq(void)
@@ -489,6 +495,7 @@ static void the_timeout_is_ten_frame_durations_when_that_is_longer(void)
     static Spi_ExternalDeviceConfigType devs[8];
     Spi_ConfigType cfg = Spi_Config;
     uint8_t i;
+    cfg.DmaEnable = FALSE;   /* per-frame interrupt, see s_cfgNoDma */
     for (i = 0u; i < Spi_Config.DeviceCount && i < 8u; i++) devs[i] = Spi_Config.Devices[i];
     devs[TCAN_DEV_IDX].BaudrateHz = 10000u;   /* only the driver's idea of the speed; the unit keeps its prescalers */
     cfg.Devices = devs;

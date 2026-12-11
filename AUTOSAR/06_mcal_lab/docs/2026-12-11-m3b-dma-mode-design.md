@@ -33,14 +33,14 @@ job start (CPU, Spi_AsyncTransmit or the end of the previous job):
   txTable[] = {BACON, d0} {BACON, d1} ... {BACON|LAST, dn-1}      staged by Spi_Hw in lab DMA RAM
   RX channel: SADR = &RXEXIT (circular 4 B), DADR = global(rxTable), 1 transfer per move, TREL = n, end interrupt
   TX channel: SADR = global(txTable), DADR = &BACONENTRY (circular 8 B), 2 transfers per move, TREL = n
-  clear stale requests (CLRR on SRC_QSPInTX and SRC_QSPInRX), enable hardware requests (TSR.ECH) on both channels
+  clear stale requests (CLRR on SRC_QSPInTX and SRC_QSPInRX, written together with the node's routing, i.e. read-modify-write: a bare CLRR write also zeroes SRPN/SRE/TOS), enable hardware requests (TSR.ECH) on both channels
   kick: TX channel CHCSR.SCH = 1  -> pair 0 moved -> frame 0 starts
 each frame end (QSPI): RX request -> RX channel moves RXEXIT to rxTable[i]; TX request -> TX channel moves the next pair
 RX channel TCOUNT = 0 -> ICH, SRC_DMACH<rx> -> CPU ISR -> rxTable copied to the channel buffers -> job end, next job
 ```
 
 The TX request raised after the last frame finds the TX channel's transaction ended (`HTRE` = 0) and waits in `SRR`
-(as M3a: a request that cannot be delivered stays pending); the next job clears it with `CLRR` before enabling the
+(as M3a: a request that cannot be delivered stays pending); the next job clears it with `CLRR` (read-modify-write, keeping the routing) before enabling the
 channel.
 
 ## 3. Interfaces (fixed: every task uses these names and values verbatim)
@@ -225,7 +225,7 @@ void    Spi_Lab_JobDmaDone(void);        /* generic part, called by Spi_Hw's DMA
   module's TX and RX nodes; `GLOBALCON1.TXEN | RXEN`. `Spi_Hw_DmaStart`: RX channel first (SADR = `RXEXIT`
   circular 4 B, DADR = rx table global, INCD, BLKM 0, CHDW 32, INTCT 2, TREL = n), then the TX channel (SADR = tx
   table global, INCS, DADR = `BACONENTRY` circular 8 B, BLKM 1, CHDW 32, TREL = n), `CLRR` on the module's TX and RX
-  nodes, `TSR.ECH` on RX then TX, `CHCSR.SCH` on TX. The DMA ISR clears `ICH` (`CICH`) and calls
+  nodes (read-modify-write, keeping the routing: a bare CLRR write also zeroes SRPN/SRE/TOS), `TSR.ECH` on RX then TX, `CHCSR.SCH` on TX. The DMA ISR clears `ICH` (`CICH`) and calls
   `Spi_Lab_JobDmaDone`. `Spi_Hw_DeInit` turns DMA mode off.
 - The learner's `mcal/src` is not changed (the user's work in progress): the learner build links (no test calls the
   new hooks directly) and step 17 fails until the learner implements them.
