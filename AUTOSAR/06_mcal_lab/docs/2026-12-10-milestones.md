@@ -23,20 +23,20 @@ Status on 2026-12-10, branch `feat/mcal-lab`. Each milestone has a design (spec)
 | R5-1 | Checker: ARXML and snapshot | `tools/chipspec.py` (chip SPI facts shared by the Requirements page and the checker); `build.py snapshot` (QSPI registers and the frames the wire measured); `tools/check_config.py` (frame, timing, CS line, pins, clock, source agreement; names the layer; `--reveal`); step 15 | `2026-12-10-r5-checker-design.md` | ref 661/661 (aurix-1, aurix-2, aurix-fx-q1, seed 6), 540/540; seeds 20/20; dashboard 51/51, 31/31 |
 | R5-2 | Checker: configuration image | `build.py image` (Spi_PBcfg.c cross-built for arm-none-eabi at 0x80000000: ELF, HEX, map, `config_layout.json` with static-assert check); `tools/image.py` (ELF32 and Intel HEX readers); the image as the checker's third source, ELF = HEX rule; step 15 with three sources | `2026-12-10-r5-checker-design.md` | ref 692/692 (aurix-1, aurix-2, aurix-fx-q1, seed 6), 571/571; seeds 20/20; dashboard 51/51, 31/31 |
 | M3a | SPI interrupt mode | SRC priority dispatch (SRPN, SRR, CLRR, TOS; a request raised while SRE = 0 waits), QSPI TX/RX/PT/ERR requests behind GLOBALCON1; `SpiLabIrqPriority`; MCU page Interrupts; Spi interrupt mode, hang timeout (Det runtime error as a Dem stand-in); step 16 | `2026-12-11-m3a-interrupt-mode-design.md` | ref 749/749 (aurix-1, aurix-2, aurix-fx-q1, seed 6), 577/577; seeds 20/20; dashboard 51/51, 31/31 |
+| M3b | SPI DMA mode | lab DMA RAM (local and global aliases), 16 DMA channels (lab layout, TC3xx names), SRC TOS 1 routing to channel SRPN, circular buffers, bus errors; `SpiLabDmaEnable/TxChannel/RxChannel`; MCU page DMA; Spi DMA mode (one CPU interrupt per job, RX FIFO drained after a failed job); step 17 | `2026-12-11-m3b-dma-mode-design.md` | ref 810/810 (aurix-1, aurix-2, aurix-fx-q1, seed 6), 582/582; seeds 20/20; dashboard 51/51, 31/31 |
 
-Learner builds fail the steps the starter code in `mcal/src` leaves to the learner: steps 1–5 on both flavours, and steps 8–16 on AURIX (the step 8 configuration, the Spi driver and `BoardUp`). After R3b-2 the SPC58 learner build passes 391/436. The AURIX count depends on the learner's own work in `mcal/src`.
+Learner builds fail the steps the starter code in `mcal/src` leaves to the learner: steps 1–5 on both flavours, and steps 8–17 on AURIX (the step 8 configuration, the Spi driver and `BoardUp`). After R3b-2 the SPC58 learner build passes 391/436. The AURIX count depends on the learner's own work in `mcal/src`.
 
 ## In progress
 
 None.
 
-The real-board track R1–R4, the checker R5 and M3a are done (2026-12-11). Next is M3b (DMA).
+The real-board track R1–R4, the checker R5, M3a and M3b are done (2026-12-11). Next is M3c (bus load and the Comms app).
 
 ## Next
 
 | # | Milestone | Scope |
 |---|---|---|
-| M3b | DMA | lab DMA RAM (local and global aliases), DMA channels, SRC.TOS routing to the DMA, Spi DMA mode, step 17 |
 | M3c | Bus load and the Comms app | `load.c`, spi/job/load events, `app/Comms.c` driving the TCAN2451 and L9966s within a budget, the checker's interrupt-routing rule, step 18 |
 | M3d | Dashboard SPI tab | logic analyzer and load panel |
 | M4 | Scenarios | the scenario format and commands, the 21 scenarios and their tests |
