@@ -457,7 +457,7 @@ static void tos_not_zero_warns_once_and_goes_nowhere(void)
 {
     s_orderN = 0;
     Irq_Install(IRQ_STM0_SR1, isr1);
-    VMCU_WRITE32(T_SRC(1), SRC_SRE | (1u << SRC_TOS_SHIFT) | 4u);
+    VMCU_WRITE32(T_SRC(1), SRC_SRE | (2u << SRC_TOS_SHIFT) | 4u);
     Aurix_RaiseSrc(IRQ_STM0_SR1);
     Aurix_RaiseSrc(IRQ_STM0_SR1);
     Vmcu_RunFor(1000u);
@@ -481,6 +481,106 @@ static void src_registers_are_named_for_the_dashboard(void)
     EXPECT_TRUE(strcmp(name, "QSPI2ERR") == 0);
     EXPECT_EQ(VmcuF_Describe(&SRC->STMSR[1][0], periph, name), 1);
     EXPECT_TRUE(strcmp(name, "STM1SR0") == 0);
+}
+
+/* ---- M3b: TOS = 1 routes a request to DMA channel SRPN ---- */
+/* channel ch moves one word from a lab RAM word holding 0x1234ABCD to another holding 0; TREL moves, hardware requests off */
+static uint32_t *s_dmaSrc, *s_dmaDst;
+static void dma_one_word(unsigned ch, uint32_t trel)
+{
+    s_dmaSrc = (uint32_t *)Vmcu_DmaBuf("test.route.src", 16u);
+    s_dmaDst = (uint32_t *)Vmcu_DmaBuf("test.route.dst", 16u);
+    s_dmaSrc[0] = 0x1234ABCDu;
+    s_dmaDst[0] = 0u;
+    VMCU_WRITE32(DMA->CH[ch].SADR, Vmcu_Addr(s_dmaSrc) - VMCU_DMA_RAM_LOCAL + VMCU_DMA_RAM_GLOBAL);
+    VMCU_WRITE32(DMA->CH[ch].DADR, Vmcu_Addr(s_dmaDst) - VMCU_DMA_RAM_LOCAL + VMCU_DMA_RAM_GLOBAL);
+    VMCU_WRITE32(DMA->CH[ch].ADICR, DMA_ADICR_INCS | DMA_ADICR_INCD);
+    VMCU_WRITE32(DMA->CH[ch].CHCFGR, (trel << DMA_CHCFGR_TREL_SHIFT) | (DMA_CHDW_32 << DMA_CHCFGR_CHDW_SHIFT));
+}
+
+static void tos_1_hands_the_request_to_the_dma_channel_srpn(void)
+{
+    s_orderN = 0;
+    Irq_Install(IRQ_STM0_SR1, isr1);
+    dma_one_word(3u, 2u);
+    VMCU_WRITE32(DMA->CH[3].TSR, DMA_TSR_ECH);
+    EXPECT_EQ(DMA->CH[3].TSR & DMA_TSR_HTRE, DMA_TSR_HTRE);
+    VMCU_WRITE32(T_SRC(1), SRC_SRE | (SRC_TOS_DMA << SRC_TOS_SHIFT) | 3u);
+    Aurix_RaiseSrc(IRQ_STM0_SR1);
+    EXPECT_EQ(s_dmaDst[0], 0x1234ABCDu);             /* one request, one move */
+    EXPECT_EQ(DMA->CH[3].CHCSR & DMA_CHCSR_TCOUNT_MASK, 1u);
+    EXPECT_EQ(T_SRC(1) & SRC_SRR, 0u);               /* the DMA took it */
+    Vmcu_RunFor(1000u);
+    EXPECT_EQ(s_orderN, 0);                          /* the CPU never saw it */
+    EXPECT_EQ(Vmcu_WarnCount(), 0u);
+}
+
+static void tos_1_waits_while_htre_is_off_and_fires_on_ech(void)
+{
+    dma_one_word(6u, 1u);
+    VMCU_WRITE32(T_SRC(1), SRC_SRE | (SRC_TOS_DMA << SRC_TOS_SHIFT) | 6u);
+    Aurix_RaiseSrc(IRQ_STM0_SR1);
+    EXPECT_EQ(T_SRC(1) & SRC_SRR, SRC_SRR);          /* HTRE = 0: the request stays pending */
+    EXPECT_EQ(s_dmaDst[0], 0u);
+    VMCU_WRITE32(DMA->CH[6].TSR, DMA_TSR_ECH);       /* enabling the channel retries it */
+    EXPECT_EQ(s_dmaDst[0], 0x1234ABCDu);
+    EXPECT_EQ(T_SRC(1) & SRC_SRR, 0u);
+    EXPECT_EQ(DMA->CH[6].CHCSR & DMA_CHCSR_ICH, DMA_CHCSR_ICH);   /* the one move ended the transaction */
+    EXPECT_EQ(DMA->CH[6].TSR & DMA_TSR_HTRE, 0u);
+    EXPECT_EQ(Vmcu_WarnCount(), 0u);
+}
+
+static void tos_1_without_sre_waits_until_the_node_is_enabled(void)
+{
+    dma_one_word(2u, 1u);
+    VMCU_WRITE32(DMA->CH[2].TSR, DMA_TSR_ECH);
+    VMCU_WRITE32(T_SRC(1), (SRC_TOS_DMA << SRC_TOS_SHIFT) | 2u);
+    Aurix_RaiseSrc(IRQ_STM0_SR1);
+    EXPECT_EQ(s_dmaDst[0], 0u);
+    VMCU_WRITE32(T_SRC(1), SRC_SRE | (SRC_TOS_DMA << SRC_TOS_SHIFT) | 2u);
+    EXPECT_EQ(s_dmaDst[0], 0x1234ABCDu);
+    EXPECT_EQ(T_SRC(1) & SRC_SRR, 0u);
+}
+
+static void a_cleared_request_is_not_moved(void)
+{
+    dma_one_word(2u, 1u);
+    VMCU_WRITE32(T_SRC(1), SRC_SRE | (SRC_TOS_DMA << SRC_TOS_SHIFT) | 2u);
+    Aurix_RaiseSrc(IRQ_STM0_SR1);
+    VMCU_WRITE32(T_SRC(1), SRC_CLRR | SRC_SRE | (SRC_TOS_DMA << SRC_TOS_SHIFT) | 2u);
+    VMCU_WRITE32(DMA->CH[2].TSR, DMA_TSR_ECH);
+    EXPECT_EQ(s_dmaDst[0], 0u);
+}
+
+static void tos_1_with_srpn_16_or_more_warns_once(void)
+{
+    s_orderN = 0;
+    Irq_Install(IRQ_STM0_SR1, isr1);
+    VMCU_WRITE32(T_SRC(1), SRC_SRE | (SRC_TOS_DMA << SRC_TOS_SHIFT) | 16u);
+    Aurix_RaiseSrc(IRQ_STM0_SR1);
+    Aurix_RaiseSrc(IRQ_STM0_SR1);
+    Vmcu_RunFor(1000u);
+    EXPECT_EQ(s_orderN, 0);
+    EXPECT_EQ(Vmcu_WarnCount(), 1u);
+    EXPECT_TRUE(strstr(Vmcu_LastWarn(), "no DMA channel SRPN = 16") != NULL);
+    EXPECT_EQ(T_SRC(1) & SRC_SRR, SRC_SRR);
+}
+
+static void dma_registers_and_nodes_are_named_for_the_dashboard(void)
+{
+    char periph[32], name[32];
+    EXPECT_EQ(VmcuF_Describe(&SRC->DMACH[5], periph, name), 1);
+    EXPECT_TRUE(strcmp(periph, "SRC") == 0 && strcmp(name, "DMACH5") == 0);
+    EXPECT_EQ(VmcuF_Describe(&DMA->ERRSR, periph, name), 1);
+    EXPECT_TRUE(strcmp(periph, "DMA") == 0 && strcmp(name, "ERRSR") == 0);
+    EXPECT_EQ(VmcuF_Describe(&DMA->CLRE, periph, name), 1);
+    EXPECT_TRUE(strcmp(name, "CLRE") == 0);
+    EXPECT_EQ(VmcuF_Describe(&DMA->CH[12].CHCFGR, periph, name), 1);
+    EXPECT_TRUE(strcmp(periph, "DMACH12") == 0 && strcmp(name, "CHCFGR") == 0);
+    EXPECT_EQ(VmcuF_Describe(&DMA->CH[0].SADR, periph, name), 1);
+    EXPECT_TRUE(strcmp(periph, "DMACH0") == 0 && strcmp(name, "SADR") == 0);
+    EXPECT_EQ(VmcuF_Describe(&DMA->CH[15].TSR, periph, name), 1);
+    EXPECT_TRUE(strcmp(periph, "DMACH15") == 0 && strcmp(name, "TSR") == 0);
 }
 
 static void wrong_cmcon_warns(void)
@@ -541,6 +641,12 @@ static const Tlib_Case s_cases[] = {
     TLIB_CASE(0, sre_off_blocks_the_cpu_but_not_srr),
     TLIB_CASE(0, tos_not_zero_warns_once_and_goes_nowhere),
     TLIB_CASE(0, src_registers_are_named_for_the_dashboard),
+    TLIB_CASE(0, tos_1_hands_the_request_to_the_dma_channel_srpn),
+    TLIB_CASE(0, tos_1_waits_while_htre_is_off_and_fires_on_ech),
+    TLIB_CASE(0, tos_1_without_sre_waits_until_the_node_is_enabled),
+    TLIB_CASE(0, a_cleared_request_is_not_moved),
+    TLIB_CASE(0, tos_1_with_srpn_16_or_more_warns_once),
+    TLIB_CASE(0, dma_registers_and_nodes_are_named_for_the_dashboard),
 };
 
 const Tlib_Suite Suite_Vmcu = { "Vmcu", setup, s_cases, TLIB_COUNT(s_cases) };

@@ -1,6 +1,7 @@
 /* aurix/meta.c - register names and bit fields for the dashboard */
 #include "../vmcu.h"
 #include "qspi.h"
+#include "dma.h"
 #include <stdio.h>
 #include <stdarg.h>
 #include <string.h>
@@ -34,7 +35,22 @@ int VmcuF_Describe(const volatile void *addr, char *periph, char *name)
         size_t r = (size_t)(a - b) / 4u;
         strcpy(periph, "SRC");
         if (r < 4u) sprintf(name, "STM%uSR%u", (unsigned)(r / 2u), (unsigned)(r % 2u));
-        else sprintf(name, "QSPI%u%s", (unsigned)((r - 4u) / 4u), s_srcKinds[(r - 4u) % 4u]);
+        else if (r < 20u) sprintf(name, "QSPI%u%s", (unsigned)((r - 4u) / 4u), s_srcKinds[(r - 4u) % 4u]);
+        else sprintf(name, "DMACH%u", (unsigned)(r - 20u));
+        return 1;
+    }
+    b = (const volatile uint8_t *)&Vmcu_AurixDma;
+    if (a >= b && a < b + sizeof Vmcu_AurixDma && ((size_t)(a - b) % 4u) == 0u) {
+        static const char *const chRegs[] = { "SADR", "DADR", "ADICR", "CHCFGR", "CHCSR", "TSR" };
+        size_t off = (size_t)(a - b);
+        if (off < offsetof(Vmcu_DmaRegs, CH)) {
+            strcpy(periph, "DMA");
+            strcpy(name, off == 0u ? "ERRSR" : "CLRE");
+        } else {
+            size_t i = (off - offsetof(Vmcu_DmaRegs, CH)) / sizeof(Vmcu_DmaChRegs), r = ((off - offsetof(Vmcu_DmaRegs, CH)) % sizeof(Vmcu_DmaChRegs)) / 4u;
+            sprintf(periph, "DMACH%u", (unsigned)i);
+            strcpy(name, chRegs[r]);
+        }
         return 1;
     }
     b = (const volatile uint8_t *)Vmcu_AurixQspi;
@@ -107,7 +123,7 @@ int Qspi_DecodeJson(const char *regName, uint32_t value, char *buf, unsigned siz
 
 #define SRC_FIELDS "[\"SRPN\",0,8],[\"SRE\",10,1],[\"TOS\",11,2],[\"SRR\",24,1]"
 
-static char s_buf[65536];
+static char s_buf[131072];
 static size_t s_len;
 
 static void put(const char *fmt, ...)
@@ -177,6 +193,11 @@ void VmcuF_EmitMeta(void)
         sprintf(nm, "QSPI%u%s", i / 4u, s_srcKinds[i % 4u]);
         reg(nm, SRC->QSPISR[i / 4u][i % 4u], SRC_FIELDS);
     }
+    for (i = 0u; i < VMCU_DMA_CHANNELS; i++) {
+        char nm[16];
+        sprintf(nm, "DMACH%u", i);
+        reg(nm, SRC->DMACH[i], SRC_FIELDS);
+    }
     end_list();
     put("]},{\"name\":\"SCU\",\"regs\":[");
     reg("OSCCON", SCU->OSCCON, "");
@@ -208,6 +229,22 @@ void VmcuF_EmitMeta(void)
         reg("BACONENTRY", q->BACONENTRY, f);
         reg("DATAENTRY", q->DATAENTRY, "");
         reg("RXEXIT", q->RXEXIT, "");
+        end_list();
+    }
+    put("]},{\"name\":\"DMA\",\"regs\":[");
+    reg("ERRSR", DMA->ERRSR, "[\"SER\",0,1],[\"DER\",1,1],[\"ERRCH\",8,4]");
+    reg("CLRE", 0u, "[\"SER\",0,1],[\"DER\",1,1]");
+    end_list();
+    for (k = 0u; k < VMCU_DMA_CHANNELS; k++) {
+        Vmcu_DmaChRegs *c = &DMA->CH[k];
+        put("]},{\"name\":\"DMACH%u\",\"regs\":[", k);
+        reg("SADR", c->SADR, "");
+        reg("DADR", c->DADR, "");
+        reg("ADICR", c->ADICR, "[\"SMF\",0,3],[\"INCS\",3,1],[\"DMF\",4,3],[\"INCD\",7,1],[\"CBLS\",8,4],[\"CBLD\",12,4],"
+                               "[\"SCBE\",20,1],[\"DCBE\",21,1],[\"INTCT\",26,2]");
+        reg("CHCFGR", c->CHCFGR, "[\"TREL\",0,14],[\"BLKM\",16,3],[\"RROAT\",19,1],[\"CHDW\",21,3]");
+        reg("CHCSR", c->CHCSR, "[\"TCOUNT\",0,14],[\"ICH\",18,1],[\"CICH\",26,1],[\"SCH\",31,1]");
+        reg("TSR", c->TSR, "[\"HTRE\",1,1],[\"ECH\",16,1],[\"DCH\",17,1]");
         end_list();
     }
     put("]}],\"pins\":[");

@@ -643,7 +643,7 @@ static void a_request_without_sre_sets_srr_and_never_runs(void)
 static void tos_not_zero_on_a_qspi_node_goes_nowhere(void)
 {
     watch_module(0u, QSPI_GLOBALCON1_RXEN, 1u, 5u, 1u, 1u);
-    VMCU_WRITE32(N_SRC(0u, QSPI_SR_RX), SRC_SRE | (1u << SRC_TOS_SHIFT) | 5u);
+    VMCU_WRITE32(N_SRC(0u, QSPI_SR_RX), SRC_SRE | (2u << SRC_TOS_SHIFT) | 5u);
     start();
     tcan(RD(TCAN_REG_DEVICE_ID));
     tcan(RD(TCAN_REG_DEVICE_ID));

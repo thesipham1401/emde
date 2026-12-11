@@ -94,12 +94,13 @@ extern Vmcu_StmRegs Vmcu_AurixStm[2];
 typedef struct {
     volatile uint32_t STMSR[2][2];    /* [stm][compare]: SRC_STM0SR0, SRC_STM0SR1, SRC_STM1SR0, SRC_STM1SR1 */
     volatile uint32_t QSPISR[4][4];   /* [module][QSPI_SR_TX..QSPI_SR_ERR]: SRC_QSPInTX, RX, PT, ERR */
+    volatile uint32_t DMACH[16];      /* SRC_DMACHn: channel n's interrupt */
 } Vmcu_SrcRegs;
 extern Vmcu_SrcRegs Vmcu_AurixSrc;
 #define SRC (&Vmcu_AurixSrc)
 #define SRC_SRPN_MASK   0xFFu         /* service request priority, 0..255; higher wins */
 #define SRC_SRE         (1u << 10)    /* service request enable */
-#define SRC_TOS_SHIFT   11u           /* type of service: 0 = CPU0 (lab: 1 is reserved for the DMA, M3b) */
+#define SRC_TOS_SHIFT   11u           /* type of service: 0 = CPU0, 1 = DMA channel SRPN */
 #define SRC_TOS_MASK    0x3u
 #define SRC_SRR         (1u << 24)    /* request pending (read-only; cleared when the CPU takes it or by CLRR) */
 #define SRC_CLRR        (1u << 25)    /* write 1: clear SRR */
@@ -182,6 +183,72 @@ extern Vmcu_QspiRegs Vmcu_AurixQspi[VMCU_QSPI_MODULES];
 #define QSPI_PISEL_MRIS_MASK    0x7u
 #define QSPI_FIFO_MAX           8u
 
+/* ---------------- lab DMA RAM: 64 KB of CPU0 DSPR the DMA can reach (lab, see the MCU page "DMA") ---------------- */
+#define VMCU_DMA_RAM_SIZE     0x10000u
+#define VMCU_DMA_RAM_LOCAL    0xD0000000u   /* what (uint32)&x gives on CPU0 */
+#define VMCU_DMA_RAM_GLOBAL   0x70000000u   /* the same RAM as every bus master (the DMA) sees it */
+#define VMCU_QSPI_BASE(n)     (0xF0001C00u + 0x100u * (n))   /* lab: register n at base + 4 * its index in Vmcu_QspiRegs */
+
+/* a named buffer in lab DMA RAM: the same name gives the same block for the whole run (allocated on the first call,
+ * 8-byte aligned, contents zeroed by Vmcu_Reset); NULL and a warning when the RAM is full. On silicon this is a
+ * linker section placement. */
+void    *Vmcu_DmaBuf(const char *name, uint32_t bytes);
+/* the 32-bit address the CPU sees for p: lab DMA RAM -> its LOCAL alias; a Vmcu_QspiRegs register -> its peripheral
+ * address; anything else -> 0 */
+uint32_t Vmcu_Addr(const volatile void *p);
+
+/* ---------------- DMA: 16 channels (lab layout; TC3xx names, see the MCU page "DMA") ---------------- */
+typedef struct {
+    volatile uint32_t SADR;    /* source address */
+    volatile uint32_t DADR;    /* destination address */
+    volatile uint32_t ADICR;   /* address and interrupt control */
+    volatile uint32_t CHCFGR;  /* channel configuration; a write loads CHCSR.TCOUNT from TREL */
+    volatile uint32_t CHCSR;   /* channel control and status */
+    volatile uint32_t TSR;     /* transaction state: hardware request enable */
+} Vmcu_DmaChRegs;
+typedef struct {
+    volatile uint32_t ERRSR;   /* bus error status (lab layout) */
+    volatile uint32_t CLRE;    /* write 1: clear the ERRSR bit at the same position; reads 0 */
+    Vmcu_DmaChRegs    CH[16];
+} Vmcu_DmaRegs;
+#define VMCU_DMA_CHANNELS 16u
+extern Vmcu_DmaRegs Vmcu_AurixDma;
+#define DMA (&Vmcu_AurixDma)
+
+#define DMA_ADICR_SMF_SHIFT    0u     /* source offset = 4 << SMF bytes per transfer */
+#define DMA_ADICR_xMF_MASK     0x7u
+#define DMA_ADICR_INCS         (1u << 3)    /* 1: source address increments, 0: decrements */
+#define DMA_ADICR_DMF_SHIFT    4u
+#define DMA_ADICR_INCD         (1u << 7)
+#define DMA_ADICR_CBLS_SHIFT   8u     /* source circular buffer: 2^CBLS bytes, used when SCBE = 1 */
+#define DMA_ADICR_CBLD_SHIFT   12u
+#define DMA_ADICR_CBL_MASK     0xFu
+#define DMA_ADICR_SCBE         (1u << 20)
+#define DMA_ADICR_DCBE         (1u << 21)
+#define DMA_ADICR_INTCT_SHIFT  26u    /* lab: 2 = channel interrupt when TCOUNT reaches 0; other values: none */
+#define DMA_ADICR_INTCT_MASK   0x3u
+#define DMA_INTCT_END          2u
+#define DMA_CHCFGR_TREL_SHIFT  0u     /* moves per transaction, 1..16383 */
+#define DMA_CHCFGR_TREL_MASK   0x3FFFu
+#define DMA_CHCFGR_BLKM_SHIFT  16u    /* lab: 0 = 1 transfer per move, 1 = 2 transfers per move; others warn, act as 0 */
+#define DMA_CHCFGR_BLKM_MASK   0x7u
+#define DMA_CHCFGR_RROAT       (1u << 19)   /* lab: must be 0 (one move per request); 1 warns and acts as 0 */
+#define DMA_CHCFGR_CHDW_SHIFT  21u    /* lab: 2 = 32-bit transfers; others warn, act as 2 */
+#define DMA_CHCFGR_CHDW_MASK   0x7u
+#define DMA_CHDW_32            2u
+#define DMA_CHCSR_TCOUNT_MASK  0x3FFFu      /* [13:0] moves left, read-only */
+#define DMA_CHCSR_ICH          (1u << 18)   /* transaction ended (TCOUNT reached 0), read-only */
+#define DMA_CHCSR_CICH         (1u << 26)   /* write 1: clear ICH */
+#define DMA_CHCSR_SCH          (1u << 31)   /* write 1: software request, one move; reads 0 */
+#define DMA_TSR_HTRE           (1u << 1)    /* hardware requests enabled, read-only */
+#define DMA_TSR_ECH            (1u << 16)   /* write 1: set HTRE */
+#define DMA_TSR_DCH            (1u << 17)   /* write 1: clear HTRE */
+#define DMA_ERRSR_SER          (1u << 0)    /* source bus error */
+#define DMA_ERRSR_DER          (1u << 1)    /* destination bus error */
+#define DMA_ERRSR_ERRCH_SHIFT  8u           /* channel of the last error */
+#define DMA_ERRSR_ERRCH_MASK   0xFu
+#define SRC_TOS_DMA            1u           /* SRC.TOS value that routes a request to DMA channel SRPN */
+
 /* ---------------- SCU clock control (lab layout for bit positions) ---------------- */
 typedef struct {
     volatile uint32_t OSCCON;      /* fixed 20 MHz crystal, read-only in the lab */
@@ -222,11 +289,14 @@ typedef enum {
     IRQ_QSPI1_TX, IRQ_QSPI1_RX, IRQ_QSPI1_PT, IRQ_QSPI1_ERR,
     IRQ_QSPI2_TX, IRQ_QSPI2_RX, IRQ_QSPI2_PT, IRQ_QSPI2_ERR,
     IRQ_QSPI3_TX, IRQ_QSPI3_RX, IRQ_QSPI3_PT, IRQ_QSPI3_ERR,
+    IRQ_DMA_CH0, IRQ_DMA_CH1, IRQ_DMA_CH2, IRQ_DMA_CH3, IRQ_DMA_CH4, IRQ_DMA_CH5, IRQ_DMA_CH6, IRQ_DMA_CH7,   /* IRQ_DMA_CH0 + n */
+    IRQ_DMA_CH8, IRQ_DMA_CH9, IRQ_DMA_CH10, IRQ_DMA_CH11, IRQ_DMA_CH12, IRQ_DMA_CH13, IRQ_DMA_CH14, IRQ_DMA_CH15,
     IRQ_COUNT
 } Irq_SourceType;
 
 /* provided by aurix.c: a peripheral raises a service request: SRR is set; the request takes part in dispatch while
- * SRR = 1, SRE = 1 and TOS = 0 (a request raised with SRE = 0 waits in SRR until SRE is set) */
+ * SRR = 1, SRE = 1 and TOS = 0 (a request raised with SRE = 0 waits in SRR until SRE is set); with TOS = 1 it goes to
+ * DMA channel SRPN when that channel's HTRE = 1 (the move runs after the peripheral's handler has returned) */
 void Aurix_RaiseSrc(Irq_SourceType src);
 
 #endif /* VMCU_AURIX_REGS_H */

@@ -1,6 +1,7 @@
 /* aurix/aurix.c - behaviour of the AURIX TC3xx-style peripherals */
 #include "../vmcu.h"
 #include "qspi.h"
+#include "dma.h"
 #include <string.h>
 #include <stdio.h>
 #include <stddef.h>
@@ -9,7 +10,11 @@ Vmcu_PortRegs Vmcu_AurixPorts[VMCU_NUM_PORTS];
 const uint8_t Vmcu_AurixPortNumbers[VMCU_NUM_PORTS] = { 0u, 2u, 10u, 11u, 12u, 13u, 14u, 15u, 20u, 21u, 22u, 23u, 32u, 33u, 34u };
 Vmcu_StmRegs Vmcu_AurixStm[2];
 Vmcu_SrcRegs Vmcu_AurixSrc;
-static uint32_t s_srcWarned;   /* bit n: source n has warned about TOS != 0 */
+static uint64_t s_srcWarned;   /* bit n: source n has warned about TOS 2..3 */
+static uint64_t s_srcBadCh;    /* bit n: source n has warned about TOS = 1 with SRPN >= 16 */
+static uint64_t s_dmaPend;     /* bit n: source n's request is routed to a DMA channel and waits for its move */
+static unsigned s_depth;       /* nesting of register handlers and event processing: DMA moves run when it returns to 0 */
+static void dma_flush(void);
 Vmcu_ScuRegs Vmcu_AurixScu;
 
 typedef struct {
@@ -136,6 +141,8 @@ void VmcuF_Reset(void)
     memset(Vmcu_AurixStm, 0, sizeof Vmcu_AurixStm);
     memset(&Vmcu_AurixSrc, 0, sizeof Vmcu_AurixSrc);
     s_srcWarned = 0u;
+    s_srcBadCh = 0u;
+    s_dmaPend = 0u;
     memset(&Vmcu_AurixScu, 0, sizeof Vmcu_AurixScu);
     memset(s_stm, 0, sizeof s_stm);
     memset(s_warnedPin, 0, sizeof s_warnedPin);
@@ -148,6 +155,7 @@ void VmcuF_Reset(void)
     s_stm[0].match[0] = s_stm[0].match[1] = s_stm[1].match[0] = s_stm[1].match[1] = UINT64_MAX;
     update_clocks();
     Qspi_Reset();
+    Dma_Reset();
 }
 
 /* ---------------------------------------------------------------- pins */
@@ -205,7 +213,7 @@ static int stm_of(const volatile void *addr, int *x, size_t *off)
     return 1;
 }
 
-uint32_t VmcuF_OnRead(const volatile void *addr, unsigned size)
+static uint32_t on_read(const volatile void *addr, unsigned size)
 {
     int pi, x;
     size_t off;
@@ -236,7 +244,8 @@ static volatile uint32_t *src_node(Irq_SourceType src)
 {
     if ((int)src < 0) return NULL;
     if ((int)src < 4) return &SRC->STMSR[(int)src / 2][(int)src % 2];
-    if ((int)src < (int)IRQ_COUNT) return &SRC->QSPISR[((int)src - 4) / 4][((int)src - 4) % 4];
+    if ((int)src < (int)IRQ_DMA_CH0) return &SRC->QSPISR[((int)src - 4) / 4][((int)src - 4) % 4];
+    if ((int)src < (int)IRQ_COUNT) return &SRC->DMACH[(int)src - (int)IRQ_DMA_CH0];
     return NULL;
 }
 
@@ -248,7 +257,8 @@ static int src_of(const volatile void *addr, Irq_SourceType *src)
     return 1;
 }
 
-/* a request takes part in dispatch while SRR = 1, SRE = 1 and TOS = 0 (checked when raised and when the node is written) */
+/* a request takes part in dispatch while SRR = 1, SRE = 1 and TOS = 0 (checked when raised and when the node is written);
+ * with TOS = 1 it is handed to DMA channel SRPN while that channel's HTRE = 1 (the move runs in dma_flush) */
 static void src_forward(Irq_SourceType src)
 {
     volatile uint32_t *n = src_node(src);
@@ -257,14 +267,67 @@ static void src_forward(Irq_SourceType src)
     v = *n;
     if (!(v & SRC_SRR) || !(v & SRC_SRE)) return;
     tos = (v >> SRC_TOS_SHIFT) & SRC_TOS_MASK;
+    if (tos == SRC_TOS_DMA) {
+        uint32_t ch = v & SRC_SRPN_MASK;
+        if (ch >= VMCU_DMA_CHANNELS) {
+            if (!(s_srcBadCh & ((uint64_t)1u << (unsigned)src))) {
+                s_srcBadCh |= (uint64_t)1u << (unsigned)src;
+                Vmcu_Warn("SRC node %d: TOS = 1 routes to the DMA but there is no DMA channel SRPN = %u (0..15): the request goes nowhere", (int)src, (unsigned)ch);
+            }
+            return;
+        }
+        if (DMA->CH[ch].TSR & DMA_TSR_HTRE) s_dmaPend |= (uint64_t)1u << (unsigned)src;   /* else it waits in SRR */
+        return;
+    }
     if (tos != 0u) {
-        if (!(s_srcWarned & (1u << (unsigned)src))) {
-            s_srcWarned |= 1u << (unsigned)src;
-            Vmcu_Warn("SRC node %d: TOS selects no CPU0 (TOS = %u; the lab services TOS 0 only): the request goes nowhere", (int)src, (unsigned)tos);
+        if (!(s_srcWarned & ((uint64_t)1u << (unsigned)src))) {
+            s_srcWarned |= (uint64_t)1u << (unsigned)src;
+            Vmcu_Warn("SRC node %d: TOS selects no CPU0 (TOS = %u; the lab services TOS 0 and the DMA, TOS 1): the request goes nowhere", (int)src, (unsigned)tos);
         }
         return;
     }
     Vmcu_RequestIrq(src);
+}
+
+/* DMA channel ch's hardware requests were enabled: the requests waiting for it are handed over */
+void Aurix_DmaEnabled(unsigned ch)
+{
+    unsigned s;
+    for (s = 0u; s < (unsigned)IRQ_COUNT; s++) {
+        uint32_t v = *src_node((Irq_SourceType)s);
+        if ((v & SRC_SRR) && (v & SRC_SRE) && ((v >> SRC_TOS_SHIFT) & SRC_TOS_MASK) == SRC_TOS_DMA && (v & SRC_SRPN_MASK) == ch)
+            s_dmaPend |= (uint64_t)1u << s;
+    }
+}
+
+/* the DMA moves of the requests routed to it, highest channel first; run when no handler is active, so a peripheral's
+ * event handler (a QSPI frame end) is never re-entered by the DMA */
+static void dma_flush(void)
+{
+    static int flushing;
+    if (flushing) return;
+    flushing = 1;
+    while (s_dmaPend) {
+        int best = -1;
+        uint32_t bestCh = 0u;
+        unsigned s;
+        volatile uint32_t *n;
+        uint32_t v;
+        for (s = 0u; s < (unsigned)IRQ_COUNT; s++) {
+            uint32_t ch;
+            if (!(s_dmaPend & ((uint64_t)1u << s))) continue;
+            ch = *src_node((Irq_SourceType)s) & SRC_SRPN_MASK;
+            if (best < 0 || ch > bestCh) { best = (int)s; bestCh = ch; }
+        }
+        s_dmaPend &= ~((uint64_t)1u << (unsigned)best);
+        n = src_node((Irq_SourceType)best);
+        v = *n;
+        if (!(v & SRC_SRR) || !(v & SRC_SRE) || ((v >> SRC_TOS_SHIFT) & SRC_TOS_MASK) != SRC_TOS_DMA) continue;   /* changed meanwhile */
+        if (bestCh >= VMCU_DMA_CHANNELS || !(DMA->CH[bestCh].TSR & DMA_TSR_HTRE)) continue;                   /* stays in SRR */
+        *n &= ~SRC_SRR;
+        Dma_Request(bestCh);
+    }
+    flushing = 0;
 }
 
 void Aurix_RaiseSrc(Irq_SourceType src)
@@ -273,6 +336,7 @@ void Aurix_RaiseSrc(Irq_SourceType src)
     if (n == NULL) return;
     *n |= SRC_SRR;
     src_forward(src);
+    if (s_depth == 0u) dma_flush();   /* raised outside any handler (a test): no handler to wait for */
 }
 
 uint8_t VmcuF_IrqPriority(Irq_SourceType src)
@@ -334,12 +398,13 @@ static void pll_restart(void)
     s_lockAt = Vmcu_Now() + VMCU_PLL_LOCK_NS;
 }
 
-void VmcuF_OnWrite(volatile void *addr, unsigned size, uint32_t v)
+static void on_write(volatile void *addr, unsigned size, uint32_t v)
 {
     int pi, x;
     size_t off;
     (void)size;
     if (Qspi_OnWrite(addr, v)) return;
+    if (Dma_OnWrite(addr, v)) return;
     if (port_of(addr, &pi, &off)) {
         Vmcu_PortRegs *p = &Vmcu_AurixPorts[pi];
         if (off == offsetof(Vmcu_PortRegs, OMR)) {
@@ -405,6 +470,22 @@ void VmcuF_OnWrite(volatile void *addr, unsigned size, uint32_t v)
     }
 }
 
+uint32_t VmcuF_OnRead(const volatile void *addr, unsigned size)
+{
+    uint32_t v;
+    s_depth++;
+    v = on_read(addr, size);
+    if (--s_depth == 0u) dma_flush();
+    return v;
+}
+
+void VmcuF_OnWrite(volatile void *addr, unsigned size, uint32_t v)
+{
+    s_depth++;
+    on_write(addr, size, v);
+    if (--s_depth == 0u) dma_flush();
+}
+
 /* ---------------------------------------------------------------- events */
 uint64_t VmcuF_NextEvent(void)
 {
@@ -417,7 +498,7 @@ uint64_t VmcuF_NextEvent(void)
     return e;
 }
 
-void VmcuF_ProcessEvent(uint64_t t)
+static void process_event(uint64_t t)
 {
     int x, c;
     if (s_lockAt <= t) {
@@ -434,4 +515,11 @@ void VmcuF_ProcessEvent(uint64_t t)
             stm_schedule_one(x, c);   /* TIM0 == CMP now, so the next match is one full wrap later */
         }
     }
+}
+
+void VmcuF_ProcessEvent(uint64_t t)
+{
+    s_depth++;
+    process_event(t);
+    if (--s_depth == 0u) dma_flush();
 }
