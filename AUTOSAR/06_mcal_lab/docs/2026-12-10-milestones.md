@@ -26,6 +26,7 @@ Status on 2026-12-10, branch `feat/mcal-lab`. Each milestone has a design (spec)
 | M3b | SPI DMA mode | lab DMA RAM (local and global aliases), 16 DMA channels (lab layout, TC3xx names), SRC TOS 1 routing to channel SRPN, circular buffers, bus errors; `SpiLabDmaEnable/TxChannel/RxChannel`; MCU page DMA; Spi DMA mode (one CPU interrupt per job, RX FIFO drained after a failed job); step 17 | `2026-12-11-m3b-dma-mode-design.md` | ref 810/810 (aurix-1, aurix-2, aurix-fx-q1, seed 6), 582/582; seeds 20/20; dashboard 51/51, 31/31 |
 | M3c | Bus load and the Comms app | `vmcu/load.c` (bus load per CS and total, ISR time, `load` events per 10 ms window); `tools/traffic.py` and Requirements §4 SPI traffic; checker rules Interrupt routing and Bus load estimate; snapshot in interrupt mode; `app/Comms.c` (TCAN2451 status, L9966 inputs and ADC every 10/100 ms, `job` events, `Spi_MainFunction_Handling` as hang supervisor); step 18. Traffic is light: a slow clock fails deadlines, not the 30 % budget | `2026-12-11-m3c-bus-load-comms-design.md` | ref 861/861 (aurix-1, aurix-2, aurix-fx-q1, seed 6), 616/616; seeds 20/20; dashboard 51/51, 31/31; run: 617 sequences ok, 0 late/failed/missed, bus ≤ 0.28 % |
 | M3d | Dashboard SPI tab | `spi` events carry a per-frame `viol` mask, the Comms app sends a `comms` event (traffic table, budgets); `tools/spi_view.mjs` (CS windows, bit timing, TCAN2451 and L9966 decoders, triggers, latency and load statistics); the dashboard's SPI tab: logic analyzer (CS lines, SCLK, MOSI, MISO, decoded fields, zoom/pan, two cursors, single-shot triggers), decoded-windows table, bus-load and ISR charts with the budgets, latency table; late pages get the statistics and the newest 4000 frames; `dashboard.mjs --app` | `2026-12-11-m3d-dashboard-spi-tab-design.md` | ref 866/866 (aurix-1, aurix-2, aurix-fx-q1, seed 6), 620/620; spi_view 42/42; dashboard 63/63, 39/39; run unchanged |
+| M4 | Scenarios | `tools/scenario.py` (list, build and run, symptom, three hints, answer check, give-up, progress); 14 planted-fault scenarios in `scenarios/` (configuration, driver, application and board faults on copies of the reference build; four the checker cannot see); `dashboard.mjs --scenario N` with a symptom banner. 14 instead of 21: the dropped candidates showed no symptom (spec §5) | `2026-12-11-m4-scenarios-design.md` | ref 879/879 (aurix-1, aurix-2, aurix-fx-q1, seed 6), 633/633; scenarios 13/13 fast, 14/14 runs; dashboard 68/68, 39/39 |
 
 Learner builds fail the steps the starter code in `mcal/src` leaves to the learner: steps 1–5 on both flavours, and steps 8–18 on AURIX (the step 8 configuration, the Spi driver and `BoardUp`). After R3b-2 the SPC58 learner build passes 391/436. The AURIX count depends on the learner's own work in `mcal/src`.
 
@@ -33,12 +34,10 @@ Learner builds fail the steps the starter code in `mcal/src` leaves to the learn
 
 None.
 
-The real-board track R1–R4, the checker R5 and M3 (M3a–M3d) are done (2026-12-11). Next is M4 (scenarios).
+The real-board track R1–R4, the checker R5, M3 (M3a–M3d) and M4 are done (2026-12-11). Every planned milestone is done.
 
 ## Next
 
-| # | Milestone | Scope |
-|---|---|---|
-| M4 | Scenarios | the scenario format and commands, the 21 scenarios and their tests |
+None planned.
 
 Flavours: S1 and M1–M2 cover AURIX and SPC58; the real-board track (R1–R4) is AURIX only. From the R3b switch-over, SPC58 keeps steps 1–7 and has no SPI steps.
