@@ -44,6 +44,12 @@ The meaning is hidden so that you listen and think in English first. Select **Re
 
 Select any single word, also in the role-play and the sample answer, to hear it and see its own meaning. Words that can be shown have a picture: an emoji of your device, or a drawing for technical words. Words like *because* have none.
 
+## Vocabulary review
+
+**Vocabulary** asks the other way round: you see the Vietnamese meaning, a picture if there is one, and a sentence with a gap, and say the English word. Press R to answer, H for the first letter, or A for the answer; then decide yourself with K (I knew it) or F (I forgot).
+
+A round has up to 10 words: first the ones that are due, then new ones from the lessons you have done. A known word comes back after 3, 7, 16, 35 and 90 days, a forgotten one the next day. Rounds don't count for the streak. The words are shared between your devices like the rest of your progress.
+
 ## Phonetic spelling
 
 Each word has its American pronunciation under it, like /tekst/. `ˈ` stands before the stressed part. Inside a sentence, small words show their light form: *to* is /tə/, *for* is /fər/. You can hide it in Settings.

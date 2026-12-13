@@ -8,6 +8,7 @@ import './test_ipa.mjs';
 import './test_voices.mjs';
 import './test_sync.mjs';
 import './test_vi.mjs';
+import './test_vocab.mjs';
 import './test_pictures.mjs';
 import './test_server.mjs';
 import { run } from './harness.mjs';
