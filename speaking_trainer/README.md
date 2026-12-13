@@ -1,6 +1,6 @@
 # Speaking trainer
 
-Fifteen minutes of spoken work English a day: one sound, six sentences, a role-play, a free talk and a review of the words you missed. 45 lessons about embedded and automotive work, meetings, travel and everyday office life, with pronunciation tips for Vietnamese speakers.
+Fifteen minutes of spoken work English a day: one sound, six sentences, a role-play, a free talk and a review of the words you missed. 60 lessons about embedded and automotive work, meetings, travel and everyday office life, with pronunciation tips for Vietnamese speakers.
 
 ## Start
 
@@ -40,7 +40,7 @@ Missed words come back the next day, then after 2 and 5 days, until you have sai
 
 ## Levels
 
-Choose a level under **Lessons**: 1 Basic (everyday situations, familiar words) or 2 Intermediate (explaining, discussing, technical words). **Today** picks the next new lesson of that level, and goes on to level 2 when level 1 is done. You can change it at any time; nothing you have done is lost. The choice is kept on each device. Sentences are about equally long in both. The levels are our own estimate, not an official scale.
+Choose a level under **Lessons**: 1 Basic (everyday situations, familiar words), 2 Intermediate (explaining, discussing, technical words) or 3 Advanced (arguing, negotiating, persuading). **Today** picks the next new lesson of that level, and goes on to the next level when one is done. You can change it at any time; nothing you have done is lost. The choice is kept on each device. Sentences have about 8 words in levels 1 and 2, and 12 in level 3. The levels are our own estimate, not an official scale.
 
 ## Vietnamese meaning
 
