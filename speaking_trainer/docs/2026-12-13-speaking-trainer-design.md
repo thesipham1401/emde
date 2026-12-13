@@ -34,6 +34,7 @@ A session can be resumed on the same day. It counts for the streak when at least
 | `app/store.js` | Load, save, export, import |
 | `app/lessons.js` | 15 sounds, 30 lessons |
 | `app/vi.js` | Vietnamese meaning of every practised text and word, found by the English text; hidden until asked for |
+| `app/vocab.js` | Vocabulary review: word list from the lessons, rounds, return dates, checking an answer |
 | `app/pictures.js` | Emoji or drawing for words that can be shown; seen with the meaning, so it doesn't give it away |
 | `app/mouth.js` | 18 mouth drawings (side and front view), chosen per word by `shapes` in the lessons |
 | `app/ipa.js`, `ipa-data.js`, `tools/make_ipa.mjs` | Phonetic spelling per word, generated from CMUdict; light forms inside sentences |

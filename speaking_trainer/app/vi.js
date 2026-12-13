@@ -1031,11 +1031,10 @@ he: anh ấy, ông ấy
 head: cái đầu
 hear: nghe
 heat: nhiệt
-hello hey: xin chào
 help: giúp đỡ
 helps: giúp, có ích
 here: ở đây
-hi: chào
+hi hello hey: chào, xin chào
 hides: che giấu
 hit: đánh trúng
 hot: nóng

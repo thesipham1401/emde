@@ -4,7 +4,7 @@ import { cleanWord, isFunctionWord } from './score.js';
 const RETURN_AFTER = [1, 2, 5];       // days until a weak word comes back, by how often it has been said well
 const MIN_ATTEMPTS = 5, MAX_REVIEW = 8, NOT_RECENT = 7;
 
-export const newState = () => ({ v: 1, history: [], weak: {}, mastered: [], gone: {}, current: null, settings: {} });
+export const newState = () => ({ v: 1, history: [], weak: {}, mastered: [], gone: {}, vocab: {}, current: null, settings: {} });
 export const dateKey = d => [d.getFullYear(), String(d.getMonth() + 1).padStart(2, '0'), String(d.getDate()).padStart(2, '0')].join('-');
 export const addDays = (key, n) => { const [y, m, d] = key.split('-').map(Number); return dateKey(new Date(y, m - 1, d + n)); };
 

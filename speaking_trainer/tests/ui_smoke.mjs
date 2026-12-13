@@ -72,7 +72,7 @@ try {
   const stored = () => js(`JSON.parse(localStorage.getItem('speaking-trainer'))`);
   const take = async heard => {
     await js(`window.__say = ${JSON.stringify(heard)}`); await click('#record'); await sleep(60); await click('#record');
-    await until(`!document.querySelector('#record').classList.contains('on')`, 'take ends');
+    await until(`!document.querySelector('#record')?.classList.contains('on')`, 'take ends');
   };
   await call('Page.enable'); await call('Runtime.enable'); await call('Log.enable');
   await call('Page.addScriptToEvaluateOnNewDocument', { source: FAKES });
@@ -138,6 +138,20 @@ try {
   const s = await stored(); check('session is stored', s.history.length === 1 && s.history[0].lesson === 1 && s.history[0].score > 80 && s.current === null, s);
 
   await click('.words button'); check('word: also in the word lists', await pictured('#word') || (await card()).length > 5, await card()); await click('.go'); check('today: next lesson, streak kept', /The daily stand-up/.test(await text('.sign')) && /Done for today/.test(await text('aside')), await text('#main'));
+  check('vocabulary: nothing due yet, so Today doesn’t mention it', await js(`!document.querySelector('#vocabDue')`), '');
+  await tab('Vocabulary'); check('vocabulary: new words from the finished lesson', /Learn 10 new words/.test(await text('#quiz')), await text('#main')); await click('#quiz'); await sleep(40);
+  check('vocabulary: asks by meaning, without giving the word away', /xin chào|chào/.test(await text('.ask')) && await js(`!/\\bhi\\b/i.test(document.querySelector('#main').innerText)`) && await js(`document.querySelectorAll('.blank').length`) === 1 && await js(`document.querySelector('#top').hidden`), await text('#main')); await shot('27-vocab');
+  const asked = (await js(`__spoken`)).length; await take('moon|hello'); check('vocabulary: another word with the same meaning', /“hello” has this meaning too/.test(await text('#feedback')) && (await js(`__spoken`)).length === asked, await text('#feedback'));
+  await key('h'); check('vocabulary: hint', await text('.blank') === 'h …', await text('.blank'));
+  await take('moon'); check('vocabulary: a wrong word isn’t counted', /heard “moon”/.test(await text('#feedback')) && !Object.keys((await stored()).vocab).length, await stored());
+  await take('high|hi'); check('vocabulary: right', /Right/.test(await text('#feedback')) && await text('#gap') === 'Hi, I just joined the firmware team.' && await pictured('#feedback') && (await js(`__spoken`)).at(-1)[1] === 'hi', await text('#main')); await key('n');
+  await key('a'); check('vocabulary: the answer, then the learner decides', /just/.test(await text('#feedback')) && await js(`!!document.querySelector('#knew') && !!document.querySelector('#forgot')`), await text('#main')); await shot('28-vocab-answer'); await key('f');
+  await js(`window.__fail = 'mic'`); await take('x'); check('vocabulary: works without a microphone', /Show answer/.test(await text('#feedback')) && await js(`!document.querySelector('#answer').disabled`), await text('#feedback')); await js(`window.__fail = ''`);
+  for (let i = 0; i < 8; i++) { await key('a'); await key('k'); }
+  check('vocabulary: a forgotten word is asked again at the end', /11 of 11/.test(await text('.count')), await text('#main')); await key('a'); check('vocabulary: and it is the same word', /just/.test(await text('#feedback')), await text('#feedback')); await key('k');
+  const vocab = (await stored()).vocab; check('vocabulary: end of the round', /9 of 10 words known/.test(await text('#main')) && vocab.just.box === 0 && vocab.hi.box === 1 && Object.keys(vocab).length === 10, vocab); await shot('29-vocab-end');
+  await js(`(() => { const d = JSON.parse(localStorage.getItem('speaking-trainer')); d.vocab.just.due = d.vocab.hi.due = '2020-01-01'; localStorage.setItem('speaking-trainer', JSON.stringify(d)); })()`); await call('Page.reload'); await sleep(400); await until(`!!document.querySelector('#start')`, 'reload');
+  check('vocabulary: due words are shown on Today', /2 words to review/.test(await text('#vocabDue')), await text('aside'));
   await scheme('dark'); await shot('7-today-dark');
   await click('#start'); for (let i = 0; i < 9; i++) await click('#next'); await take('yesterday I finished the drive test'); await shot('8-sentence-dark'); await scheme('light');
   await js(`document.querySelector('.bar .quiet').click()`);
@@ -179,7 +193,9 @@ try {
   await tab('Lessons'); await js(`document.querySelectorAll('.lessons button')[3].click()`);
   await scheme('dark'); await shot('15-mouth-dark'); await scheme('light'); await js(`document.querySelector('.bar .quiet').click()`); await tab('Lessons'); await js(`document.querySelectorAll('.lessons button')[11].click()`); for (let i = 0; i < 2; i++) await click('#next'); await shot('16-mouth-group');
   await size(390, 850); check('no sideways scrolling: mouth shapes at 390', await js(`document.documentElement.scrollWidth <= innerWidth`), ''); await shot('17-mouth-narrow'); await js(`document.querySelector('.bar .quiet').click()`);
-  for (const w of [1280, 820, 390]) { await size(w, 850); for (const v of ['Today', 'Sounds', 'Lessons', 'Settings']) { await tab(v); check(`no sideways scrolling: ${v} at ${w}`, await js(`document.documentElement.scrollWidth <= innerWidth`), await js(`document.documentElement.scrollWidth`)); } }
+  for (const w of [1280, 820, 390]) { await size(w, 850); for (const v of ['Today', 'Vocabulary', 'Sounds', 'Lessons', 'Settings']) { await tab(v); check(`no sideways scrolling: ${v} at ${w}`, await js(`document.documentElement.scrollWidth <= innerWidth`), await js(`document.documentElement.scrollWidth`)); } }
+  await tab('Vocabulary'); await click('#quiz'); await sleep(40); await shot('30-vocab-narrow'); check('no sideways scrolling: vocabulary question at 390', await js(`document.documentElement.scrollWidth <= innerWidth`), ''); await key('a'); check('no sideways scrolling: vocabulary answer at 390', await js(`document.documentElement.scrollWidth <= innerWidth`), ''); await shot('31-vocab-narrow-answer'); await js(`document.querySelector('.bar .quiet').click()`); check('vocabulary: a round can be stopped', await js(`!!document.querySelector('#quiz') && !document.querySelector('#top').hidden`), '');
+  check('menu: one row at 390', await js(`new Set([...document.querySelectorAll('.tab')].map(t => t.offsetTop)).size`) === 1, '');
   await tab('Today'); await shot('11-today-narrow'); await click('#start'); for (let i = 0; i < 9; i++) await click('#next');
   await click('#reveal'); await js(`document.querySelector('#line .word').click()`); check('no sideways scrolling: practice at 390', await js(`document.documentElement.scrollWidth <= innerWidth`), ''); await shot('12-sentence-narrow');
   for (let i = 0; i < 25 && !await js(`!!document.querySelector('.question')`); i++) await click('#next');
