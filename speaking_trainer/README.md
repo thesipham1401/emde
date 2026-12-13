@@ -1,0 +1,36 @@
+# Speaking trainer
+
+Fifteen minutes of spoken work English a day: one sound, six sentences, a role-play, a free talk and a review of the words you missed. 30 lessons about embedded and automotive work, with pronunciation tips for Vietnamese speakers.
+
+## Start
+
+Double-click `start.cmd`. It opens the trainer in Microsoft Edge; keep the black window open while you practise. The first time, allow the microphone. You need Node.js, internet and headphones (so the microphone doesn't pick up the model voice).
+
+## Use
+
+Listen, press **R** to record, and stop talking: the recording ends by itself. Each word is then marked as clear, misheard (with what the app heard) or not heard. Press **C** to hear the model voice followed by yourself.
+
+| Key | Action |
+|---|---|
+| R | Record, stop |
+| L, S | Listen, listen slowly |
+| C | Compare |
+| N, B | Next, back |
+
+Missed words come back the next day, then after 2 and 5 days, until you have said them well three times. A session counts for your streak when you have tried at least 5 items. You can stop and continue later the same day.
+
+## What the feedback can and can't tell you
+
+The app checks which words Edge's speech recogniser understood. It doesn't measure single sounds, stress or melody. The recogniser also guesses from context, so it can accept a weak sound in a sentence or mishear a short word on its own. Trust **Compare** for the details.
+
+## Your data
+
+- Progress stays in Edge on this PC, under `http://127.0.0.1:5178`. Clearing browsing data deletes it: use Settings, Download backup.
+- While you record, Edge sends the sound to Microsoft's speech service. The app never saves recordings.
+
+## For developers
+
+    node tests/run_tests.mjs        # scoring, schedule, storage, lessons, server
+    node tests/ui_smoke.mjs         # a whole session in headless Edge, with fake speech
+
+Lessons are in `app/lessons.js`; the design is in `docs/`.

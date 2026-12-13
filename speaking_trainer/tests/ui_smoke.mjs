@@ -1,0 +1,130 @@
+// Drives the real page in headless Edge through a whole session. Voice, microphone and recogniser are replaced by fakes.
+// Usage (from speaking_trainer):  node tests/ui_smoke.mjs [folder for screenshots]
+import { spawn } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { createApp } from '../server.mjs';
+import { LESSONS } from '../app/lessons.js';
+
+const browser = [process.env.BROWSER, 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe', 'C:/Program Files/Microsoft/Edge/Application/msedge.exe', 'C:/Program Files/Google/Chrome/Application/chrome.exe'].filter(Boolean).find(p => fs.existsSync(p));
+if (!browser) { console.error('No Edge/Chrome found. Set BROWSER=/path/to/browser.'); process.exit(2); }
+const shots = process.argv[2], sleep = ms => new Promise(r => setTimeout(r, ms));
+const server = createApp(); await new Promise(r => server.listen(0, '127.0.0.1', r));
+const URL_ = `http://127.0.0.1:${server.address().port}/`, profile = fs.mkdtempSync(path.join(os.tmpdir(), 'speaking-'));
+const proc = spawn(browser, ['--headless=new', '--disable-gpu', '--no-first-run', '--no-default-browser-check', '--window-size=1280,900', `--user-data-dir=${profile}`, '--remote-debugging-port=0', 'about:blank'], { stdio: 'ignore' });
+let failed = 0, version;
+const check = (name, ok, info) => { console.log((ok ? 'ok   ' : 'FAIL ') + name + (ok ? '' : '  ' + JSON.stringify(info))); if (!ok) failed++; };
+const deadline = setTimeout(() => { console.error('timed out'); finish(1); }, 120000);
+async function finish(code) {
+  clearTimeout(deadline); server.close(); server.closeAllConnections();
+  try { const b = new WebSocket(version.webSocketDebuggerUrl); await new Promise((r, j) => { b.onopen = r; b.onerror = j; }); b.send('{"id":1,"method":"Browser.close"}'); await sleep(1200); } catch { proc.kill(); }
+  for (let i = 0; i < 12; i++) { try { fs.rmSync(profile, { recursive: true, force: true }); break; } catch { await sleep(300); } }
+  process.exit(code);
+}
+
+// __say: what the recogniser will hear. __fail: 'mic' or 'network'. __spoken: what the model voice said.
+const FAKES = `(() => {
+  window.__spoken = []; window.__say = ''; window.__fail = '';
+  const voices = [{ name: 'Microsoft Ava Online (Natural) - English (United States)', lang: 'en-US', voiceURI: 'ava' }, { name: 'Microsoft Andrew Online (Natural) - English (United States)', lang: 'en-US', voiceURI: 'andrew' }];
+  Object.defineProperty(window, 'SpeechSynthesisUtterance', { value: class { constructor(t) { this.text = t; } } });
+  Object.defineProperty(window, 'speechSynthesis', { value: { getVoices: () => voices, addEventListener() {}, cancel() {}, speak(u) { __spoken.push([u.voice?.voiceURI, u.text, u.rate]); setTimeout(() => u.onend?.(), 5); } } });
+  navigator.mediaDevices.getUserMedia = async () => { if (__fail === 'mic') throw new DOMException('no', 'NotAllowedError'); return { getTracks: () => [{ stop() {} }] }; };
+  window.MediaRecorder = class { mimeType = 'audio/webm'; start() {} stop() { this.ondataavailable({ data: new Blob(['x']) }); this.onstop(); } };
+  window.AudioContext = undefined;
+  const R = class { start() { setTimeout(() => { if (__fail === 'network') { this.onerror?.({ error: 'network' }); this.onend?.(); } else if (__say) this.onresult?.({ results: [[{ transcript: '' }], __say.split('|').map(transcript => ({ transcript }))] }); }, 10); } stop() { setTimeout(() => this.onend?.(), 5); } };
+  window.SpeechRecognition = window.webkitSpeechRecognition = R;
+  window.confirm = () => true;
+})()`;
+
+try {
+  let port; for (let i = 0; i < 100 && !port; i++) { await sleep(150); try { port = Number(fs.readFileSync(path.join(profile, 'DevToolsActivePort'), 'utf8').split('\n')[0]); } catch { /* not up yet */ } }
+  version = await (await fetch(`http://127.0.0.1:${port}/json/version`)).json();
+  const target = (await (await fetch(`http://127.0.0.1:${port}/json`)).json()).find(t => t.type === 'page');
+  const ws = new WebSocket(target.webSocketDebuggerUrl); await new Promise((r, j) => { ws.onopen = r; ws.onerror = j; });
+  const wait = new Map(), problems = []; let id = 0;
+  ws.onmessage = e => { const m = JSON.parse(e.data); if (m.id) { wait.get(m.id)?.(m); wait.delete(m.id); } else if (m.method === 'Runtime.exceptionThrown') problems.push(m.params.exceptionDetails.exception?.description ?? m.params.exceptionDetails.text); else if (m.method === 'Log.entryAdded' && m.params.entry.level === 'error') problems.push(m.params.entry.text); };
+  const call = (method, params = {}) => new Promise(r => { wait.set(++id, r); ws.send(JSON.stringify({ id, method, params })); });
+  const js = async expression => { const r = (await call('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true })).result; if (r.exceptionDetails) throw new Error(expression + ': ' + (r.exceptionDetails.exception?.description ?? r.exceptionDetails.text)); return r.result.value; };
+  const text = sel => js(`document.querySelector(${JSON.stringify(sel)})?.innerText ?? ''`);
+  const click = sel => js(`document.querySelector(${JSON.stringify(sel)}).click()`);
+  const key = k => js(`document.body.dispatchEvent(new KeyboardEvent('keydown', { key: ${JSON.stringify(k)}, bubbles: true }))`);
+  const until = async (expr, what) => { for (let i = 0; i < 100; i++) { if (await js(expr)) return; await sleep(30); } throw new Error('never happened: ' + what + '\n' + await text('#main')); };
+  const size = (w, hgt) => call('Emulation.setDeviceMetricsOverride', { width: w, height: hgt, deviceScaleFactor: 1, mobile: false });
+  const scheme = value => call('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value }] });
+  const shot = async name => { if (!shots) return; fs.mkdirSync(shots, { recursive: true }); const r = await call('Page.captureScreenshot', { format: 'png' }); fs.writeFileSync(path.join(shots, name + '.png'), Buffer.from(r.result.data, 'base64')); };
+  const tab = name => js(`[...document.querySelectorAll('.tab')].find(b => b.innerText === ${JSON.stringify(name)}).click()`);
+  const stored = () => js(`JSON.parse(localStorage.getItem('speaking-trainer'))`);
+  const take = async heard => {
+    await js(`window.__say = ${JSON.stringify(heard)}`); await click('#record'); await sleep(60); await click('#record');
+    await until(`!document.querySelector('#record').classList.contains('on')`, 'take ends');
+  };
+  await call('Page.enable'); await call('Runtime.enable'); await call('Log.enable');
+  await call('Page.addScriptToEvaluateOnNewDocument', { source: FAKES });
+  await size(1280, 900); await scheme('light');
+  await call('Page.navigate', { url: URL_ }); await sleep(500); await until(`!!document.querySelector('#start')`, 'page opens');
+
+  check('today: first lesson and five steps', /Introducing yourself/.test(await text('.sign')) && await js(`document.querySelectorAll('.route li').length`) === 5, await text('.sign'));
+  await shot('1-today');
+  await click('#start'); await sleep(80);
+  check('warm-up: the voice says the word first', (await js(`__spoken`)).at(-1)?.[1] === 'card', await js(`__spoken`));
+  await take('car|card'); check('pair: hearing the other word', /sounded like “car”/.test(await text('#feedback')), await text('#feedback'));
+  await shot('2-pair');
+  await take('cart|card'); check('pair: the word among the other guesses is close', /Close/.test(await text('#feedback')), await text('#feedback'));
+  await take('card'); check('pair: clear', /Clear/.test(await text('#feedback')), await text('#feedback'));
+  check('compare is available after a take', await js(`!document.querySelector('#compare').disabled`), '');
+  await key('n'); await sleep(30); check('N goes on', await text('.target') === 'car', await text('.target'));
+  await take(''); check('silence is not counted', /No words came through/.test(await text('#feedback')) && (await stored()).current.results[1] === undefined, await stored());
+  await js(`window.__fail = 'mic'`); await take('car'); check('blocked microphone: explained, self-rating offered', /microphone/.test(await text('#feedback')) && await js(`document.querySelectorAll('.rate button').length`) === 2, await text('#feedback'));
+  await js(`window.__fail = 'network'`); await take('car'); check('no internet: recording can still be compared', /internet/.test(await text('#feedback')) && await js(`!document.querySelector('#compare').disabled`), await text('#feedback'));
+  await js(`document.querySelector('.rate button').click(); window.__fail = ''`); check('self-rating counts as an attempt', (await stored()).current.results[1] === null, await stored());
+
+  for (let i = 1; i < 9; i++) await click('#next');
+  check('repeat step begins', await text('#line') !== '' && /1 of 6/.test(await text('.cue')), await text('.cue'));
+  await take('hi I just joined the film team'); check('sentence: marked word with what was heard', await text('.word.wrong') === 'firmware' && /heard “film”/.test(await text('#line')) && /6 of 7 words clear/.test(await text('#feedback')), await text('#main'));
+  await shot('3-sentence');
+  await click('#back'); await click('#next'); check('back and forward', /1 of 6/.test(await text('.cue')), await text('.cue'));
+
+  await call('Page.reload'); await sleep(400); await until(`!!document.querySelector('#start')`, 'reload');
+  check('a session can be continued after a reload', await text('#start') === 'Continue', await text('#start'));
+  await click('#start');
+  const l = LESSONS[0];
+  for (const s of l.repeat) { await take(s); check(`clear: ${s}`, /Every word was clear/.test(await text('#feedback')), await text('#feedback')); await click('#next'); }
+  await sleep(60); check('role-play: the other person speaks with another voice', (await js(`__spoken`)).at(-1)[0] !== (await js(`__spoken`))[0][0] && (await js(`__spoken`)).at(-1)[1] === l.role.turns[0].them, (await js(`__spoken`)).at(-1));
+  await shot('4-role');
+  for (const t of l.role.turns) { await take(t.you); await click('#next'); }
+  await take('I am an engineer'); check('free talk: too short', /That was short/.test(await text('#feedback')), await text('#feedback'));
+  await js(`window.__say = ${JSON.stringify(l.talk.sample)}`); await click('#record'); await sleep(5400); await click('#record'); await until(`!document.querySelector('#record').classList.contains('on')`, 'talk ends'); check('free talk: transcript, pace and fillers', /Words per minute/.test(await text('#feedback')) && /Sample answer/.test(await text('#feedback')), await text('#feedback'));
+  await shot('5-talk');
+  await click('#next'); const words = []; while (await js(`document.querySelector('#main').className`) === 'practice' && words.length < 10) { const w = await text('#line .word'); words.push(w); await take(w); await click('#next'); }
+  check('review: today’s missed words', words.length === 2 && words.includes('card') && words.includes('firmware'), words);
+  check('summary: streak of one and words for tomorrow', /1 day in a row/.test(await text('#main')) && /firmware/.test(await text('.words')), await text('#main'));
+  await shot('6-summary');
+  const s = await stored(); check('session is stored', s.history.length === 1 && s.history[0].lesson === 1 && s.history[0].score > 80 && s.current === null, s);
+
+  await click('.go'); check('today: next lesson, streak kept', /The daily stand-up/.test(await text('.sign')) && /Done for today/.test(await text('aside')), await text('#main'));
+  await scheme('dark'); await shot('7-today-dark');
+  await click('#start'); for (let i = 0; i < 9; i++) await click('#next'); await take('yesterday I finished the drive test'); await shot('8-sentence-dark'); await scheme('light');
+  await js(`document.querySelector('.bar .quiet').click()`);
+  await tab('Lessons'); check('lessons: 30 listed, first one scored', await js(`document.querySelectorAll('.lessons li').length`) === 30 && /%/.test(await text('.lessons .mark')), await text('.lessons'));
+  await shot('9-lessons');
+  await js(`document.querySelectorAll('.lessons button')[13].click()`); check('stress lesson shows the stressed part', await text('.single .word') === 'de·vice' && await text('.single .word b') === 'vice', await text('#line'));
+  for (let i = 0; i < 30 && await js(`document.querySelector('#main').className`) === 'practice'; i++) await click('#next');
+  check('a skipped session does not count', /fewer than five/.test(await text('#main')) && (await stored()).history.length === 1, await text('#main'));
+  await tab('Settings'); await shot('10-settings');
+  await js(`(() => { const e = document.querySelector('#rate'); e.value = '1'; e.dispatchEvent(new Event('change')); })()`); check('settings: speed is used and kept', (await js(`__spoken`)).at(-1)[2] === 1 && (await stored()).settings.rate === 1, await stored());
+  const restore = body => js(`(async () => { const d = new DataTransfer(); d.items.add(new File([${JSON.stringify(body)}], 'b.json')); const f = document.querySelector('#file'); f.files = d.files; f.dispatchEvent(new Event('change')); await new Promise(r => setTimeout(r, 100)); })()`);
+  await restore('nonsense'); check('restore: a wrong file is refused', /not a speaking trainer backup/.test(await text('#status')) && (await stored()).history.length === 1, await text('#status'));
+  await restore(JSON.stringify({ ...s, history: [...s.history, { ...s.history[0], lesson: 2 }] })); check('restore: a backup is loaded', /Restored 2 sessions/.test(await text('#status')) && (await stored()).history.length === 2, await text('#status'));
+
+  const other = `(() => { const f = document.createElement('iframe'); f.src = '/icon.svg'; return new Promise(r => { f.onload = () => { const st = f.contentWindow.localStorage, d = JSON.parse(st.getItem('speaking-trainer')); d.history.push({ ...d.history[0], lesson: 3 }); st.setItem('speaking-trainer', JSON.stringify(d)); f.remove(); setTimeout(r, 100); }; document.body.append(f); }); })()`;
+  await tab('Lessons'); await js(other); check('two tabs: progress from the other tab shows up', await js(`[...document.querySelectorAll('.lessons .mark')].filter(m => m.innerText).length`) === 3, await text('.lessons'));
+  await call('Page.reload'); await sleep(400); await until(`!!document.querySelector('#start')`, 'reload'); check('two tabs: closing one keeps the other’s progress', (await stored()).history.length === 3, await stored());
+
+  for (const w of [1280, 820, 390]) { await size(w, 850); for (const v of ['Today', 'Lessons', 'Settings']) { await tab(v); check(`no sideways scrolling: ${v} at ${w}`, await js(`document.documentElement.scrollWidth <= innerWidth`), await js(`document.documentElement.scrollWidth`)); } }
+  await tab('Today'); await shot('11-today-narrow'); await click('#start'); for (let i = 0; i < 9; i++) await click('#next');
+  check('no sideways scrolling: practice at 390', await js(`document.documentElement.scrollWidth <= innerWidth`), ''); await shot('12-sentence-narrow');
+  check('no script errors', !problems.length, problems);
+} catch (e) { console.error(e); failed++; }
+console.log(failed ? `\n${failed} failed` : '\nUI smoke test passed');
+await finish(failed ? 1 : 0);
