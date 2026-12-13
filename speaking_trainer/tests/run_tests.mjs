@@ -7,6 +7,7 @@ import './test_mouth.mjs';
 import './test_ipa.mjs';
 import './test_voices.mjs';
 import './test_sync.mjs';
+import './test_vi.mjs';
 import './test_server.mjs';
 import { run } from './harness.mjs';
 await run(process.argv[2]);

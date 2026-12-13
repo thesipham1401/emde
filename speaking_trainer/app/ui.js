@@ -6,6 +6,7 @@ import { transcribe } from './ipa.js';
 import { score, pairResult, fluency, isFunctionWord, cleanWord } from './score.js';
 import { addDays, dateKey, dueWords, finishSession, newState, pickLesson, recordWord, reviewWords, sessionItems, streak } from './schedule.js';
 import { load, parseBackup, save } from './store.js';
+import { meaning } from './vi.js';
 import { createSync, merge } from './sync.js';
 import { isPhone, langTag } from './device.js';
 import { canRecognise, englishVoices, hush, onVoices, playTake, speak, startRecording, startTake } from './speech.js';
@@ -109,7 +110,7 @@ function weakList() {
 }
 
 /* ---------- practice ---------- */
-let items = [], take = null, last = null, clock = 0, token = 0, finished = null;
+let items = [], take = null, last = null, clock = 0, token = 0, finished = null, revealed = false;
 const session = () => state.current;
 
 function begin(id) {
@@ -142,7 +143,17 @@ function back() { leaveItem(); session().pos--; keep(); go('practice'); }
 
 const INTRO = { warm: 'Say the word', repeat: 'Listen, then say it', role: 'Answer with this line', talk: 'Speak for about a minute', review: 'Say it clearly' };
 
+// The Vietnamese meaning stays hidden until the learner asks, and hides again on the next item.
+const vi = (text, label) => { const m = meaning(text); return m && h('span.meaning', { lang: 'vi', hidden: !revealed }, label && h('b', { lang: 'en' }, text + ': '), m); };
+function reveal() {
+  revealed = !revealed;
+  for (const el of document.querySelectorAll('.meaning')) el.hidden = !revealed;
+  $('revealText').textContent = revealText();
+}
+const revealText = () => revealed ? 'Hide meaning' : 'Reveal meaning';
+
 function practiceView() {
+  revealed = false;
   buildItems();
   const s = session(), item = items[s.pos], lesson = lessonOf(s.lesson), sound = SOUNDS[lesson.sound], step = STEPS.find(x => x.id === item.step), inStep = items.filter(x => x.step === item.step), at = inStep.indexOf(item);
   clock = performance.now();
@@ -161,9 +172,9 @@ function practiceView() {
       h('button.quiet', { type: 'button', onclick: () => go('today') }, 'Save and exit')),
     h('section.stage',
       h('p.cue', title(INTRO[item.step]), inStep.length > 1 && h('span', `${at + 1} of ${inStep.length}`)),
-      item.step === 'role' && at === 0 && h('p.setup', lesson.role.setup),
-      item.them && h('div.them', h('span', lesson.role.who), h('p', annotated(item.them)), h('button.quiet', { type: 'button', onclick: () => speak(item.them, { voice: partner(), rate: rate() }) }, 'Hear again')),
-      item.kind === 'talk' ? h('div', h('p.question', annotated(lesson.talk.question)), h('ul.hints', lesson.talk.hints.map(x => h('li', annotated(x))))) : h('div#line', { id: 'line' }, sentence(item)),
+      item.step === 'role' && at === 0 && h('p.setup', lesson.role.setup, vi(lesson.role.setup)),
+      item.them && h('div.them', h('span', lesson.role.who), h('p', annotated(item.them)), vi(item.them), h('button.quiet', { type: 'button', onclick: () => speak(item.them, { voice: partner(), rate: rate() }) }, 'Hear again')),
+      item.kind === 'talk' ? h('div', h('p.question', annotated(lesson.talk.question)), vi(lesson.talk.question), h('ul.hints', lesson.talk.hints.map(x => h('li', annotated(x), vi(x))))) : [h('div', { id: 'line' }, sentence(item)), item.kind === 'pair' ? h('div.meanings', vi(item.text, true), vi(item.not, true)) : vi(item.text)],
       h('div', { id: 'feedback' }, item.step === 'repeat' && at === 0 && s.results[s.pos] === undefined && h('p.note', 'Heavy words carry the stress; light words are quick and soft. Select any word to hear it alone.')),
       controls(item),
       note),
@@ -198,6 +209,7 @@ function controls(item) {
       !talk && btn('listen', 'L', 'Listen', { onclick: () => model(item.text) }),
       !talk && btn('slow', 'S', 'Slowly', { onclick: () => model(item.text, true) }),
       !(talk && isPhone()) && btn('compare', 'C', talk ? 'Play my answer' : 'Compare', { disabled: !isPhone(), onclick: () => compare(item) }),
+      btn('reveal', 'V', h('span', { id: 'revealText' }, revealText()), { onclick: reveal }),
       s.pos > 0 && btn('back', 'B', 'Back', { onclick: back }),
       btn('next', 'N', tried ? 'Next' : 'Skip', { onclick: next, className: tried ? 'ready' : '' })));
 }
@@ -287,7 +299,7 @@ function judge(item, result) {
 }
 
 function judgeTalk(item, result) {
-  const lesson = lessonOf(session().lesson), sample = h('details.sample', h('summary', 'Sample answer'), h('p', annotated(lesson.talk.sample)), h('button.quiet', { type: 'button', onclick: () => model(lesson.talk.sample) }, 'Listen to it'));
+  const lesson = lessonOf(session().lesson), sample = h('details.sample', h('summary', 'Sample answer'), h('p', annotated(lesson.talk.sample)), vi(lesson.talk.sample), h('button.quiet', { type: 'button', onclick: () => model(lesson.talk.sample) }, 'Listen to it'));
   if (!result.text) { trouble(item, result); $('feedback').append(sample); return; }
   const f = fluency(result.text, result.seconds), enough = f.words >= 20 && result.seconds >= 5;       // too short a time gives a meaningless pace
   if (f.words >= 10) { session().wpm = enough ? f.wpm : null; attempted(null); }
