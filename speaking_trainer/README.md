@@ -32,10 +32,15 @@ Listen, press **R** to record, and stop talking: the recording ends by itself. E
 | R | Record, stop |
 | L, S | Listen, listen slowly |
 | C | Compare |
+| V | Reveal, hide the Vietnamese meaning |
 | N, B | Next, back |
 | M | Mirror on, off (warm-up and Sounds) |
 
 Missed words come back the next day, then after 2 and 5 days, until you have said them well three times. A session counts for your streak when you have tried at least 5 items. You can stop and continue later the same day.
+
+## Vietnamese meaning
+
+The meaning is hidden so that you listen and think in English first. Select **Reveal meaning** (key V) to see it; the next item starts hidden again. It covers words, sentences, the role-play, the free talk question with its hints, and the sample answer.
 
 ## Phonetic spelling
 
@@ -62,6 +67,6 @@ The app checks which words Edge's speech recogniser understood. It doesn't measu
     node tests/ui_smoke.mjs         # a whole session in headless Edge, with fake speech
     node tools/publish.mjs          # put the current version on the web (gh-pages branch)
 
-After changing lessons, run `node tools/make_ipa.mjs path/to/cmudict.dict` to update the phonetic spelling (from [CMUdict](https://github.com/cmusphinx/cmudict), licence in `licenses/`).
+After changing lessons, update the meanings in `app/vi.js` (the tests report what is missing) and run `node tools/make_ipa.mjs path/to/cmudict.dict` to update the phonetic spelling (from [CMUdict](https://github.com/cmusphinx/cmudict), licence in `licenses/`).
 
 Lessons are in `app/lessons.js`; the design is in `docs/`.

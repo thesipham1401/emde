@@ -75,8 +75,11 @@ main { max-width: 1120px; margin: auto; padding: .5rem 1.5rem 4rem; }
 .cue span { font-family: var(--din); font-variant-numeric: tabular-nums; }
 .setup { margin-top: .6rem; }
 .them { margin: 1.1rem 0 0; background: var(--panel); border-radius: 4px 14px 14px 14px; padding: .9rem 1.1rem; max-width: 40rem; }
-.them span { font: 500 .9rem var(--din); color: var(--soft); }
+.them > span:first-child { font: 500 .9rem var(--din); color: var(--soft); }
 .them p { font-size: 1.2rem; }
+.meaning { display: block; font: 400 1.1rem/1.45 var(--text); color: var(--ink); max-width: 65ch; margin-bottom: .5rem; }
+.them .meaning { font-size: 1.05rem; color: var(--ink); margin: .3rem 0 .4rem; }
+.setup .meaning, .hints .meaning { font-size: 1rem; margin: 0; color: var(--soft); }
 .them .quiet { margin: .2rem 0 -.3rem -.6rem; }
 .line { display: flex; flex-wrap: wrap; gap: .8rem .12rem; margin: 1.4rem 0 1.2rem -.35rem; }
 .slot { display: inline-flex; flex-direction: column; align-items: center; }
