@@ -137,7 +137,7 @@ function practiceView() {
       h('p.cue', title(INTRO[item.step]), inStep.length > 1 && h('span', `${at + 1} of ${inStep.length}`)),
       item.step === 'role' && at === 0 && h('p.setup', lesson.role.setup),
       item.them && h('div.them', h('span', lesson.role.who), h('p', annotated(item.them)), h('button.quiet', { type: 'button', onclick: () => speak(item.them, { voice: partner(), rate: rate() }) }, 'Hear again')),
-      item.kind === 'talk' ? h('div', h('p.question', lesson.talk.question), h('ul.hints', lesson.talk.hints.map(x => h('li', x)))) : h('div#line', { id: 'line' }, sentence(item)),
+      item.kind === 'talk' ? h('div', h('p.question', annotated(lesson.talk.question)), h('ul.hints', lesson.talk.hints.map(x => h('li', annotated(x))))) : h('div#line', { id: 'line' }, sentence(item)),
       h('div', { id: 'feedback' }, item.step === 'repeat' && at === 0 && s.results[s.pos] === undefined && h('p.note', 'Heavy words carry the stress; light words are quick and soft. Select any word to hear it alone.')),
       controls(item),
       note),

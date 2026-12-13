@@ -14,6 +14,7 @@ const OWN = {
   minute: 'M IH1 N IH0 T', unit: 'Y UW1 N IH0 T', units: 'Y UW1 N IH0 T S', register: 'R EH1 JH IH0 S T ER0', registers: 'R EH1 JH IH0 S T ER0 Z', receive: 'R IH0 S IY1 V', reduces: 'R IH0 D UW1 S IH0 Z',
   perfect: 'P ER1 F IH0 K T', noticed: 'N OW1 T IH0 S T', biggest: 'B IH1 G IH0 S T', minutes: 'M IH1 N IH0 T S', limit: 'L IH1 M IH0 T', targets: 'T AA1 R G IH0 T S', until: 'AH2 N T IH1 L', email: 'IY1 M EY2 L', underestimated: '/ˌʌndərˈestɪmeɪtɪd',
   review: 'R IH0 V Y UW1', replaced: 'R IH0 P L EY1 S T', rerun: 'R IY2 R AH1 N', reload: 'R IY2 L OW1 D', thirty: 'TH ER1 T IY0',
+  present: 'P R IH0 Z EH1 N T', reduce: 'R IH0 D UW1 S', unhappy: 'AH2 N HH AE1 P IY0', unknowns: 'AH2 N N OW1 N Z',
   debugger: 'D IY2 B AH1 G ER0', resetting: 'R IY2 S EH1 T IH0 NG', causes: 'K AO1 Z IH0 Z', engineer: 'EH2 N JH IH0 N IH1 R', disagree: 'D IH2 S AH0 G R IY1', hardest: 'HH AA1 R D IH0 S T', notice: 'N OW1 T IH0 S', notices: 'N OW1 T IH0 S IH0 Z', promise: 'P R AA1 M IH0 S',
   received: 'R IH0 S IY1 V D', replace: 'R IH0 P L EY1 S', estimate: 'EH1 S T IH0 M EY2 T', updates: 'AH1 P D EY2 T S', sometimes: 'S AH1 M T AY2 M Z', emails: 'IY1 M EY2 L Z', enjoy: 'IH0 N JH OY1',
   outside: '/ˌaʊtˈsaɪd', overall: '/ˌoʊvərˈɔːl', online: '/ˌɑːnˈlaɪn', fifteen: '/ˌfɪfˈtiːn',
@@ -46,7 +47,7 @@ export function arpaToIpa(arpa) {
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const dict = new Map();
   for (const line of fs.readFileSync(process.argv[2], 'utf8').split(/\r?\n/)) { const m = line.replace(/ #.*/, '').match(/^([^\s(]+) (.+)$/); if (m) dict.set(m[1], m[2]); }
-  const lines = [...LESSONS.flatMap(l => [...l.repeat, ...l.role.turns.flatMap(t => [t.you, t.them]), l.talk.sample]), ...Object.values(SOUNDS).flatMap(s => [...s.phrases, ...s.pairs.flatMap(p => s.stress ? [p[0]] : p)]), ...Object.values(SHAPES).map(s => s.word)];
+  const lines = [...LESSONS.flatMap(l => [...l.repeat, ...l.role.turns.flatMap(t => [t.you, t.them]), l.talk.sample, l.talk.question, ...l.talk.hints]), ...Object.values(SOUNDS).flatMap(s => [...s.phrases, ...s.pairs.flatMap(p => s.stress ? [p[0]] : p)]), ...Object.values(SHAPES).map(s => s.word)];
   const words = [...new Set(lines.flatMap(l => l.split(/\s+/)).flatMap(w => cleanWord(w).split('-')).filter(Boolean))].sort(), missing = [];
   const rows = words.map(w => {
     let arpa = Object.hasOwn(OWN, w) ? OWN[w] : dict.get(w);

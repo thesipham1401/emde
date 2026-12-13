@@ -10,7 +10,7 @@ test('ipa: conversion and stress marks', () => {
   eq(arpaToIpa('IH0 K S P L EY1 N'), 'ɪkˈspleɪn'); eq(arpaToIpa('B AE1 K AH2 P'), 'ˈbækʌp'); eq(arpaToIpa('W ER1 K T'), 'wɜːrkt'); eq(arpaToIpa('S EH1 N S ER0'), 'ˈsensər'); eq(arpaToIpa('HH AE1 P IY0'), 'ˈhæpi');
 });
 test('ipa: every word the learner sees has one', () => {
-  const lines = [...LESSONS.flatMap(l => [...l.repeat, ...l.role.turns.flatMap(t => [t.you, t.them]), l.talk.sample]), ...Object.values(SOUNDS).flatMap(s => [...s.phrases, ...s.pairs.flatMap(p => s.stress ? [p[0]] : p)]), ...Object.values(SHAPES).map(s => s.word)];
+  const lines = [...LESSONS.flatMap(l => [...l.repeat, ...l.role.turns.flatMap(t => [t.you, t.them]), l.talk.sample, l.talk.question, ...l.talk.hints]), ...Object.values(SOUNDS).flatMap(s => [...s.phrases, ...s.pairs.flatMap(p => s.stress ? [p[0]] : p)]), ...Object.values(SHAPES).map(s => s.word)];
   for (const l of lines) { const r = transcribe(l); eq(r.length, l.split(/\s+/).length, l); r.forEach((x, i) => ok(x, `${l}: ${l.split(/\s+/)[i]}`)); }
 });
 test('ipa: the dictionary agrees with the mouth drawings', () => { for (const [k, s] of Object.entries(SHAPES)) ok(say(s.word).includes(s.ipa), `${k}: ${s.word} ${say(s.word)} has no ${s.ipa}`); });
@@ -22,5 +22,5 @@ test('ipa: words with two readings', () => {
   eq(transcribe('give you an update on it')[3], 'ˈʌpdeɪt'); eq(transcribe('its reset value')[1], 'ˈriːset');
 });
 test('ipa: -ed and -es endings', () => { eq(say('tested'), 'ˈtestɪd'); eq(say('worked'), 'wɜːrkt'); eq(say('closes'), 'ˈkloʊzɪz'); });
-test('ipa: as in a learner’s dictionary', () => { for (const [w, p] of Object.entries({ correct: 'kəˈrekt', arrive: 'əˈraɪv', interrupt: 'ˌɪntəˈrʌpt', configuration: 'kənˌfɪɡjəˈreɪʃən', perfect: 'ˈpɜːrfɪkt', important: 'ɪmˈpɔːrtənt', review: 'rɪˈvjuː', library: 'ˈlaɪbreri', thirty: 'ˈθɜːrti', probably: 'ˈprɑːbəbli', noticed: 'ˈnoʊtɪst', biggest: 'ˈbɪɡɪst', email: 'ˈiːmeɪl', until: 'ʌnˈtɪl', underestimated: 'ˌʌndərˈestɪmeɪtɪd', update: 'ʌpˈdeɪt', understand: 'ˌʌndərˈstænd', engineer: 'ˌendʒɪˈnɪr', sometimes: 'ˈsʌmtaɪmz', outside: 'ˌaʊtˈsaɪd', updates: 'ˈʌpdeɪts', estimate: 'ˈestɪmeɪt', disagree: 'ˌdɪsəˈɡriː', debugger: 'diːˈbʌɡər', 'don’t': 'doʊnt', hear: 'hɪr', here: 'hɪr' })) eq(say(w), p); });
+test('ipa: as in a learner’s dictionary', () => { for (const [w, p] of Object.entries({ correct: 'kəˈrekt', arrive: 'əˈraɪv', interrupt: 'ˌɪntəˈrʌpt', configuration: 'kənˌfɪɡjəˈreɪʃən', perfect: 'ˈpɜːrfɪkt', important: 'ɪmˈpɔːrtənt', review: 'rɪˈvjuː', library: 'ˈlaɪbreri', thirty: 'ˈθɜːrti', probably: 'ˈprɑːbəbli', noticed: 'ˈnoʊtɪst', biggest: 'ˈbɪɡɪst', email: 'ˈiːmeɪl', until: 'ʌnˈtɪl', underestimated: 'ˌʌndərˈestɪmeɪtɪd', update: 'ʌpˈdeɪt', understand: 'ˌʌndərˈstænd', engineer: 'ˌendʒɪˈnɪr', present: 'prɪˈzent', reduce: 'rɪˈduːs', unhappy: 'ʌnˈhæpi', unknowns: 'ʌnˈnoʊnz', languages: 'ˈlæŋɡwɪdʒɪz', sometimes: 'ˈsʌmtaɪmz', outside: 'ˌaʊtˈsaɪd', updates: 'ˈʌpdeɪts', estimate: 'ˈestɪmeɪt', disagree: 'ˌdɪsəˈɡriː', debugger: 'diːˈbʌɡər', 'don’t': 'doʊnt', hear: 'hɪr', here: 'hɪr' })) eq(say(w), p); });
 test('ipa: unknown words give nothing, not a guess', () => eq(transcribe('xyzzy'), [null]));

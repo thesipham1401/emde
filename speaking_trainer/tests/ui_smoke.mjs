@@ -99,6 +99,9 @@ try {
   check('role-play: phonetic spelling under the other person’s words', await js(`[...document.querySelectorAll('.them rt')].slice(0, 4).map(x => x.textContent).join(' ')`) === '/haɪ/ /aɪ/ /doʊnt/ /θɪŋk/', await text('.them'));
   await shot('4-role');
   for (const t of l.role.turns) { await take(t.you); await click('#next'); }
+  const under = sel => js(`[...document.querySelectorAll('${sel} rt')].map(x => x.textContent).join(' ')`);
+  check('free talk: phonetic spelling under the question and the hints', (await under('.question')).startsWith('/huː/ /ər/ /juː/ /ənd/') && (await under('.hints')).startsWith('/jɔːr/ /roʊl/'), [await under('.question'), await under('.hints')]);
+  await shot('5a-question');
   await take('I am an engineer'); check('free talk: too short', /That was short/.test(await text('#feedback')), await text('#feedback'));
   await js(`window.__say = ${JSON.stringify(l.talk.sample)}`); await click('#record'); await sleep(5400); await click('#record'); await until(`!document.querySelector('#record').classList.contains('on')`, 'talk ends'); check('free talk: transcript, pace and fillers', /Words per minute/.test(await text('#feedback')) && /Sample answer/.test(await text('#feedback')), await text('#feedback'));
   await js(`document.querySelector('.sample').open = true`); check('free talk: phonetic spelling in the sample', await js(`document.querySelectorAll('.sample rt').length`) === l.talk.sample.split(' ').length, await text('.sample'));
@@ -137,6 +140,8 @@ try {
   for (const w of [1280, 820, 390]) { await size(w, 850); for (const v of ['Today', 'Sounds', 'Lessons', 'Settings']) { await tab(v); check(`no sideways scrolling: ${v} at ${w}`, await js(`document.documentElement.scrollWidth <= innerWidth`), await js(`document.documentElement.scrollWidth`)); } }
   await tab('Today'); await shot('11-today-narrow'); await click('#start'); for (let i = 0; i < 9; i++) await click('#next');
   check('no sideways scrolling: practice at 390', await js(`document.documentElement.scrollWidth <= innerWidth`), ''); await shot('12-sentence-narrow');
+  for (let i = 0; i < 25 && !await js(`!!document.querySelector('.question')`); i++) await click('#next');
+  check('no sideways scrolling: free talk at 390', await js(`!!document.querySelector('.question') && document.documentElement.scrollWidth <= innerWidth`), ''); await shot('18-question-narrow');
   check('no script errors', !problems.length, problems);
 } catch (e) { console.error(e); failed++; }
 console.log(failed ? `\n${failed} failed` : '\nUI smoke test passed');
