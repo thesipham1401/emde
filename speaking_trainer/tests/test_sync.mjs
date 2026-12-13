@@ -51,3 +51,4 @@ test('sync: work done while syncing is kept', async () => {
 });
 test('sync: two requests at once run one after the other', async () => { const gh = fakeGithub(), pc = device(gh, state([day(D, 1)])); await pc.sync.connect(GOOD); const first = pc.sync.run(); pc.state.history.push(day(D, 8)); await Promise.all([first, pc.sync.run()]); eq(remote(gh).history.length, 2); });
 test('sync: disconnecting forgets the code, keeps the progress', async () => { const gh = fakeGithub(), pc = device(gh, state([day(D, 1)])); await pc.sync.connect(GOOD); pc.sync.disconnect(); eq(pc.box.d, {}); eq(pc.state.history.length, 1); gh.log.length = 0; await pc.sync.run(); eq(gh.log, []); });
+test('backup: sessions of lessons added later are accepted', () => { const s = state([day(D, 45), day(D, 99)]); eq(parseBackup(JSON.stringify(s)).history.length, 2); });

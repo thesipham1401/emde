@@ -1,5 +1,5 @@
 import { test, eq, ok } from './harness.mjs';
-import { dateKey, addDays, recordWord, dueWords, reviewWords, streak, pickLesson, sessionItems, finishSession, newState } from '../app/schedule.js';
+import { dateKey, addDays, recordWord, dueWords, reviewWords, streak, pickLesson, sessionItems, finishSession, levelLesson, newState } from '../app/schedule.js';
 const D = '2026-12-13';
 const lessons = Array.from({ length: 30 }, (_, i) => ({ id: i + 1, sound: 's', repeat: ['Check the w' + (i + 1)], role: { turns: [{ them: 'Hi', you: 'Hello' }] }, talk: { question: 'Why?' } }));
 
@@ -27,6 +27,12 @@ test('streak: today, yesterday, gap, repeated days', () => {
   eq(streak(h(addDays(D, -2)), D), 0); eq(streak(h(addDays(D, -1), D, D), D), 2);
 });
 test('lesson: in order, skipping those done', () => { const s = newState(); eq(pickLesson(s, lessons).id, 1); s.history = [{ date: D, lesson: 1 }, { date: D, lesson: 3 }]; eq(pickLesson(s, lessons).id, 2); });
+test('levels: the next new lesson of the chosen level, then of the one above, then repeats', () => {
+  const ls = Array.from({ length: 20 }, (_, i) => ({ ...lessons[i], level: i % 2 + 1 })), s = newState(), next = level => levelLesson(s, ls, level).id, finish = id => s.history.push({ date: '2026-01-01', lesson: id, score: 90, wpm: null, secs: 1 });
+  eq([next(1), next(2), next(undefined)], [1, 2, 1]); finish(1); eq([next(1), next(2)], [3, 2]);
+  for (let i = 3; i < 20; i += 2) finish(i); eq(next(1), 2, 'level 1 is done: on to level 2');
+  for (let i = 2; i <= 20; i += 2) finish(i); eq(next(1) % 2, 1, 'all done: repeat within the level'); eq(next(2) % 2, 0);
+});
 test('lesson: after all 30, the one with most weak words, not recent', () => {
   const s = newState(); s.history = lessons.map(l => ({ date: D, lesson: l.id }));
   eq(pickLesson(s, lessons).id, 1);

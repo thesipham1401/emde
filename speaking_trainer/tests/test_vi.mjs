@@ -4,7 +4,7 @@ import { LESSONS, SOUNDS } from '../app/lessons.js';
 import { cleanWord } from '../app/score.js';
 const marks = s => /[àáảãạăằắẳẵặâầấẩẫậđèéẻẽẹêềếểễệìíỉĩịòóỏõọôồốổỗộơờớởỡợùúủũụưừứửữựỳýỷỹỵ]/i.test(s);
 
-test('meaning: every text of every lesson', () => { eq(VI_LESSONS.length, 30); VI_LESSONS.forEach((v, i) => { eq(v.lines, 19, 'lesson ' + (i + 1)); for (const s of [...v.repeat, ...v.turns.flatMap(t => [t.them, t.you]), v.question, ...v.hints, v.sample]) ok(s && marks(s), `lesson ${i + 1}: ${s}`); }); });
+test('meaning: every text of every lesson', () => { eq(VI_LESSONS.length, 45); VI_LESSONS.forEach((v, i) => { eq(v.lines, 19, 'lesson ' + (i + 1)); for (const s of [...v.repeat, ...v.turns.flatMap(t => [t.them, t.you]), v.question, ...v.hints, v.sample]) ok(s && marks(s), `lesson ${i + 1}: ${s}`); }); });
 test('meaning: questions stay questions, so the lines are in step', () => {
   LESSONS.forEach((l, i) => { const v = VI_LESSONS[i], q = s => /\?/.test(s);
     [...l.repeat.map((s, n) => [s, v.repeat[n]]), ...l.role.turns.flatMap((t, n) => [[t.them, v.turns[n].them], [t.you, v.turns[n].you]]), [l.talk.question, v.question]].forEach(([en, vi]) => eq(q(vi), q(en), `lesson ${l.id}: ${en} / ${vi}`));

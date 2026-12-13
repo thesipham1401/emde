@@ -194,12 +194,18 @@ button.ready { background: var(--blue); border-color: var(--blue); color: #fff; 
 /* summary, lessons, settings */
 .finish { padding-top: 2rem; display: grid; gap: 1.2rem; justify-items: start; }
 .finish h1 { font-size: clamp(2.2rem, 6vw, 3.6rem); }
-.lessons { columns: 2; column-gap: 2rem; margin-top: 1.2rem; }
-.lessons li { break-inside: avoid; }
-.lessons button { display: grid; grid-template-columns: 2.2rem minmax(0, 1fr) auto; gap: .6rem; width: 100%; text-align: left; background: none; border: 0; border-bottom: 1px solid var(--edge); border-radius: 0; padding: .6rem .3rem; align-items: baseline; }
-.lessons button:hover { background: var(--panel); }
-.lessons b { font: 500 1.1rem var(--din); display: block; }
-.lessons small { color: var(--soft); }
+.levels { display: flex; flex-wrap: wrap; gap: .7rem; margin: .8rem 0 .7rem; }
+.levels button { text-align: left; padding: .6rem 1.1rem; }
+.levels b { font: 600 1.15rem var(--din); display: block; }
+.levels small { color: var(--soft); }
+.levels [aria-pressed=true] { background: var(--blue); border-color: var(--blue); color: #fff; }
+.levels [aria-pressed=true] small { color: #d3e2f5; }
+ol.lessons { columns: 2; column-gap: 2rem; margin-top: 1.2rem; }
+ol.lessons li { break-inside: avoid; }
+ol.lessons button { display: grid; grid-template-columns: 2.2rem minmax(0, 1fr) auto; gap: .6rem; width: 100%; text-align: left; background: none; border: 0; border-bottom: 1px solid var(--edge); border-radius: 0; padding: .6rem .3rem; align-items: baseline; }
+ol.lessons button:hover { background: var(--panel); }
+ol.lessons b { font: 500 1.1rem var(--din); display: block; }
+ol.lessons small { color: var(--soft); }
 .num, .mark { font-family: var(--din); font-variant-numeric: tabular-nums; color: var(--soft); }
 .mark { color: var(--good); }
 .settings { max-width: 700px; }
@@ -220,7 +226,7 @@ a { color: var(--link); }
 
 @media (max-width: 820px) {
   .board { grid-template-columns: minmax(0, 1fr); }
-  .lessons { columns: 1; }
+  ol.lessons { columns: 1; }
   .sign { padding: 1.8rem 1.6rem; }
   .bar { flex-direction: column-reverse; align-items: stretch; gap: .4rem; }
   .bar .quiet { align-self: flex-end; }

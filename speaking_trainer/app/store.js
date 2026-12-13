@@ -9,7 +9,7 @@ const isWord = w => isObject(w) && Number.isInteger(w.box) && w.box >= 0 && isDa
 function check(s) {
   const fine = isObject(s) && s.v === 1 && Array.isArray(s.history) && isObject(s.weak)
     && (s.vocab === undefined || (isObject(s.vocab) && Object.values(s.vocab).every(isWord)))
-    && s.history.every(h => isObject(h) && isDate(h.date) && Number.isInteger(h.lesson) && h.lesson >= 1 && h.lesson <= 30 && isNumberOrNull(h.score) && isNumberOrNull(h.wpm) && Number.isFinite(h.secs))
+    && s.history.every(h => isObject(h) && isDate(h.date) && Number.isInteger(h.lesson) && h.lesson >= 1 && isNumberOrNull(h.score) && isNumberOrNull(h.wpm) && Number.isFinite(h.secs))
     && Object.values(s.weak).every(isWord)
     && (s.gone === undefined || (isObject(s.gone) && Object.values(s.gone).every(Number.isFinite)))
     && (s.mastered === undefined || (Array.isArray(s.mastered) && s.mastered.every(w => typeof w === 'string')))
