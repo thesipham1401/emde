@@ -12,8 +12,16 @@ Open <https://thesipham1401.github.io/emde/> in Chrome (Android) or Safari (iPho
 
 - A phone can't record while it recognises speech, so **Compare** plays the voice and then asks you to say it once more.
 - Free talk shows the transcript, but can't play your answer.
-- Progress is kept on each device separately. To move it: Settings, Download backup on one, Restore backup on the other.
 - If you add the page to the home screen of an iPhone, switch off "Open as Web App": speech recognition may be missing there.
+
+## One progress on all devices
+
+In Settings, **Use on several devices** shares your sessions, streak and weak words through a secret gist in your own GitHub account.
+
+1. Create a code with the link there. It only needs the Gists permission, "Read and write".
+2. Paste it in Settings and select Connect. Do the same with the same code on the other device.
+
+The app syncs when it opens and after each session. Both devices' work is merged, never overwritten: each session is kept once, and for each word the latest attempt counts. An unfinished session and the settings stay on their device. A secret gist isn't listed anywhere, but anyone with its link can read it. The code is kept in the browser and sent only to GitHub; if you lose a device, delete the code on GitHub.
 
 ## Use
 
