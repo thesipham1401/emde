@@ -1,17 +1,19 @@
 // Drives the real page in headless Edge through a whole session. Voice, microphone and recogniser are replaced by fakes.
 // Usage (from speaking_trainer):  node tests/ui_smoke.mjs [folder for screenshots]
+// SITE=https://... tests a published copy instead of these files.
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { createApp } from '../server.mjs';
 import { LESSONS } from '../app/lessons.js';
+import { fakeGithub } from './fake_github.js';
 
 const browser = [process.env.BROWSER, 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe', 'C:/Program Files/Microsoft/Edge/Application/msedge.exe', 'C:/Program Files/Google/Chrome/Application/chrome.exe'].filter(Boolean).find(p => fs.existsSync(p));
 if (!browser) { console.error('No Edge/Chrome found. Set BROWSER=/path/to/browser.'); process.exit(2); }
 const shots = process.argv[2], sleep = ms => new Promise(r => setTimeout(r, ms));
 const server = createApp(); await new Promise(r => server.listen(0, '127.0.0.1', r));
-const URL_ = `http://127.0.0.1:${server.address().port}/`, profile = fs.mkdtempSync(path.join(os.tmpdir(), 'speaking-'));
+const URL_ = process.env.SITE ?? `http://127.0.0.1:${server.address().port}/`, profile = fs.mkdtempSync(path.join(os.tmpdir(), 'speaking-'));
 const proc = spawn(browser, ['--headless=new', '--disable-gpu', '--no-first-run', '--no-default-browser-check', '--window-size=1280,900', `--user-data-dir=${profile}`, '--remote-debugging-port=0', 'about:blank'], { stdio: 'ignore' });
 let failed = 0, version;
 const check = (name, ok, info) => { console.log((ok ? 'ok   ' : 'FAIL ') + name + (ok ? '' : '  ' + JSON.stringify(info))); if (!ok) failed++; };
@@ -26,6 +28,7 @@ async function finish(code) {
 // __noCam: the camera's error name. __slowCam: ms until it starts.
 // __say: what the recogniser will hear. __fail: 'mic' or 'network'. __spoken: what the model voice said.
 const FAKES = `(() => {
+  if (!navigator.mediaDevices) return;      // about:blank
   window.__spoken = []; window.__say = ''; window.__fail = '';
   const voices = [{ name: 'Microsoft Ava Online (Natural) - English (United States)', lang: 'en-US', voiceURI: 'ava' }, { name: 'Microsoft Andrew Online (Natural) - English (United States)', lang: 'en-US', voiceURI: 'andrew' }];
   Object.defineProperty(window, 'SpeechSynthesisUtterance', { value: class { constructor(t) { this.text = t; } } });
@@ -36,12 +39,17 @@ const FAKES = `(() => {
       const c = document.createElement('canvas'); c.width = 640; c.height = 480; const g = c.getContext('2d'), draw = () => { g.fillStyle = '#789'; g.fillRect(0, 0, 640, 480); g.fillStyle = '#c66'; g.fillRect(80, 200, 160, 80); requestAnimationFrame(draw); }; draw();
       const s = c.captureStream(15); (window.__cams ??= []).push(...s.getTracks()); return s;
     }
+    window.__mics = (window.__mics ?? 0) + 1;
     if (__fail === 'mic') throw new DOMException('no', 'NotAllowedError'); return { getTracks: () => [{ stop() {} }] }; };
   window.MediaRecorder = class { mimeType = 'audio/webm'; start() {} stop() { this.ondataavailable({ data: new Blob(['x']) }); this.onstop(); } };
   window.AudioContext = undefined;
-  const R = class { start() { setTimeout(() => { if (__fail === 'network') { this.onerror?.({ error: 'network' }); this.onend?.(); } else if (__say) this.onresult?.({ results: [[{ transcript: '' }], __say.split('|').map(transcript => ({ transcript }))] }); }, 10); } stop() { setTimeout(() => this.onend?.(), 5); } };
+  const R = class { start() { setTimeout(() => { if (__fail === 'network' || __fail === 'not-allowed') { this.onerror?.({ error: __fail }); this.onend?.(); } else if (__say) this.onresult?.({ results: [[{ transcript: '' }], __say.split('|').map(transcript => ({ transcript }))] }); if (window.__endsItself) this.onend?.(); }, 10); } stop() { setTimeout(() => this.onend?.(), 5); } };
   window.SpeechRecognition = window.webkitSpeechRecognition = R;
   window.confirm = () => true;
+  // GitHub, with its gists kept in sessionStorage so that they outlive a reload
+  ${fakeGithub}
+  const gh = window.__gh = fakeGithub(JSON.parse(sessionStorage.getItem('gists') ?? '{}')); gh.changed = () => sessionStorage.setItem('gists', JSON.stringify(gh.gists));
+  const realFetch = window.fetch; window.fetch = (url, o) => String(url).startsWith('https://api.github.com') ? gh.fetch(url, o) : realFetch(url, o);
 })()`;
 
 try {
@@ -135,7 +143,7 @@ try {
   await restore('nonsense'); check('restore: a wrong file is refused', /not a speaking trainer backup/.test(await text('#status')) && (await stored()).history.length === 1, await text('#status'));
   await restore(JSON.stringify({ ...s, history: [...s.history, { ...s.history[0], lesson: 2 }] })); check('restore: a backup is loaded', /Restored 2 sessions/.test(await text('#status')) && (await stored()).history.length === 2, await text('#status'));
 
-  const other = `(() => { const f = document.createElement('iframe'); f.src = '/icon.svg'; return new Promise(r => { f.onload = () => { const st = f.contentWindow.localStorage, d = JSON.parse(st.getItem('speaking-trainer')); d.history.push({ ...d.history[0], lesson: 3 }); st.setItem('speaking-trainer', JSON.stringify(d)); f.remove(); setTimeout(r, 100); }; document.body.append(f); }); })()`;
+  const other = `(() => { const f = document.createElement('iframe'); f.src = 'icon.svg'; return new Promise(r => { f.onload = () => { const st = f.contentWindow.localStorage, d = JSON.parse(st.getItem('speaking-trainer')); d.history.push({ ...d.history[0], lesson: 3 }); st.setItem('speaking-trainer', JSON.stringify(d)); f.remove(); setTimeout(r, 100); }; document.body.append(f); }); })()`;
   await tab('Lessons'); await js(other); check('two tabs: progress from the other tab shows up', await js(`[...document.querySelectorAll('.lessons .mark')].filter(m => m.innerText).length`) === 3, await text('.lessons'));
   await call('Page.reload'); await sleep(400); await until(`!!document.querySelector('#start')`, 'reload'); check('two tabs: closing one keeps the other’s progress', (await stored()).history.length === 3, await stored());
 
@@ -166,6 +174,37 @@ try {
   check('no sideways scrolling: practice at 390', await js(`document.documentElement.scrollWidth <= innerWidth`), ''); await shot('12-sentence-narrow');
   for (let i = 0; i < 25 && !await js(`!!document.querySelector('.question')`); i++) await click('#next');
   check('no sideways scrolling: free talk at 390', await js(`!!document.querySelector('.question') && document.documentElement.scrollWidth <= innerWidth`), ''); await shot('18-question-narrow');
+  // two devices: this browser is first one, then, after losing its progress, the other
+  const code = v => js(`(() => { document.querySelector('#token').value = ${JSON.stringify(v)}; document.querySelector('#connect').click(); })()`), idle = `!/Syncing/.test(document.querySelector('#sync').innerText)`, gist = () => js(`JSON.parse(Object.values(__gh.gists)[0].files['speaking-trainer.json'].content)`);
+  await js(`document.querySelector('.bar .quiet')?.click()`); await size(1280, 1000); check('sync: GitHub isn’t called before it is set up', await js(`__gh.log.length`) === 0, await js(`__gh.log`));
+  await tab('Settings'); check('sync: the code is hidden while typing, the link asks only for gists', await js(`document.querySelector('#token').type`) === 'password' && /gists=write/.test(await js(`document.querySelector('#sync a').href`)), await text('#sync')); await shot('22-sync-off');
+  await code('github_pat_wrong_0123456789'); await until(`/didn’t accept/.test(document.querySelector('#sync').innerText)`, 'a wrong code is refused');
+  const had = (await stored()).history.length; await code('github_pat_good_0123456789'); await until(`/Last synced/.test(document.querySelector('#sync').innerText)`, 'sync connects');
+  check('sync: progress is on GitHub, the code isn’t', (await gist()).history.length === had && !JSON.stringify(await js(`__gh.gists`)).includes('github_pat') && !(await js(`localStorage.getItem('speaking-trainer')`)).includes('github_pat'), await text('#sync')); await shot('23-sync-on');
+  await js(`(() => { const g = Object.values(__gh.gists)[0], d = JSON.parse(g.files['speaking-trainer.json'].content); d.history.push({ ...d.history[0], lesson: 9 }); g.files['speaking-trainer.json'].content = JSON.stringify(d); __gh.changed(); })()`);
+  await call('Page.reload'); await sleep(500); await until(`!!document.querySelector('#start')`, 'reload'); await until(`JSON.parse(localStorage.getItem('speaking-trainer')).history.length === ${had + 1}`, 'progress from the other device arrives on opening'); check('sync: arrives when the app opens', true);
+  await tab('Lessons'); await js(`document.querySelectorAll('.lessons button')[4].click()`); for (let i = 0; i < 3; i++) { await take('this'); await take('they'); await click('#next'); await take('day'); await click('#next'); }
+  for (let i = 0; i < 40 && await js(`document.querySelector('#main').className`) === 'practice'; i++) await click('#next');
+  await until(`JSON.parse(Object.values(__gh.gists)[0].files['speaking-trainer.json'].content).history.length === ${had + 2}`, 'a finished session is uploaded'); check('sync: uploaded after a session', true);
+  await js(`__gh.offline = true`); await tab('Settings'); await click('#syncNow'); await until(`/can’t be reached/.test(document.querySelector('#sync').innerText)`, 'offline is explained');
+  await js(`__gh.offline = false; dispatchEvent(new Event('online'))`); await until(`/Last synced/.test(document.querySelector('#sync').innerText) && !/can’t be reached/.test(document.querySelector('#sync').innerText)`, 'sync: catches up when online again');
+  await restore(JSON.stringify({ ...s, history: [{ ...s.history[0], lesson: 22 }] })); check('restore: adds to synced progress instead of replacing it', (await stored()).history.length === had + 3 && /Added/.test(await text('#status')), await text('#status'));
+  await until(idle, 'idle'); await click('#disconnect'); check('sync: turning it off removes the code, keeps the progress', await js(`localStorage.getItem('speaking-trainer-sync')`) === null && (await stored()).history.length === had + 3 && await js(`!!document.querySelector('#token')`), await text('#sync'));
+  await size(390, 850); check('no sideways scrolling: sync at 390', await js(`document.documentElement.scrollWidth <= innerWidth`), ''); await shot('24-sync-narrow');
+
+  // a phone: only one part of the browser may use the microphone at a time
+  await call('Emulation.setUserAgentOverride', { userAgent: 'Mozilla/5.0 (Linux; Android 15; Pixel 8) AppleWebKit/537.36 Chrome/150.0 Mobile Safari/537.36' });
+  await call('Emulation.setTouchEmulationEnabled', { enabled: true }); await size(390, 850); await call('Page.navigate', { url: 'about:blank' }); await sleep(200); await call('Storage.clearDataForOrigin', { origin: new URL(URL_).origin, storageTypes: 'local_storage' });
+  await call('Page.navigate', { url: URL_ }); await sleep(400); await until(`!!document.querySelector('#start')`, 'phone opens'); await js(`window.__endsItself = true`); await click('#start'); await sleep(50);
+  await js(`window.__say = 'card'`); await click('#record'); await until(`/Clear/.test(document.querySelector('#feedback').innerText)`, 'a take on a phone ends by itself');
+  check('phone: recognises without recording at the same time', await js(`!window.__mics`), await js(`window.__mics`));
+  await js(`window.__fail = 'not-allowed'`); await click('#record'); await until(`/microphone/.test(document.querySelector('#feedback').innerText)`, 'phone: blocked microphone is explained'); await js(`window.__fail = ''`);
+  await click('#compare'); await until(`/Now you/.test(document.querySelector('#feedback').innerText)`, 'phone: compare asks the learner to speak'); check('phone: compare records separately, with a stop button', await js(`__mics`) === 1 && await text('#recordText') === 'Stop', await text('#recordText'));
+  await click('#record'); await until(`!!document.querySelector('#mine')`, 'phone: own voice can be played'); check('phone: ready again after comparing', await text('#recordText') !== 'Stop' && await js(`!document.querySelector('#record').disabled && !document.querySelector('#next').disabled`), await text('#recordText'));
+  await click('#compare'); await until(`/Now you/.test(document.querySelector('#feedback').innerText)`, 'compare again'); await js(`document.querySelector('.bar .quiet').click()`); await sleep(100); check('phone: leaving while comparing is safe', await js(`document.querySelector('#main').className`) === 'today', '');
+  await click('#start'); for (let i = 0; i < 25 && !await js(`!!document.querySelector('.question')`); i++) await click('#next');
+  await js(`window.__say = ${JSON.stringify(l.talk.sample)}`); await click('#record'); await sleep(700); check('phone: free talk goes on when the service pauses', await text('#recordText') === 'Stop', await text('#recordText')); await click('#record'); await until(`/Sample answer/.test(document.querySelector('#feedback').innerText)`, 'phone: free talk ends');
+  check('phone: no play button for an answer that isn’t recorded', await js(`!document.querySelector('#compare')`), ''); await shot('21-phone');
   check('no script errors', !problems.length, problems);
 } catch (e) { console.error(e); failed++; }
 console.log(failed ? `\n${failed} failed` : '\nUI smoke test passed');

@@ -6,7 +6,9 @@ import { transcribe } from './ipa.js';
 import { score, pairResult, fluency, isFunctionWord, cleanWord } from './score.js';
 import { addDays, dateKey, dueWords, finishSession, newState, pickLesson, recordWord, reviewWords, sessionItems, streak } from './schedule.js';
 import { load, parseBackup, save } from './store.js';
-import { canRecognise, englishVoices, hush, onVoices, playTake, speak, startTake } from './speech.js';
+import { createSync, merge } from './sync.js';
+import { isPhone, langTag } from './device.js';
+import { canRecognise, englishVoices, hush, onVoices, playTake, speak, startRecording, startTake } from './speech.js';
 
 const $ = id => document.getElementById(id);
 // h('p.note', {onclick}, 'text', child): strings always become text nodes, never markup.
@@ -32,6 +34,27 @@ const STEPS = [
   { id: 'warm', name: 'Warm-up', min: 3 }, { id: 'repeat', name: 'Repeat after me', min: 5 }, { id: 'role', name: 'Role-play', min: 4 },
   { id: 'talk', name: 'Free talk', min: 2 }, { id: 'review', name: 'Review', min: 1 },
 ];
+
+/* ---------- sync ---------- */
+const sync = createSync({
+  getState: () => state,
+  apply: changes => { Object.assign(state, changes); keep(); if (view === 'today' || view === 'lessons') render(); },
+  onStatus: () => { const old = $('sync'); if (old) old.replaceWith(syncSection()); },
+});
+const NEW_CODE = `https://github.com/settings/personal-access-tokens/new?${new URLSearchParams({ name: 'Speaking trainer', description: 'Syncs speaking practice between my devices', expires_in: 366, gists: 'write' })}`;
+const ago = t => { const m = Math.round((Date.now() - t) / 60000); return m < 1 ? 'just now' : m < 60 ? `${plural(m, 'minute')} ago` : m < 1440 ? `${plural(Math.round(m / 60), 'hour')} ago` : `${plural(Math.round(m / 1440), 'day')} ago`; };
+
+function syncSection() {
+  const s = sync.status(), typed = $('token')?.value ?? '', ask = !s.connected || s.problem?.kind === 'auth';
+  const token = ask && h('input', { type: 'password', id: 'token', autocomplete: 'off', placeholder: 'github_pat_…', value: s.busy || s.problem ? typed : '' });
+  return h('div.field', { id: 'sync' }, h('h2', 'Use on several devices'),
+    h('p.note', s.connected ? 'Progress is shared through a secret gist in your GitHub account, each time you open the app and after each session.' : 'Share your streak, scores and words between your PC and your phone through your own GitHub account.'),
+    ask && h('ol.howto', h('li', h('a', { href: NEW_CODE, target: '_blank', rel: 'noreferrer' }, 'Create a code on GitHub'), '. The page is filled in for you: check that Gists is set to “Read and write”, select Generate token, and copy the code.'), h('li', 'Paste it here and select Connect.'), h('li', 'Open this page on your other device and enter the same code.')),
+    ask && h('form.row', { onsubmit: e => { e.preventDefault(); sync.connect(token.value); } }, h('label.visually-hidden', { htmlFor: 'token' }, 'GitHub code'), token, h('button', { id: 'connect', disabled: s.busy }, 'Connect')),
+    ask && h('p.note', 'The code is like a password: enter it only on your own devices. It’s kept in this browser and sent only to GitHub.'),
+    h('p', { role: 'status', className: s.problem && !s.busy ? 'sync-problem' : 'note' }, s.busy ? 'Syncing…' : s.problem ? s.problem.text : s.connected ? `Last synced: ${ago(s.last)}.` : ''),
+    s.connected && h('div.row', h('button', { type: 'button', id: 'syncNow', disabled: s.busy, onclick: () => sync.run() }, 'Sync now'), h('button', { type: 'button', id: 'disconnect', onclick: () => sync.disconnect() }, 'Stop syncing on this device')));
+}
 
 /* ---------- voices ---------- */
 const rate = () => state.settings.rate ?? 0.9;
@@ -59,7 +82,7 @@ function todayView() {
   const open = openSession(), doneToday = state.history.filter(x => x.date === today()), lesson = open ? lessonOf(open.lesson) : pickLesson(state, LESSONS), n = streak(state.history, today());
   const due = dueWords(state, today()), detail = { warm: SOUNDS[lesson.sound].name, repeat: 'Six sentences for work', role: `With: ${lesson.role.who.toLowerCase()}`, talk: lesson.talk.question, review: due.length ? `${plural(due.length, 'word')} from earlier days` : 'The words you miss today' };
   const label = open ? 'Continue' : doneToday.length ? 'Practise another lesson' : 'Start today’s practice';
-  return [h('div.board',
+  return [sync.status().problem?.kind === 'auth' && sync.status().connected && h('p.alert', 'Syncing has stopped: GitHub no longer accepts your code. Enter a new one in Settings.'), h('div.board',
     h('section.sign', { 'aria-label': 'Today’s practice' },
       h('div.plate', `Lesson ${lesson.id} of ${LESSONS.length}`),
       title(lesson.title),
@@ -69,7 +92,7 @@ function todayView() {
       h('section', h('h2', 'Streak'),
         h('p.streak', h('b', n), n === 1 ? ' day' : ' days'),
         h('p.note', doneToday.length ? 'Done for today.' : n ? 'Practise today to keep it.' : 'Finish one session to start it.'), calendar()),
-      h('section', h('h2', 'Words to practise'), weakList())))];
+      h('section', h('h2', 'Words to practise'), weakList())))].filter(Boolean);
 }
 
 function calendar() {
@@ -111,7 +134,7 @@ function next() {
   if (s.pos >= items.length && !s.review) { s.review = reviewWords(state, s.date); buildItems(); }
   if (s.pos >= items.length) {
     const before = streak(state.history, today()), { date, lesson, wpm, secs } = s;
-    finished = { date, lesson, wpm, secs, ...finishSession(state), before }; keep(); go('summary'); return;
+    finished = { date, lesson, wpm, secs, ...finishSession(state), before }; keep(); go('summary'); sync.run(); return;
   }
   keep(); go('practice');
 }
@@ -174,15 +197,36 @@ function controls(item) {
     h('div.more',
       !talk && btn('listen', 'L', 'Listen', { onclick: () => model(item.text) }),
       !talk && btn('slow', 'S', 'Slowly', { onclick: () => model(item.text, true) }),
-      btn('compare', 'C', talk ? 'Play my answer' : 'Compare', { disabled: true, onclick: () => compare(item) }),
+      !(talk && isPhone()) && btn('compare', 'C', talk ? 'Play my answer' : 'Compare', { disabled: !isPhone(), onclick: () => compare(item) }),
       s.pos > 0 && btn('back', 'B', 'Back', { onclick: back }),
       btn('next', 'N', tried ? 'Next' : 'Skip', { onclick: next, className: tried ? 'ready' : '' })));
 }
 
 async function compare(item) {
+  if (isPhone()) return compareOnPhone(item);
   if (!last?.url) return;
   const url = last.url;
   if (item.kind === 'talk' || await model(item.text)) await playTake(url);
+}
+
+// A phone can't record while it recognises, so here the learner says it once more after the voice.
+const OTHERS = ['listen', 'slow', 'compare', 'back', 'next'], enable = on => { for (const id of OTHERS) if ($(id)) $(id).disabled = !on; };
+async function compareOnPhone(item) {
+  const mine = token, button = $('record'), label = $('recordText'), was = label.textContent;
+  enable(false); button.disabled = true;
+  await model(item.text);
+  if (mine !== token) return;
+  feedback('mid', 'Now you: say it.');
+  button.disabled = false; button.classList.add('on'); label.textContent = 'Stop';
+  take = startRecording({ max: 2500 + item.text.split(/\s+/).length * 600, onLevel: x => button.style.setProperty('--level', x.toFixed(2)) });
+  const url = await take.done;
+  if (mine !== token) { if (url) URL.revokeObjectURL(url); return; }
+  take = null; enable(true); button.disabled = false; button.classList.remove('on'); label.textContent = was;
+  if (!url) return trouble(item, { problem: 'mic' });
+  if (last?.url) URL.revokeObjectURL(last.url);
+  last = { url };
+  feedback('mid', 'This is you.', h('p', h('button', { type: 'button', id: 'mine', onclick: () => playTake(url) }, 'Play me again'), ' ', h('button', { type: 'button', onclick: () => model(item.text) }, 'Play the voice')));
+  playTake(url);                       // some phones only play after a tap: then the button does it
 }
 
 async function record(item) {
@@ -192,19 +236,19 @@ async function record(item) {
   last = null;
   const mine = token, talk = item.kind === 'talk', button = $('record'), feedback = $('feedback'), heard = h('p.heard', 'Listening…'), started = performance.now();
   button.classList.add('on'); $('recordText').textContent = 'Stop';
-  for (const id of ['listen', 'slow', 'compare', 'back', 'next']) if ($(id)) $(id).disabled = true;
+  enable(false);
   if (!talk) $('line').replaceChildren(sentence(item));
   feedback.replaceChildren(...talk ? [h('p.timer', { id: 'timer' }, '0:00'), heard] : [heard]);
   const ticking = talk && setInterval(() => { const t = Math.floor((performance.now() - started) / 1000); $('timer').textContent = `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`; }, 250);
   say('Recording');
-  take = startTake({ lang: voice()?.lang ?? 'en-US', quiet: talk ? 0 : item.kind === 'line' ? 2200 : 1300, max: talk ? 180000 : 20000, onText: t => { if (mine === token) heard.textContent = t; }, onStop: () => { if (mine === token) { button.disabled = true; $('recordText').textContent = 'Checking…'; } }, onLevel: x => button.style.setProperty('--level', x.toFixed(2)) });
+  take = startTake({ lang: langTag(voice()), quiet: talk ? 0 : item.kind === 'line' ? 2200 : 1300, max: talk ? 180000 : 20000, onText: t => { if (mine === token) heard.textContent = t; }, onStop: () => { if (mine === token) { button.disabled = true; $('recordText').textContent = 'Checking…'; } }, onLevel: x => button.style.setProperty('--level', x.toFixed(2)) });
   const result = await take.done;
   clearInterval(ticking);
   if (mine !== token) { if (result.url) URL.revokeObjectURL(result.url); return; }       // the learner has moved on
   take = null; last = result;
   button.classList.remove('on'); button.disabled = false; $('recordText').textContent = 'Try again';
-  for (const id of ['listen', 'slow', 'back', 'next']) if ($(id)) $(id).disabled = false;
-  $('compare').disabled = !result.url;
+  enable(true);
+  if ($('compare')) $('compare').disabled = !isPhone() && !result.url;
   (talk ? judgeTalk : judge)(item, result);
 }
 
@@ -212,8 +256,8 @@ function attempted(value) { const s = session(); s.results[s.pos] = value; keep(
 function feedback(tone, text, ...more) { $('feedback').replaceChildren(h(`p.verdict.${tone}`, text), ...more.filter(Boolean)); say(text); }
 
 function trouble(item, result) {
-  if (result.problem === 'mic') return feedback('bad', 'Edge can’t use your microphone.', h('p.note', 'Plug one in, or select the microphone icon in the address bar and allow it. Until then, say it aloud after the voice and rate yourself.'), rate_(item));
-  if (result.problem === 'service' && !result.text) return feedback('bad', canRecognise() ? 'Speech recognition isn’t reachable.' : 'This browser has no speech recognition.', h('p.note', canRecognise() ? 'It needs internet. You can still record: select Compare to hear the voice and then yourself, and rate it.' : 'Open this page in Microsoft Edge for word-by-word feedback. Here you can record, compare and rate yourself.'), rate_(item));
+  if (result.problem === 'mic') return feedback('bad', 'The browser can’t use your microphone.', h('p.note', isPhone() ? 'Allow the microphone for this page in your browser’s site settings. Until then, say it aloud after the voice and rate yourself.' : 'Plug one in, or select the microphone icon in the address bar and allow it. Until then, say it aloud after the voice and rate yourself.'), rate_(item));
+  if (result.problem === 'service' && !result.text) return feedback('bad', canRecognise() ? 'Speech recognition isn’t reachable.' : 'This browser has no speech recognition.', h('p.note', canRecognise() ? 'It needs internet. You can still record: select Compare to hear the voice and then yourself, and rate it.' : 'For word-by-word feedback, use Edge on a PC, Chrome on Android or Safari on iPhone. Here you can compare and rate yourself.'), rate_(item));
   return feedback('mid', 'No words came through.', h('p.note', 'Speak a little louder or closer to the microphone, then try again. This try doesn’t count.'));
 }
 function rate_(item) {
@@ -302,6 +346,7 @@ function settingsView() {
   const file = h('input', { type: 'file', accept: '.json,application/json', id: 'file', onchange: async () => {
     try {
       const data = parseBackup(await file.files[0].text());
+      if (sync.status().connected) { state = merge(state, data); keep(); render(); $('status').textContent = `Added ${plural(data.history.length, 'session')} from the backup to your synced progress.`; sync.run(); return; }
       if (state.history.length && !confirm(`Replace your ${plural(state.history.length, 'session')} here with the ${data.history.length} in this backup?`)) return;
       state = data; keep(); render(); $('status').textContent = `Restored ${plural(data.history.length, 'session')}.`;
     } catch (e) { message.textContent = e.message; } finally { file.value = ''; }
@@ -313,8 +358,9 @@ function settingsView() {
     h('div.field', h('label', { htmlFor: 'rate' }, 'Speed'), h('select', { id: 'rate', onchange: e => { set('rate', Number(e.target.value)); model('This is how fast I speak.'); } }, [[0.75, 'Slow'], [0.9, 'A little slower'], [1, 'Normal'], [1.15, 'Fast']].map(([v, name]) => h('option', { value: v, selected: v === rate() }, name)))),
     h('div.field', h('label.check', h('input', { type: 'checkbox', id: 'vi', checked: s.vi !== false, onchange: e => set('vi', e.target.checked) }), 'Show pronunciation tips in Vietnamese too'),
       h('label.check', h('input', { type: 'checkbox', id: 'phon', checked: s.phon !== false, onchange: e => set('phon', e.target.checked) }), 'Show phonetic spelling under words, like /tekst/')),
-    h('div.field', h('h2', 'Backup'), h('p.note', 'Progress is kept in this browser on this PC. Clearing browsing data deletes it, so download a backup now and then.'), h('div.row', h('button', { type: 'button', id: 'download', onclick: download }, 'Download backup'), h('label.button', { htmlFor: 'file' }, 'Restore backup'), file), message),
-    h('div.field', h('h2', 'Your voice and picture'), h('p.note', 'While you record, Edge sends the sound to its speech service to turn it into text. This app keeps the recording only until you move on, and never saves it. The mirror picture stays on this PC: it isn’t recorded or sent.'))];
+    syncSection(),
+    h('div.field', h('h2', 'Backup'), h('p.note', 'Progress is kept in this browser on this device. Clearing browsing data deletes it, so download a backup now and then.'), h('div.row', h('button', { type: 'button', id: 'download', onclick: download }, 'Download backup'), h('label.button', { htmlFor: 'file' }, 'Restore backup'), file), message),
+    h('div.field', h('h2', 'Your voice and picture'), h('p.note', 'While you record, the browser sends the sound to its speech service (Microsoft for Edge, Google for Chrome, Apple for Safari) to turn it into text. This app keeps the recording only until you move on, and never saves it. The mirror picture stays on this device: it isn’t recorded or sent.'))];
 }
 
 /* ---------- keys ---------- */
@@ -324,6 +370,11 @@ document.addEventListener('keydown', e => {
   if (b && !b.disabled) { e.preventDefault(); b.click(); }
 });
 addEventListener('pagehide', () => { mirror.stop(); if (session()) { leaveItem(); keep(); } });
-addEventListener('storage', () => { leaveItem(); state = load(); if (view === 'practice' || view === 'summary') view = 'today'; render(); });      // another tab saved newer progress
-onVoices(() => { if (view === 'settings') render(); });
+addEventListener('storage', e => { if (e.key !== null && e.key !== 'speaking-trainer') return; leaveItem(); state = load(); if (view === 'practice' || view === 'summary') view = 'today'; render(); });      // another tab saved newer progress
+onVoices(() => { if (view === 'settings' && !$('token')?.value) render(); });
 render();
+
+// Fetch what the other devices did: on opening, when the connection is back, and on returning after a while.
+sync.run().then(() => { if (view === 'today' && sync.status().problem) render(); });
+addEventListener('online', () => sync.run());
+document.addEventListener('visibilitychange', () => { const s = sync.status(); if (!document.hidden && s.connected && Date.now() - s.last > 300000) sync.run(); });

@@ -4,20 +4,22 @@ import { cleanWord, isFunctionWord } from './score.js';
 const RETURN_AFTER = [1, 2, 5];       // days until a weak word comes back, by how often it has been said well
 const MIN_ATTEMPTS = 5, MAX_REVIEW = 8, NOT_RECENT = 7;
 
-export const newState = () => ({ v: 1, history: [], weak: {}, mastered: [], current: null, settings: {} });
+export const newState = () => ({ v: 1, history: [], weak: {}, mastered: [], gone: {}, current: null, settings: {} });
 export const dateKey = d => [d.getFullYear(), String(d.getMonth() + 1).padStart(2, '0'), String(d.getDate()).padStart(2, '0')].join('-');
 export const addDays = (key, n) => { const [y, m, d] = key.split('-').map(Number); return dateKey(new Date(y, m - 1, d + n)); };
 
-export function recordWord(state, word, ok, today) {
+// at, and gone for mastered words: the moment of the latest change, so that two devices can be merged (sync.js).
+export function recordWord(state, word, ok, today, at = Date.now()) {
   const w = cleanWord(word), known = Object.hasOwn(state.weak, w) ? state.weak[w] : null;
   if (!w || isFunctionWord(w)) return;
   if (!ok) {
-    state.weak[w] = { box: 0, due: addDays(today, 1), misses: (known?.misses ?? 0) + 1, last: today };
+    state.weak[w] = { box: 0, due: addDays(today, 1), misses: (known?.misses ?? 0) + 1, last: today, at };
+    delete state.gone[w];
     state.mastered = state.mastered.filter(x => x !== w);
   } else if (known && known.due <= today) {
-    known.box++; known.last = today;
+    known.box++; known.last = today; known.at = at;
     if (known.box < RETURN_AFTER.length) known.due = addDays(today, RETURN_AFTER[known.box]);
-    else { delete state.weak[w]; state.mastered.push(w); }
+    else { delete state.weak[w]; state.mastered.push(w); state.gone[w] = at; }
   }
 }
 

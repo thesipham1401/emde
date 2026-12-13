@@ -183,6 +183,11 @@ kbd { font: 400 .78rem var(--din); opacity: .65; margin-left: .5rem; }
 .field .check { display: flex; gap: .6rem; align-items: center; font: inherit; }
 .check input { width: 1.15rem; height: 1.15rem; }
 .row { display: flex; flex-wrap: wrap; gap: .6rem; position: relative; }
+input[type=password] { font: inherit; color: inherit; background: var(--panel); border: 1px solid var(--edge); border-radius: 8px; padding: .5rem .8rem; flex: 1 1 14rem; min-width: 0; }
+form.row { width: 100%; }
+a { color: var(--link); }
+.howto { list-style: decimal; padding-left: 1.3rem; display: grid; gap: .3rem; }
+.sync-problem { color: var(--bad); }
 #file { position: absolute; opacity: 0; width: 1px; height: 1px; }
 #file:focus-visible { outline: none; }
 .row:has(#file:focus-visible) .button { outline: 3px solid var(--link); outline-offset: 2px; }
@@ -196,4 +201,5 @@ kbd { font: 400 .78rem var(--din); opacity: .65; margin-left: .5rem; }
   .steps li:not([aria-current]) { font-size: 0; }
   .steps { align-items: end; }
 }
+@media (hover: none) { kbd { display: none; } button, .button { min-height: 2.75rem; } .word, .versus button { min-height: 0; } }
 @media (prefers-reduced-motion: no-preference) { .record { transition: box-shadow 80ms linear; } .steps i { transition: background .2s; } }
