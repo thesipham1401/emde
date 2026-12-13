@@ -44,6 +44,12 @@ export function pickLesson(state, lessons) {
   return oldestFirst.slice(0, lessons.length - NOT_RECENT).map(l => [weakIn(l), l]).reduce((a, b) => b[0] > a[0] ? b : a)[1];
 }
 
+// Within the chosen level; once all of it is done, the new lessons of the levels above, and then repeats of the level.
+export function levelLesson(state, lessons, level = 1) {
+  const done = new Set(state.history.map(h => h.lesson)), next = lessons.filter(l => l.level >= level && !done.has(l.id)).sort((a, b) => a.level - b.level || a.id - b.id)[0];
+  return next ?? pickLesson(state, lessons.filter(l => l.level === level));
+}
+
 export function sessionItems(lesson, sound, half, review) {
   const pairs = sound.pairs.slice(half * 4, half * 4 + 4);
   return [

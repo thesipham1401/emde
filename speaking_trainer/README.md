@@ -38,6 +38,10 @@ Listen, press **R** to record, and stop talking: the recording ends by itself. E
 
 Missed words come back the next day, then after 2 and 5 days, until you have said them well three times. A session counts for your streak when you have tried at least 5 items. You can stop and continue later the same day.
 
+## Levels
+
+Choose a level under **Lessons**: 1 Basic (everyday situations, familiar words) or 2 Intermediate (explaining, discussing, technical words). **Today** picks the next new lesson of that level, and goes on to level 2 when level 1 is done. You can change it at any time; nothing you have done is lost. The choice is kept on each device. Sentences are about equally long in both. The levels are our own estimate, not an official scale.
+
 ## Vietnamese meaning
 
 The meaning is hidden so that you listen and think in English first. Select **Reveal meaning** (key V) to see it; the next item starts hidden again. It covers words, sentences, the role-play, the free talk question with its hints, and the sample answer.

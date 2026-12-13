@@ -21,7 +21,7 @@ A session can be resumed on the same day. It counts for the streak when at least
 ## Rules
 
 - A missed content word becomes weak and is due the next day. Said well on a due day, it returns after 2, then 5 days, then is mastered. A miss starts it again. Function words (a, the, of) are never added.
-- 45 lessons in order. After that, the lesson holding most weak words, leaving out the last 7 done.
+- 45 lessons in two levels. Today takes the new lessons of the chosen level in order, then those of the level above. After that, the lesson of the level holding most weak words, leaving out the last 7 done.
 - A streak runs up to today, or yesterday if today is not done yet.
 
 ## Parts

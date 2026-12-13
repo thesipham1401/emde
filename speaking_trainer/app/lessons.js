@@ -38,6 +38,8 @@ export const SOUNDS = {
 const talk = (question, hints, sample) => ({ question, hints, sample });
 const role = (who, setup, ...lines) => ({ who, setup, turns: lines.map(([them, you]) => ({ them, you })) });
 
+// Level 1: everyday situations and familiar words. Level 2: explaining, discussing and technical words. Sentences are about equally long. The numbers never change: stored progress refers to them.
+const LEVEL_1 = new Set([1, 2, 3, 6, 7, 10, 13, 15, 18, 22, 24, 29, 30, 37, 38, 39, 41, 42, 44, 45]);
 export const LESSONS = [
   { title: 'Introducing yourself', sound: 'finalT',
     repeat: ['Hi, I just joined the firmware team.', 'I work on embedded software for cars.', 'My main language is C.', 'I have been doing this for a few years.', 'Right now I am learning about communication drivers.', 'I look forward to working with all of you.'],
@@ -219,4 +221,4 @@ export const LESSONS = [
     repeat: ['Congratulations, you did a brilliant job!', 'We could not have done it without you.', 'The customer was very pleased with the product.', 'I am proud to be part of this team.', 'It was hard, but it was worth it.', 'Let us take a break before the next project.'],
     role: role('Team lead', 'The team celebrates the end of a project.', ['We did it! The product is on the road.', 'I can hardly believe it, congratulations to everybody.'], ['Your driver never failed once.', 'Thanks, but the whole team tested it.'], ['What was the best moment for you?', 'When the motor turned for the first time.'], ['So, what’s next for you?', 'First a holiday, and then something completely new.']),
     talk: talk('Describe a success that you shared with other people.', ['the goal', 'your part in it', 'how you celebrated'], 'Last spring our team finished a board for a new customer. Everybody worked hard, and my part was the communication driver. On the last day all the tests passed, and we clapped and took a picture. In the evening we went out for dinner together.') },
-].map((l, i) => ({ id: i + 1, ...l }));
+].map((l, i) => ({ id: i + 1, level: LEVEL_1.has(i + 1) ? 1 : 2, ...l }));

@@ -4,7 +4,7 @@ import { createMirror } from './mirror.js';
 import { SHAPES, frontView, shapesFor, sideView } from './mouth.js';
 import { transcribe } from './ipa.js';
 import { score, pairResult, fluency, isFunctionWord, cleanWord } from './score.js';
-import { addDays, dateKey, dueWords, finishSession, newState, pickLesson, recordWord, reviewWords, sessionItems, streak } from './schedule.js';
+import { addDays, dateKey, dueWords, finishSession, levelLesson, newState, recordWord, reviewWords, sessionItems, streak } from './schedule.js';
 import { load, parseBackup, save } from './store.js';
 import { meaning } from './vi.js';
 import { picture } from './pictures.js';
@@ -31,6 +31,8 @@ let state = load(), view = 'today', saved = true;
 const today = () => dateKey(new Date());
 const keep = () => { saved = save(state); };
 const lessonOf = id => LESSONS[id - 1];
+const LEVELS = [[1, 'Basic', 'Everyday situations and familiar words.'], [2, 'Intermediate', 'Explaining, discussing and technical words.']];
+const level = () => LEVELS.some(([n]) => n === state.settings.level) ? state.settings.level : 1;
 const halfOf = lesson => Math.floor((lesson.id - 1) / 15) % 2;       // which half of a sound's words: it changes every 15 lessons
 
 const STEPS = [
@@ -97,12 +99,12 @@ const title = (...c) => h('h1', { tabIndex: -1 }, ...c);
 const openSession = () => state.current?.date === today() ? state.current : null;
 
 function todayView() {
-  const open = openSession(), doneToday = state.history.filter(x => x.date === today()), lesson = open ? lessonOf(open.lesson) : pickLesson(state, LESSONS), n = streak(state.history, today());
+  const open = openSession(), doneToday = state.history.filter(x => x.date === today()), lesson = open ? lessonOf(open.lesson) : levelLesson(state, LESSONS, level()), n = streak(state.history, today());
   const due = dueWords(state, today()), detail = { warm: SOUNDS[lesson.sound].name, repeat: 'Six sentences for work', role: `With: ${lesson.role.who.toLowerCase()}`, talk: lesson.talk.question, review: due.length ? `${plural(due.length, 'word')} from earlier days` : 'The words you miss today' };
   const label = open ? 'Continue' : doneToday.length ? 'Practise another lesson' : 'Start today’s practice';
   return [sync.status().problem?.kind === 'auth' && sync.status().connected && h('p.alert', 'Syncing has stopped: GitHub no longer accepts your code. Enter a new one in Settings.'), h('div.board',
     h('section.sign', { 'aria-label': 'Today’s practice' },
-      h('div.plate', `Lesson ${lesson.id} of ${LESSONS.length}`),
+      h('div.plate', `Level ${lesson.level} · Lesson ${lesson.id}`),
       title(lesson.title),
       h('ol.route', STEPS.map(s => h('li', h('span.place', s.name), h('span.via', detail[s.id]), h('span.dist', s.min, h('small', ' min'))))),
       h('button.go', { type: 'button', id: 'start', onclick: () => open ? go('practice') : begin(lesson.id) }, label)),
@@ -431,8 +433,11 @@ function summaryView() {
 /* ---------- lessons ---------- */
 function lessonsView() {
   const best = new Map(); for (const x of state.history) best.set(x.lesson, Math.max(best.get(x.lesson) ?? -1, x.score ?? -1));
-  return [title('Lessons'), h('p.note', 'Today follows this order. You can also start any lesson here.'),
-    h('ol.lessons', LESSONS.map(l => h('li', h('button', { type: 'button', onclick: () => begin(l.id) }, h('span.num', l.id), h('span', h('b', l.title), h('small', SOUNDS[l.sound].name)), h('span.mark', best.has(l.id) ? best.get(l.id) < 0 ? 'Done' : `${best.get(l.id)}%` : '')))))];
+  const pick = n => { state.settings.level = n; keep(); render(); $('level' + n).focus(); };
+  return [title('Lessons'),
+    h('div.levels', { role: 'group', 'aria-label': 'Level' }, LEVELS.map(([n, name]) => { const all = LESSONS.filter(l => l.level === n); return h('button', { type: 'button', id: 'level' + n, 'aria-pressed': String(n === level()), onclick: () => pick(n) }, h('b', `${n}. ${name}`), h('small', `${all.filter(l => best.has(l.id)).length} of ${all.length} done`)); })),
+    h('p.note', LEVELS.find(([n]) => n === level())[2], ' Today picks the next lesson of this level. You can also start any lesson here.'),
+    h('ol.lessons', LESSONS.filter(l => l.level === level()).map(l => h('li', h('button', { type: 'button', onclick: () => begin(l.id) }, h('span.num', l.id), h('span', h('b', l.title), h('small', SOUNDS[l.sound].name)), h('span.mark', best.has(l.id) ? best.get(l.id) < 0 ? 'Done' : `${best.get(l.id)}%` : '')))))];
 }
 
 /* ---------- settings ---------- */

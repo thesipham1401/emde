@@ -194,6 +194,12 @@ button.ready { background: var(--blue); border-color: var(--blue); color: #fff; 
 /* summary, lessons, settings */
 .finish { padding-top: 2rem; display: grid; gap: 1.2rem; justify-items: start; }
 .finish h1 { font-size: clamp(2.2rem, 6vw, 3.6rem); }
+.levels { display: flex; flex-wrap: wrap; gap: .7rem; margin: .8rem 0 .7rem; }
+.levels button { text-align: left; padding: .6rem 1.1rem; }
+.levels b { font: 600 1.15rem var(--din); display: block; }
+.levels small { color: var(--soft); }
+.levels [aria-pressed=true] { background: var(--blue); border-color: var(--blue); color: #fff; }
+.levels [aria-pressed=true] small { color: #d3e2f5; }
 ol.lessons { columns: 2; column-gap: 2rem; margin-top: 1.2rem; }
 .lessons li { break-inside: avoid; }
 .lessons button { display: grid; grid-template-columns: 2.2rem minmax(0, 1fr) auto; gap: .6rem; width: 100%; text-align: left; background: none; border: 0; border-bottom: 1px solid var(--edge); border-radius: 0; padding: .6rem .3rem; align-items: baseline; }
