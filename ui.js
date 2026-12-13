@@ -8,6 +8,7 @@ import { addDays, dateKey, dueWords, finishSession, newState, pickLesson, record
 import { load, parseBackup, save } from './store.js';
 import { meaning } from './vi.js';
 import { picture } from './pictures.js';
+import { gap, judgeRecall, recordRecall, round, vocabStats } from './vocab.js';
 import { createSync, merge } from './sync.js';
 import { isPhone, langTag } from './device.js';
 import { canRecognise, englishVoices, hush, onVoices, playTake, speak, startRecording, startTake } from './speech.js';
@@ -40,7 +41,7 @@ const STEPS = [
 /* ---------- sync ---------- */
 const sync = createSync({
   getState: () => state,
-  apply: changes => { Object.assign(state, changes); keep(); if (view === 'today' || view === 'lessons') render(); },
+  apply: changes => { Object.assign(state, changes); keep(); if (view === 'today' || view === 'lessons' || (view === 'vocab' && !quiz)) render(); },
   onStatus: () => { const old = $('sync'); if (old) old.replaceWith(syncSection()); },
 });
 const NEW_CODE = `https://github.com/settings/personal-access-tokens/new?${new URLSearchParams({ name: 'Speaking trainer', description: 'Syncs speaking practice between my devices', expires_in: 366, gists: 'write' })}`;
@@ -80,13 +81,13 @@ const tap = (word, ...shown) => h('span.tap', { title: 'Hear this word and see i
 const model = (text, slow) => speak(text, { voice: voice(), rate: slow ? rate() * 0.65 : rate() });
 
 /* ---------- frame ---------- */
-function go(next) { leaveItem(); view = next; render(); window.scrollTo(0, 0); }
+function go(next) { leaveItem(); quiz = null; view = next; render(); window.scrollTo(0, 0); }
 function render() {
   const tab = (id, name) => h('button.tab', { type: 'button', onclick: () => go(id), 'aria-current': view === id ? 'page' : null }, name);
-  $('top').replaceChildren(h('span.brand', 'Speaking trainer'), h('nav', { 'aria-label': 'Main' }, tab('today', 'Today'), tab('sounds', 'Sounds'), tab('lessons', 'Lessons'), tab('settings', 'Settings')));
-  $('top').hidden = view === 'practice';
+  $('top').replaceChildren(h('span.brand', 'Speaking trainer'), h('nav', { 'aria-label': 'Main' }, tab('today', 'Today'), tab('vocab', 'Vocabulary'), tab('sounds', 'Sounds'), tab('lessons', 'Lessons'), tab('settings', 'Settings')));
+  $('top').hidden = view === 'practice' || Boolean(quiz && quiz.pos < quiz.items.length);
   $('main').className = view;
-  $('main').replaceChildren(...[!saved && h('p.alert', 'Your progress could not be saved in this browser. Download a backup in Settings before you close the page.'), ...{ today: todayView, practice: practiceView, summary: summaryView, sounds: soundsView, lessons: lessonsView, settings: settingsView }[view]()].filter(Boolean));
+  $('main').replaceChildren(...[!saved && h('p.alert', 'Your progress could not be saved in this browser. Download a backup in Settings before you close the page.'), ...{ today: todayView, practice: practiceView, summary: summaryView, vocab: vocabView, sounds: soundsView, lessons: lessonsView, settings: settingsView }[view]()].filter(Boolean));
   mirror.settle();
   $('main').querySelector('h1')?.focus({ preventScroll: true });
 }
@@ -109,7 +110,8 @@ function todayView() {
       h('section', h('h2', 'Streak'),
         h('p.streak', h('b', n), n === 1 ? ' day' : ' days'),
         h('p.note', doneToday.length ? 'Done for today.' : n ? 'Practise today to keep it.' : 'Finish one session to start it.'), calendar()),
-      h('section', h('h2', 'Words to practise'), weakList())))].filter(Boolean);
+      h('section', h('h2', 'Words to practise'), weakList()),
+      vocabStats(state, today()).due > 0 && h('section', h('h2', 'Vocabulary'), h('p', { id: 'vocabDue' }, `${plural(vocabStats(state, today()).due, 'word')} to review.`), h('button', { type: 'button', onclick: () => go('vocab') }, 'Review vocabulary'))))].filter(Boolean);
 }
 
 function calendar() {
@@ -239,7 +241,7 @@ async function compare(item) {
 }
 
 // A phone can't record while it recognises, so here the learner says it once more after the voice.
-const OTHERS = ['listen', 'slow', 'compare', 'back', 'next'], enable = on => { for (const id of OTHERS) if ($(id)) $(id).disabled = !on; };
+const OTHERS = ['listen', 'slow', 'compare', 'back', 'next', 'hint', 'answer'], enable = on => { for (const id of OTHERS) if ($(id)) $(id).disabled = !on; };
 async function compareOnPhone(item) {
   const mine = token, button = $('record'), label = $('recordText'), was = label.textContent;
   enable(false); button.disabled = true;
@@ -263,10 +265,10 @@ async function record(item) {
   hush();
   if (last?.url) URL.revokeObjectURL(last.url);
   last = null;
-  const mine = token, talk = item.kind === 'talk', button = $('record'), feedback = $('feedback'), heard = h('p.heard', 'Listening…'), started = performance.now();
+  const mine = token, talk = item.kind === 'talk', recall = item.kind === 'recall', button = $('record'), feedback = $('feedback'), heard = h('p.heard', 'Listening…'), started = performance.now();
   button.classList.add('on'); $('recordText').textContent = 'Stop';
   enable(false);
-  if (!talk) $('line').replaceChildren(sentence(item));
+  if (!talk && !recall) $('line').replaceChildren(sentence(item));
   feedback.replaceChildren(...talk ? [h('p.timer', { id: 'timer' }, '0:00'), heard] : [heard]);
   const ticking = talk && setInterval(() => { const t = Math.floor((performance.now() - started) / 1000); $('timer').textContent = `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`; }, 250);
   say('Recording');
@@ -278,7 +280,7 @@ async function record(item) {
   button.classList.remove('on'); button.disabled = false; $('recordText').textContent = 'Try again';
   enable(true);
   if ($('compare')) $('compare').disabled = !isPhone() && !result.url;
-  (talk ? judgeTalk : judge)(item, result);
+  (talk ? judgeTalk : recall ? judgeAnswer : judge)(item, result);
 }
 
 function attempted(value) { const s = session(); s.results[s.pos] = value; keep(); const n = $('next'); n.classList.add('ready'); n.firstChild.textContent = 'Next'; }
@@ -325,6 +327,72 @@ function judgeTalk(item, result) {
     h('blockquote', result.text),
     h('dl.facts', h('div', h('dt', 'Words'), h('dd', f.words)), enough && h('div', h('dt', 'Words per minute'), h('dd', f.wpm)), h('div', h('dt', 'Fillers heard'), h('dd', f.fillers))),
     h('p.note', pace), sample);
+}
+
+/* ---------- vocabulary ---------- */
+let quiz = null;             // { items, pos, known, missed }: one round. Answers are kept at once, so a round can be left at any time.
+function startQuiz() { leaveItem(); quiz = { items: round(state, today()), pos: 0, known: 0, missed: [] }; render(); window.scrollTo(0, 0); }
+
+function vocabView() {
+  if (!quiz) return vocabHome();
+  const item = quiz.items[quiz.pos];
+  if (!item) return vocabEnd();
+  const btn = (id, key, text, props) => h('button', { type: 'button', id, 'aria-keyshortcuts': key, ...props }, text, h('kbd', { 'aria-hidden': 'true' }, key)), p = picture(item.word);
+  return [h('div.bar', h('span.count', `${quiz.pos + 1} of ${quiz.items.length}`), h('button.quiet', { type: 'button', onclick: () => { go('vocab'); sync.run(); } }, 'Stop')),
+    h('section.stage',
+      h('p.cue', title('Say the English word')),
+      h('div.ask', p && h('span.picture', { 'aria-hidden': 'true' }, p.svg ? drawing(p.svg) : p.emoji), h('p', { lang: 'vi' }, meaning(item.word))),
+      h('p.gap', { id: 'gap' }, gap(item.text, item.word).map(x => x ?? h('span.blank', { 'aria-label': 'missing word' }, '\u00a0'))),
+      h('div', { id: 'feedback' }),
+      h('div.controls', { id: 'answering' },
+        h('div.main', btn('record', 'R', h('span', { id: 'recordText' }, 'Record'), { className: 'record', onclick: () => record({ kind: 'recall', ...item }) })),
+        h('div.more', btn('hint', 'H', 'First letter', { onclick: e => { for (const b of document.querySelectorAll('.blank')) b.textContent = item.word[0] + ' …'; e.currentTarget.disabled = true; } }),
+          btn('answer', 'A', 'Show answer', { onclick: () => showAnswer(item, false) }))))];
+}
+
+// Once the answer is on screen: either it was said, or the learner decides.
+function showAnswer(item, said) {
+  hush();
+  const btn = (id, key, text, known) => h('button', { type: 'button', id, 'aria-keyshortcuts': key, className: known && said ? 'ready' : '', onclick: () => nextWord(item, known) }, text, h('kbd', { 'aria-hidden': 'true' }, key));
+  $('gap').replaceChildren(...item.text.split(/([\p{L}\p{N}'’-]+)/u).map(x => cleanWord(x) === item.word ? h('b', x) : x));
+  $('feedback').replaceChildren(...[said && h('p.verdict.good', 'Right.'), h('div.card', wordInfo(item.word)), h('p.note', { lang: 'vi' }, meaning(item.text))].filter(Boolean));
+  $('answering').replaceChildren(h('div.more', said ? btn('next', 'N', 'Next', true) : [btn('knew', 'K', 'I knew it', true), btn('forgot', 'F', 'I forgot', false)], h('button', { type: 'button', id: 'listen', 'aria-keyshortcuts': 'L', onclick: () => model(item.word) }, 'Listen', h('kbd', { 'aria-hidden': 'true' }, 'L'))));
+  say(`${said ? 'Right. ' : ''}${item.word}`);
+  model(item.word);
+}
+
+function judgeAnswer(item, result) {
+  if (!result.text) {
+    const why = result.problem === 'mic' ? 'The browser can’t use your microphone.' : result.problem === 'service' ? 'Speech recognition isn’t available now.' : 'No words came through.';
+    return feedback('mid', why, h('p.note', result.problem ? 'Say the word aloud, then select Show answer and decide yourself.' : 'Try again a little louder, or select Show answer.'));
+  }
+  const { status, heard } = judgeRecall(item.word, result.guesses);
+  if (status === 'ok') return showAnswer(item, true);
+  if (status === 'same') return feedback('mid', `“${heard}” has this meaning too.`, h('p.note', 'The sentence here uses another word. Select First letter for a hint.'));
+  feedback('mid', `The app heard “${heard}”.`, h('p.note', 'Try again, or select Show answer. If it misheard you, you can still choose “I knew it”.'));
+}
+
+function nextWord(item, known) {
+  leaveItem();
+  if (!item.again) {                   // the repeat at the end of a round is only for practice
+    recordRecall(state, item.word, known, today()); keep();
+    if (known) quiz.known++; else { quiz.missed.push(item.word); quiz.items.push({ ...item, again: true }); }
+  }
+  quiz.pos++; render(); window.scrollTo(0, 0);
+  if (quiz.pos >= quiz.items.length) sync.run();
+}
+
+const facts = v => h('dl.facts', h('div', h('dt', 'To review today'), h('dd', v.due)), h('div', h('dt', 'Learning'), h('dd', v.learning)), h('div', h('dt', 'Known well'), h('dd', v.learned)));
+function vocabHome() {
+  const v = vocabStats(state, today()), n = round(state, today()).length;
+  return [h('section.finish', title('Vocabulary'), h('p', 'See the Vietnamese meaning, and say the English word. Words come from the lessons you have done. Words you know come back later and later; words you forget come back tomorrow.'), facts(v),
+    n ? h('button.go', { type: 'button', id: 'quiz', onclick: startQuiz }, v.due ? `Review ${plural(n, 'word')}` : `Learn ${plural(n, 'new word')}`) : h('p.note', 'Nothing to review today. Finish another lesson to get new words.'))];
+}
+function vocabEnd() {
+  const { known, missed } = quiz, total = known + missed.length, v = vocabStats(state, today()), n = round(state, today()).length;
+  return [h('section.finish', title(`${known} of ${plural(total, 'word')} known`),
+    missed.length > 0 && h('div', h('h2', 'Coming back tomorrow'), h('ul.words', missed.map(w => h('li', h('button', { type: 'button', onclick: e => explain(e.currentTarget, w, false) }, w))))), facts(v),
+    h('div.row', h('button.go', { type: 'button', onclick: () => go('today') }, 'Back to Today'), n > 0 && h('button', { type: 'button', id: 'quiz', onclick: startQuiz }, v.due ? `Review ${n} more` : `Learn ${plural(n, 'more word')}`)))];
 }
 
 /* ---------- mouth shapes ---------- */
@@ -393,12 +461,12 @@ function settingsView() {
 
 /* ---------- keys ---------- */
 document.addEventListener('keydown', e => {
-  if (!['practice', 'sounds'].includes(view) || e.ctrlKey || e.metaKey || e.altKey || e.repeat || /^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName)) return;
+  if (!['practice', 'sounds', 'vocab'].includes(view) || e.ctrlKey || e.metaKey || e.altKey || e.repeat || /^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName)) return;
   const b = document.querySelector(`[aria-keyshortcuts="${CSS.escape(e.key.toUpperCase())}"]`);
   if (b && !b.disabled) { e.preventDefault(); b.click(); }
 });
 addEventListener('pagehide', () => { mirror.stop(); if (session()) { leaveItem(); keep(); } });
-addEventListener('storage', e => { if (e.key !== null && e.key !== 'speaking-trainer') return; leaveItem(); state = load(); if (view === 'practice' || view === 'summary') view = 'today'; render(); });      // another tab saved newer progress
+addEventListener('storage', e => { if (e.key !== null && e.key !== 'speaking-trainer') return; leaveItem(); state = load(); quiz = null; if (view === 'practice' || view === 'summary') view = 'today'; render(); });      // another tab saved newer progress
 onVoices(() => { if (view === 'settings' && !$('token')?.value) render(); });
 render();
 
