@@ -31,7 +31,7 @@ let state = load(), view = 'today', saved = true;
 const today = () => dateKey(new Date());
 const keep = () => { saved = save(state); };
 const lessonOf = id => LESSONS[id - 1];
-const LEVELS = [[1, 'Basic', 'Everyday situations and familiar words.'], [2, 'Intermediate', 'Explaining, discussing and technical words.']];
+const LEVELS = [[1, 'Basic', 'Everyday situations and familiar words.'], [2, 'Intermediate', 'Explaining, discussing and technical words.'], [3, 'Advanced', 'Longer, more natural sentences: arguing, negotiating, persuading.']];
 const level = () => LEVELS.some(([n]) => n === state.settings.level) ? state.settings.level : 1;
 const halfOf = lesson => Math.floor((lesson.id - 1) / 15) % 2;       // which half of a sound's words: it changes every 15 lessons
 

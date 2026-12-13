@@ -8,7 +8,7 @@ const SAME = new Map();
 for (const group of ['two to too', 'for four fore', 'one won', 'there their', 'right write', 'board bored', 'here hear', 'no know', 'new knew', 'week weak', 'meet meat', 'wait weight', 'our hour',
   'by buy bye', 'see sea', 'seen scene', 'whole hole', 'red read', 'cash cache', 'plain plane', 'passed past', 'piece peace', 'cell sell', 'site sight cite', 'brake break', 'principle principal',
   'check cheque', 'mail male', 'some sum', 'sun son', 'would wood', 'through threw', 'where wear', 'sent cent scent', 'role roll', 'sure shore', 'color colour', 'program programme', 'center centre',
-  'behavior behaviour', 'labeled labelled', 'canceled cancelled', 'gray grey', 'organize organise', 'analyze analyse', 'prioritize prioritise', 'initialize initialise'])
+  'behavior behaviour', 'labeled labelled', 'canceled cancelled', 'gray grey', 'organize organise', 'analyze analyse', 'prioritize prioritise', 'initialize initialise', 'apologize apologise', 'criticize criticise'])
   for (const w of group.split(' ')) SAME.set(w, group.split(' ')[0]);
 
 const FUNCTION_WORDS = new Set(('a an the and or but so if of to in on at by for from with as into than then that this these those it its is am are was were be been being do does did have has had ' +

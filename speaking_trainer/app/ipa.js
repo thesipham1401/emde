@@ -12,6 +12,8 @@ export function transcribe(text) {
     const before = words[i - 1], after = /[.,;:?!][”"]?$/.test(raw[i]) ? undefined : words[i + 1];
     if (w === 'used' && before === 'get' && after === 'to') return 'juːst';
     if (w === 'update' && /^(an|the)$/.test(before)) return 'ˈʌpdeɪt';
+    if (w === 'record' && before === 'a') return 'ˈrekərd';
+    if (w === 'estimate' && /^(an|the|this)$/.test(before)) return 'ˈestɪmət';
     if (w === 'reset' && before === 'its') return 'ˈriːset';
     const next = after && look(after), vowelNext = next && /^[ˈˌ]?[ɑæɔaeɪioʊuʌəɜ]/.test(next);
     if (w === 'the' && vowelNext) return 'ði';
