@@ -10,6 +10,7 @@ import './test_sync.mjs';
 import './test_vi.mjs';
 import './test_vocab.mjs';
 import './test_pictures.mjs';
+import './test_assess.mjs';
 import './test_server.mjs';
 import { run } from './harness.mjs';
 await run(process.argv[2]);
