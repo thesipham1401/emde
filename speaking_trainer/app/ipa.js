@@ -2,14 +2,14 @@
 import { IPA } from './ipa-data.js';
 import { cleanWord } from './score.js';
 
-// How small words sound inside a sentence. At its end, or alone, they get their full form.
+// How small words sound inside a sentence. Before a pause, or alone, they get their full form.
 const LIGHT = { an: 'ən', and: 'ənd', to: 'tə', of: 'əv', for: 'fər', from: 'frəm', at: 'ət', as: 'əz', can: 'kən', was: 'wəz', are: 'ər', than: 'ðən', them: 'ðəm' };
 const look = w => Object.hasOwn(IPA, w) ? IPA[w] : null;
 
 export function transcribe(text) {
-  const words = text.split(/\s+/).map(cleanWord);
+  const raw = text.split(/\s+/), words = raw.map(cleanWord);
   return words.map((w, i) => {
-    const before = words[i - 1], after = words[i + 1];
+    const before = words[i - 1], after = /[.,;:?!][”"]?$/.test(raw[i]) ? undefined : words[i + 1];
     if (w === 'used' && before === 'get' && after === 'to') return 'juːst';
     if (w === 'update' && /^(an|the)$/.test(before)) return 'ˈʌpdeɪt';
     if (w === 'reset' && before === 'its') return 'ˈriːset';

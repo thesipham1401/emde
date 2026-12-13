@@ -86,6 +86,9 @@ main { max-width: 1120px; margin: auto; padding: .5rem 1.5rem 4rem; }
 .phon { font: 400 1.05rem/1.35 "Segoe UI", sans-serif; color: var(--soft); white-space: nowrap; }
 .target .phon { display: block; font-size: 1.7rem; }
 .single .phon { font-size: 1.7rem; }
+p:has(ruby) { line-height: 3.1; margin: -.7rem 0 0; }
+ruby { ruby-position: under; }
+rt { font: 400 .95rem/1.5 "Segoe UI", sans-serif; color: var(--soft); padding: 0 .15em; }
 .word:hover { background: color-mix(in srgb, var(--link) 14%, transparent); }
 .word.ok { border-bottom-color: var(--good); }
 .word.wrong { color: var(--mid); border-bottom: 4px double var(--mid); }
@@ -109,7 +112,7 @@ blockquote { background: var(--panel); border-radius: 10px; padding: .9rem 1.1re
 .facts dd { font: 600 1.9rem/1.1 var(--din); font-variant-numeric: tabular-nums; }
 .sample { margin-top: .8rem; max-width: 65ch; }
 .sample summary { cursor: pointer; color: var(--link); }
-.sample p { margin: .5rem 0; }
+.sample p:not(:has(ruby)) { margin: .5rem 0; }
 .rate { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem; margin-top: .7rem; }
 .controls { display: flex; flex-wrap: wrap; align-items: center; gap: .8rem 1.4rem; }
 .more { display: flex; flex-wrap: wrap; gap: .5rem; }

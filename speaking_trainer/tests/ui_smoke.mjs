@@ -96,10 +96,12 @@ try {
   const l = LESSONS[0];
   for (const s of l.repeat) { await take(s); check(`clear: ${s}`, /Every word was clear/.test(await text('#feedback')), await text('#feedback')); await click('#next'); }
   await sleep(60); check('role-play: the other person speaks with another voice', (await js(`__spoken`)).at(-1)[0] !== (await js(`__spoken`))[0][0] && (await js(`__spoken`)).at(-1)[1] === l.role.turns[0].them, (await js(`__spoken`)).at(-1));
+  check('role-play: phonetic spelling under the other person’s words', await js(`[...document.querySelectorAll('.them rt')].slice(0, 4).map(x => x.textContent).join(' ')`) === '/haɪ/ /aɪ/ /doʊnt/ /θɪŋk/', await text('.them'));
   await shot('4-role');
   for (const t of l.role.turns) { await take(t.you); await click('#next'); }
   await take('I am an engineer'); check('free talk: too short', /That was short/.test(await text('#feedback')), await text('#feedback'));
   await js(`window.__say = ${JSON.stringify(l.talk.sample)}`); await click('#record'); await sleep(5400); await click('#record'); await until(`!document.querySelector('#record').classList.contains('on')`, 'talk ends'); check('free talk: transcript, pace and fillers', /Words per minute/.test(await text('#feedback')) && /Sample answer/.test(await text('#feedback')), await text('#feedback'));
+  await js(`document.querySelector('.sample').open = true`); check('free talk: phonetic spelling in the sample', await js(`document.querySelectorAll('.sample rt').length`) === l.talk.sample.split(' ').length, await text('.sample'));
   await shot('5-talk');
   await click('#next'); const words = []; while (await js(`document.querySelector('#main').className`) === 'practice' && words.length < 10) { const w = await text('#line .word'); words.push(w); await take(w); await click('#next'); }
   check('review: today’s missed words', words.length === 2 && words.includes('card') && words.includes('firmware'), words);

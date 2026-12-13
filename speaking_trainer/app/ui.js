@@ -136,7 +136,7 @@ function practiceView() {
     h('section.stage',
       h('p.cue', title(INTRO[item.step]), inStep.length > 1 && h('span', `${at + 1} of ${inStep.length}`)),
       item.step === 'role' && at === 0 && h('p.setup', lesson.role.setup),
-      item.them && h('div.them', h('span', lesson.role.who), h('p', item.them), h('button.quiet', { type: 'button', onclick: () => speak(item.them, { voice: partner(), rate: rate() }) }, 'Hear again')),
+      item.them && h('div.them', h('span', lesson.role.who), h('p', annotated(item.them)), h('button.quiet', { type: 'button', onclick: () => speak(item.them, { voice: partner(), rate: rate() }) }, 'Hear again')),
       item.kind === 'talk' ? h('div', h('p.question', lesson.talk.question), h('ul.hints', lesson.talk.hints.map(x => h('li', x)))) : h('div#line', { id: 'line' }, sentence(item)),
       h('div', { id: 'feedback' }, item.step === 'repeat' && at === 0 && s.results[s.pos] === undefined && h('p.note', 'Heavy words carry the stress; light words are quick and soft. Select any word to hear it alone.')),
       controls(item),
@@ -145,6 +145,13 @@ function practiceView() {
 }
 
 const phonetic = text => state.settings.phon === false ? [] : transcribe(text).map(p => p && h('span.phon', `/${p}/`));
+
+// Running text with the phonetic spelling under each word.
+function annotated(text) {
+  if (state.settings.phon === false) return text;
+  const phon = transcribe(text);
+  return text.split(/\s+/).flatMap((w, i) => [i ? ' ' : '', phon[i] ? h('ruby', w, h('rt', { 'aria-hidden': 'true' }, `/${phon[i]}/`)) : w]);
+}
 
 function sentence(item, result) {
   if (item.kind === 'pair') return h('p.pair', h('span.target', item.text, phonetic(item.text)), h('span.versus', 'not ', h('button', { type: 'button', onclick: () => model(item.not), title: 'Hear this word' }, item.not), ' ', phonetic(item.not)));
@@ -233,7 +240,7 @@ function judge(item, result) {
 }
 
 function judgeTalk(item, result) {
-  const lesson = lessonOf(session().lesson), sample = h('details.sample', h('summary', 'Sample answer'), h('p', lesson.talk.sample), h('button.quiet', { type: 'button', onclick: () => model(lesson.talk.sample) }, 'Listen to it'));
+  const lesson = lessonOf(session().lesson), sample = h('details.sample', h('summary', 'Sample answer'), h('p', annotated(lesson.talk.sample)), h('button.quiet', { type: 'button', onclick: () => model(lesson.talk.sample) }, 'Listen to it'));
   if (!result.text) { trouble(item, result); $('feedback').append(sample); return; }
   const f = fluency(result.text, result.seconds), enough = f.words >= 20 && result.seconds >= 5;       // too short a time gives a meaningless pace
   if (f.words >= 10) { session().wpm = enough ? f.wpm : null; attempted(null); }
