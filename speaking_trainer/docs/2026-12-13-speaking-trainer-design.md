@@ -35,6 +35,7 @@ A session can be resumed on the same day. It counts for the streak when at least
 | `app/lessons.js` | 15 sounds, 30 lessons |
 | `app/mouth.js` | 18 mouth drawings (side and front view), chosen per word by `shapes` in the lessons |
 | `app/ipa.js`, `ipa-data.js`, `tools/make_ipa.mjs` | Phonetic spelling per word, generated from CMUdict; light forms inside sentences |
+| `app/mirror.js` | Webcam as a mirror beside the mouth drawings; released when no drawing is shown |
 | `app/speech.js` | Voice, recogniser, recorder |
 | `app/ui.js`, `style.css`, `index.html` | Screens |
 

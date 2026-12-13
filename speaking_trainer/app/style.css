@@ -153,6 +153,18 @@ kbd { font: 400 .78rem var(--din); opacity: .65; margin-left: .5rem; }
 .air, .stop, .voice { fill: none; stroke: var(--link); stroke-width: 3.5; stroke-linecap: round; stroke-linejoin: round; }
 .voice { stroke: #0b4da2; } .stop { stroke: #b3261e; stroke-width: 4; }
 
+/* mirror */
+.mirror-control { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem 1rem; margin-top: .8rem; }
+.mirror { margin: 0; background: var(--panel); border-radius: 12px; padding: 1rem; }
+.mirror video { display: block; width: 100%; aspect-ratio: 4 / 3; object-fit: cover; border-radius: 8px; background: #12263d; transform: scaleX(-1); }
+.mirror figcaption { margin-top: .7rem; }
+.mirror b { font: 500 1.05rem var(--din); }
+.mouths:has(.mirror:not([hidden])) { grid-template-columns: repeat(auto-fill, minmax(min(100%, 16rem), 1fr)); }
+.sounds .mirror { position: fixed; right: 1rem; bottom: 1rem; z-index: 1; width: min(19rem, 46vw); padding: .5rem; box-shadow: 0 6px 28px rgb(0 0 0 / .35); }
+.sounds .mirror .note, .sounds .mirror b { display: none; }
+.sounds .mirror figcaption { margin: 0; }
+.sounds:has(.mirror:not([hidden])) { padding-bottom: 18rem; }
+
 /* summary, lessons, settings */
 .finish { padding-top: 2rem; display: grid; gap: 1.2rem; justify-items: start; }
 .finish h1 { font-size: clamp(2.2rem, 6vw, 3.6rem); }

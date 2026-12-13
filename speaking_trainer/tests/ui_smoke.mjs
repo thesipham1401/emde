@@ -23,13 +23,20 @@ async function finish(code) {
   process.exit(code);
 }
 
+// __noCam: the camera's error name. __slowCam: ms until it starts.
 // __say: what the recogniser will hear. __fail: 'mic' or 'network'. __spoken: what the model voice said.
 const FAKES = `(() => {
   window.__spoken = []; window.__say = ''; window.__fail = '';
   const voices = [{ name: 'Microsoft Ava Online (Natural) - English (United States)', lang: 'en-US', voiceURI: 'ava' }, { name: 'Microsoft Andrew Online (Natural) - English (United States)', lang: 'en-US', voiceURI: 'andrew' }];
   Object.defineProperty(window, 'SpeechSynthesisUtterance', { value: class { constructor(t) { this.text = t; } } });
   Object.defineProperty(window, 'speechSynthesis', { value: { getVoices: () => voices, addEventListener() {}, cancel() {}, speak(u) { __spoken.push([u.voice?.voiceURI, u.text, u.rate]); setTimeout(() => u.onend?.(), 5); } } });
-  navigator.mediaDevices.getUserMedia = async () => { if (__fail === 'mic') throw new DOMException('no', 'NotAllowedError'); return { getTracks: () => [{ stop() {} }] }; };
+  navigator.mediaDevices.getUserMedia = async want => {
+    if (want.video) {           // a real video stream, drawn on a canvas. __asked: what was requested; __cams: every camera track handed out
+      (window.__asked ??= []).push(want); if (window.__noCam) throw new DOMException('no', __noCam); await new Promise(r => setTimeout(r, window.__slowCam ?? 0));
+      const c = document.createElement('canvas'); c.width = 640; c.height = 480; const g = c.getContext('2d'), draw = () => { g.fillStyle = '#789'; g.fillRect(0, 0, 640, 480); g.fillStyle = '#c66'; g.fillRect(80, 200, 160, 80); requestAnimationFrame(draw); }; draw();
+      const s = c.captureStream(15); (window.__cams ??= []).push(...s.getTracks()); return s;
+    }
+    if (__fail === 'mic') throw new DOMException('no', 'NotAllowedError'); return { getTracks: () => [{ stop() {} }] }; };
   window.MediaRecorder = class { mimeType = 'audio/webm'; start() {} stop() { this.ondataavailable({ data: new Blob(['x']) }); this.onstop(); } };
   window.AudioContext = undefined;
   const R = class { start() { setTimeout(() => { if (__fail === 'network') { this.onerror?.({ error: 'network' }); this.onend?.(); } else if (__say) this.onresult?.({ results: [[{ transcript: '' }], __say.split('|').map(transcript => ({ transcript }))] }); }, 10); } stop() { setTimeout(() => this.onend?.(), 5); } };
@@ -135,6 +142,23 @@ try {
   await tab('Sounds'); check('sounds: every mouth shape, each can be heard', await js(`document.querySelectorAll('.mouth').length`) === 18 && await js(`document.querySelectorAll('.mouth button').length`) === 18, await text('#main'));
   await js(`[...document.querySelectorAll('.mouth button')].find(b => /think/.test(b.innerText)).click()`); check('sounds: the example is spoken', (await js(`__spoken`)).at(-1)[1] === 'think', (await js(`__spoken`)).at(-1));
   await size(1280, 1000); await shot('13-sounds'); await tab('Lessons'); await js(`document.querySelectorAll('.lessons button')[3].click()`); check('mouth: think and its partner side by side', (await figures()).length === 2, await figures()); await shot('14-mouth-pair');
+  const live = () => js(`(window.__cams ?? []).filter(t => t.readyState === 'live').length`), playing = `(() => { const v = document.querySelector('.mirror video'); return !!v && !v.closest('[hidden]') && v.videoWidth > 0 && !v.paused; })()`;
+  check('mirror: the camera is off until asked for', await live() === 0 && await js(`!window.__asked`), '');
+  await js(`window.__noCam = 'NotAllowedError'`); await key('m'); await sleep(50); check('mirror: a blocked camera is explained', /address bar/.test(await text('.mirror-control')) && await text('#mirror span') === 'Turn on mirror', await text('.mirror-control'));
+  await js(`window.__noCam = 'NotReadableError'`); await click('#mirror'); await sleep(50); check('mirror: a busy camera is explained', /another program/i.test(await text('.mirror-control')), await text('.mirror-control'));
+  await js(`window.__noCam = 'NotFoundError'`); await click('#mirror'); await sleep(50); check('mirror: no camera is explained', /No camera/.test(await text('.mirror-control')), await text('.mirror-control'));
+  await js(`window.__noCam = ''`); const voiceBefore = (await js(`__spoken`)).length; await click('#mirror'); await until(playing, 'mirror plays');
+  check('mirror: one camera, no microphone, next to the model shape', await live() === 1 && await js(`__asked.every(a => a.audio !== true)`) && await js(`document.querySelector('.mouths').children[1].matches('.mirror')`), await js(`document.querySelector('.mouths').innerHTML.slice(0, 80)`));
+  check('mirror: the item itself is left alone', (await js(`__spoken`)).length === voiceBefore && await text('#mirror span') === 'Turn off mirror', '');
+  await shot('19-mirror');
+  await take('thin'); await click('#next'); await sleep(150); check('mirror: stays on for the next word, without asking again', await js(playing) && await live() === 1 && await js(`__asked.length`) === 4, await js(`__asked.length`));
+  await click('#mirror'); check('mirror: turning it off stops the camera', await live() === 0 && await js(`document.querySelector('.mirror').hidden`), await live());
+  await click('#mirror'); await until(playing, 'mirror plays again'); for (let i = 0; i < 8; i++) await click('#next'); check('mirror: the camera stops where there are no shapes', /1 of 6/.test(await text('.cue')) && await live() === 0, [await text('.cue'), await live()]);
+  await js(`document.querySelector('.bar .quiet').click()`); await tab('Sounds'); await js(`window.__slowCam = 150`); await click('#mirror'); await tab('Today'); await sleep(300); check('mirror: leaving while the camera starts stops it too', await live() === 0, await live());
+  await js(`window.__slowCam = 0`); await tab('Sounds'); await key('m'); await until(playing, 'mirror on Sounds, by key'); await js(`scrollTo(0, 900)`); await sleep(100); check('mirror: stays in view while scrolling through the sounds', await js(`(() => { const r = document.querySelector('.mirror').getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight; })()`), '');
+  await shot('20-mirror-sounds'); await size(390, 850); check('no sideways scrolling: mirror at 390', await js(`document.documentElement.scrollWidth <= innerWidth`), ''); await size(1280, 1000);
+  await js(`__cams.at(-1).stop(); __cams.at(-1).dispatchEvent(new Event('ended'))`); check('mirror: an unplugged camera closes it', await js(`document.querySelector('.mirror').hidden`) && /stopped/.test(await text('.mirror-control')), await text('.mirror-control'));
+  await tab('Lessons'); await js(`document.querySelectorAll('.lessons button')[3].click()`);
   await scheme('dark'); await shot('15-mouth-dark'); await scheme('light'); await js(`document.querySelector('.bar .quiet').click()`); await tab('Lessons'); await js(`document.querySelectorAll('.lessons button')[11].click()`); for (let i = 0; i < 2; i++) await click('#next'); await shot('16-mouth-group');
   await size(390, 850); check('no sideways scrolling: mouth shapes at 390', await js(`document.documentElement.scrollWidth <= innerWidth`), ''); await shot('17-mouth-narrow'); await js(`document.querySelector('.bar .quiet').click()`);
   for (const w of [1280, 820, 390]) { await size(w, 850); for (const v of ['Today', 'Sounds', 'Lessons', 'Settings']) { await tab(v); check(`no sideways scrolling: ${v} at ${w}`, await js(`document.documentElement.scrollWidth <= innerWidth`), await js(`document.documentElement.scrollWidth`)); } }

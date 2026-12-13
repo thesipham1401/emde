@@ -1,5 +1,6 @@
 // Screens: today, practice, summary, lessons, settings.
 import { LESSONS, SOUNDS } from './lessons.js';
+import { createMirror } from './mirror.js';
 import { SHAPES, frontView, shapesFor, sideView } from './mouth.js';
 import { transcribe } from './ipa.js';
 import { score, pairResult, fluency, isFunctionWord, cleanWord } from './score.js';
@@ -17,6 +18,7 @@ function h(tag, props, ...children) {
   el.append(...children.flat(Infinity).filter(c => c !== null && c !== undefined && c !== false));
   return el;
 }
+const mirror = createMirror(h);
 const say = text => { $('live').textContent = text; };
 const plural = (n, one, many = one + 's') => `${n} ${n === 1 ? one : many}`;
 
@@ -45,6 +47,7 @@ function render() {
   $('top').hidden = view === 'practice';
   $('main').className = view;
   $('main').replaceChildren(...[!saved && h('p.alert', 'Your progress could not be saved in this browser. Download a backup in Settings before you close the page.'), ...{ today: todayView, practice: practiceView, summary: summaryView, sounds: soundsView, lessons: lessonsView, settings: settingsView }[view]()].filter(Boolean));
+  mirror.settle();
   $('main').querySelector('h1')?.focus({ preventScroll: true });
 }
 const title = (...c) => h('h1', { tabIndex: -1 }, ...c);
@@ -264,14 +267,15 @@ function mouths(sound, item) {
   const shapes = shapesFor(sound, item.text);
   if (!shapes) return null;
   const order = (list, i) => list.length > 1 ? `${i + 1}. ` : '';
-  return h('div.mouths',
+  return [mirror.control, h('div.mouths',
     shapes.say.length ? shapes.say.map((k, i) => mouth(k, `${order(shapes.say, i)}In “${item.text}”`)) : h('p.vowel', `“${item.text}” ends on the vowel. Don’t add /${shapes.not.map(k => SHAPES[k].ipa).join('')}/.`),
+    mirror.card,
     // a group of sounds is shown on its own: its partner only leaves one of them out
     shapes.say.length === 1 && shapes.not.length === 1 && mouth(shapes.not[0], `Not as in “${item.not}”`),
-    legend());
+    legend())];
 }
 function soundsView() {
-  return [title('Sounds'), h('p.note', 'Side view: lips on the left, throat on the right. Copy the shape in a mirror, then listen and say it.'), legend(), h('div.mouths', Object.keys(SHAPES).map(k => mouth(k, null, true)))];
+  return [title('Sounds'), h('p.note', 'Side view: lips on the left, throat on the right. Turn on the mirror, copy the shape, then listen and say it.'), mirror.control, mirror.card, legend(), h('div.mouths', Object.keys(SHAPES).map(k => mouth(k, null, true)))];
 }
 
 /* ---------- summary ---------- */
@@ -310,16 +314,16 @@ function settingsView() {
     h('div.field', h('label.check', h('input', { type: 'checkbox', id: 'vi', checked: s.vi !== false, onchange: e => set('vi', e.target.checked) }), 'Show pronunciation tips in Vietnamese too'),
       h('label.check', h('input', { type: 'checkbox', id: 'phon', checked: s.phon !== false, onchange: e => set('phon', e.target.checked) }), 'Show phonetic spelling under words, like /tekst/')),
     h('div.field', h('h2', 'Backup'), h('p.note', 'Progress is kept in this browser on this PC. Clearing browsing data deletes it, so download a backup now and then.'), h('div.row', h('button', { type: 'button', id: 'download', onclick: download }, 'Download backup'), h('label.button', { htmlFor: 'file' }, 'Restore backup'), file), message),
-    h('div.field', h('h2', 'Your voice'), h('p.note', 'While you record, Edge sends the sound to its speech service to turn it into text. This app keeps the recording only until you move on, and never saves it.'))];
+    h('div.field', h('h2', 'Your voice and picture'), h('p.note', 'While you record, Edge sends the sound to its speech service to turn it into text. This app keeps the recording only until you move on, and never saves it. The mirror picture stays on this PC: it isn’t recorded or sent.'))];
 }
 
 /* ---------- keys ---------- */
 document.addEventListener('keydown', e => {
-  if (view !== 'practice' || e.ctrlKey || e.metaKey || e.altKey || e.repeat || /^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName)) return;
+  if (!['practice', 'sounds'].includes(view) || e.ctrlKey || e.metaKey || e.altKey || e.repeat || /^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName)) return;
   const b = document.querySelector(`[aria-keyshortcuts="${CSS.escape(e.key.toUpperCase())}"]`);
   if (b && !b.disabled) { e.preventDefault(); b.click(); }
 });
-addEventListener('pagehide', () => { if (session()) { leaveItem(); keep(); } });
+addEventListener('pagehide', () => { mirror.stop(); if (session()) { leaveItem(); keep(); } });
 addEventListener('storage', () => { leaveItem(); state = load(); if (view === 'practice' || view === 'summary') view = 'today'; render(); });      // another tab saved newer progress
 onVoices(() => { if (view === 'settings') render(); });
 render();
