@@ -45,16 +45,17 @@ export const DRAWINGS = {
   through: line('M32 6V22M32 42V58') + accent('M4 32H60M52 24L60 32L52 40'), around: box(24, 24, 16, 16) + accent('M50 22A22 22 0 1 0 54 34M50 10V23H37'),
   left: accent('M56 32H10M24 16L8 32L24 48'), right: accent('M8 32H54M40 16L56 32L40 48'), up: accent('M32 56V10M16 24L32 8L48 24'), down: accent('M32 8V54M16 40L32 56L48 40'), back: accent('M22 10L8 24L22 38M8 24H40A14 14 0 0 1 40 52H20'),
   code: accent('M20 16L6 32L20 48M44 16L58 32L44 48') + line('M37 10L27 54'), function: text('f(x)', 25), variable: text('x = 5', 21, 39), string: text('“abc”', 22, 39), lettering: text('Aa', 34, 43),
-  n0: text('0', 42, 47), n1: text('1', 42, 47), n2: text('2', 42, 47), n3: text('3', 42, 47), n4: text('4', 42, 47), n5: text('5', 42, 47), n6: text('6', 42, 47), n7: text('7', 42, 47), n8: text('8', 42, 47), n10: text('10', 38, 46), n11: text('11', 38, 46), n12: text('12', 38, 46), n40: text('40', 38, 46), n50: text('50', 38, 46), n15: text('15', 38, 46), n20: text('20', 38, 46), n30: text('30', 38, 46), n70: text('70', 38, 46), n90: text('90', 38, 46), percent: text('%', 42, 47), tenth: text('1/10', 25),
+  n0: text('0', 42, 47), n1: text('1', 42, 47), n2: text('2', 42, 47), n3: text('3', 42, 47), n4: text('4', 42, 47), n5: text('5', 42, 47), n6: text('6', 42, 47), n7: text('7', 42, 47), n8: text('8', 42, 47), n9: text('9', 42, 47), n10: text('10', 38, 46), n11: text('11', 38, 46), n12: text('12', 38, 46), n40: text('40', 38, 46), n50: text('50', 38, 46), n15: text('15', 38, 46), n20: text('20', 38, 46), n30: text('30', 38, 46), n70: text('70', 38, 46), n90: text('90', 38, 46), percent: text('%', 42, 47), tenth: text('1/10', 25),
   bin: line('M14 18H50L46 56H18Z M10 18H54M25 18V10H39V18M26 28V46M38 28V46'), pan: dot(24, 34, 18, '') + dot(24, 34, 12) + '<path class="thick" d="M42 34H62"/>', mat: box(6, 18, 52, 28, 'f') + line('M6 22H1M6 32H1M6 42H1M58 22H63M58 32H63M58 42H63'), sheet: line('M14 6H40L50 16V58H14ZM40 6V16H50M22 28H42M22 37H42M22 46H34'), shelf: line('M6 36H58M14 36V48M50 36V48') + box(12, 14, 8, 22, 'f') + box(24, 18, 8, 18) + box(36, 12, 8, 24), drain: line('M6 28H58M12 28C12 50 22 52 32 52S52 50 52 28M32 28V14C32 6 46 6 46 14') + accent('M46 20V24'), pit: line('M2 24H18V52H46V24H62') + accent('M32 6V38M25 31L32 38L39 31'), tank: box(8, 16, 48, 34) + box(11, 32, 42, 15, 'f') + line('M32 16V8H42'),
   rack: [8, 26, 44].map(y => box(8, y, 48, 14) + dot(16, y + 7, 2.5) + line(`M28 ${y + 7}H48`)).join(''),
+  parallel: accent('M6 22H58M50 14L58 22L50 30') + line('M6 44H58M50 36L58 44L50 52'), filter: line('M6 10H58L38 34V54L26 48V34Z'), circle: '<circle class="a" cx="32" cy="32" r="22"/>', within: line('M10 14V50M54 14V50') + accent('M16 32H48M22 26L16 32L22 38M42 26L48 32L42 38'),
   resistor: line('M2 32H12L16 22L24 42L32 22L40 42L48 22L52 32H62'), node: line('M32 32L12 14M32 32L54 16M32 32L14 52M32 32L52 50') + dot(12, 14, 5, '') + dot(54, 16, 5, '') + dot(14, 52, 5, '') + dot(52, 50, 5, '') + dot(32, 32, 8), grid: box(6, 12, 52, 40) + line('M6 24H58M6 38H58M24 12V52M41 12V52'), bottom: box(10, 8, 44, 12) + box(10, 25, 44, 12) + box(10, 42, 44, 12, 'f'), diagram: box(22, 6, 20, 14) + box(4, 42, 20, 14) + box(40, 42, 20, 14) + accent('M32 20V31M14 42V31H50V42'), out: line('M34 12H8V52H34') + accent('M22 32H60M52 24L60 32L52 40'),
   path: line('M8 8H20V20H8ZM20 14H32V32H44') + accent('M32 32V50H44') + dot(50, 32, 4) + dot(50, 50, 4), row: [0, 1, 2, 3].map(i => dot(10 + i * 14.5, 32, 5)).join(''), window: box(8, 8, 48, 48) + line('M32 8V56M8 32H56'), switch: line('M4 40H18M46 40H60') + accent('M18 40L44 20') + dot(18, 40, 3) + dot(46, 40, 3), serial: accent('M4 32H60') + dot(12, 32) + dot(25, 32) + dot(38, 32) + dot(51, 32), channel: line('M6 14H58M6 50H58') + accent('M6 32H58M50 24L58 32L50 40'), timeline: line('M4 44H60M10 38V50M32 38V50M54 38V50') + accent('M10 26H32M27 21L32 26L27 31'),
 };
 
 // "picture: words". A name from DRAWINGS, or an emoji.
 const LIST = `
-chip: chip microcontroller microcontrollers embedded firmware processor
+chip: chip microcontroller microcontrollers embedded firmware processor controller
 pin: pin pins
 board: board boards hardware
 connector: connector
@@ -119,6 +120,7 @@ n5: five
 n6: six
 n7: seven
 n8: eight
+n9: nine
 n10: ten
 n11: eleven
 n12: twelve
@@ -145,17 +147,17 @@ window: window
 switch: switch switches
 serial: serial
 channel: channel
-timeline: timing
-💥: accident crash crashes
+timeline: timing scheduler
+💥: accident crash crashes damage disaster
 ➕: add added
 ➡️: next forward
 🌇: afternoon
-💬: answer answers comment comments say says
+💬: answer answers comment comments say says discuss discussing talking opinion
 👏: success clapped
 📱: application phone
 🛬: arrive land
 📎: attach
-🚗: automotive car cars
+🚗: automotive car cars drive
 💾: backup save saves saved
 👜: bag
 🏦: bank
@@ -173,19 +175,19 @@ timeline: timing
 🚨: urgent
 🔵: blue
 💔: broken broke
-🐛: bug bugs
+🐛: bug bugs debug
 🏗️: build building builds built
 🐂: bull
 🛒: buy
-🔌: cable cables
+🔌: cable cables plug
 📞: call calling
 😌: calm
 💳: card
-💵: cash salary
+💵: cash salary money
 🪑: chair seat sit sat
-🔄: change changes changed changing restart restarts
-📊: chart
-🏷️: cheap price
+🔄: change changes changed changing restart restarts restarted
+📊: chart figure figures
+🏷️: cheap price label
 🃏: cheat
 ✅: check checks checked done correct passed pass
 🔍: checking find finds found looking review reviewed reviews search
@@ -199,21 +201,21 @@ timeline: timing
 🎮: control controls
 📑: copied copy copies
 💰: cost costs expensive
-⚡: current power shock
+⚡: current power shock voltage
 🧑‍💼: customer manager
 📅: date day days daily month months schedule week weeks year years
 ⏰: deadline
 🚚: deliver delivery
-📐: design
+📐: design sketch
 🖥️: desk display screen computer computers screens
 🩺: diagnostic
 🍽️: dinner dish plate dishes
-🎯: goal goals targets
+🎯: goal goals targets aim
 😴: doze sleep
 📉: drops falls reduce reduces
-📧: email emails
+📧: email emails inbox
 🏁: end ended ends finish finished
-❌: error errors fail fails failed fault faults wrong
+❌: error errors fail fails failed fault faults wrong mistakes
 🌆: evening evenings
 👀: eyes look looked looks see sees watch
 👪: family
@@ -228,11 +230,11 @@ timeline: timing
 🟢: green
 📈: grew grow grown rise rises improve improved
 😁: grin
-👥: group team people everyone friends everybody colleagues
+👥: group team people everyone friends everybody colleagues anybody somebody
 ✋: hand
-😊: happy
+😊: happy glad
 🗣️: head speak speaking spoken
-👂: hear listen listened
+👂: hear listen listened listening heard
 🔥: heat hot
 🆘: help helps helped
 👋: hi hello hey welcome
@@ -241,14 +243,14 @@ timeline: timing
 🧊: ice
 💡: idea ideas solution
 ❗: important critical
-📥: input install receive received get gets download
+📥: input install receive received get gets download installed
 📖: instructions manual read reads reading contents
 🔑: key access
 🦵: knee
 🎓: learn learned learning knowledge course training
 💡: light lights
 ❤️: enjoy enjoyed lovely
-📚: library
+📚: library study
 🔒: lock protect
 🔁: loop repeat repeated
 🍀: luck lucky
@@ -260,16 +262,16 @@ timeline: timing
 📏: measure measured
 🧠: memory
 ✉️: message messages
-🤝: meet meeting meetings met agree
+🤝: meet meeting meetings met agree agreed
 📍: place
 🕒: minute minutes time
-❓: question questions why what
+❓: question questions why what asking asked
 🌅: morning
 🖱️: mouse
 👄: mouth
 🔇: mute
 🌃: night nights
-📝: note write wrote notes writing writes edit
+📝: note write wrote notes writing writes edit written
 🔢: numbers number
 📖: open
 🥢: pair
@@ -285,16 +287,16 @@ timeline: timing
 ▶️: play plays played run runs running start started
 🙏: please thank thanks
 🏆: prize
-🧑‍💻: engineer
+🧑‍💻: engineer engineers
 🛡️: safe safety
-🌧️: rained
+🌧️: rained rain
 🔴: red
 🚀: release released
 ↩️: reply
 🍚: rice
 🤑: rich
 ⚠️: risk risky warning
-🛣️: road street streets
+🛣️: road street streets motorway
 🪨: rock
 📤: send sends sent sending
 ⏱️: second seconds timer microseconds
@@ -318,11 +320,11 @@ timeline: timing
 🔩: steel
 🛑: stop stops stopped
 💪: strength
-😰: stressful nervous pressure
+😰: stressful nervous pressure worry worries stress crisis
 🤯: terrible
 🌡️: temperature
 🧪: test tests tested testing tester testers
-🤔: think thoughts thinking
+🤔: think thoughts thinking guess
 🧵: thread
 👔: tie
 🥫: tin
@@ -335,6 +337,28 @@ timeline: timing
 🤷: unknowns
 🤐: quiet silent
 rack: server
+parallel: parallel
+filter: filter
+circle: circles round
+within: range
+😠: angry upset frustrated
+🏭: factory production
+⚖️: compare trade-off compared
+😂: funny laughed amused
+🥱: tired
+🦶: foot
+🗑️: waste
+📢: shouted loud
+✂️: cut
+🧊: cooling
+💍: ring
+🤒: ill
+🌙: tonight
+🏃: hurry
+🏋️: heavy
+😌: relief
+🤖: machine machines technology
+🗨️: story
 resistor: resistance
 node: node
 grid: table tables
@@ -369,7 +393,7 @@ out: out
 🚆: train
 🧳: trip
 🥦: vegetables
-📷: camera
+📷: camera photo
 🎫: ticket
 😕: confused
 😋: delicious
@@ -386,7 +410,7 @@ out: out
 🍔: food
 👶: kids
 📰: news
-🧑‍🏫: mentor presentation present
+🧑‍🏫: mentor presentation present presenting
 🎤: interview
 🦓: zoo
 🌊: sea
