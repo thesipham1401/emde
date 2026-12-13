@@ -8,7 +8,8 @@ const isNumberOrNull = n => n === null || Number.isFinite(n);
 function check(s) {
   const fine = isObject(s) && s.v === 1 && Array.isArray(s.history) && isObject(s.weak)
     && s.history.every(h => isObject(h) && isDate(h.date) && Number.isInteger(h.lesson) && h.lesson >= 1 && h.lesson <= 30 && isNumberOrNull(h.score) && isNumberOrNull(h.wpm) && Number.isFinite(h.secs))
-    && Object.values(s.weak).every(w => isObject(w) && Number.isInteger(w.box) && isDate(w.due) && Number.isFinite(w.misses) && isDate(w.last))
+    && Object.values(s.weak).every(w => isObject(w) && Number.isInteger(w.box) && isDate(w.due) && Number.isFinite(w.misses) && isDate(w.last) && (w.at === undefined || Number.isFinite(w.at)))
+    && (s.gone === undefined || (isObject(s.gone) && Object.values(s.gone).every(Number.isFinite)))
     && (s.mastered === undefined || (Array.isArray(s.mastered) && s.mastered.every(w => typeof w === 'string')))
     && (s.settings === undefined || isObject(s.settings));
   if (!fine) throw new Error('This file is not a speaking trainer backup.');
