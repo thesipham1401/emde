@@ -138,7 +138,7 @@ try {
   await restore('nonsense'); check('restore: a wrong file is refused', /not a speaking trainer backup/.test(await text('#status')) && (await stored()).history.length === 1, await text('#status'));
   await restore(JSON.stringify({ ...s, history: [...s.history, { ...s.history[0], lesson: 2 }] })); check('restore: a backup is loaded', /Restored 2 sessions/.test(await text('#status')) && (await stored()).history.length === 2, await text('#status'));
 
-  const other = `(() => { const f = document.createElement('iframe'); f.src = '/icon.svg'; return new Promise(r => { f.onload = () => { const st = f.contentWindow.localStorage, d = JSON.parse(st.getItem('speaking-trainer')); d.history.push({ ...d.history[0], lesson: 3 }); st.setItem('speaking-trainer', JSON.stringify(d)); f.remove(); setTimeout(r, 100); }; document.body.append(f); }); })()`;
+  const other = `(() => { const f = document.createElement('iframe'); f.src = 'icon.svg'; return new Promise(r => { f.onload = () => { const st = f.contentWindow.localStorage, d = JSON.parse(st.getItem('speaking-trainer')); d.history.push({ ...d.history[0], lesson: 3 }); st.setItem('speaking-trainer', JSON.stringify(d)); f.remove(); setTimeout(r, 100); }; document.body.append(f); }); })()`;
   await tab('Lessons'); await js(other); check('two tabs: progress from the other tab shows up', await js(`[...document.querySelectorAll('.lessons .mark')].filter(m => m.innerText).length`) === 3, await text('.lessons'));
   await call('Page.reload'); await sleep(400); await until(`!!document.querySelector('#start')`, 'reload'); check('two tabs: closing one keeps the other’s progress', (await stored()).history.length === 3, await stored());
 
