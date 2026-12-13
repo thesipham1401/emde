@@ -1,5 +1,6 @@
 // Drives the real page in headless Edge through a whole session. Voice, microphone and recogniser are replaced by fakes.
 // Usage (from speaking_trainer):  node tests/ui_smoke.mjs [folder for screenshots]
+// SITE=https://... tests a published copy instead of these files.
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -11,7 +12,7 @@ const browser = [process.env.BROWSER, 'C:/Program Files (x86)/Microsoft/Edge/App
 if (!browser) { console.error('No Edge/Chrome found. Set BROWSER=/path/to/browser.'); process.exit(2); }
 const shots = process.argv[2], sleep = ms => new Promise(r => setTimeout(r, ms));
 const server = createApp(); await new Promise(r => server.listen(0, '127.0.0.1', r));
-const URL_ = `http://127.0.0.1:${server.address().port}/`, profile = fs.mkdtempSync(path.join(os.tmpdir(), 'speaking-'));
+const URL_ = process.env.SITE ?? `http://127.0.0.1:${server.address().port}/`, profile = fs.mkdtempSync(path.join(os.tmpdir(), 'speaking-'));
 const proc = spawn(browser, ['--headless=new', '--disable-gpu', '--no-first-run', '--no-default-browser-check', '--window-size=1280,900', `--user-data-dir=${profile}`, '--remote-debugging-port=0', 'about:blank'], { stdio: 'ignore' });
 let failed = 0, version;
 const check = (name, ok, info) => { console.log((ok ? 'ok   ' : 'FAIL ') + name + (ok ? '' : '  ' + JSON.stringify(info))); if (!ok) failed++; };
@@ -170,7 +171,7 @@ try {
   check('no sideways scrolling: free talk at 390', await js(`!!document.querySelector('.question') && document.documentElement.scrollWidth <= innerWidth`), ''); await shot('18-question-narrow');
   // a phone: only one part of the browser may use the microphone at a time
   await call('Emulation.setUserAgentOverride', { userAgent: 'Mozilla/5.0 (Linux; Android 15; Pixel 8) AppleWebKit/537.36 Chrome/150.0 Mobile Safari/537.36' });
-  await call('Emulation.setTouchEmulationEnabled', { enabled: true }); await size(390, 850); await call('Page.navigate', { url: 'about:blank' }); await sleep(200); await call('Storage.clearDataForOrigin', { origin: URL_.slice(0, -1), storageTypes: 'local_storage' });
+  await call('Emulation.setTouchEmulationEnabled', { enabled: true }); await size(390, 850); await call('Page.navigate', { url: 'about:blank' }); await sleep(200); await call('Storage.clearDataForOrigin', { origin: new URL(URL_).origin, storageTypes: 'local_storage' });
   await call('Page.navigate', { url: URL_ }); await sleep(400); await until(`!!document.querySelector('#start')`, 'phone opens'); await js(`window.__endsItself = true`); await click('#start'); await sleep(50);
   await js(`window.__say = 'card'`); await click('#record'); await until(`/Clear/.test(document.querySelector('#feedback').innerText)`, 'a take on a phone ends by itself');
   check('phone: recognises without recording at the same time', await js(`!window.__mics`), await js(`window.__mics`));

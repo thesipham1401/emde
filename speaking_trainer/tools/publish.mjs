@@ -19,6 +19,6 @@ try {
   if (exists && git(['rev-parse', 'origin/gh-pages^{tree}']) === tree) console.log('Nothing new to publish.');
   else {
     const commit = git(['commit-tree', tree, ...(exists ? ['-p', 'origin/gh-pages'] : []), '-m', `Publish speaking trainer from ${git(['rev-parse', '--short', 'HEAD'])}`]);
-    git(['push', 'origin', `${commit}:refs/heads/gh-pages`]); console.log(`Published ${commit.slice(0, 7)}:\n${git(['ls-tree', '-r', '--name-only', commit])}`);
+    git(['push', 'origin', `${commit}:refs/heads/gh-pages`]); console.log(`Published ${commit.slice(0, 7)}:\n${git(['ls-tree', '-r', '--full-tree', '--name-only', commit])}`);
   }
 } finally { fs.rmSync(temp, { recursive: true, force: true }); }
