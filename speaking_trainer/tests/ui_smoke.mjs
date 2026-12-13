@@ -68,12 +68,15 @@ try {
   await shot('1-today');
   await click('#start'); await sleep(80);
   check('warm-up: the voice says the word first', (await js(`__spoken`)).at(-1)?.[1] === 'card', await js(`__spoken`));
+  const figures = () => js(`[...document.querySelectorAll('.mouth')].map(f => f.innerText.replace(/\\s+/g, ' '))`);
+  check('mouth: card shows how to make d', (await figures()).length === 1 && /\/d\//.test((await figures())[0]) && /Voice on/.test((await figures())[0]) && await js(`document.querySelectorAll('.mouth svg').length`) === 2, await figures());
   await take('car|card'); check('pair: hearing the other word', /sounded like “car”/.test(await text('#feedback')), await text('#feedback'));
   await shot('2-pair');
   await take('cart|card'); check('pair: the word among the other guesses is close', /Close/.test(await text('#feedback')), await text('#feedback'));
   await take('card'); check('pair: clear', /Clear/.test(await text('#feedback')), await text('#feedback'));
   check('compare is available after a take', await js(`!document.querySelector('#compare').disabled`), '');
   await key('n'); await sleep(30); check('N goes on', await text('.target') === 'car', await text('.target'));
+  check('mouth: car ends on its vowel', /ends on the vowel/.test(await text('.tip')), await text('.tip'));
   await take(''); check('silence is not counted', /No words came through/.test(await text('#feedback')) && (await stored()).current.results[1] === undefined, await stored());
   await js(`window.__fail = 'mic'`); await take('car'); check('blocked microphone: explained, self-rating offered', /microphone/.test(await text('#feedback')) && await js(`document.querySelectorAll('.rate button').length`) === 2, await text('#feedback'));
   await js(`window.__fail = 'network'`); await take('car'); check('no internet: recording can still be compared', /internet/.test(await text('#feedback')) && await js(`!document.querySelector('#compare').disabled`), await text('#feedback'));
@@ -121,7 +124,12 @@ try {
   await tab('Lessons'); await js(other); check('two tabs: progress from the other tab shows up', await js(`[...document.querySelectorAll('.lessons .mark')].filter(m => m.innerText).length`) === 3, await text('.lessons'));
   await call('Page.reload'); await sleep(400); await until(`!!document.querySelector('#start')`, 'reload'); check('two tabs: closing one keeps the other’s progress', (await stored()).history.length === 3, await stored());
 
-  for (const w of [1280, 820, 390]) { await size(w, 850); for (const v of ['Today', 'Lessons', 'Settings']) { await tab(v); check(`no sideways scrolling: ${v} at ${w}`, await js(`document.documentElement.scrollWidth <= innerWidth`), await js(`document.documentElement.scrollWidth`)); } }
+  await tab('Sounds'); check('sounds: every mouth shape, each can be heard', await js(`document.querySelectorAll('.mouth').length`) === 18 && await js(`document.querySelectorAll('.mouth button').length`) === 18, await text('#main'));
+  await js(`[...document.querySelectorAll('.mouth button')].find(b => /think/.test(b.innerText)).click()`); check('sounds: the example is spoken', (await js(`__spoken`)).at(-1)[1] === 'think', (await js(`__spoken`)).at(-1));
+  await size(1280, 1000); await shot('13-sounds'); await tab('Lessons'); await js(`document.querySelectorAll('.lessons button')[3].click()`); check('mouth: think and its partner side by side', (await figures()).length === 2, await figures()); await shot('14-mouth-pair');
+  await scheme('dark'); await shot('15-mouth-dark'); await scheme('light'); await js(`document.querySelector('.bar .quiet').click()`); await tab('Lessons'); await js(`document.querySelectorAll('.lessons button')[11].click()`); for (let i = 0; i < 2; i++) await click('#next'); await shot('16-mouth-group');
+  await size(390, 850); check('no sideways scrolling: mouth shapes at 390', await js(`document.documentElement.scrollWidth <= innerWidth`), ''); await shot('17-mouth-narrow'); await js(`document.querySelector('.bar .quiet').click()`);
+  for (const w of [1280, 820, 390]) { await size(w, 850); for (const v of ['Today', 'Sounds', 'Lessons', 'Settings']) { await tab(v); check(`no sideways scrolling: ${v} at ${w}`, await js(`document.documentElement.scrollWidth <= innerWidth`), await js(`document.documentElement.scrollWidth`)); } }
   await tab('Today'); await shot('11-today-narrow'); await click('#start'); for (let i = 0; i < 9; i++) await click('#next');
   check('no sideways scrolling: practice at 390', await js(`document.documentElement.scrollWidth <= innerWidth`), ''); await shot('12-sentence-narrow');
   check('no script errors', !problems.length, problems);

@@ -33,6 +33,7 @@ A session can be resumed on the same day. It counts for the streak when at least
 | `app/schedule.js` | Weak words, streak, lesson choice, session items |
 | `app/store.js` | Load, save, export, import |
 | `app/lessons.js` | 15 sounds, 30 lessons |
+| `app/mouth.js` | 18 mouth drawings (side and front view), chosen per word by `shapes` in the lessons |
 | `app/speech.js` | Voice, recogniser, recorder |
 | `app/ui.js`, `style.css`, `index.html` | Screens |
 

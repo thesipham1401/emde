@@ -114,9 +114,35 @@ kbd { font: 400 .78rem var(--din); opacity: .65; margin-left: .5rem; }
 .record, .record:hover:not(:disabled) { background: var(--yellow); color: var(--on-yellow); border: 0; font: 600 1.25rem var(--din); border-radius: 10px; padding: .85rem 1.5rem; min-width: 10rem; }
 .record.on { box-shadow: 0 0 0 calc(3px + var(--level, 0) * 22px) color-mix(in srgb, var(--yellow) 45%, transparent); }
 #next.ready { background: var(--blue); border-color: var(--blue); color: #fff; }
-.tip { margin-top: 2.2rem; padding-top: 1rem; border-top: 1px solid var(--edge); max-width: 62ch; display: grid; gap: .3rem; }
+.tip { margin-top: 2.2rem; padding-top: 1rem; border-top: 1px solid var(--edge); display: grid; gap: .3rem; }
 .tip b { font-family: var(--din); }
 .tip [lang=vi] { color: var(--soft); }
+
+/* mouth shapes */
+.mouths { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 21rem), 1fr)); gap: 1.2rem; margin-top: 1rem; }
+.mouth { margin: 0; background: var(--panel); border-radius: 12px; padding: 1rem; }
+.views { display: flex; align-items: center; justify-content: space-around; gap: .8rem; }
+.side { width: 62%; border-radius: 8px; }
+.front { width: 32%; }
+.mouth figcaption { margin-top: .7rem; display: flex; flex-wrap: wrap; align-items: baseline; gap: .1rem .8rem; font-size: .96rem; }
+.mouth figcaption p { flex-basis: 100%; }
+.mouth .for { flex-basis: 100%; font: 500 1.05rem var(--din); }
+.mouth .ipa { font: 600 1.5rem "Segoe UI", sans-serif; }
+.voicing { color: var(--soft); }
+.mouth button { margin-top: .6rem; }
+.legend { display: flex; flex-wrap: wrap; gap: .2rem 1.4rem; grid-column: 1 / -1; color: var(--soft); font-size: .92rem; }
+.sounds .legend { margin-top: .5rem; }
+.legend i { font-style: normal; font-weight: 700; color: var(--link); }
+.legend .x { color: var(--bad); }
+.vowel { align-self: center; font-size: 1.1rem; }
+.flesh { fill: #e9c3a6; stroke: #9a6a4c; }
+.cavity { fill: var(--panel); }
+.teeth { fill: #fff; stroke: #8a94a0; }
+.tongue { fill: #d9636b; stroke: #9c3640; }
+.lips { fill: #c9747a; } .dark { fill: #4a1c22; }
+.seam { fill: none; stroke: #7d3940; stroke-width: 2; }
+.air, .stop, .voice { fill: none; stroke: var(--link); stroke-width: 3.5; stroke-linecap: round; stroke-linejoin: round; }
+.voice { stroke: #0b4da2; } .stop { stroke: #b3261e; stroke-width: 4; }
 
 /* summary, lessons, settings */
 .finish { padding-top: 2rem; display: grid; gap: 1.2rem; justify-items: start; }

@@ -1,5 +1,6 @@
 // Screens: today, practice, summary, lessons, settings.
 import { LESSONS, SOUNDS } from './lessons.js';
+import { SHAPES, frontView, shapesFor, sideView } from './mouth.js';
 import { score, pairResult, fluency, isFunctionWord, cleanWord } from './score.js';
 import { addDays, dateKey, dueWords, finishSession, newState, pickLesson, recordWord, reviewWords, sessionItems, streak } from './schedule.js';
 import { load, parseBackup, save } from './store.js';
@@ -39,10 +40,10 @@ const model = (text, slow) => speak(text, { voice: voice(), rate: slow ? rate() 
 function go(next) { leaveItem(); view = next; render(); window.scrollTo(0, 0); }
 function render() {
   const tab = (id, name) => h('button.tab', { type: 'button', onclick: () => go(id), 'aria-current': view === id ? 'page' : null }, name);
-  $('top').replaceChildren(h('span.brand', 'Speaking trainer'), h('nav', { 'aria-label': 'Main' }, tab('today', 'Today'), tab('lessons', 'Lessons'), tab('settings', 'Settings')));
+  $('top').replaceChildren(h('span.brand', 'Speaking trainer'), h('nav', { 'aria-label': 'Main' }, tab('today', 'Today'), tab('sounds', 'Sounds'), tab('lessons', 'Lessons'), tab('settings', 'Settings')));
   $('top').hidden = view === 'practice';
   $('main').className = view;
-  $('main').replaceChildren(...[!saved && h('p.alert', 'Your progress could not be saved in this browser. Download a backup in Settings before you close the page.'), ...{ today: todayView, practice: practiceView, summary: summaryView, lessons: lessonsView, settings: settingsView }[view]()].filter(Boolean));
+  $('main').replaceChildren(...[!saved && h('p.alert', 'Your progress could not be saved in this browser. Download a backup in Settings before you close the page.'), ...{ today: todayView, practice: practiceView, summary: summaryView, sounds: soundsView, lessons: lessonsView, settings: settingsView }[view]()].filter(Boolean));
   $('main').querySelector('h1')?.focus({ preventScroll: true });
 }
 const title = (...c) => h('h1', { tabIndex: -1 }, ...c);
@@ -123,7 +124,7 @@ function practiceView() {
     if (mine !== token || item.kind === 'talk') return;
     if (item.them) await speak(item.them, { voice: partner(), rate: rate() }); else await model(item.text);
   });
-  const note = item.step === 'warm' && h('aside.tip', h('b', sound.name), h('p', sound.tip), state.settings.vi !== false && h('p', { lang: 'vi' }, sound.vi));
+  const note = item.step === 'warm' && h('aside.tip', h('b', sound.name), h('p', sound.tip), state.settings.vi !== false && h('p', { lang: 'vi' }, sound.vi), item.kind === 'pair' && mouths(sound, item));
   return [
     h('div.bar',
       h('ol.steps', { 'aria-label': 'Steps' }, STEPS.map(x => {
@@ -237,6 +238,29 @@ function judgeTalk(item, result) {
     h('blockquote', result.text),
     h('dl.facts', h('div', h('dt', 'Words'), h('dd', f.words)), enough && h('div', h('dt', 'Words per minute'), h('dd', f.wpm)), h('div', h('dt', 'Fillers heard'), h('dd', f.fillers))),
     h('p.note', pace), sample);
+}
+
+/* ---------- mouth shapes ---------- */
+const drawing = svg => { const t = document.createElement('template'); t.innerHTML = svg; return t.content; };      // drawings come from mouth.js only
+function mouth(key, heading, hear) {
+  const s = SHAPES[key];
+  return h('figure.mouth', h('div.views', drawing(sideView(key)), drawing(frontView(key))),
+    h('figcaption', heading && h('span.for', heading), h('b.ipa', `/${s.ipa}/`), h('span.voicing', s.voice ? 'Voice on' : 'No voice'), h('p', s.en), state.settings.vi !== false && h('p', { lang: 'vi' }, s.vi),
+      hear && h('button', { type: 'button', onclick: () => model(s.word) }, `Hear “${s.word}”`)));
+}
+const legend = () => h('p.legend', h('span', h('i.x', '×'), ' the air stops here'), h('span', h('i', '←'), ' the air flows out'), h('span', h('i', '≈'), ' your throat buzzes'));
+function mouths(sound, item) {
+  const shapes = shapesFor(sound, item.text);
+  if (!shapes) return null;
+  const order = (list, i) => list.length > 1 ? `${i + 1}. ` : '';
+  return h('div.mouths',
+    shapes.say.length ? shapes.say.map((k, i) => mouth(k, `${order(shapes.say, i)}In “${item.text}”`)) : h('p.vowel', `“${item.text}” ends on the vowel. Don’t add /${shapes.not.map(k => SHAPES[k].ipa).join('')}/.`),
+    // a group of sounds is shown on its own: its partner only leaves one of them out
+    shapes.say.length === 1 && shapes.not.length === 1 && mouth(shapes.not[0], `Not as in “${item.not}”`),
+    legend());
+}
+function soundsView() {
+  return [title('Sounds'), h('p.note', 'Side view: lips on the left, throat on the right. Copy the shape in a mirror, then listen and say it.'), legend(), h('div.mouths', Object.keys(SHAPES).map(k => mouth(k, null, true)))];
 }
 
 /* ---------- summary ---------- */

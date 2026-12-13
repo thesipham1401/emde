@@ -19,6 +19,10 @@ Listen, press **R** to record, and stop talking: the recording ends by itself. E
 
 Missed words come back the next day, then after 2 and 5 days, until you have said them well three times. A session counts for your streak when you have tried at least 5 items. You can stop and continue later the same day.
 
+## Mouth shapes
+
+The warm-up shows how to place tongue, teeth and lips for each word, next to the sound it is often confused with. **Sounds** lists all 18 shapes, each with an example to hear. Use a mirror and copy the lips.
+
 ## What the feedback can and can't tell you
 
 The app checks which words Edge's speech recogniser understood. It doesn't measure single sounds, stress or melody. The recogniser also guesses from context, so it can accept a weak sound in a sentence or mishear a short word on its own. Trust **Compare** for the details.
