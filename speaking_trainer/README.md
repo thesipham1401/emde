@@ -1,6 +1,6 @@
 # Speaking trainer
 
-Fifteen minutes of spoken work English a day: one sound, six sentences, a role-play, a free talk and a review of the words you missed. 30 lessons about embedded and automotive work, with pronunciation tips for Vietnamese speakers.
+Fifteen minutes of spoken work English a day: one sound, six sentences, a role-play, a free talk and a review of the words you missed. 45 lessons about embedded and automotive work, meetings, travel and everyday office life, with pronunciation tips for Vietnamese speakers.
 
 ## Start
 

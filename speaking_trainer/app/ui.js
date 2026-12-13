@@ -31,7 +31,7 @@ let state = load(), view = 'today', saved = true;
 const today = () => dateKey(new Date());
 const keep = () => { saved = save(state); };
 const lessonOf = id => LESSONS[id - 1];
-const halfOf = lesson => lesson.id > 15 ? 1 : 0;
+const halfOf = lesson => Math.floor((lesson.id - 1) / 15) % 2;       // which half of a sound's words: it changes every 15 lessons
 
 const STEPS = [
   { id: 'warm', name: 'Warm-up', min: 3 }, { id: 'repeat', name: 'Repeat after me', min: 5 }, { id: 'role', name: 'Role-play', min: 4 },

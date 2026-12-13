@@ -155,8 +155,8 @@ try {
   await scheme('dark'); await shot('7-today-dark');
   await click('#start'); for (let i = 0; i < 9; i++) await click('#next'); await take('yesterday I finished the drive test'); await shot('8-sentence-dark'); await scheme('light');
   await js(`document.querySelector('.bar .quiet').click()`);
-  await tab('Lessons'); check('lessons: 30 listed, first one scored', await js(`document.querySelectorAll('.lessons li').length`) === 30 && /%/.test(await text('.lessons .mark')), await text('.lessons'));
-  await shot('9-lessons');
+  await tab('Lessons'); check('lessons: 45 listed, first one scored', await js(`document.querySelectorAll('.lessons li').length`) === 45 && /%/.test(await text('.lessons .mark')), await text('.lessons'));
+  await shot('9-lessons'); await js(`document.querySelectorAll('.lessons button')[30].click()`); check('new lessons: 31 starts with the first words of its sound', await text('.plate') === '' && (await text('.target')).startsWith('card'), await text('#main')); for (let i = 0; i < 9; i++) await click('#next'); await click('#reveal'); await shot('32-lesson31'); await js(`document.querySelector('.bar .quiet').click()`); await tab('Lessons');
   await js(`document.querySelectorAll('.lessons button')[13].click()`); check('stress lesson shows the stressed part', await text('.single .word') === 'de·vice' && await text('.single .word b') === 'vice', await text('#line')); await click('#reveal'); check('meaning: stress word', (await shown()).join() === 'device /dɪˈvaɪs/ thiết bị', await shown());
   for (let i = 0; i < 30 && await js(`document.querySelector('#main').className`) === 'practice'; i++) await click('#next');
   check('a skipped session does not count', /fewer than five/.test(await text('#main')) && (await stored()).history.length === 1, await text('#main'));

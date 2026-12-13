@@ -604,6 +604,306 @@ một thành công
 một vấn đề
 một bước tiếp theo
 Tháng này tôi luyện tập gần như mỗi ngày, và tôi tự hào về điều đó. Giờ tôi phát biểu nhiều hơn trong các cuộc họp. Vấn đề của tôi vẫn là nói quá nhanh khi hồi hộp. Tháng tới tôi muốn nói chậm lại và phát âm rõ hết từng từ.
+
+Tất cả các bộ điều khiển dùng chung hai dây.
+Mỗi bản tin có mã định danh riêng.
+Số nhỏ nhất có mức ưu tiên cao nhất.
+Tôi đã ghi lại lưu lượng trong mười phút.
+Một nút đã ngừng gửi sau khi khởi động lại.
+Tải của bus khoảng bốn mươi phần trăm.
+Chúng ta đang bị mất bản tin trên bus. Bạn có thấy không?
+Có, một nút im lặng sau một phút.
+Dây nối có đúng không?
+Tôi đã đo điện trở, và có vẻ đúng.
+Vậy còn tốc độ bit thì sao?
+Ý hay đấy, có thể bộ đó dùng tốc độ khác.
+Làm sao chúng ta kiểm tra được?
+Tôi sẽ đọc các cài đặt của nó rồi so sánh.
+Hai thiết bị giao tiếp với nhau thế nào trong dự án của bạn?
+kết nối
+chúng gửi gì
+điều gì có thể trục trặc
+Trong dự án của tôi, cảm biến gửi giá trị mười lần mỗi giây. Bộ điều khiển đọc bản tin và kiểm tra xem nó có mới không. Nếu trong một khoảng ngắn không có gì đến, nó báo lỗi. Vấn đề thường gặp nhất là đầu nối bị lỏng.
+
+Bảng dữ liệu liệt kê các giới hạn của con chip.
+Chân này chịu được tối đa năm vôn.
+Bảng ở trang này cho thấy các mốc thời gian.
+Mất hai chu kỳ để đọc giá trị.
+Tôi không tìm thấy bit này trong tài liệu hướng dẫn.
+Ví dụ này dùng một phiên bản cũ hơn của con chip.
+Bạn đang xem trang nào?
+Trang có biểu đồ thời gian.
+Thời gian dài nhất mà nó cho phép là bao nhiêu?
+Nó ghi là con chip cần năm mươi micro giây.
+Còn trong code thì chúng ta để bao nhiêu?
+Chúng ta chỉ chờ hai mươi, nên như vậy là sai.
+Ở nhiệt độ thấp có giống vậy không?
+Không, có ghi chú về điều đó ở dưới bảng.
+Bạn đọc một tài liệu kỹ thuật dài như thế nào?
+bạn bắt đầu từ đâu
+bạn bỏ qua gì
+bạn ghi chú thế nào
+Tôi không bao giờ đọc một tài liệu dài từ đầu đến cuối. Đầu tiên tôi xem mục lục và các hình. Rồi tôi tìm phần mình cần và đọc nó hai lần. Tôi ghi lại các con số quan trọng kèm số trang, để có thể tìm lại.
+
+Ứng dụng không bao giờ chạm trực tiếp vào phần cứng.
+Mỗi lớp chỉ giao tiếp với lớp ngay bên dưới.
+Driver che giấu các chi tiết của con chip.
+Chúng tôi sinh đoạn code này từ cấu hình.
+Bạn không nên sửa các tệp được sinh ra.
+Cùng một giao diện chạy được trên mọi con chip.
+Tại sao có nhiều lớp như vậy?
+Để chúng ta thay một lớp mà không đụng đến các lớp khác.
+Code của tôi nằm ở đâu?
+Code của bạn nằm ở lớp trên cùng.
+Từ đó tôi đọc một chân bằng cách nào?
+Bạn gọi giao diện, phần còn lại do driver làm.
+Vậy ai viết driver?
+Đội chúng tôi viết, và chúng tôi test nó trên mọi bo mạch.
+Hãy mô tả cấu trúc của một phần mềm mà bạn biết.
+những phần lớn nhất
+mỗi phần làm gì
+bạn thích điều gì ở nó
+Phần mềm có ba lớp. Ở dưới cùng là các driver, chúng hiểu con chip. Ở giữa là các dịch vụ, ví dụ cho bộ nhớ và truyền thông. Ứng dụng nằm ở trên cùng. Tôi thích cấu trúc này vì khi đổi chip chỉ phải thay lớp dưới cùng.
+
+Chúng ta chỉ còn ba kilobyte.
+Bảng này chiếm quá nhiều chỗ.
+Tôi nghĩ ngăn xếp quá nhỏ.
+Cả hai bộ đệm đều lớn hơn mức cần thiết.
+Thay vào đó, chúng ta có thể để phần chữ trong bộ nhớ flash.
+Bộ xử lý bận gần như suốt thời gian.
+Bản build báo chúng ta hết bộ nhớ. Chuyện gì đã xảy ra?
+Tính năng mới đã thêm hai bảng lớn.
+Chúng ta làm chúng nhỏ lại được không?
+Được, chúng ta chỉ cần lấy một trong mỗi bốn giá trị.
+Như vậy tiết kiệm được bao nhiêu?
+Khoảng sáu kilobyte, hiện tại như vậy là đủ.
+Còn sau này thì sao?
+Khi đó chúng ta nên nghĩ đến một con chip lớn hơn.
+Làm sao để một chương trình nhỏ hơn hoặc nhanh hơn?
+đo trước
+cái gì chiếm nhiều nhất
+bạn đã thay đổi gì
+Tôi luôn đo trước, vì tôi hay đoán sai. Thường thì một phần nhỏ chiếm gần hết thời gian. Năm ngoái tôi tìm ra một vòng lặp sao chép cùng một dữ liệu ba lần. Tôi bỏ hai lần sao chép, và chương trình nhanh hơn nhiều.
+
+Tôi đã tạo một nhánh mới cho tính năng này.
+Có xung đột trong hai tệp này.
+Hãy kéo các thay đổi mới nhất về trước khi bạn bắt đầu.
+Tôi thích giữ các commit nhỏ hơn.
+Thay đổi này đã làm hỏng bản build tối qua.
+Chúng ta có thể quay lại phiên bản trước đó.
+Tôi không đẩy được thay đổi của mình lên. Sai ở đâu vậy?
+Sáng nay tôi đã sửa cùng tệp đó.
+Ồ, vậy là có xung đột. Phiên bản nào đúng?
+Chúng ta cần cả hai, chúng sửa những chỗ khác nhau.
+Bạn giúp tôi gộp chúng lại được không?
+Được chứ, chúng ta cùng xem qua từng chỗ.
+Lần sau làm sao để tránh chuyện này?
+Chúng ta có thể chia tệp đó ra, đằng nào nó cũng quá dài.
+Đội của bạn cùng làm việc trên một bộ code thế nào?
+các nhánh
+các lần review
+bạn làm gì khi có xung đột
+Mỗi người làm việc trên một nhánh riêng. Khi một thay đổi đã sẵn sàng, một người khác đọc nó và đặt câu hỏi. Rồi chúng tôi gộp nó vào nhánh chính. Xung đột ít khi xảy ra, vì chúng tôi gộp thường xuyên và giữ các thay đổi nhỏ.
+
+Chúng tôi dự định phát hành vào thứ Năm.
+Mọi bước kiểm tra phải xong trước buổi trưa.
+Tôi đang viết ghi chú phát hành.
+Vẫn còn hai vấn đề đã biết chưa giải quyết.
+Hãy chắc chắn rằng bạn dùng đúng phiên bản.
+Tuần này chúng ta không nên thêm gì mới.
+Chúng ta sẵn sàng phát hành chưa?
+Gần xong, chúng tôi đang chờ một bài test cuối.
+Nếu nó bị lỗi thì sao?
+Khi đó chúng ta sẽ phát hành mà không có chức năng đó.
+Khách hàng có biết về các vấn đề còn lại không?
+Có, chúng được ghi trong ghi chú phát hành.
+Tốt. Ai gửi các tệp?
+Tôi sẽ gửi ngay khi bạn đồng ý.
+Bạn kiểm tra những gì trước khi hoàn thành một công việc?
+kết quả
+các tài liệu
+ai cần được biết
+Trước khi hoàn thành một công việc, tôi chạy lại tất cả các bài test một lần nữa. Tôi đọc các thay đổi của mình như thể người khác viết chúng. Rồi tôi cập nhật tài liệu và đóng ticket. Cuối cùng tôi báo cho những người đang chờ nó.
+
+Tôi muốn xin nghỉ thứ Sáu.
+Tôi sẽ vắng mặt một tuần vào tháng Ba.
+Trong các việc của tôi, việc nào gấp nhất?
+Đồng nghiệp của tôi sẽ theo dõi email giúp tôi.
+Tôi có thể xem tin nhắn vào buổi tối.
+Tôi thấy không khỏe, nên tôi sẽ ở nhà.
+Bạn muốn nói chuyện với tôi à?
+Vâng, tôi muốn xin nghỉ năm ngày.
+Bạn định nghỉ khi nào?
+Tuần cuối của tháng Ba, nếu được ạ.
+Lúc đó gần ngày phát hành. Ai có thể làm thay bạn?
+Tôi đã nhờ một đồng nghiệp, và cô ấy làm được.
+Vậy tôi đồng ý. Chúc bạn nghỉ vui vẻ.
+Cảm ơn, tôi sẽ bàn giao mọi thứ trước khi nghỉ.
+Bạn sẽ làm gì nếu được nghỉ một tuần?
+bạn sẽ đi đâu
+bạn sẽ đi cùng ai
+bạn sẽ ăn gì
+Tôi sẽ đi biển với gia đình. Chúng tôi sẽ dậy muộn, bơi vào buổi sáng và ăn cá tươi vào buổi tối. Tôi sẽ để máy tính xách tay ở nhà. Sau vài ngày không có email, tôi luôn ngủ ngon hơn nhiều.
+
+Vui lòng tắt nguồn trước khi bạn chạm vào bất cứ thứ gì.
+Những dây cáp này dùng cho các bo mạch mới.
+Hãy để dụng cụ lại đúng chỗ của chúng.
+Bộ nguồn được đặt ở mười hai vôn.
+Ở trong này luôn phải đeo kính bảo hộ.
+Ai đó đã dùng bo mạch này làm đồ dự phòng.
+Chào mừng bạn đến phòng thí nghiệm. Đây là lần đầu bạn đến à?
+Vâng, vậy nhờ bạn cho tôi biết các quy định.
+Điều quan trọng nhất là tắt nguồn trước khi thay dây cáp.
+Tôi hiểu rồi, còn công tắc chính ở đâu?
+Nó là cái màu đỏ cạnh cửa.
+Cảm ơn, và tôi dùng máy hiện sóng này được không?
+Được, nhưng hãy ghi tên bạn vào danh sách.
+Tất nhiên, tôi sẽ làm ngay.
+Hãy mô tả nơi bạn làm việc.
+căn phòng
+những thứ trên bàn của bạn
+bạn muốn thay đổi gì
+Tôi làm việc trong một phòng lớn với tám người khác. Trên bàn tôi có hai màn hình, một bo mạch nhỏ và quá nhiều dây cáp. Phòng thí nghiệm ở ngay bên cạnh, nên tôi có thể test rất nhanh. Tôi muốn có thêm cây xanh và bớt ồn một chút.
+
+Tôi muốn giúp, nhưng tuần này tôi bận.
+Mỗi bên nhường một chút được không?
+Tôi cần làm xong phần này trước.
+Có thật sự cần trước thứ Sáu không?
+Tôi không phải là người phù hợp nhất cho việc này.
+Để tôi xem ai đang rảnh.
+Này, hôm nay bạn sửa cái này giúp tôi được không?
+Tôi xin lỗi, hôm nay tôi thật sự không làm được.
+Chỉ là một việc nhỏ thôi.
+Tôi tin bạn, nhưng tôi có hạn chót lúc ba giờ.
+Được rồi. Thế ngày mai thì sao?
+Sáng mai thì được, nếu bạn gửi cho tôi thông tin chi tiết.
+Tuyệt, tôi sẽ gửi ngay.
+Cảm ơn bạn đã thông cảm, hẹn gặp ngày mai.
+Bạn có thấy dễ khi nói "không" ở chỗ làm không? Tại sao?
+bạn cảm thấy thế nào
+bạn nói gì
+sau đó chuyện gì xảy ra
+Với tôi điều đó không dễ, vì tôi thích giúp đỡ. Nhưng khi việc gì cũng nhận lời, tôi chẳng làm xong việc gì. Vì vậy tôi giải thích mình đang làm gì và đề nghị một lúc khác. Hầu hết mọi người đều vui vẻ với điều đó, vì họ biết phải chờ đợi gì.
+
+Tôi có vài góp ý cho bạn, nếu bạn có một phút.
+Bạn đã điều hành cuộc họp đó rất tốt.
+Tôi thấy khó hiểu ở phần cuối.
+Lần sau, hãy hỏi tôi trước khi bạn đổi kế hoạch.
+Tôi có thể làm tốt hơn ở điểm nào?
+Cảm ơn, điều đó rất hữu ích với tôi.
+Thế nào, bài thuyết trình của tôi ra sao?
+Nó rõ ràng, và các ví dụ rất hay.
+Còn điều gì có thể tốt hơn?
+Bạn nói quá nhanh ở phần cuối.
+Tôi biết, lúc đó tôi sắp hết giờ.
+Có lẽ bạn có thể bỏ bớt một phần.
+Ý hay. Phần nào?
+Tôi sẽ bỏ slide về lịch sử.
+Bạn thích nhận góp ý như thế nào?
+khi nào và ở đâu
+điều gì giúp bạn
+điều gì không có ích
+Tôi thích nhận góp ý sớm, khi tôi còn nhớ mình đã làm gì. Nó nên riêng tư và cụ thể. Một ví dụ giúp tôi nhiều hơn một nhận xét chung chung. Khi góp ý khó nghe, tôi chờ một ngày rồi mới trả lời.
+
+Chuyến bay của tôi khởi hành sớm vào thứ Ba.
+Tôi muốn đặt một phòng cho ba đêm.
+Đi đến sân bay mất bao lâu?
+Cho tôi xin biên lai được không?
+Tôi đến đây để gặp một khách hàng.
+Tàu đang bị trễ một tiếng.
+Chào buổi tối. Anh chị có đặt phòng trước không?
+Có, hai đêm, từ hôm nay đến thứ Năm.
+Cho tôi xem hộ chiếu được không?
+Tất nhiên, đây ạ.
+Bữa sáng từ bảy giờ đến mười giờ. Anh chị có cần gì nữa không?
+Có, bạn gọi giúp tôi một chiếc taxi lúc tám giờ ngày mai được không?
+Không vấn đề gì. Anh chị đi đâu?
+Đến chỗ một khách hàng, cách đây khoảng hai mươi phút.
+Hãy kể về một chuyến đi mà bạn nhớ rõ.
+bạn đã đi đâu
+bạn đã làm gì ở đó
+điều gì làm bạn ngạc nhiên
+Hai năm trước tôi đến một thành phố khác để dự một khóa đào tạo. Khóa học thì tốt, nhưng tôi nhớ nhất là các buổi tối. Chúng tôi đi bộ dọc bờ sông và thử món ăn địa phương. Tôi ngạc nhiên vì đường phố ban đêm yên tĩnh đến vậy.
+
+Bạn có muốn đi ăn trưa cùng chúng tôi không?
+Tôi sẽ dùng món gà với cơm.
+Món này có cay lắm không?
+Cho chúng tôi xin hóa đơn được không?
+Hôm nay tôi mời bữa trưa.
+Tôi no rồi, nhưng món ăn rất ngon.
+Có nhiều món quá. Bạn gợi ý món nào?
+Hãy thử món phở, ở đây món đó nổi tiếng.
+Nó có cay không?
+Không hẳn, ớt được để riêng bên cạnh.
+Tuyệt. Còn bạn ăn gì?
+Cá nướng với cơm và rau tươi.
+Trông ngon quá. Món này ăn thế nào?
+Cho rau thơm vào trước, rồi vắt thêm chút chanh.
+Món nào của nước bạn mà du khách nào cũng nên thử?
+món đó có những gì
+bạn ăn nó thế nào
+tìm món ngon nhất ở đâu
+Du khách nào cũng nên thử món phở của chúng tôi. Nó có bánh phở, thịt bò và rất nhiều rau thơm tươi. Mọi người thường ăn phở vào bữa sáng ở các quán nhỏ ven đường. Quán ngon nhất mà tôi biết ở gần trường cũ của tôi, và nước dùng ở đó được ninh suốt đêm.
+
+Năm nay tôi đã hoàn thành hai dự án lớn.
+Tôi đã cải thiện cách chúng ta test các driver.
+Tôi đã giúp hai đồng nghiệp mới bắt đầu công việc.
+Tôi muốn nhận thêm trách nhiệm.
+Đến nay tôi đã làm ở đây ba năm.
+Tôi hy vọng chúng ta cũng có thể nói về lương của tôi.
+Bạn cảm thấy thế nào về năm nay?
+Tôi hài lòng, vì tôi đã học được rất nhiều.
+Bạn tự hào nhất về điều gì?
+Tôi đã tự động hóa các bài test, và việc đó tiết kiệm cho chúng ta nhiều tuần.
+Tôi đồng ý, việc đó đã giúp mọi người. Tiếp theo bạn muốn gì?
+Tôi muốn dẫn dắt một dự án nhỏ.
+Điều đó có thể được. Bạn cần gì từ tôi?
+Tôi cần được đào tạo thêm và lời khuyên của anh chị.
+Năm nay bạn đã đạt được những gì?
+một kết quả
+nó đã giúp ích thế nào
+tiếp theo là gì
+Năm nay tôi đã học cách viết driver cho một con chip mới. Tôi cũng tự động hóa một bài test mà trước đây chúng tôi làm bằng tay. Nó tiết kiệm cho đội khoảng hai tiếng mỗi tuần. Năm tới tôi muốn tự mình dẫn dắt một dự án nhỏ.
+
+Chỗ bạn đang là mấy giờ?
+Chúng tôi đi trước bạn bảy tiếng.
+Chúng ta dời cuộc họp sang buổi chiều được không?
+Tôi sẽ ghi lại cuộc họp cho bạn.
+Văn phòng của chúng tôi đóng cửa vào thứ Hai.
+Vui lòng trả lời khi ngày làm việc của bạn bắt đầu.
+Chúng ta họp lúc bốn giờ chiều được không?
+Lúc đó bên tôi là mười một giờ đêm.
+Ồ, xin lỗi! Giờ nào tiện hơn cho bạn?
+Mười giờ sáng theo giờ của bạn thì tuyệt vời.
+Giờ đó được. Chúng ta cần bao lâu?
+Nửa tiếng chắc là đủ.
+Bạn gửi lời mời họp nhé?
+Vâng, và tôi sẽ thêm một chương trình họp ngắn.
+Làm việc với những người ở xa có gì khó?
+thời gian
+ngôn ngữ
+cách giải quyết
+Vấn đề lớn nhất là thời gian, vì mỗi ngày chúng tôi chỉ có chung hai tiếng. Một câu hỏi đơn giản có thể mất cả ngày. Vì vậy tôi viết tin nhắn đầy đủ và giải thích bối cảnh. Thỉnh thoảng tôi cũng thích thấy mặt nhau, nên mỗi tuần một lần chúng tôi bật camera.
+
+Chúc mừng, bạn đã làm rất xuất sắc!
+Không có bạn thì chúng tôi đã không làm được.
+Khách hàng rất hài lòng với sản phẩm.
+Tôi tự hào được là một phần của đội này.
+Việc đó khó, nhưng rất đáng công.
+Chúng ta hãy nghỉ một chút trước dự án tiếp theo.
+Chúng ta làm được rồi! Sản phẩm đã chạy trên đường.
+Tôi khó mà tin được, chúc mừng tất cả mọi người.
+Driver của bạn chưa hỏng lần nào.
+Cảm ơn, nhưng cả đội đã cùng test nó.
+Khoảnh khắc đẹp nhất với bạn là gì?
+Khi động cơ quay lần đầu tiên.
+Vậy tiếp theo bạn sẽ làm gì?
+Trước hết là một kỳ nghỉ, rồi làm một thứ hoàn toàn mới.
+Hãy kể về một thành công mà bạn chia sẻ cùng người khác.
+mục tiêu
+phần đóng góp của bạn
+các bạn đã ăn mừng thế nào
+Mùa xuân vừa rồi, đội chúng tôi hoàn thành một bo mạch cho một khách hàng mới. Mọi người đều làm việc chăm chỉ, và phần của tôi là driver truyền thông. Vào ngày cuối, tất cả bài test đều qua, chúng tôi vỗ tay và chụp một tấm ảnh. Buổi tối chúng tôi cùng nhau đi ăn.
 `;
 
 export const VI_LESSONS = BLOCKS.trim().split('\n\n').map(block => {
@@ -643,6 +943,21 @@ Bạn đang trong một buổi phỏng vấn xin việc.
 Buổi phỏng vấn trở nên khó hơn.
 Bạn nói chuyện với người hướng dẫn về mục tiêu của mình.
 Cả đội nhìn lại một dự án.
+Hai người cùng xem lưu lượng trên bus.
+Hai người cùng đọc một bảng dữ liệu.
+Bạn giải thích cách phần mềm được xây dựng.
+Chương trình đã trở nên quá lớn so với con chip.
+Hai người đã sửa cùng một tệp.
+Bạn chuẩn bị phát hành một phiên bản mới.
+Bạn xin quản lý cho nghỉ vài ngày.
+Đây là lần đầu bạn đến phòng thí nghiệm.
+Có người cần bạn giúp, nhưng bạn không có thời gian.
+Bạn góp ý cho bài nói của một đồng nghiệp.
+Bạn đến khách sạn vào buổi tối.
+Bạn mời một vị khách đi ăn trưa.
+Bạn có buổi trao đổi hằng năm với quản lý.
+Bạn tìm giờ họp với một nước khác.
+Cả đội ăn mừng khi dự án kết thúc.
 `.trim().split('\n');
 
 export const VI_PHRASES = {
@@ -668,23 +983,31 @@ const WORDS = `
 a an: một
 about: về, khoảng
 acceptable: chấp nhận được
+accepts: chấp nhận, chịu được
 access: quyền truy cập, quyền dùng
 accident: tai nạn
+achieved: đã đạt được
 adapters: bộ chuyển đổi
 add: thêm
 added: đã thêm
 advantage: ưu điểm
+advice: lời khuyên
 afraid: e rằng, sợ
 after: sau
 afternoon: buổi chiều
 afterwards: sau đó
 again: lại, lần nữa
+agenda: chương trình họp
+ago: trước đây
 agree: đồng ý, thống nhất
 ahead: phía trước; (go ahead) cứ tiếp tục
+airport: sân bay
 alive: còn sống, còn hoạt động
 all: tất cả
+allows: cho phép
 almost nearly: gần như, suýt
 alone: một mình, riêng
+along: dọc theo
 already: đã rồi
 also: cũng
 always: luôn luôn
@@ -698,16 +1021,20 @@ answers: các câu trả lời; trả lời
 any: bất kỳ
 anyone: bất kỳ ai
 anything: bất cứ điều gì
+anyway: đằng nào cũng, dù sao
 application: ứng dụng
 area: lĩnh vực, khu vực
 around: xung quanh
 arrange: sắp xếp
 arrive: đến nơi
+arrives: đến nơi
 as: như, với tư cách là; (as … as) bằng
 ask asks: hỏi, yêu cầu
+asked: đã hỏi, đã nhờ
 at: ở, tại, vào lúc
 attach: đính kèm
 automate: tự động hóa
+automated: đã tự động hóa
 automotive: thuộc ngành ô tô
 avoid: tránh
 away: đi xa, rời khỏi
@@ -725,11 +1052,16 @@ beach: bãi biển
 bear: con gấu
 beat: đánh, đánh bại
 because: bởi vì
+become: trở nên
 bed: cái giường
+beef: thịt bò
 been: đã là, đã ở (dạng của be)
 before: trước, trước khi
 beg: van xin
+begins: bắt đầu
 behind: phía sau, chậm hơn
+believe: tin
+belong: thuộc về
 below: bên dưới
 bench: bàn (test)
 benefit: lợi ích
@@ -754,15 +1086,21 @@ blue: màu xanh dương
 board boards: bo mạch
 borrowed: đã mượn
 both: cả hai
+bottom: dưới cùng, đáy
 brakes: phanh
 branch: nhánh; cành cây
+branches: các nhánh; cành cây
 break: làm vỡ, chia nhỏ; giờ nghỉ
+breakfast: bữa sáng
 breaking: bị ngắt quãng, làm vỡ
 breakpoint: điểm dừng (khi debug)
 breathe: thở
 breed: giống (loài), nhân giống
+brilliant: xuất sắc
+broke: đã làm hỏng, đã vỡ
 broken: bị hỏng
 buffer: bộ đệm
+buffers: các bộ đệm
 bug bugs: lỗi phần mềm
 build: xây dựng; bản build
 building builds: xây dựng, tạo bản build
@@ -776,11 +1114,14 @@ buy: mua
 by: bằng, bởi; trước (thời hạn)
 c: ngôn ngữ C
 cable: dây cáp
+cables: các dây cáp
 call: cuộc gọi, gọi
 calling: đang gọi
 calm: bình tĩnh
+camera: máy quay, máy ảnh
 can: có thể; lon
 can't: không thể
+cannot: không thể
 car cars: xe ô tô
 card: cái thẻ
 careful: cẩn thận
@@ -791,6 +1132,8 @@ catch: bắt, nghe kịp
 cause: nguyên nhân, gây ra
 caused: đã gây ra
 causes: các nguyên nhân; gây ra
+celebrated: đã ăn mừng
+celebrates: ăn mừng
 chair: cái ghế
 change changes: thay đổi
 changed: đã thay đổi
@@ -805,9 +1148,13 @@ checked: đã kiểm tra
 checking: việc kiểm tra
 checklist: danh sách kiểm tra
 checksum: mã tổng kiểm tra
+chicken: thịt gà, con gà
+chilli: ớt
 chip: con chip
 choice: sự lựa chọn
 choose: chọn
+city: thành phố
+clapped: đã vỗ tay
 claw: móng vuốt
 clean: sạch
 cleaned: đã dọn sạch
@@ -816,53 +1163,73 @@ cleared: đã xóa
 clearer: rõ hơn
 clearly: một cách rõ ràng
 clock: xung nhịp; đồng hồ
+close: đóng; gần
+closed: đã đóng cửa
 closes: đóng
 code: mã nguồn
 coffee: cà phê
 cold: lạnh, nguội
 colleague: đồng nghiệp
+colleagues: các đồng nghiệp
 collect: thu thập
 collected: đã thu thập
 come: đến
+comes: đến
 comment: góp ý, chú thích
 comments: góp ý, chú thích
+commits: các lần lưu code (commit)
+common: phổ biến, thường gặp
 communication: giao tiếp, truyền thông
 compare compares: so sánh
 comparison: sự so sánh
 compiler: trình biên dịch
+complete: đầy đủ, hoàn chỉnh
+completely: hoàn toàn
 component: linh kiện, thành phần
 compromise: sự dung hòa, thỏa hiệp
 computer computers: máy tính
 concern: mối lo ngại
 configuration: cấu hình
 configure: thiết lập cấu hình
+conflict conflicts: xung đột
+confused: bối rối, thấy khó hiểu
+congratulations: chúc mừng
 connect: kết nối
 connected: đã kết nối
+connection: kết nối
 connector: đầu nối
 considered: đã xem xét
+contents: mục lục, nội dung
 contradict: mâu thuẫn với
 control controls: điều khiển
 conversation: cuộc nói chuyện
 convinced: đã thuyết phục
 cooked: đã nấu
+cooks: nấu
 copied: đã sao chép, gửi kèm
+copies: các bản sao; sao chép
 copy: sao chép
 correct: đúng, chính xác
 cost: tốn, chi phí
 costs: có giá, tốn
 could: có thể
+country: đất nước
 course: khóa học; (of course) tất nhiên
+cover: làm thay; che phủ
 covered: đã bao phủ
 crash: sự cố treo, sập; vụ va chạm
 crashes: bị treo, bị sập
+created: đã tạo ra
 critical: cực kỳ quan trọng
 current: dòng điện; hiện tại
 customer: khách hàng
 customer's: của khách hàng
+cycles: chu kỳ
 daily: hằng ngày
 damaged: bị hư hỏng
 dan: Dan (tên người)
 data: dữ liệu
+datasheet: bảng dữ liệu của linh kiện
 date: ngày tháng
 day days: ngày
 deadline: hạn chót
@@ -870,6 +1237,7 @@ debugger: bộ gỡ lỗi
 decision: quyết định
 definition: định nghĩa
 delay: sự chậm trễ
+delicious: ngon
 deliver: bàn giao
 delivery: việc bàn giao, giao hàng
 den: hang thú
@@ -877,10 +1245,13 @@ depends: phụ thuộc
 describe: mô tả
 design: thiết kế
 desk: bàn làm việc
+details: chi tiết
 develop: phát triển
 developed: đã phát triển
 device: thiết bị
+devices: các thiết bị
 diagnostic: thuộc chẩn đoán
+diagram: biểu đồ, sơ đồ
 did: đã làm; (trợ động từ quá khứ)
 didn't: đã không
 difference: sự khác biệt
@@ -893,18 +1264,22 @@ disadvantage: nhược điểm
 disagree: không đồng ý
 discovered: đã phát hiện
 dish: cái đĩa, món ăn
+dishes: các món ăn
 display: màn hình; hiển thị
 do does: làm; (trợ động từ)
 document: ghi lại thành tài liệu
+documents: các tài liệu
 doesn't don't: không
 doing: đang làm
 done: xong
+door: cánh cửa
 dough: bột nhào
 down: xuống
 download: tải xuống, nạp chương trình
 doze: ngủ gật
 draw: vẽ
 driver drivers: trình điều khiển (driver); người lái xe
+drop: bỏ bớt; làm rơi
 drops: giảm xuống, rơi
 during: trong lúc
 each: mỗi
@@ -912,7 +1287,11 @@ earlier: sớm hơn
 early: sớm
 easier: dễ hơn
 easy: dễ
+eat: ăn
+edit: chỉnh sửa
 effort: công sức
+eight: tám
+eleven: mười một
 else: khác, nữa
 email: thư điện tử
 emails: các thư điện tử
@@ -929,12 +1308,15 @@ enough: đủ
 error errors: lỗi
 estimate: ước lượng
 evening: buổi tối
+evenings: các buổi tối
 every: mỗi, mọi
+everybody: tất cả mọi người
 everyone: mọi người
 everything: mọi thứ
 exact: chính xác
 exactly: một cách chính xác
 example: ví dụ
+examples: các ví dụ
 except: ngoại trừ
 exception: ngoại lệ
 expect: mong đợi
@@ -945,6 +1327,7 @@ explained: đã giải thích
 extra: thêm, phụ
 eyes: đôi mắt
 face-to-face: trực tiếp, mặt đối mặt
+faces: các khuôn mặt
 facts: dữ kiện, sự thật
 fail fails: thất bại, bị lỗi
 failed: đã thất bại, bị lỗi
@@ -953,17 +1336,20 @@ failures: các lỗi, hỏng hóc
 fair: công bằng, hợp lý
 falls: giảm, rơi
 family: gia đình
+famous: nổi tiếng
 far: xa; (so far) đến giờ
 fast: nhanh
 faster: nhanh hơn
 fault: lỗi, sự cố
 faults: các lỗi, sự cố
 feature: tính năng
+feedback: góp ý, phản hồi
 feel feels: cảm thấy
 feelings: cảm xúc
 few: một vài
 field: trường dữ liệu; cánh đồng
 fifteen: mười lăm
+fifty: năm mươi
 fight: cãi nhau, đánh nhau
 file files: tệp
 fill: làm đầy, điền
@@ -975,34 +1361,47 @@ finish: hoàn thành
 finished: đã hoàn thành
 firmware: phần mềm nhúng trong thiết bị
 first: đầu tiên
+fish: cá
 five: năm (số 5)
 fix fixes: sửa; bản sửa
 fixed: đã sửa
 flag: cờ (biến báo trạng thái); lá cờ
+flash: bộ nhớ flash; lóe sáng
+flight: chuyến bay
 folder: thư mục
 food: đồ ăn
 for: cho, trong (khoảng thời gian)
 forget: quên
 forgot: đã quên
 forward: về phía trước; (look forward to) mong chờ
+forty: bốn mươi
 found: đã tìm thấy
+four: bốn
+fourth: thứ tư (số thứ tự)
 free: rảnh; miễn phí
+fresh: tươi
 friday: thứ Sáu
 friends: bạn bè
 from: từ
 full: đầy, đầy đủ
 function functions: hàm, chức năng
 fuse: cầu chì
+future: tương lai
 gathered: đã thu thập
+general: chung chung
+generate: sinh ra, tạo ra
+generated: được sinh ra
 get: nhận được, lấy
 gets: nhận được, trở nên
 give: đưa, cho
 gives giving: đưa, cho
 glass: thủy tinh, cái ly
+glasses: kính đeo mắt
 go: đi
 goal: mục tiêu
 goals: các mục tiêu
 goes: đi, đi tới
+going: đang đi
 gone: đã đi, đã biến mất
 good: tốt
 grab: lấy nhanh, chộp lấy
@@ -1010,14 +1409,17 @@ grass: cỏ
 great: tuyệt vời
 green: màu xanh lá
 grew: đã lớn lên, tăng lên
+grilled: nướng
 grin: cười toe toét
 group: nhóm
 grow: phát triển, lớn lên
 grown: đã lớn lên, tăng lên
+guesses: những lần đoán
 had: đã có
 half: một nửa
 hand: bàn tay; (on the other hand) mặt khác
 handle: xử lý; tay cầm
+handled: đã xử lý, đã điều hành
 happen: xảy ra
 happened: đã xảy ra
 happens: xảy ra
@@ -1025,19 +1427,29 @@ happy: vui, hài lòng
 hard: khó, vất vả
 harder: khó hơn
 hardest: khó nhất
+hardly: hầu như không
 hardware: phần cứng
 has have: có; đã (thì hoàn thành)
+having: đang có, đang dùng
 he: anh ấy, ông ấy
 head: cái đầu
 hear: nghe
 heat: nhiệt
 help: giúp đỡ
+helped: đã giúp
 helps: giúp, có ích
+herbs: rau thơm
 here: ở đây
 hi hello hey: chào, xin chào
 hides: che giấu
+highest: cao nhất
+history: lịch sử
 hit: đánh trúng
+holiday: kỳ nghỉ
+home: nhà
+hoped: đã hy vọng
 hot: nóng
+hotel: khách sạn
 hour: giờ, tiếng đồng hồ
 hours: các giờ, tiếng đồng hồ
 house: ngôi nhà
@@ -1049,6 +1461,7 @@ i'll: tôi sẽ
 i'm: tôi là, tôi đang
 ice: nước đá
 idea ideas: ý tưởng
+identifier: mã định danh
 if: nếu, liệu
 important: quan trọng
 improve: cải thiện
@@ -1061,11 +1474,14 @@ instead: thay vào đó
 instructions: hướng dẫn
 integration: sự tích hợp
 interesting: thú vị
+interface: giao diện
 interrupt: ngắt; làm gián đoạn
 interview: cuộc phỏng vấn
 into: vào trong, thành
+invitation: lời mời
 involve: cho tham gia
 isn't: không phải là
+issues: các vấn đề
 it: nó
 it's: nó là, nó đang
 its: của nó
@@ -1078,6 +1494,7 @@ keep keeps: giữ
 kept: đã giữ; (kept doing) cứ liên tục
 key: chìa khóa, phím
 kids: trẻ con, các con
+kilobytes: kilobyte (đơn vị bộ nhớ)
 kind: loại; tử tế
 kinds: các loại
 kitchen: nhà bếp
@@ -1085,20 +1502,27 @@ knee: đầu gối
 knew: đã biết
 know: biết
 knowledge: kiến thức
+known: đã biết
+lab: phòng thí nghiệm
 land: đất liền, hạ cánh
 language: ngôn ngữ
 languages: các ngôn ngữ
+laptop: máy tính xách tay
 large: lớn
+larger: lớn hơn
 last: cuối, vừa qua
 late: muộn, trễ
 later: sau này, muộn hơn
+latest: mới nhất
 layer: lớp, tầng
+layers: các lớp
 lead: dẫn dắt
 learn: học
 learned: đã học được
 learning: đang học
 least: ít nhất
 leave: rời đi, để lại
+leaves: rời đi, khởi hành
 left: bên trái
 lend: cho mượn
 less: ít hơn
@@ -1108,19 +1532,24 @@ library: thư viện
 light: đèn, ánh sáng
 lights: các đèn
 like: thích; giống như
+lime: quả chanh
 limit: giới hạn
+limits: các giới hạn
 line: đường, dòng
 link: liên kết
 list: danh sách
 listen: lắng nghe
 listened: đã lắng nghe
+lists: liệt kê; các danh sách
 little: một chút, nhỏ
 live: sống
 load: tải; nạp
+local: địa phương
 lock: khóa
 log logs: nhật ký (log)
 logic: logic, phần xử lý
 long: dài, lâu
+longest: dài nhất
 look: nhìn, xem
 looked: đã nhìn, đã xem
 looking: đang nhìn, đang tìm
@@ -1129,11 +1558,13 @@ loop: vòng lặp
 loose: lỏng
 lose: làm mất
 loses: làm mất
+losing: đang mất
 lost: đã mất
 lot: nhiều
 lovely: đáng yêu, tuyệt vời
 low: thấp
 low-level: cấp thấp (gần phần cứng)
+lowest: thấp nhất
 luck: may mắn
 lucky: may mắn
 lunch: bữa trưa
@@ -1145,6 +1576,7 @@ man: người đàn ông
 manager: người quản lý
 manual: tài liệu hướng dẫn
 many: nhiều
+march: tháng Ba
 mash: nghiền nát
 mat: tấm thảm
 match: khớp, phù hợp; trận đấu
@@ -1167,8 +1599,10 @@ mentor: người hướng dẫn
 merge: gộp, hợp nhất
 merged: đã gộp, đã hợp nhất
 message: tin nhắn, bản tin
+messages: các tin nhắn, bản tin
 met: đã gặp
 microcontroller microcontrollers: vi điều khiển
+microseconds: micro giây
 middle: ở giữa
 minute minutes: phút
 missed: đã bỏ lỡ, trễ
@@ -1199,7 +1633,9 @@ name: tên
 names: các tên
 narrow: hẹp; (narrow down) khoanh vùng
 near: gần
+necessary: cần thiết
 need needs: cần
+needed: cần, được cần đến
 nervous: hồi hộp, lo lắng
 never: không bao giờ
 new: mới
@@ -1207,13 +1643,19 @@ news: tin tức
 next: tiếp theo
 nice: tốt đẹp, dễ chịu
 night: ban đêm
+nights: các đêm
 ninety: chín mươi
 no: không
 nobody: không ai
+node: nút (trong mạng)
+noise: tiếng ồn
 none: không có cái nào
+noodle noodles: mì, bánh phở
+noon: buổi trưa
 normal: bình thường
 not: không
 note: ghi chú
+notes: ghi chú
 nothing: không có gì
 notice notices: để ý, nhận ra
 noticed: đã để ý, nhận thấy
@@ -1223,10 +1665,12 @@ numbers: các con số
 of: của, trong số
 off: tắt; rời khỏi
 offer: đề nghị, đưa ra
+office: văn phòng
 often: thường xuyên
 oh: ồ
 okay: được, đồng ý
 old: cũ, già
+older: cũ hơn, già hơn
 on: trên; bật; vào (ngày)
 once: một lần, có lần
 one: một
@@ -1239,18 +1683,22 @@ option options: lựa chọn
 or: hoặc
 orders: mệnh lệnh; đơn hàng
 other: khác
+others: những cái khác, người khác
 our: của chúng tôi, của chúng ta
+out: ra ngoài; hết
 outside: bên ngoài
 over: qua, trên
 overall: nhìn chung
 own: của riêng mình
 pack: đóng gói
+page: trang
 paint: sơn
 pair: một cặp, một đôi
 pan: cái chảo
 part parts: phần, bộ phận
 pass: qua, đạt; chuyển
 passed: đã qua, đã đạt
+passport: hộ chiếu
 pat: vỗ nhẹ
 path: đường dẫn, lối đi
 pay: trả tiền
@@ -1265,6 +1713,7 @@ person: người
 phone: điện thoại
 picked: đã nhặt, đã bắt được
 picture: bức tranh, hình ảnh
+pictures: các hình ảnh
 piece: mảnh, miếng
 pill: viên thuốc
 pin pins: chân (linh kiện); cái ghim
@@ -1272,10 +1721,12 @@ pit: cái hố
 place: nơi, chỗ
 plan: kế hoạch
 planned: đã lên kế hoạch
+plants: cây cối
 plate: cái đĩa; (on my plate) việc phải làm
 play plays: chơi
 played: đã chơi
 please: làm ơn, vui lòng
+pleased: hài lòng
 point points: điểm, ý chính
 pointer: con trỏ
 politely: một cách lịch sự
@@ -1293,22 +1744,27 @@ press: nhấn
 pressure: áp lực
 price: giá tiền
 priority: sự ưu tiên
+private: riêng tư
 prize: giải thưởng
 probably: có lẽ, chắc là
 probe: đầu dò
 problem: vấn đề
 problems: các vấn đề
+processor: bộ xử lý
 product: sản phẩm
 products: sản phẩm
 program: chương trình
 progress: tiến độ, tiến bộ
 project: dự án
+projects: các dự án
 promise: hứa
 protect: bảo vệ
 proud: tự hào
 prove: chứng minh
+publish: phát hành, công bố
 pull: kéo
 pulse: xung
+push: đẩy
 pushed: đã đẩy
 put: đặt, để
 python: ngôn ngữ Python
@@ -1318,6 +1774,8 @@ quickly: một cách nhanh chóng
 quiet: yên tĩnh
 rained: đã mưa
 raises: nâng lên; phát sinh (lỗi)
+rare: hiếm
+rate: tốc độ, tỉ lệ
 rather: thà, khá là
 reach: đạt tới, với tới
 react: phản ứng
@@ -1327,9 +1785,12 @@ ready: sẵn sàng
 real: thật
 really: thực sự
 reason: lý do
+receipt: biên lai
 receive: nhận
 received: đã nhận
 recent: gần đây
+record: ghi lại
+recorded: đã ghi lại
 red: màu đỏ
 reduce: làm giảm
 reduces: làm giảm
@@ -1338,6 +1799,7 @@ related: có liên quan
 release: bản phát hành; phát hành
 released: đã phát hành
 reload: nạp lại
+remember: nhớ
 removed: đã gỡ bỏ
 removing: gỡ bỏ, loại bỏ
 repeat: lặp lại
@@ -1350,12 +1812,16 @@ reproduce: tái hiện
 request: yêu cầu, đề nghị
 requirement requirements: yêu cầu (kỹ thuật)
 rerun: chạy lại
+reservation: việc đặt chỗ
+reserve: đặt trước
 reset: đặt lại, khởi động lại
 resetting: đang bị khởi động lại
+resistance: điện trở
 responsibility: trách nhiệm
 responsible: chịu trách nhiệm
 rest: phần còn lại; nghỉ ngơi
 restart restarts: khởi động lại
+restaurants: các nhà hàng
 result results: kết quả
 review: xem xét, đánh giá
 reviewed: đã xem xét, đã review
@@ -1366,31 +1832,38 @@ right: đúng; bên phải
 rise rises: tăng lên
 risk: rủi ro
 risky: rủi ro
+river: con sông
 road: con đường
 rock: hòn đá
 role: vai trò
 room: căn phòng; chỗ trống
 root: gốc, gốc rễ
 row: hàng, dãy
+rules: các quy định
 run: chạy; lần chạy
 running: đang chạy
 runs: chạy; các lần chạy
 safe: an toàn
 safety: sự an toàn
+salary: tiền lương
 same: giống nhau, cùng
 sat: đã ngồi
 saturday: thứ Bảy
 save: tiết kiệm, lưu
+saved: đã tiết kiệm, đã lưu
 saves: tiết kiệm, lưu
 saw: đã nhìn thấy
 say: nói
 says: nói
 scan: quét
 schedule: lịch trình
+school: trường học
 scope: máy hiện sóng
 screen: màn hình
+screens: các màn hình
 script: kịch bản lệnh (script)
 sea: biển
+search: tìm kiếm
 seat: chỗ ngồi
 second: giây; thứ hai
 seconds: giây
@@ -1400,18 +1873,22 @@ sees: nhìn thấy
 select: chọn
 self: bản thân
 send sends: gửi
+sending: đang gửi
 senior: cấp cao, kỳ cựu
 sense: ý nghĩa; (make sense) hợp lý
 sensor sensors: cảm biến
 sent: đã gửi
 sentence sentences: câu
+separate: riêng biệt
 serial: nối tiếp
 serious: nghiêm trọng
 server: máy chủ
+services: các dịch vụ
 session: buổi, phiên
 set: đặt, thiết lập
 setting settings: cài đặt
 setup: việc thiết lập
+seven: bảy
 seventy: bảy mươi
 several: một vài, nhiều
 share: chia sẻ
@@ -1437,6 +1914,7 @@ side: bên, phía
 sigh: thở dài
 sign: biển báo, ký tên
 signal signals: tín hiệu
+silent: im lặng
 similar: giống nhau, tương tự
 simple: đơn giản
 since: kể từ
@@ -1449,6 +1927,7 @@ situation: tình huống
 six: sáu
 size: kích thước
 skip: bỏ qua
+sleep: ngủ
 slide: trang trình chiếu
 slow: chậm
 slower: chậm hơn
@@ -1470,18 +1949,22 @@ sorry: xin lỗi
 sounds: nghe có vẻ; âm thanh
 soup: món súp
 space: chỗ trống, không gian
+spare: dự phòng
 speak: nói
 speaking: đang nói, việc nói
 specific: cụ thể
 specification: bản đặc tả
 speed: tốc độ
 spent: đã dành (thời gian), đã tiêu
+spicy: cay
 spike: xung nhọn, sự tăng vọt
 spin: quay tròn
 split: chia tách
 spoken: đã nói; bằng lời nói
+spring: mùa xuân
 sprint: đợt làm việc ngắn (sprint)
 stable: ổn định
+stack: ngăn xếp; chồng
 stand-up: họp đứng ngắn hằng ngày
 start: bắt đầu
 started: đã bắt đầu
@@ -1497,10 +1980,12 @@ stopped: đã dừng
 strange: kỳ lạ
 strategy: chiến lược
 street: đường phố
+streets: đường phố
 strength: điểm mạnh
 stressful: căng thẳng
 strict: nghiêm ngặt
 strings: các chuỗi ký tự
+structure: cấu trúc
 stuck: bị kẹt
 style: phong cách
 success: thành công
@@ -1512,10 +1997,15 @@ sunday: Chủ nhật
 supplier: nhà cung cấp
 supply: nguồn cấp
 sure: chắc chắn
+surprised: ngạc nhiên
 surprises: những điều bất ngờ
+swim: bơi
 switch switches: công tắc; chuyển đổi
 system systems: hệ thống
+table: bảng; cái bàn
+tables: các bảng; các bàn
 take: lấy, nhận, mất (thời gian)
+takes: chiếm, mất (thời gian)
 taking: việc dành, việc lấy
 talk: nói chuyện; bài nói
 talked: đã nói chuyện
@@ -1524,6 +2014,7 @@ tan: rám nắng, màu nâu nhạt
 tank: cái bể, xe tăng
 targets: nền tảng đích, mục tiêu
 task tasks: công việc, tác vụ
+taxi: xe taxi
 team: đội, nhóm
 technical: thuộc kỹ thuật
 tell: nói cho biết
@@ -1557,6 +2048,7 @@ thin: mỏng
 thing: điều, vật
 things: mọi thứ, đồ vật
 think: nghĩ
+thinking: đang nghĩ, đang định
 third: thứ ba (số thứ tự)
 thirty: ba mươi
 this: cái này
@@ -1568,6 +2060,7 @@ thread: luồng (chương trình); sợi chỉ
 three: ba
 through: xuyên qua
 thursday: thứ Năm
+ticket: phiếu công việc; vé
 tie: buộc; cà vạt
 time: thời gian
 timeout: thời gian chờ tối đa
@@ -1586,21 +2079,30 @@ tool tools: công cụ
 top: hàng đầu, đỉnh
 topic: chủ đề
 topics: các chủ đề
+touch touches touching: chạm vào
 track: đường đi; (on track) đúng tiến độ
 traffic: giao thông
+train: tàu hỏa
+training: đào tạo
 treat: đối xử, điều trị
 tree: cái cây
 tried: đã thử
+trip: chuyến đi
 trouble: rắc rối, phiền phức
 true: đúng, thật
 try: thử
+tuesday: thứ Ba (trong tuần)
 turn: lượt; xoay; (turn off) tắt
+turned: đã quay, đã xoay
+twelve: mười hai
 twenty: hai mươi
+twice: hai lần
 two: hai
 type: loại; gõ phím
 under: dưới
 underestimated: đã đánh giá thấp
 understand: hiểu
+understanding: sự thông cảm, sự hiểu biết
 understood: đã hiểu
 unexpected: bất ngờ, ngoài dự kiến
 unhappy: không hài lòng
@@ -1620,16 +2122,21 @@ useful: hữu ích
 usually: thường
 value values: giá trị
 variable: biến
+vegetables: rau củ
 verify: kiểm chứng
 version: phiên bản
 very: rất
 video: video, hình ảnh động
+visit: đến thăm; chuyến thăm
 visited: đã thăm
 visitor: khách tham quan
+volts: vôn
 wait: chờ
 waiting: đang chờ
 walk: đi bộ; (walk through) giải thích từng bước
+walked: đã đi bộ
 want: muốn
+wanted: đã muốn
 wants: muốn
 warning: cảnh báo
 was were: đã là, đã ở
@@ -1638,8 +2145,10 @@ watch: xem, theo dõi; đồng hồ đeo tay
 watchdog: bộ giám sát (watchdog)
 way: cách, con đường
 we: chúng tôi, chúng ta
+we're: chúng tôi đang, chúng tôi là
 we've: chúng tôi đã
 weakness: điểm yếu
+wear: đeo, mặc
 weather: thời tiết
 wednesday: thứ Tư
 week: tuần
@@ -1660,6 +2169,7 @@ why: tại sao
 will: sẽ
 window: cửa sổ
 wires: dây điện
+wiring: hệ thống dây nối
 with: với, cùng với
 without: không có, mà không
 won't: sẽ không
@@ -1675,9 +2185,12 @@ worth: đáng giá
 worthy: xứng đáng
 would: sẽ, muốn (lịch sự)
 write: viết, ghi
+writes: viết, ghi
+writing: đang viết
 wrong: sai
 wrote: đã viết
 year: năm
+yearly: hằng năm
 years: năm
 yes: vâng, có
 yesterday: hôm qua

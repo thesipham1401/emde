@@ -194,7 +194,7 @@ button.ready { background: var(--blue); border-color: var(--blue); color: #fff; 
 /* summary, lessons, settings */
 .finish { padding-top: 2rem; display: grid; gap: 1.2rem; justify-items: start; }
 .finish h1 { font-size: clamp(2.2rem, 6vw, 3.6rem); }
-.lessons { columns: 2; column-gap: 2rem; margin-top: 1.2rem; }
+ol.lessons { columns: 2; column-gap: 2rem; margin-top: 1.2rem; }
 .lessons li { break-inside: avoid; }
 .lessons button { display: grid; grid-template-columns: 2.2rem minmax(0, 1fr) auto; gap: .6rem; width: 100%; text-align: left; background: none; border: 0; border-bottom: 1px solid var(--edge); border-radius: 0; padding: .6rem .3rem; align-items: baseline; }
 .lessons button:hover { background: var(--panel); }
@@ -220,7 +220,7 @@ a { color: var(--link); }
 
 @media (max-width: 820px) {
   .board { grid-template-columns: minmax(0, 1fr); }
-  .lessons { columns: 1; }
+  ol.lessons { columns: 1; }
   .sign { padding: 1.8rem 1.6rem; }
   .bar { flex-direction: column-reverse; align-items: stretch; gap: .4rem; }
   .bar .quiet { align-self: flex-end; }
