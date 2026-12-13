@@ -4,6 +4,8 @@
 export const isPhone = (nav = navigator) => /Android|iPhone|iPad|iPod/.test(nav.userAgent) || (/Macintosh/.test(nav.userAgent) && nav.maxTouchPoints > 1);
 export const isAndroid = (nav = navigator) => /Android/.test(nav.userAgent);
 
+export const isBrave = (nav = navigator) => Boolean(nav.brave);            // has the recogniser's button, but no service behind it
+
 export const langTag = voice => voice?.lang.replace('_', '-') ?? 'en-US';      // Android writes en_US
 
 // Apple's novelty and robot voices, which would otherwise come first in the alphabet.

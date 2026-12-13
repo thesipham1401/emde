@@ -10,9 +10,9 @@ import { meaning } from './vi.js';
 import { picture } from './pictures.js';
 import { gap, judgeRecall, recordRecall, round, vocabStats } from './vocab.js';
 import { createSync, merge } from './sync.js';
-import { createAssess, toWav, worst } from './assess.js';
+import { createAssess, toWav, wordsFrom, worst } from './assess.js';
 import { phone } from './phones.js';
-import { isPhone, langTag } from './device.js';
+import { isBrave, isPhone, langTag } from './device.js';
 import { canRecognise, englishVoices, hush, onVoices, playTake, speak, startRecording, startTake } from './speech.js';
 
 const $ = id => document.getElementById(id);
@@ -234,7 +234,7 @@ function sentence(item, result) {
   const words = result ?? item.text.split(/\s+/).map(text => ({ text }));
   const shown = w => item.mark ? item.mark.split('·').flatMap((x, i) => [i ? '·' : '', x === x.toUpperCase() ? h('b', x.toLowerCase()) : x]) : w.text;
   return h(`p.line${item.kind === 'word' ? '.single' : ''}`, words.map((w, i) => h('span.slot', h(`button.word${isFunctionWord(w.text) ? '.light' : ''}${w.status ? '.' + w.status : ''}`, { type: 'button', onclick: e => explain(e.currentTarget, cleanWord(w.text)), title: 'Hear this word and see its meaning' }, shown(w)), phon[i],
-    w.status === 'wrong' && h('small', `heard “${w.heard}”`), w.status === 'missed' && h('small', 'not heard'))));
+    w.status === 'wrong' && h('small', w.heard ? `heard “${w.heard}”` : 'not clear'), w.status === 'missed' && h('small', 'not heard'))));
 }
 
 function controls(item) {
@@ -292,7 +292,7 @@ async function record(item) {
   feedback.replaceChildren(...talk ? [h('p.timer', { id: 'timer' }, '0:00'), heard] : [heard]);
   const ticking = talk && setInterval(() => { const t = Math.floor((performance.now() - started) / 1000); $('timer').textContent = `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`; }, 250);
   say('Recording');
-  take = startTake({ lang: langTag(voice()), quiet: talk ? 0 : item.kind === 'line' ? 2200 : 1300, max: talk ? 180000 : 20000, onText: t => { if (mine === token) heard.textContent = t; }, onStop: () => { if (mine === token) { button.disabled = true; $('recordText').textContent = 'Checking…'; } }, onLevel: x => button.style.setProperty('--level', x.toFixed(2)) });
+  take = startTake({ lang: langTag(voice()), quiet: talk ? 0 : item.kind === 'line' ? 2200 : 1300, max: talk ? 180000 : 20000, onText: t => { if (mine === token) heard.textContent = t; }, onFail: () => { if (mine === token) heard.textContent = 'Recording… Select Stop when you have finished.'; }, onStop: () => { if (mine === token) { button.disabled = true; $('recordText').textContent = 'Checking…'; } }, onLevel: x => button.style.setProperty('--level', x.toFixed(2)) });
   const result = await take.done;
   clearInterval(ticking);
   if (mine !== token) { if (result.url) URL.revokeObjectURL(result.url); return; }       // the learner has moved on
@@ -300,8 +300,9 @@ async function record(item) {
   button.classList.remove('on'); button.disabled = false; $('recordText').textContent = 'Try again';
   enable(true);
   if ($('compare')) $('compare').disabled = !isPhone() && !result.url;
+  if (!talk && !recall && result.url && result.problem === 'service' && !result.text && assess.status().connected) return judgeBySounds(item, result);
   (talk ? judgeTalk : recall ? judgeAnswer : judge)(item, result);
-  if (!talk && !recall && result.url && (result.text || result.problem === 'service')) scoreSounds(item, result.url);
+  if (!talk && !recall && result.url && result.text) scoreSounds(item, result.url);
 }
 
 function attempted(value) { const s = session(); s.results[s.pos] = value; keep(); const n = $('next'); n.classList.add('ready'); n.firstChild.textContent = 'Next'; }
@@ -309,7 +310,11 @@ function feedback(tone, text, ...more) { $('feedback').replaceChildren(h(`p.verd
 
 function trouble(item, result) {
   if (result.problem === 'mic') return feedback('bad', 'The browser can’t use your microphone.', h('p.note', isPhone() ? 'Allow the microphone for this page in your browser’s site settings. Until then, say it aloud after the voice and rate yourself.' : 'Plug one in, or select the microphone icon in the address bar and allow it. Until then, say it aloud after the voice and rate yourself.'), rate_(item));
-  if (result.problem === 'service' && !result.text) return feedback('bad', canRecognise() ? 'Speech recognition isn’t reachable.' : 'This browser has no speech recognition.', h('p.note', canRecognise() ? 'It needs internet. You can still record: select Compare to hear the voice and then yourself, and rate it.' : 'For word-by-word feedback, use Edge on a PC, Chrome on Android or Safari on iPhone. Here you can compare and rate yourself.'), rate_(item));
+  if (result.problem === 'service' && !result.text) {
+    const why = isBrave() ? 'Brave has no speech recognition service.' : canRecognise() ? 'The browser’s speech recognition didn’t answer.' : 'This browser has no speech recognition.';
+    const compareNow = 'select Compare to hear the voice and then yourself, and rate it.';
+    return feedback('bad', why, h('p.note', canRecognise() && !isBrave() ? `Check your internet and try again. If it keeps failing, restart the browser. Until then, ${compareNow}` : `For word-by-word feedback, use Edge on a PC, Chrome on Android or Safari on iPhone. Here, ${compareNow}`), rate_(item));
+  }
   return feedback('mid', 'No words came through.', h('p.note', 'Speak a little louder or closer to the microphone, then try again. This try doesn’t count.'));
 }
 function rate_(item) {
@@ -323,19 +328,21 @@ async function scoreSounds(item, url) {
   const box = h('div.sounds', h('p.note', 'Checking each sound…'));
   $('feedback').append(box);
   const r = await assess.check(item.text, toWav(url));
-  if (!box.isConnected) return;
+  if (box.isConnected) showSounds(item, url, r, box);
+}
+function showSounds(item, url, r, box) {
   if (r.problem) { box.replaceChildren(h('p.note', r.problem.text), h('button', { type: 'button', id: 'rescore', onclick: () => { box.remove(); scoreSounds(item, url); } }, 'Check the sounds again')); say(r.problem.text); return; }
   const weakest = worst(r), detail = h('div'), chips = [], verdict = weakest ? 'Select a sound to see how to make it.' : r.words.some(w => w.missed) ? 'The sounds you said were good.' : 'Every sound was good.';
   let first = () => {};
   const show = (w, s, chip) => {
     for (const c of chips) c.setAttribute('aria-pressed', String(c === chip));
-    const p = phone(s.ipa), heading = `In “${written(w.text)}”: ${s.score} of 100${s.heard ? `, closer to /${s.heard}/` : ''}`, hear = p.word && h('button', { type: 'button', onclick: () => model(p.word) }, `Hear “${p.word}”`, ' ', phonetic(p.word));
+    const p = phone(s.ipa), heading = `In “${written(w.text)}”: ${s.score === null ? 'no score' : `${s.score} of 100`}${s.heard ? `, closer to /${s.heard}/` : ''}`, hear = p.word && h('button', { type: 'button', onclick: () => model(p.word) }, `Hear “${p.word}”`, ' ', phonetic(p.word));
     detail.replaceChildren(h('figure.mouth', { id: 'phone' }, p.shape && h('div.views', drawing(sideView(p.shape)), drawing(frontView(p.shape))),
       h('figcaption', h('span.for', heading), h('b.ipa', `/${s.ipa}/`), h('p', p.en ?? 'Listen to the word slowly and copy it.'), p.vi && state.settings.vi !== false && h('p', { lang: 'vi' }, p.vi), hear)));
   };
   box.replaceChildren(h('h2', 'Your sounds', r.score !== null && h('span', ` ${r.score} of 100`)), h('p.note', verdict),
     h('div.spoken-line', r.words.map((w, i) => h('div.spoken', h('b', written(w.text)), w.missed ? h('span.note', 'not heard') : h('div', w.sounds.map((s, j) => {
-      const chip = h(`button.phone.${s.level}`, { type: 'button', 'aria-label': `${s.ipa} in ${w.text}: ${s.score} of 100`, 'aria-pressed': 'false', onclick: () => show(w, s, chip) }, h('span', s.ipa), ' ', h('small', s.score));
+      const chip = h(`button.phone.${s.level}`, { type: 'button', 'aria-label': `${s.ipa} in ${w.text}: ${s.score === null ? 'no score' : `${s.score} of 100`}`, 'aria-pressed': 'false', onclick: () => show(w, s, chip) }, h('span', s.ipa), ' ', h('small', s.score ?? '–'));
       chips.push(chip);
       if (weakest?.[0] === i && weakest[1] === j) first = () => show(w, s, chip);
       return chip;
@@ -355,14 +362,32 @@ function judge(item, result) {
     if (status === 'partner') return feedback('bad', `That sounded like “${heard}”.`, h('p.note', 'Select Compare and listen for the difference.'));
     return feedback('mid', status === 'close' ? `Close. The app first heard “${heard}”.` : `The app heard “${heard}”.`, h('p.note', 'Single short words are hard for it, so trust your ear: select Compare.'));
   }
-  const r = score(item.text, result.text);
+  judgeWords(item, score(item.text, result.text), result.text);
+}
+function judgeWords(item, r, heard) {
   $('line').replaceChildren(sentence(item, r.words));
-  for (const w of r.words) recordWord(state, w.text, w.status === 'ok', day);
+  for (const w of r.words) recordWord(state, w.text, w.status === 'ok', session().date);
   attempted(r.pct);
   const missed = r.words.filter(w => w.status !== 'ok').length;
   if (!missed) return feedback('good', item.mark ? 'Understood. Now compare the stress.' : item.kind === 'word' ? 'Clear.' : 'Every word was clear.');
-  if (item.kind === 'word') return feedback('bad', `The app heard “${result.text}”.`, h('p.note', 'Select Slowly, then try again.'));
+  if (item.kind === 'word') return feedback('bad', heard ? `The app heard “${heard}”.` : 'Not clear yet.', h('p.note', 'Select Slowly, then try again.'));
   feedback(r.pct >= 70 ? 'mid' : 'bad', `${r.words.length - missed} of ${plural(r.words.length, 'word')} clear.`, h('p.note', 'Select a marked word to hear it slowly, then try the whole sentence again.'));
+}
+
+// Without the browser's recogniser, Azure's scores also decide which words were clear.
+async function judgeBySounds(item, result) {
+  const wait = h('p.heard', 'Checking each sound…'); $('feedback').replaceChildren(wait);
+  const r = await assess.check(item.text, toWav(result.url)), box = h('div.sounds');
+  if (!wait.isConnected) return;
+  if (r.problem?.kind === 'silence') return trouble(item, { problem: null });
+  if (r.problem) trouble(item, result);
+  else if (item.kind === 'pair') {
+    const good = wordsFrom(item.text, r).pct === 100;
+    recordWord(state, item.text, good, session().date); attempted(good ? 100 : 0);
+    feedback(good ? 'good' : 'bad', good ? `Clear: “${item.text}”.` : `Not clear yet: “${item.text}”.`);
+  } else judgeWords(item, wordsFrom(item.text, r));
+  if (!r.problem) $('feedback').append(h('p.note', 'Azure checked the words, because this browser’s speech recognition isn’t available.'));
+  $('feedback').append(box); showSounds(item, result.url, r, box);
 }
 
 function judgeTalk(item, result) {

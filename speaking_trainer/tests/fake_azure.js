@@ -1,6 +1,6 @@
-// A small stand-in for Azure's pronunciation assessment, for the tests. weak: { word: { index of the sound: [score, what it sounded like] } }, missed: words left out.
+// A small stand-in for Azure's pronunciation assessment, for the tests. weak: { word: { index of the sound: [score, what it sounded like] } }, low: { word: its score }, missed: words left out.
 export function fakeAzure() {
-  const az = { log: [], weak: {}, missed: [], offline: false, status: 0, silent: false, flat: false, delay: 0 };
+  const az = { log: [], weak: {}, low: {}, missed: [], offline: false, status: 0, silent: false, flat: false, delay: 0 };
   const SOUNDS = { card: 'k ɑ ɹ d', car: 'k ɑ ɹ', hello: 'h ɛ l oʊ', think: 'θ ɪ ŋ k' };
   az.fetch = async (url, { headers = {}, body } = {}) => {
     await new Promise(r => setTimeout(r, az.delay));
@@ -16,7 +16,7 @@ export function fakeAzure() {
       const word = w.toLowerCase().replace(/[^a-z'-]/g, '');
       if (az.missed.includes(word)) return put({ Word: word }, { AccuracyScore: 0, ErrorType: 'Omission' });
       const Phonemes = (SOUNDS[word] ?? 't ə').split(' ').map((p, i) => { const [score, heard] = az.weak[word]?.[i] ?? [95, p]; return put({ Phoneme: p }, { AccuracyScore: score, NBestPhonemes: [{ Phoneme: heard, Score: 90 }, { Phoneme: p, Score: score }] }); });
-      return put({ Word: word, Phonemes }, { AccuracyScore: 90, ErrorType: 'None' });
+      return put({ Word: word, Phonemes }, { AccuracyScore: az.low[word] ?? 90, ErrorType: 'None' });
     });
     return reply({ RecognitionStatus: 'Success', NBest: [put({ Lexical: '', Words: [put({ Word: 'um', Phonemes: [] }, { AccuracyScore: 50, ErrorType: 'Insertion' }), ...Words] }, { AccuracyScore: 88, PronScore: 85 })] });
   };

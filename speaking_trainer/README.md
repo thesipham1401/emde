@@ -74,6 +74,8 @@ The browser only reports words. To score each sound, the app can use Azure Speec
 
 After each recording you then see every sound with a score from 0 to 100: from 80 it counts as good, below 60 as weak (our own limits). The weakest sound opens with a tip and, if there is one, its mouth shape; select another sound to see that one. On a phone, use **Check sounds** (it replaces Compare). Free talk and the vocabulary review aren't scored by sound, and the scores don't change which words come back.
 
+If the browser's speech recognition doesn't work (Brave never has it, and Edge's service sometimes fails), Azure also decides which words were clear. Recording then doesn't stop by itself: press R again. Free talk and the spoken vocabulary answers still need a browser with speech recognition.
+
 The free tier has 5 hours of speech recognition a month. Microsoft's documentation doesn't say clearly that sound scoring counts towards these hours, so look at the usage and cost pages in Azure after the first days. The app sends only the practice recordings, at most 20 seconds each.
 
 ## What the feedback can and can't tell you
