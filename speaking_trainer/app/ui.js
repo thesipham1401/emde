@@ -6,7 +6,8 @@ import { transcribe } from './ipa.js';
 import { score, pairResult, fluency, isFunctionWord, cleanWord } from './score.js';
 import { addDays, dateKey, dueWords, finishSession, newState, pickLesson, recordWord, reviewWords, sessionItems, streak } from './schedule.js';
 import { load, parseBackup, save } from './store.js';
-import { canRecognise, englishVoices, hush, onVoices, playTake, speak, startTake } from './speech.js';
+import { isPhone, langTag } from './device.js';
+import { canRecognise, englishVoices, hush, onVoices, playTake, speak, startRecording, startTake } from './speech.js';
 
 const $ = id => document.getElementById(id);
 // h('p.note', {onclick}, 'text', child): strings always become text nodes, never markup.
@@ -174,15 +175,36 @@ function controls(item) {
     h('div.more',
       !talk && btn('listen', 'L', 'Listen', { onclick: () => model(item.text) }),
       !talk && btn('slow', 'S', 'Slowly', { onclick: () => model(item.text, true) }),
-      btn('compare', 'C', talk ? 'Play my answer' : 'Compare', { disabled: true, onclick: () => compare(item) }),
+      !(talk && isPhone()) && btn('compare', 'C', talk ? 'Play my answer' : 'Compare', { disabled: !isPhone(), onclick: () => compare(item) }),
       s.pos > 0 && btn('back', 'B', 'Back', { onclick: back }),
       btn('next', 'N', tried ? 'Next' : 'Skip', { onclick: next, className: tried ? 'ready' : '' })));
 }
 
 async function compare(item) {
+  if (isPhone()) return compareOnPhone(item);
   if (!last?.url) return;
   const url = last.url;
   if (item.kind === 'talk' || await model(item.text)) await playTake(url);
+}
+
+// A phone can't record while it recognises, so here the learner says it once more after the voice.
+const OTHERS = ['listen', 'slow', 'compare', 'back', 'next'], enable = on => { for (const id of OTHERS) if ($(id)) $(id).disabled = !on; };
+async function compareOnPhone(item) {
+  const mine = token, button = $('record'), label = $('recordText'), was = label.textContent;
+  enable(false); button.disabled = true;
+  await model(item.text);
+  if (mine !== token) return;
+  feedback('mid', 'Now you: say it.');
+  button.disabled = false; button.classList.add('on'); label.textContent = 'Stop';
+  take = startRecording({ max: 2500 + item.text.split(/\s+/).length * 600, onLevel: x => button.style.setProperty('--level', x.toFixed(2)) });
+  const url = await take.done;
+  if (mine !== token) { if (url) URL.revokeObjectURL(url); return; }
+  take = null; enable(true); button.disabled = false; button.classList.remove('on'); label.textContent = was;
+  if (!url) return trouble(item, { problem: 'mic' });
+  if (last?.url) URL.revokeObjectURL(last.url);
+  last = { url };
+  feedback('mid', 'This is you.', h('p', h('button', { type: 'button', id: 'mine', onclick: () => playTake(url) }, 'Play me again'), ' ', h('button', { type: 'button', onclick: () => model(item.text) }, 'Play the voice')));
+  playTake(url);                       // some phones only play after a tap: then the button does it
 }
 
 async function record(item) {
@@ -192,19 +214,19 @@ async function record(item) {
   last = null;
   const mine = token, talk = item.kind === 'talk', button = $('record'), feedback = $('feedback'), heard = h('p.heard', 'Listening…'), started = performance.now();
   button.classList.add('on'); $('recordText').textContent = 'Stop';
-  for (const id of ['listen', 'slow', 'compare', 'back', 'next']) if ($(id)) $(id).disabled = true;
+  enable(false);
   if (!talk) $('line').replaceChildren(sentence(item));
   feedback.replaceChildren(...talk ? [h('p.timer', { id: 'timer' }, '0:00'), heard] : [heard]);
   const ticking = talk && setInterval(() => { const t = Math.floor((performance.now() - started) / 1000); $('timer').textContent = `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`; }, 250);
   say('Recording');
-  take = startTake({ lang: voice()?.lang ?? 'en-US', quiet: talk ? 0 : item.kind === 'line' ? 2200 : 1300, max: talk ? 180000 : 20000, onText: t => { if (mine === token) heard.textContent = t; }, onStop: () => { if (mine === token) { button.disabled = true; $('recordText').textContent = 'Checking…'; } }, onLevel: x => button.style.setProperty('--level', x.toFixed(2)) });
+  take = startTake({ lang: langTag(voice()), quiet: talk ? 0 : item.kind === 'line' ? 2200 : 1300, max: talk ? 180000 : 20000, onText: t => { if (mine === token) heard.textContent = t; }, onStop: () => { if (mine === token) { button.disabled = true; $('recordText').textContent = 'Checking…'; } }, onLevel: x => button.style.setProperty('--level', x.toFixed(2)) });
   const result = await take.done;
   clearInterval(ticking);
   if (mine !== token) { if (result.url) URL.revokeObjectURL(result.url); return; }       // the learner has moved on
   take = null; last = result;
   button.classList.remove('on'); button.disabled = false; $('recordText').textContent = 'Try again';
-  for (const id of ['listen', 'slow', 'back', 'next']) if ($(id)) $(id).disabled = false;
-  $('compare').disabled = !result.url;
+  enable(true);
+  if ($('compare')) $('compare').disabled = !isPhone() && !result.url;
   (talk ? judgeTalk : judge)(item, result);
 }
 
@@ -212,8 +234,8 @@ function attempted(value) { const s = session(); s.results[s.pos] = value; keep(
 function feedback(tone, text, ...more) { $('feedback').replaceChildren(h(`p.verdict.${tone}`, text), ...more.filter(Boolean)); say(text); }
 
 function trouble(item, result) {
-  if (result.problem === 'mic') return feedback('bad', 'Edge can’t use your microphone.', h('p.note', 'Plug one in, or select the microphone icon in the address bar and allow it. Until then, say it aloud after the voice and rate yourself.'), rate_(item));
-  if (result.problem === 'service' && !result.text) return feedback('bad', canRecognise() ? 'Speech recognition isn’t reachable.' : 'This browser has no speech recognition.', h('p.note', canRecognise() ? 'It needs internet. You can still record: select Compare to hear the voice and then yourself, and rate it.' : 'Open this page in Microsoft Edge for word-by-word feedback. Here you can record, compare and rate yourself.'), rate_(item));
+  if (result.problem === 'mic') return feedback('bad', 'The browser can’t use your microphone.', h('p.note', isPhone() ? 'Allow the microphone for this page in your browser’s site settings. Until then, say it aloud after the voice and rate yourself.' : 'Plug one in, or select the microphone icon in the address bar and allow it. Until then, say it aloud after the voice and rate yourself.'), rate_(item));
+  if (result.problem === 'service' && !result.text) return feedback('bad', canRecognise() ? 'Speech recognition isn’t reachable.' : 'This browser has no speech recognition.', h('p.note', canRecognise() ? 'It needs internet. You can still record: select Compare to hear the voice and then yourself, and rate it.' : 'For word-by-word feedback, use Edge on a PC, Chrome on Android or Safari on iPhone. Here you can compare and rate yourself.'), rate_(item));
   return feedback('mid', 'No words came through.', h('p.note', 'Speak a little louder or closer to the microphone, then try again. This try doesn’t count.'));
 }
 function rate_(item) {
@@ -313,8 +335,8 @@ function settingsView() {
     h('div.field', h('label', { htmlFor: 'rate' }, 'Speed'), h('select', { id: 'rate', onchange: e => { set('rate', Number(e.target.value)); model('This is how fast I speak.'); } }, [[0.75, 'Slow'], [0.9, 'A little slower'], [1, 'Normal'], [1.15, 'Fast']].map(([v, name]) => h('option', { value: v, selected: v === rate() }, name)))),
     h('div.field', h('label.check', h('input', { type: 'checkbox', id: 'vi', checked: s.vi !== false, onchange: e => set('vi', e.target.checked) }), 'Show pronunciation tips in Vietnamese too'),
       h('label.check', h('input', { type: 'checkbox', id: 'phon', checked: s.phon !== false, onchange: e => set('phon', e.target.checked) }), 'Show phonetic spelling under words, like /tekst/')),
-    h('div.field', h('h2', 'Backup'), h('p.note', 'Progress is kept in this browser on this PC. Clearing browsing data deletes it, so download a backup now and then.'), h('div.row', h('button', { type: 'button', id: 'download', onclick: download }, 'Download backup'), h('label.button', { htmlFor: 'file' }, 'Restore backup'), file), message),
-    h('div.field', h('h2', 'Your voice and picture'), h('p.note', 'While you record, Edge sends the sound to its speech service to turn it into text. This app keeps the recording only until you move on, and never saves it. The mirror picture stays on this PC: it isn’t recorded or sent.'))];
+    h('div.field', h('h2', 'Backup'), h('p.note', 'Progress is kept in this browser on this device. Clearing browsing data deletes it, so download a backup now and then. To move to another device, download here and restore there.'), h('div.row', h('button', { type: 'button', id: 'download', onclick: download }, 'Download backup'), h('label.button', { htmlFor: 'file' }, 'Restore backup'), file), message),
+    h('div.field', h('h2', 'Your voice and picture'), h('p.note', 'While you record, the browser sends the sound to its speech service (Microsoft for Edge, Google for Chrome, Apple for Safari) to turn it into text. This app keeps the recording only until you move on, and never saves it. The mirror picture stays on this device: it isn’t recorded or sent.'))];
 }
 
 /* ---------- keys ---------- */

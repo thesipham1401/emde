@@ -1,6 +1,6 @@
 // The webcam as a mirror. The picture goes from the camera to the page and nowhere else: nothing is recorded or sent.
 const PROBLEMS = {
-  NotAllowedError: 'Edge can’t use your camera. Select the camera icon in the address bar and allow it.',
+  NotAllowedError: 'The browser can’t use your camera. Allow it with the icon in the address bar, or in the site settings.',
   NotFoundError: 'No camera found. Plug one in, or use a hand mirror.',
   NotReadableError: 'Another program is using the camera, maybe a video call. Close it and try again.',
 };

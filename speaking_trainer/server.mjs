@@ -8,7 +8,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), 'app');
 const PORT = 5178;                    // progress belongs to this address: changing the port would hide it
 const URL_ = `http://127.0.0.1:${PORT}/`;
-const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml' };
+const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png' };
 
 export const createApp = () => http.createServer((req, res) => {
   const reply = (status, body, type = 'text/plain') => res.writeHead(status, { 'Content-Type': type, 'Cache-Control': 'no-store', 'X-App': 'speaking-trainer' }).end(body);

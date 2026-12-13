@@ -6,6 +6,15 @@ Fifteen minutes of spoken work English a day: one sound, six sentences, a role-p
 
 Double-click `start.cmd`. It opens the trainer in Microsoft Edge; keep the black window open while you practise. The first time, allow the microphone. You need Node.js, internet and headphones (so the microphone doesn't pick up the model voice).
 
+## On a phone
+
+Open <https://thesipham1401.github.io/emde/> in Chrome (Android) or Safari (iPhone) and allow the microphone. Differences from the PC:
+
+- A phone can't record while it recognises speech, so **Compare** plays the voice and then asks you to say it once more.
+- Free talk shows the transcript, but can't play your answer.
+- Progress is kept on each device separately. To move it: Settings, Download backup on one, Restore backup on the other.
+- If you add the page to the home screen of an iPhone, switch off "Open as Web App": speech recognition may be missing there.
+
 ## Use
 
 Listen, press **R** to record, and stop talking: the recording ends by itself. Each word is then marked as clear, misheard (with what the app heard) or not heard. Press **C** to hear the model voice followed by yourself.
@@ -36,13 +45,14 @@ The app checks which words Edge's speech recogniser understood. It doesn't measu
 
 ## Your data
 
-- Progress stays in Edge on this PC, under `http://127.0.0.1:5178`. Clearing browsing data deletes it: use Settings, Download backup.
-- While you record, Edge sends the sound to Microsoft's speech service. The app never saves recordings.
+- Progress stays in the browser, separately for `http://127.0.0.1:5178` and the web address. Clearing browsing data deletes it: use Settings, Download backup.
+- While you record, the browser sends the sound to its speech service: Microsoft for Edge, Google for Chrome, Apple for Safari. The app never saves recordings.
 
 ## For developers
 
     node tests/run_tests.mjs        # scoring, schedule, storage, lessons, server
     node tests/ui_smoke.mjs         # a whole session in headless Edge, with fake speech
+    node tools/publish.mjs          # put the current version on the web (gh-pages branch)
 
 After changing lessons, run `node tools/make_ipa.mjs path/to/cmudict.dict` to update the phonetic spelling (from [CMUdict](https://github.com/cmusphinx/cmudict), licence in `licenses/`).
 

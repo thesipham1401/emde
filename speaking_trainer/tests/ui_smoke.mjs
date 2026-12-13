@@ -26,6 +26,7 @@ async function finish(code) {
 // __noCam: the camera's error name. __slowCam: ms until it starts.
 // __say: what the recogniser will hear. __fail: 'mic' or 'network'. __spoken: what the model voice said.
 const FAKES = `(() => {
+  if (!navigator.mediaDevices) return;      // about:blank
   window.__spoken = []; window.__say = ''; window.__fail = '';
   const voices = [{ name: 'Microsoft Ava Online (Natural) - English (United States)', lang: 'en-US', voiceURI: 'ava' }, { name: 'Microsoft Andrew Online (Natural) - English (United States)', lang: 'en-US', voiceURI: 'andrew' }];
   Object.defineProperty(window, 'SpeechSynthesisUtterance', { value: class { constructor(t) { this.text = t; } } });
@@ -36,10 +37,11 @@ const FAKES = `(() => {
       const c = document.createElement('canvas'); c.width = 640; c.height = 480; const g = c.getContext('2d'), draw = () => { g.fillStyle = '#789'; g.fillRect(0, 0, 640, 480); g.fillStyle = '#c66'; g.fillRect(80, 200, 160, 80); requestAnimationFrame(draw); }; draw();
       const s = c.captureStream(15); (window.__cams ??= []).push(...s.getTracks()); return s;
     }
+    window.__mics = (window.__mics ?? 0) + 1;
     if (__fail === 'mic') throw new DOMException('no', 'NotAllowedError'); return { getTracks: () => [{ stop() {} }] }; };
   window.MediaRecorder = class { mimeType = 'audio/webm'; start() {} stop() { this.ondataavailable({ data: new Blob(['x']) }); this.onstop(); } };
   window.AudioContext = undefined;
-  const R = class { start() { setTimeout(() => { if (__fail === 'network') { this.onerror?.({ error: 'network' }); this.onend?.(); } else if (__say) this.onresult?.({ results: [[{ transcript: '' }], __say.split('|').map(transcript => ({ transcript }))] }); }, 10); } stop() { setTimeout(() => this.onend?.(), 5); } };
+  const R = class { start() { setTimeout(() => { if (__fail === 'network' || __fail === 'not-allowed') { this.onerror?.({ error: __fail }); this.onend?.(); } else if (__say) this.onresult?.({ results: [[{ transcript: '' }], __say.split('|').map(transcript => ({ transcript }))] }); if (window.__endsItself) this.onend?.(); }, 10); } stop() { setTimeout(() => this.onend?.(), 5); } };
   window.SpeechRecognition = window.webkitSpeechRecognition = R;
   window.confirm = () => true;
 })()`;
@@ -166,6 +168,19 @@ try {
   check('no sideways scrolling: practice at 390', await js(`document.documentElement.scrollWidth <= innerWidth`), ''); await shot('12-sentence-narrow');
   for (let i = 0; i < 25 && !await js(`!!document.querySelector('.question')`); i++) await click('#next');
   check('no sideways scrolling: free talk at 390', await js(`!!document.querySelector('.question') && document.documentElement.scrollWidth <= innerWidth`), ''); await shot('18-question-narrow');
+  // a phone: only one part of the browser may use the microphone at a time
+  await call('Emulation.setUserAgentOverride', { userAgent: 'Mozilla/5.0 (Linux; Android 15; Pixel 8) AppleWebKit/537.36 Chrome/150.0 Mobile Safari/537.36' });
+  await call('Emulation.setTouchEmulationEnabled', { enabled: true }); await size(390, 850); await call('Page.navigate', { url: 'about:blank' }); await sleep(200); await call('Storage.clearDataForOrigin', { origin: URL_.slice(0, -1), storageTypes: 'local_storage' });
+  await call('Page.navigate', { url: URL_ }); await sleep(400); await until(`!!document.querySelector('#start')`, 'phone opens'); await js(`window.__endsItself = true`); await click('#start'); await sleep(50);
+  await js(`window.__say = 'card'`); await click('#record'); await until(`/Clear/.test(document.querySelector('#feedback').innerText)`, 'a take on a phone ends by itself');
+  check('phone: recognises without recording at the same time', await js(`!window.__mics`), await js(`window.__mics`));
+  await js(`window.__fail = 'not-allowed'`); await click('#record'); await until(`/microphone/.test(document.querySelector('#feedback').innerText)`, 'phone: blocked microphone is explained'); await js(`window.__fail = ''`);
+  await click('#compare'); await until(`/Now you/.test(document.querySelector('#feedback').innerText)`, 'phone: compare asks the learner to speak'); check('phone: compare records separately, with a stop button', await js(`__mics`) === 1 && await text('#recordText') === 'Stop', await text('#recordText'));
+  await click('#record'); await until(`!!document.querySelector('#mine')`, 'phone: own voice can be played'); check('phone: ready again after comparing', await text('#recordText') !== 'Stop' && await js(`!document.querySelector('#record').disabled && !document.querySelector('#next').disabled`), await text('#recordText'));
+  await click('#compare'); await until(`/Now you/.test(document.querySelector('#feedback').innerText)`, 'compare again'); await js(`document.querySelector('.bar .quiet').click()`); await sleep(100); check('phone: leaving while comparing is safe', await js(`document.querySelector('#main').className`) === 'today', '');
+  await click('#start'); for (let i = 0; i < 25 && !await js(`!!document.querySelector('.question')`); i++) await click('#next');
+  await js(`window.__say = ${JSON.stringify(l.talk.sample)}`); await click('#record'); await sleep(700); check('phone: free talk goes on when the service pauses', await text('#recordText') === 'Stop', await text('#recordText')); await click('#record'); await until(`/Sample answer/.test(document.querySelector('#feedback').innerText)`, 'phone: free talk ends');
+  check('phone: no play button for an answer that isn’t recorded', await js(`!document.querySelector('#compare')`), ''); await shot('21-phone');
   check('no script errors', !problems.length, problems);
 } catch (e) { console.error(e); failed++; }
 console.log(failed ? `\n${failed} failed` : '\nUI smoke test passed');

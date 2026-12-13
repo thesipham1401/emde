@@ -196,4 +196,5 @@ kbd { font: 400 .78rem var(--din); opacity: .65; margin-left: .5rem; }
   .steps li:not([aria-current]) { font-size: 0; }
   .steps { align-items: end; }
 }
+@media (hover: none) { kbd { display: none; } button, .button { min-height: 2.75rem; } .word, .versus button { min-height: 0; } }
 @media (prefers-reduced-motion: no-preference) { .record { transition: box-shadow 80ms linear; } .steps i { transition: background .2s; } }
