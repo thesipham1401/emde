@@ -64,14 +64,27 @@ The warm-up shows how to place tongue, teeth and lips for each word, next to the
 
 **Turn on mirror** (key M) shows your webcam next to the model shape, so you can copy it. The camera is only on while you see the picture, and nothing is recorded or sent.
 
+## A score for every sound (optional)
+
+The browser only reports words. To score each sound, the app can use Azure Speech from Microsoft with your own key:
+
+1. Create a Speech resource in the [Azure portal](https://portal.azure.com/#create/Microsoft.CognitiveServicesSpeechServices) with the pricing tier **Free F0**. Azure may ask for a card when you sign up.
+2. Open it, go to Keys and Endpoint, and copy KEY 1 and the Location/Region.
+3. In the trainer, open Settings, **Score every sound**, enter both and select Turn on. Do this on each device.
+
+After each recording you then see every sound with a score from 0 to 100: from 80 it counts as good, below 60 as weak (our own limits). The weakest sound opens with a tip and, if there is one, its mouth shape; select another sound to see that one. On a phone, use **Check sounds** (it replaces Compare). Free talk and the vocabulary review aren't scored by sound, and the scores don't change which words come back.
+
+The free tier has 5 hours of speech recognition a month. Microsoft's documentation doesn't say clearly that sound scoring counts towards these hours, so look at the usage and cost pages in Azure after the first days. The app sends only the practice recordings, at most 20 seconds each.
+
 ## What the feedback can and can't tell you
 
-The app checks which words Edge's speech recogniser understood. It doesn't measure single sounds, stress or melody. The recogniser also guesses from context, so it can accept a weak sound in a sentence or mishear a short word on its own. Trust **Compare** for the details.
+The app checks which words Edge's speech recogniser understood. Without the optional scoring above, it doesn't measure single sounds; it never measures stress or melody. The recogniser also guesses from context, so it can accept a weak sound in a sentence or mishear a short word on its own. Trust **Compare** for the details.
 
 ## Your data
 
 - Progress stays in the browser, separately for `http://127.0.0.1:5178` and the web address. Clearing browsing data deletes it: use Settings, Download backup.
 - While you record, the browser sends the sound to its speech service: Microsoft for Edge, Google for Chrome, Apple for Safari. The app never saves recordings.
+- With **Score every sound** on, recordings and the text you read also go to your Azure resource. The key stays in the browser: it is not in backups or in the gist. If you lose a device, make a new key in Azure.
 
 ## For developers
 

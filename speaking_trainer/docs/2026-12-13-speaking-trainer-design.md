@@ -4,7 +4,9 @@ Approved 2026-12-13. Daily 15-minute practice of spoken work English on a Window
 
 ## Speech
 
-Edge's built-in services: `speechSynthesis` for the model voice, `SpeechRecognition` for feedback (needs internet; audio goes to Microsoft), `MediaRecorder` for hearing yourself. Feedback is per word, not per sound: the recogniser guesses likely words and can forgive an accent, so every item also offers "Compare" (model voice, then your recording). Scoring only takes text, so a phoneme-level service can be added later.
+Edge's built-in services: `speechSynthesis` for the model voice, `SpeechRecognition` for feedback (needs internet; audio goes to Microsoft), `MediaRecorder` for hearing yourself. Feedback is per word, not per sound: the recogniser guesses likely words and can forgive an accent, so every item also offers "Compare" (model voice, then your recording). Scoring only takes text.
+
+Optional: a score per sound from Azure pronunciation assessment, with the learner's own key. The recording is converted to 16 kHz WAV in the browser and sent by REST with the expected text. It adds to the word feedback and never replaces it, so the app works the same without a key. On a phone it uses the separate recording of Compare. The REST documentation doesn't list the IPA option, so `phones.js` also understands Azure's letter codes. Chosen over a phoneme model in the browser (200 to 350 MB, slow on phones, own scoring needed).
 
 ## Session
 
@@ -38,6 +40,8 @@ A session can be resumed on the same day. It counts for the streak when at least
 | `app/pictures.js` | Emoji or drawing for words that can be shown; seen with the meaning, so it doesn't give it away |
 | `app/mouth.js` | 18 mouth drawings (side and front view), chosen per word by `shapes` in the lessons |
 | `app/ipa.js`, `ipa-data.js`, `tools/make_ipa.mjs` | Phonetic spelling per word, generated from CMUdict; light forms inside sentences |
+| `app/assess.js` | Optional score per sound: Azure key, WAV conversion, request, reading the answer |
+| `app/phones.js` | Every sound with example and tip; other spellings of it |
 | `app/mirror.js` | Webcam as a mirror beside the mouth drawings; released when no drawing is shown |
 | `app/sync.js` | Merges the progress of several devices and shares it through a secret gist |
 | `app/speech.js` | Voice, recogniser, recorder |

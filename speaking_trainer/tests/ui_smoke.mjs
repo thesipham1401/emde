@@ -8,16 +8,18 @@ import path from 'node:path';
 import { createApp } from '../server.mjs';
 import { LESSONS } from '../app/lessons.js';
 import { fakeGithub } from './fake_github.js';
+import { fakeAzure } from './fake_azure.js';
+import { encodeWav } from '../app/assess.js';
 
 const browser = [process.env.BROWSER, 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe', 'C:/Program Files/Microsoft/Edge/Application/msedge.exe', 'C:/Program Files/Google/Chrome/Application/chrome.exe'].filter(Boolean).find(p => fs.existsSync(p));
 if (!browser) { console.error('No Edge/Chrome found. Set BROWSER=/path/to/browser.'); process.exit(2); }
 const shots = process.argv[2], sleep = ms => new Promise(r => setTimeout(r, ms));
 const server = createApp(); await new Promise(r => server.listen(0, '127.0.0.1', r));
 const URL_ = process.env.SITE ?? `http://127.0.0.1:${server.address().port}/`, profile = fs.mkdtempSync(path.join(os.tmpdir(), 'speaking-'));
-const proc = spawn(browser, ['--headless=new', '--disable-gpu', '--no-first-run', '--no-default-browser-check', '--window-size=1280,900', `--user-data-dir=${profile}`, '--remote-debugging-port=0', 'about:blank'], { stdio: 'ignore' });
+const proc = spawn(browser, ['--headless=new', '--disable-gpu', '--autoplay-policy=no-user-gesture-required', '--no-first-run', '--no-default-browser-check', '--window-size=1280,900', `--user-data-dir=${profile}`, '--remote-debugging-port=0', 'about:blank'], { stdio: 'ignore' });
 let failed = 0, version;
 const check = (name, ok, info) => { console.log((ok ? 'ok   ' : 'FAIL ') + name + (ok ? '' : '  ' + JSON.stringify(info))); if (!ok) failed++; };
-const deadline = setTimeout(() => { console.error('timed out'); finish(1); }, 120000);
+const deadline = setTimeout(() => { console.error('timed out'); finish(1); }, 180000);
 async function finish(code) {
   clearTimeout(deadline); server.close(); server.closeAllConnections();
   try { const b = new WebSocket(version.webSocketDebuggerUrl); await new Promise((r, j) => { b.onopen = r; b.onerror = j; }); b.send('{"id":1,"method":"Browser.close"}'); await sleep(1200); } catch { proc.kill(); }
@@ -27,6 +29,7 @@ async function finish(code) {
 
 // __noCam: the camera's error name. __slowCam: ms until it starts.
 // __say: what the recogniser will hear. __fail: 'mic' or 'network'. __spoken: what the model voice said.
+const SOUND = Buffer.from(encodeWav(new Float32Array(3200))).toString('base64');
 const FAKES = `(() => {
   if (!navigator.mediaDevices) return;      // about:blank
   window.__spoken = []; window.__say = ''; window.__fail = '';
@@ -41,7 +44,9 @@ const FAKES = `(() => {
     }
     window.__mics = (window.__mics ?? 0) + 1;
     if (__fail === 'mic') throw new DOMException('no', 'NotAllowedError'); return { getTracks: () => [{ stop() {} }] }; };
-  window.MediaRecorder = class { mimeType = 'audio/webm'; start() {} stop() { this.ondataavailable({ data: new Blob(['x']) }); this.onstop(); } };
+  window.__RealRecorder = window.MediaRecorder; window.__RealAudio = window.AudioContext;
+  const wav = Uint8Array.from(atob('${SOUND}'), c => c.charCodeAt(0));
+  window.MediaRecorder = class { mimeType = 'audio/wav'; start() {} stop() { this.ondataavailable({ data: new Blob([window.__broken ? 'x' : wav]) }); this.onstop(); } };
   window.AudioContext = undefined;
   const R = class { start() { setTimeout(() => { if (__fail === 'network' || __fail === 'not-allowed') { this.onerror?.({ error: __fail }); this.onend?.(); } else if (__say) this.onresult?.({ results: [[{ transcript: '' }], __say.split('|').map(transcript => ({ transcript }))] }); if (window.__endsItself) this.onend?.(); }, 10); } stop() { setTimeout(() => this.onend?.(), 5); } };
   window.SpeechRecognition = window.webkitSpeechRecognition = R;
@@ -49,7 +54,9 @@ const FAKES = `(() => {
   // GitHub, with its gists kept in sessionStorage so that they outlive a reload
   ${fakeGithub}
   const gh = window.__gh = fakeGithub(JSON.parse(sessionStorage.getItem('gists') ?? '{}')); gh.changed = () => sessionStorage.setItem('gists', JSON.stringify(gh.gists));
-  const realFetch = window.fetch; window.fetch = (url, o) => String(url).startsWith('https://api.github.com') ? gh.fetch(url, o) : realFetch(url, o);
+  ${fakeAzure}
+  const az = window.__az = fakeAzure();
+  const realFetch = window.fetch; window.fetch = (url, o) => String(url).startsWith('https://api.github.com') ? gh.fetch(url, o) : String(url).includes('.stt.speech.microsoft.com') ? az.fetch(url, o) : realFetch(url, o);
 })()`;
 
 try {
@@ -220,6 +227,32 @@ try {
   await until(idle, 'idle'); await click('#disconnect'); check('sync: turning it off removes the code, keeps the progress', await js(`localStorage.getItem('speaking-trainer-sync')`) === null && (await stored()).history.length === had + 3 && await js(`!!document.querySelector('#token')`), await text('#sync'));
   await size(390, 850); await tab('Lessons'); await shot('34-levels-narrow'); await lesson(48); for (let i = 0; i < 9; i++) await click('#next'); await click('#reveal'); await js(`scrollTo(0, 0)`); check('no sideways scrolling: a long sentence at 390', await js(`document.documentElement.scrollWidth <= innerWidth`), ''); await shot('36-long-narrow'); await js(`document.querySelector('.bar .quiet').click()`); await tab('Settings'); check('no sideways scrolling: sync at 390', await js(`document.documentElement.scrollWidth <= innerWidth`), ''); await shot('24-sync-narrow');
 
+  // scoring of single sounds
+  await size(1280, 1000); check('sounds: Azure isn’t called before it is set up', await js(`__az.log.length`) === 0, await js(`__az.log`));
+  const azure = (k, r) => js(`(() => { document.querySelector('#azureKey').value = ${JSON.stringify(k)}; document.querySelector('#azureRegion').value = ${JSON.stringify(r)}; document.querySelector('#azureConnect').click(); })()`);
+  await tab('Settings'); check('sounds: the key is hidden while typing', await js(`document.querySelector('#azureKey').type`) === 'password', ''); await js(`document.querySelector('#azure').scrollIntoView()`); await shot('35-azure');
+  await azure('b'.repeat(32), 'southeastasia'); await until(`/didn’t accept/.test(document.querySelector('#azure').innerText)`, 'sounds: a wrong key is refused'); check('sounds: the region stays after a mistake', await js(`document.querySelector('#azureRegion').value`) === 'southeastasia', '');
+  await azure('a'.repeat(32), 'Southeast Asia'); await until(`/Scoring is on/.test(document.querySelector('#azure').innerText)`, 'sounds: a good key is accepted'); check('sounds: the key is not in the progress or on screen', !(await js(`localStorage.getItem('speaking-trainer')`)).includes('aaaaaaaa') && !(await js(`document.body.innerHTML`)).includes('aaaaaaaa'), '');
+  check('sounds: the privacy text names Azure', /Azure/.test(await js(`document.querySelector('#main').lastElementChild.innerText`)), await js(`document.querySelector('#main').lastElementChild.innerText`));
+  await js(`__az.log.length = 0`); await tab('Lessons'); await lesson(1); const scored = what => until(`!!document.querySelector('.sounds .phone')`, what), chips = () => js(`[...document.querySelectorAll('.sounds .phone')].map(x => x.innerText.replace(/\\s+/g, ' ') + ' ' + x.className)`);
+  await js(`__az.weak = { card: { 0: [70, 'k'], 3: [20, 't'] } }`); await take('card'); await scored('sounds: a take is scored');
+  check('sounds: one chip per sound with its score', (await chips()).join('|') === 'k 70 phone mid|ɑː 95 phone good|r 95 phone good|d 20 phone bad', await chips());
+  check('sounds: the weakest is explained with its mouth shape', /\/d\//.test(await text('#phone')) && /closer to \/t\//.test(await text('#phone')) && await js(`document.querySelectorAll('#phone svg').length`) === 2, await text('#phone')); await js(`document.querySelector('.sounds').scrollIntoView({ block: 'center' })`); await shot('36-sounds');
+  check('sounds: the recording arrives as WAV with the text', await js(`__az.log[0].start + __az.log[0].ask.ReferenceText`) === 'RIFFcard', await js(`__az.log`));
+  await js(`document.querySelector('.sounds .phone').click()`); check('sounds: another sound can be selected', /\/k\//.test(await text('#phone')) && await js(`document.querySelectorAll('.sounds [aria-pressed=true]').length`) === 1, await text('#phone'));
+  await js(`__az.weak = {}`); await take('card'); await scored('sounds: scored again'); check('sounds: all good', /Every sound was good/.test(await text('.sounds')) && await js(`!document.querySelector('#phone')`), await text('.sounds'));
+  await js(`__az.status = 429`); await take('card'); await until(`/busy/.test(document.querySelector('#feedback').innerText)`, 'sounds: busy is explained'); check('sounds: word feedback stays', /Clear/.test(await text('#feedback')), ''); await js(`__az.status = 0; document.querySelector('#rescore').click()`); await scored('sounds: the same recording can be scored again');
+  await js(`window.__broken = true`); await take('card'); await until(`/can’t be read/.test(document.querySelector('#feedback').innerText)`, 'sounds: an unreadable recording is explained'); await js(`window.__broken = false`);
+  await js(`window.__fail = 'network'`); await take('card'); await scored('sounds: scored when only the recogniser fails'); await js(`window.__fail = ''`);
+  const sent = await js(`__az.log.length`); await take(''); await sleep(100); check('sounds: silence isn’t sent', await js(`__az.log.length`) === sent, '');
+  await js(`__az.delay = 300`); await take('card'); await click('#next'); await sleep(500); check('sounds: a late score doesn’t appear on the next word', await js(`!document.querySelector('.sounds')`), ''); await js(`__az.delay = 0`);
+  for (let i = 1; i < 9; i++) await click('#next'); await js(`__az.weak = { firmware: { 0: [40, 'd'] }, the: { 1: [65, 'ə'] } }; __az.missed = ['just']`); await take('hi I just joined the firmware team'); await scored('sounds: sentence'); check('sounds: every word of a sentence, also one left out', await js(`document.querySelectorAll('.sounds .spoken').length`) === 7 && /not heard/.test(await text('.sounds')), await text('.sounds')); await js(`document.querySelector('.sounds').scrollIntoView({ block: 'center' })`); await shot('37-sounds-sentence');
+  await size(390, 850); check('no sideways scrolling: sounds at 390', await js(`document.documentElement.scrollWidth <= innerWidth`), await js(`[...document.querySelectorAll('#main *')].filter(e => e.getBoundingClientRect().right > innerWidth).map(e => e.tagName + '.' + e.className + '#' + e.id + ' ' + e.getBoundingClientRect().right)`)); await js(`document.querySelector('.sounds').scrollIntoView()`); await shot('38-sounds-narrow'); await scheme('dark'); await shot('39-sounds-dark'); await scheme('light'); await size(1280, 1000);
+  // the browser's own recorder, fed by a tone instead of a microphone
+  const real = await js(`(async () => { const { toWav } = await import(new URL('assess.js', location.href)); const ctx = new __RealAudio(), o = ctx.createOscillator(), d = ctx.createMediaStreamDestination(); o.frequency.value = 440; o.connect(d); o.start(); await ctx.resume(); const r = new __RealRecorder(d.stream), parts = []; r.ondataavailable = e => parts.push(e.data); const end = new Promise(f => { r.onstop = f; }); r.start(); await new Promise(f => setTimeout(f, 1000)); r.stop(); await end; ctx.close(); const b = await toWav(URL.createObjectURL(new Blob(parts, { type: r.mimeType }))), v = new DataView(b.buffer); let ups = 0, top = 0; for (let i = 46; i < b.length; i += 2) { const x = v.getInt16(i, true); if (x >= 0 && v.getInt16(i - 2, true) < 0) ups++; top = Math.max(top, x); } return { type: r.mimeType, seconds: (b.length - 44) / 32000, hertz: ups / ((b.length - 44) / 32000), top }; })()`);
+  check('sounds: a real recording becomes WAV with the right length and pitch', real.seconds > .7 && real.seconds < 1.4 && Math.abs(real.hertz - 440) < 45 && real.top > 5000, real);
+  await js(`document.querySelector('.bar .quiet').click()`); await tab('Settings'); await click('#azureOff'); check('sounds: turning it off removes the key', await js(`localStorage.getItem('speaking-trainer-azure')`) === null && await js(`!!document.querySelector('#azureKey')`), '');
+
   // a phone: only one part of the browser may use the microphone at a time
   await call('Emulation.setUserAgentOverride', { userAgent: 'Mozilla/5.0 (Linux; Android 15; Pixel 8) AppleWebKit/537.36 Chrome/150.0 Mobile Safari/537.36' });
   await call('Emulation.setTouchEmulationEnabled', { enabled: true }); await size(390, 850); await call('Page.navigate', { url: 'about:blank' }); await sleep(200); await call('Storage.clearDataForOrigin', { origin: new URL(URL_).origin, storageTypes: 'local_storage' });
@@ -233,6 +266,8 @@ try {
   await click('#start'); for (let i = 0; i < 25 && !await js(`!!document.querySelector('.question')`); i++) await click('#next');
   await js(`window.__say = ${JSON.stringify(l.talk.sample)}`); await click('#record'); await sleep(700); check('phone: free talk goes on when the service pauses', await text('#recordText') === 'Stop', await text('#recordText')); await click('#record'); await until(`/Sample answer/.test(document.querySelector('#feedback').innerText)`, 'phone: free talk ends');
   check('phone: no play button for an answer that isn’t recorded', await js(`!document.querySelector('#compare')`), ''); await shot('21-phone');
+  await js(`document.querySelector('.bar .quiet').click()`); await tab('Settings'); await azure('a'.repeat(32), 'southeastasia'); await until(`/Scoring is on/.test(document.querySelector('#azure').innerText)`, 'phone: key accepted'); await tab('Lessons'); await lesson(1); check('phone: the button says what it does', /Check sounds/.test(await text('#compare')), await text('#compare'));
+  await js(`__az.weak = { card: { 3: [20, 't'] } }`); await click('#compare'); await until(`/Now you/.test(document.querySelector('#feedback').innerText)`, 'phone: asks to speak'); await click('#record'); await scored('phone: sounds are scored'); check('phone: own voice and scores together', await js(`!!document.querySelector('#mine')`) && /closer to/.test(await text('#phone')), await text('#feedback')); await js(`document.querySelector('.sounds').scrollIntoView()`); await shot('40-sounds-phone');
   check('no script errors', !problems.length, problems);
 } catch (e) { console.error(e); failed++; }
 console.log(failed ? `\n${failed} failed` : '\nUI smoke test passed');

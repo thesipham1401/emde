@@ -10,6 +10,8 @@ import { meaning } from './vi.js';
 import { picture } from './pictures.js';
 import { gap, judgeRecall, recordRecall, round, vocabStats } from './vocab.js';
 import { createSync, merge } from './sync.js';
+import { createAssess, toWav, worst } from './assess.js';
+import { phone } from './phones.js';
 import { isPhone, langTag } from './device.js';
 import { canRecognise, englishVoices, hush, onVoices, playTake, speak, startRecording, startTake } from './speech.js';
 
@@ -60,6 +62,21 @@ function syncSection() {
     h('p', { role: 'status', className: s.problem && !s.busy ? 'sync-problem' : 'note' }, s.busy ? 'Syncing…' : s.problem ? s.problem.text : s.connected ? `Last synced: ${ago(s.last)}.` : ''),
     s.connected && h('div.row', h('button', { type: 'button', id: 'syncNow', disabled: s.busy, onclick: () => sync.run() }, 'Sync now'), h('button', { type: 'button', id: 'disconnect', onclick: () => sync.disconnect() }, 'Stop syncing on this device')));
 }
+
+/* ---------- scoring of single sounds: setup ---------- */
+const assess = createAssess({ onStatus: () => { if (view === 'settings' && $('azure')) { $('azure').replaceWith(azureSection()); $('privacy').replaceChildren(...privacy()); } } });
+function azureSection() {
+  const s = assess.status(), keyNow = $('azureKey')?.value ?? '', regionNow = $('azureRegion')?.value ?? '';
+  const key = h('input', { type: 'password', id: 'azureKey', autocomplete: 'off', placeholder: 'KEY 1', value: keyNow }), region = h('input', { type: 'text', id: 'azureRegion', autocomplete: 'off', spellcheck: false, placeholder: 'southeastasia', value: regionNow });
+  return h('div.field', { id: 'azure' }, h('h2', 'Score every sound'),
+    h('p.note', s.connected ? `Scoring is on (${s.region}). ${isPhone() ? 'In a lesson, select Check sounds and say it after the voice.' : 'After each recording in a lesson you see a score for every sound.'}` : 'Get a score for each single sound, not only for words, through your own Azure Speech resource from Microsoft.'),
+    !s.connected && [h('ol.howto', h('li', h('a', { href: 'https://portal.azure.com/#create/Microsoft.CognitiveServicesSpeechServices', target: '_blank', rel: 'noreferrer' }, 'Create a Speech resource in Azure'), '. Choose a region near you, and the pricing tier Free F0. Other tiers cost money.'), h('li', 'Open the resource, then Keys and Endpoint. Copy KEY 1 and the Location/Region.'), h('li', 'Enter both here, on each device you practise with.')),
+      h('form.row', { onsubmit: e => { e.preventDefault(); assess.connect(key.value, region.value); } }, h('label.visually-hidden', { htmlFor: 'azureKey' }, 'Azure key'), key, h('label.visually-hidden', { htmlFor: 'azureRegion' }, 'Azure region'), region, h('button', { id: 'azureConnect', disabled: s.busy }, 'Turn on')),
+      h('p.note', 'The key is like a password. It’s kept in this browser, isn’t part of a backup or of syncing, and is sent only to Azure.')],
+    h('p', { role: 'status', className: s.problem && !s.busy ? 'sync-problem' : 'note' }, s.busy ? 'Trying the key…' : s.problem?.text ?? ''),
+    s.connected && h('button', { type: 'button', id: 'azureOff', onclick: () => assess.disconnect() }, 'Turn off and remove the key'));
+}
+const privacy = () => ['While you record, the browser sends the sound to its speech service (Microsoft for Edge, Google for Chrome, Apple for Safari) to turn it into text. ', assess.status().connected && 'For the score of each sound, this app also sends the recording, with the text you were reading, to your Azure resource. ', 'This app keeps the recording only until you move on, and never saves it. The mirror picture stays on this device: it isn’t recorded or sent.'].filter(Boolean);
 
 /* ---------- voices ---------- */
 const rate = () => state.settings.rate ?? 0.9;
@@ -229,7 +246,7 @@ function controls(item) {
     h('div.more',
       !talk && btn('listen', 'L', 'Listen', { onclick: () => model(item.text) }),
       !talk && btn('slow', 'S', 'Slowly', { onclick: () => model(item.text, true) }),
-      !(talk && isPhone()) && btn('compare', 'C', talk ? 'Play my answer' : 'Compare', { disabled: !isPhone(), onclick: () => compare(item) }),
+      !(talk && isPhone()) && btn('compare', 'C', talk ? 'Play my answer' : isPhone() && assess.status().connected ? 'Check sounds' : 'Compare', { disabled: !isPhone(), onclick: () => compare(item) }),
       btn('reveal', 'V', h('span', { id: 'revealText' }, revealText()), { onclick: reveal }),
       s.pos > 0 && btn('back', 'B', 'Back', { onclick: back }),
       btn('next', 'N', tried ? 'Next' : 'Skip', { onclick: next, className: tried ? 'ready' : '' })));
@@ -259,6 +276,7 @@ async function compareOnPhone(item) {
   if (last?.url) URL.revokeObjectURL(last.url);
   last = { url };
   feedback('mid', 'This is you.', h('p', h('button', { type: 'button', id: 'mine', onclick: () => playTake(url) }, 'Play me again'), ' ', h('button', { type: 'button', onclick: () => model(item.text) }, 'Play the voice')));
+  scoreSounds(item, url);
   playTake(url);                       // some phones only play after a tap: then the button does it
 }
 
@@ -283,6 +301,7 @@ async function record(item) {
   enable(true);
   if ($('compare')) $('compare').disabled = !isPhone() && !result.url;
   (talk ? judgeTalk : recall ? judgeAnswer : judge)(item, result);
+  if (!talk && !recall && result.url && (result.text || result.problem === 'service')) scoreSounds(item, result.url);
 }
 
 function attempted(value) { const s = session(); s.results[s.pos] = value; keep(); const n = $('next'); n.classList.add('ready'); n.firstChild.textContent = 'Next'; }
@@ -294,8 +313,35 @@ function trouble(item, result) {
   return feedback('mid', 'No words came through.', h('p.note', 'Speak a little louder or closer to the microphone, then try again. This try doesn’t count.'));
 }
 function rate_(item) {
-  const done = good => () => { if (item.kind !== 'line' && item.kind !== 'talk') { recordWord(state, item.text, good, session().date); } attempted(null); feedback(good ? 'good' : 'mid', good ? 'Good. Go on to the next one.' : 'Listen once more, then try again.'); };
+  const done = good => () => { if (item.kind !== 'line' && item.kind !== 'talk') { recordWord(state, item.text, good, session().date); } attempted(null); feedback(good ? 'good' : 'mid', good ? 'Good. Go on to the next one.' : 'Listen once more, then try again.', document.querySelector('.sounds')); };
   return h('div.rate', h('span', 'How was it?'), h('button', { type: 'button', onclick: done(true) }, 'Good'), h('button', { type: 'button', onclick: done(false) }, 'Needs work'));
+}
+
+// Adds the score of every sound below the feedback. Whatever replaces the feedback (a new try, the next item) also drops a score that comes late.
+async function scoreSounds(item, url) {
+  if (!assess.status().connected) return;
+  const box = h('div.sounds', h('p.note', 'Checking each sound…'));
+  $('feedback').append(box);
+  const r = await assess.check(item.text, toWav(url));
+  if (!box.isConnected) return;
+  if (r.problem) { box.replaceChildren(h('p.note', r.problem.text), h('button', { type: 'button', id: 'rescore', onclick: () => { box.remove(); scoreSounds(item, url); } }, 'Check the sounds again')); say(r.problem.text); return; }
+  const weakest = worst(r), detail = h('div'), chips = [], verdict = weakest ? 'Select a sound to see how to make it.' : r.words.some(w => w.missed) ? 'The sounds you said were good.' : 'Every sound was good.';
+  let first = () => {};
+  const show = (w, s, chip) => {
+    for (const c of chips) c.setAttribute('aria-pressed', String(c === chip));
+    const p = phone(s.ipa), heading = `In “${written(w.text)}”: ${s.score} of 100${s.heard ? `, closer to /${s.heard}/` : ''}`, hear = p.word && h('button', { type: 'button', onclick: () => model(p.word) }, `Hear “${p.word}”`, ' ', phonetic(p.word));
+    detail.replaceChildren(h('figure.mouth', { id: 'phone' }, p.shape && h('div.views', drawing(sideView(p.shape)), drawing(frontView(p.shape))),
+      h('figcaption', h('span.for', heading), h('b.ipa', `/${s.ipa}/`), h('p', p.en ?? 'Listen to the word slowly and copy it.'), p.vi && state.settings.vi !== false && h('p', { lang: 'vi' }, p.vi), hear)));
+  };
+  box.replaceChildren(h('h2', 'Your sounds', r.score !== null && h('span', ` ${r.score} of 100`)), h('p.note', verdict),
+    h('div.spoken-line', r.words.map((w, i) => h('div.spoken', h('b', written(w.text)), w.missed ? h('span.note', 'not heard') : h('div', w.sounds.map((s, j) => {
+      const chip = h(`button.phone.${s.level}`, { type: 'button', 'aria-label': `${s.ipa} in ${w.text}: ${s.score} of 100`, 'aria-pressed': 'false', onclick: () => show(w, s, chip) }, h('span', s.ipa), ' ', h('small', s.score));
+      chips.push(chip);
+      if (weakest?.[0] === i && weakest[1] === j) first = () => show(w, s, chip);
+      return chip;
+    }))))), detail);
+  first();
+  say(`Sounds checked. ${verdict}`);
 }
 
 function judge(item, result) {
@@ -459,9 +505,10 @@ function settingsView() {
     h('div.field', h('label', { htmlFor: 'rate' }, 'Speed'), h('select', { id: 'rate', onchange: e => { set('rate', Number(e.target.value)); model('This is how fast I speak.'); } }, [[0.75, 'Slow'], [0.9, 'A little slower'], [1, 'Normal'], [1.15, 'Fast']].map(([v, name]) => h('option', { value: v, selected: v === rate() }, name)))),
     h('div.field', h('label.check', h('input', { type: 'checkbox', id: 'vi', checked: s.vi !== false, onchange: e => set('vi', e.target.checked) }), 'Show pronunciation tips in Vietnamese too'),
       h('label.check', h('input', { type: 'checkbox', id: 'phon', checked: s.phon !== false, onchange: e => set('phon', e.target.checked) }), 'Show phonetic spelling under words, like /tekst/')),
+    azureSection(),
     syncSection(),
     h('div.field', h('h2', 'Backup'), h('p.note', 'Progress is kept in this browser on this device. Clearing browsing data deletes it, so download a backup now and then.'), h('div.row', h('button', { type: 'button', id: 'download', onclick: download }, 'Download backup'), h('label.button', { htmlFor: 'file' }, 'Restore backup'), file), message),
-    h('div.field', h('h2', 'Your voice and picture'), h('p.note', 'While you record, the browser sends the sound to its speech service (Microsoft for Edge, Google for Chrome, Apple for Safari) to turn it into text. This app keeps the recording only until you move on, and never saves it. The mirror picture stays on this device: it isn’t recorded or sent.'))];
+    h('div.field', h('h2', 'Your voice and picture'), h('p.note', { id: 'privacy' }, privacy()))];
 }
 
 /* ---------- keys ---------- */
@@ -472,7 +519,7 @@ document.addEventListener('keydown', e => {
 });
 addEventListener('pagehide', () => { mirror.stop(); if (session()) { leaveItem(); keep(); } });
 addEventListener('storage', e => { if (e.key !== null && e.key !== 'speaking-trainer') return; leaveItem(); state = load(); quiz = null; if (view === 'practice' || view === 'summary') view = 'today'; render(); });      // another tab saved newer progress
-onVoices(() => { if (view === 'settings' && !$('token')?.value) render(); });
+onVoices(() => { if (view === 'settings' && !$('token')?.value && !$('azureKey')?.value) render(); });
 render();
 
 // Fetch what the other devices did: on opening, when the connection is back, and on returning after a while.

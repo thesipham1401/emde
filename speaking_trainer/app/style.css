@@ -141,6 +141,22 @@ kbd { font: 400 .78rem var(--din); opacity: .65; margin-left: .5rem; }
 .tip b { font-family: var(--din); }
 .tip [lang=vi] { color: var(--soft); }
 
+/* scores of single sounds: the same underlines as for words */
+.sounds { margin-top: 1rem; display: grid; grid-template-columns: minmax(0, 1fr); gap: .5rem; justify-items: start; }
+.sounds > div { width: 100%; }
+.sounds h2 span { color: var(--soft); font-weight: 400; }
+.spoken-line { display: flex; flex-wrap: wrap; gap: .7rem 1.5rem; }
+.spoken > b { font: 600 1.05rem var(--din); }
+.spoken > div { display: flex; flex-wrap: wrap; gap: .25rem; }
+.spoken > .note { display: block; }
+.phone { display: grid; justify-items: center; min-width: 2.7rem; padding: .2rem .4rem .15rem; border-bottom-width: 4px; font: 400 1.35rem/1.25 "Segoe UI", sans-serif; }
+.phone small { font: 400 .82rem var(--din); color: var(--soft); font-variant-numeric: tabular-nums; }
+.phone.good { border-bottom-color: var(--good); }
+.phone.mid { color: var(--mid); border-bottom: 4px double var(--mid); }
+.phone.bad { color: var(--bad); border-bottom: 4px dotted var(--bad); }
+.phone[aria-pressed=true] { background: color-mix(in srgb, var(--link) 18%, var(--panel)); }
+#phone { width: 24rem; max-width: 100%; margin-top: .4rem; }
+
 /* vocabulary */
 .vocab { max-width: 900px; }
 .count { flex: 1; font-family: var(--din); color: var(--soft); font-variant-numeric: tabular-nums; }
@@ -215,7 +231,7 @@ ol.lessons small { color: var(--soft); }
 .field .check { display: flex; gap: .6rem; align-items: center; font: inherit; }
 .check input { width: 1.15rem; height: 1.15rem; }
 .row { display: flex; flex-wrap: wrap; gap: .6rem; position: relative; }
-input[type=password] { font: inherit; color: inherit; background: var(--panel); border: 1px solid var(--edge); border-radius: 8px; padding: .5rem .8rem; flex: 1 1 14rem; min-width: 0; }
+input[type=password], input[type=text] { font: inherit; color: inherit; background: var(--panel); border: 1px solid var(--edge); border-radius: 8px; padding: .5rem .8rem; flex: 1 1 14rem; min-width: 0; }
 form.row { width: 100%; }
 a { color: var(--link); }
 .howto { list-style: decimal; padding-left: 1.3rem; display: grid; gap: .3rem; }
