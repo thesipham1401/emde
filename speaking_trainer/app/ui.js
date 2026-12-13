@@ -7,6 +7,7 @@ import { score, pairResult, fluency, isFunctionWord, cleanWord } from './score.j
 import { addDays, dateKey, dueWords, finishSession, newState, pickLesson, recordWord, reviewWords, sessionItems, streak } from './schedule.js';
 import { load, parseBackup, save } from './store.js';
 import { meaning } from './vi.js';
+import { picture } from './pictures.js';
 import { createSync, merge } from './sync.js';
 import { isPhone, langTag } from './device.js';
 import { canRecognise, englishVoices, hush, onVoices, playTake, speak, startRecording, startTake } from './speech.js';
@@ -61,6 +62,21 @@ function syncSection() {
 const rate = () => state.settings.rate ?? 0.9;
 const voice = () => { const v = englishVoices(); return v.find(x => x.voiceURI === state.settings.voice) ?? v[0]; };
 const partner = () => { const mine = voice(); return englishVoices().find(v => v !== mine && v.lang === mine.lang) ?? mine; };
+// A word the learner selects is said slowly and explained below the text it stands in.
+const drawing = svg => { const t = document.createElement('template'); t.innerHTML = svg; return t.content; };      // drawings come from mouth.js and pictures.js only
+const CAPITAL = /^(i|i'.+|c|dan|english|python|.+day)$/, SMALL_DAY = /^(to|yester)?day$/, written = w => CAPITAL.test(w) && !SMALL_DAY.test(w) ? w[0].toUpperCase() + w.slice(1) : w;
+function wordInfo(word) {
+  const p = picture(word), m = meaning(word);
+  return [p && h('span.picture', { 'aria-hidden': 'true' }, p.svg ? drawing(p.svg) : p.emoji), h('span.about', h('b', written(word)), ' ', phonetic(word), m && h('span', { lang: 'vi' }, m))];
+}
+function explain(target, word, slow = true) {
+  model(word, slow);
+  $('word')?.remove();
+  if ([...document.querySelectorAll('.meaning[data-word]')].some(x => !x.hidden && x.getAttribute('data-word') === word)) return;      // already shown
+  const card = h('div.card', { id: 'word', role: 'status' }, wordInfo(word), h('button.quiet', { type: 'button', 'aria-label': 'Close', onclick: () => card.remove() }, '×'));
+  target.closest('#line, .hints, .words, p').after(card);
+}
+const tap = (word, ...shown) => h('span.tap', { title: 'Hear this word and see its meaning', onclick: e => explain(e.currentTarget, cleanWord(word)) }, shown);
 const model = (text, slow) => speak(text, { voice: voice(), rate: slow ? rate() * 0.65 : rate() });
 
 /* ---------- frame ---------- */
@@ -105,7 +121,7 @@ function calendar() {
 function weakList() {
   const words = Object.entries(state.weak).sort((a, b) => a[1].due < b[1].due ? -1 : a[1].due > b[1].due ? 1 : b[1].misses - a[1].misses);
   if (!words.length) return h('p.note', state.mastered.length ? `None left. You have mastered ${plural(state.mastered.length, 'word')}.` : 'Words you miss appear here and come back on later days until you say them well.');
-  return [h('ul.words', words.slice(0, 16).map(([w, x]) => h('li', h('button', { type: 'button', title: `Missed ${plural(x.misses, 'time')}. Select to hear it.`, onclick: () => model(w) }, w)))),
+  return [h('ul.words', words.slice(0, 16).map(([w, x]) => h('li', h('button', { type: 'button', title: `Missed ${plural(x.misses, 'time')}. Select to hear it and see its meaning.`, onclick: e => explain(e.currentTarget, w, false) }, w)))),
     h('p.note', [words.length > 16 && `And ${words.length - 16} more. `, state.mastered.length > 0 && `${plural(state.mastered.length, 'word')} mastered.`])];
 }
 
@@ -144,9 +160,11 @@ function back() { leaveItem(); session().pos--; keep(); go('practice'); }
 const INTRO = { warm: 'Say the word', repeat: 'Listen, then say it', role: 'Answer with this line', talk: 'Speak for about a minute', review: 'Say it clearly' };
 
 // The Vietnamese meaning stays hidden until the learner asks, and hides again on the next item.
-const vi = (text, label) => { const m = meaning(text); return m && h('span.meaning', { lang: 'vi', hidden: !revealed }, label && h('b', { lang: 'en' }, text + ': '), m); };
+const vi = text => { const m = meaning(text); return m && h('span.meaning', { lang: 'vi', hidden: !revealed }, m); };
+const viWord = word => h('div.meaning.card', { hidden: !revealed, 'data-word': word }, wordInfo(word));
 function reveal() {
   revealed = !revealed;
+  if (revealed && $('word') && document.querySelector('.meaning[data-word]')) $('word').remove();
   for (const el of document.querySelectorAll('.meaning')) el.hidden = !revealed;
   $('revealText').textContent = revealText();
 }
@@ -174,8 +192,8 @@ function practiceView() {
       h('p.cue', title(INTRO[item.step]), inStep.length > 1 && h('span', `${at + 1} of ${inStep.length}`)),
       item.step === 'role' && at === 0 && h('p.setup', lesson.role.setup, vi(lesson.role.setup)),
       item.them && h('div.them', h('span', lesson.role.who), h('p', annotated(item.them)), vi(item.them), h('button.quiet', { type: 'button', onclick: () => speak(item.them, { voice: partner(), rate: rate() }) }, 'Hear again')),
-      item.kind === 'talk' ? h('div', h('p.question', annotated(lesson.talk.question)), vi(lesson.talk.question), h('ul.hints', lesson.talk.hints.map(x => h('li', annotated(x), vi(x))))) : [h('div', { id: 'line' }, sentence(item)), item.kind === 'pair' ? h('div.meanings', vi(item.text, true), vi(item.not, true)) : vi(item.text)],
-      h('div', { id: 'feedback' }, item.step === 'repeat' && at === 0 && s.results[s.pos] === undefined && h('p.note', 'Heavy words carry the stress; light words are quick and soft. Select any word to hear it alone.')),
+      item.kind === 'talk' ? h('div', h('p.question', annotated(lesson.talk.question)), vi(lesson.talk.question), h('ul.hints', lesson.talk.hints.map(x => h('li', annotated(x), vi(x))))) : [h('div', { id: 'line' }, sentence(item)), item.kind === 'pair' ? h('div.meanings', viWord(item.text), viWord(item.not)) : item.kind === 'word' ? viWord(item.text) : vi(item.text)],
+      h('div', { id: 'feedback' }, item.step === 'repeat' && at === 0 && s.results[s.pos] === undefined && h('p.note', 'Heavy words carry the stress; light words are quick and soft. Select any word to hear it and see its meaning.')),
       controls(item),
       note),
   ].filter(Boolean);
@@ -185,17 +203,16 @@ const phonetic = text => state.settings.phon === false ? [] : transcribe(text).m
 
 // Running text with the phonetic spelling under each word.
 function annotated(text) {
-  if (state.settings.phon === false) return text;
-  const phon = transcribe(text);
-  return text.split(/\s+/).flatMap((w, i) => [i ? ' ' : '', phon[i] ? h('ruby', w, h('rt', { 'aria-hidden': 'true' }, `/${phon[i]}/`)) : w]);
+  const phon = state.settings.phon === false ? [] : transcribe(text);
+  return text.split(/\s+/).flatMap((w, i) => [i ? ' ' : '', tap(w, phon[i] ? h('ruby', w, h('rt', { 'aria-hidden': 'true' }, `/${phon[i]}/`)) : w)]);
 }
 
 function sentence(item, result) {
-  if (item.kind === 'pair') return h('p.pair', h('span.target', item.text, phonetic(item.text)), h('span.versus', 'not ', h('button', { type: 'button', onclick: () => model(item.not), title: 'Hear this word' }, item.not), ' ', phonetic(item.not)));
+  if (item.kind === 'pair') return h('p.pair', h('span.target', tap(item.text, item.text), phonetic(item.text)), h('span.versus', 'not ', h('button', { type: 'button', onclick: e => explain(e.currentTarget, item.not, false), title: 'Hear this word and see its meaning' }, item.not), ' ', phonetic(item.not)));
   const phon = phonetic(item.text);
   const words = result ?? item.text.split(/\s+/).map(text => ({ text }));
   const shown = w => item.mark ? item.mark.split('·').flatMap((x, i) => [i ? '·' : '', x === x.toUpperCase() ? h('b', x.toLowerCase()) : x]) : w.text;
-  return h(`p.line${item.kind === 'word' ? '.single' : ''}`, words.map((w, i) => h('span.slot', h(`button.word${isFunctionWord(w.text) ? '.light' : ''}${w.status ? '.' + w.status : ''}`, { type: 'button', onclick: () => model(cleanWord(w.text), true), title: 'Hear this word' }, shown(w)), phon[i],
+  return h(`p.line${item.kind === 'word' ? '.single' : ''}`, words.map((w, i) => h('span.slot', h(`button.word${isFunctionWord(w.text) ? '.light' : ''}${w.status ? '.' + w.status : ''}`, { type: 'button', onclick: e => explain(e.currentTarget, cleanWord(w.text)), title: 'Hear this word and see its meaning' }, shown(w)), phon[i],
     w.status === 'wrong' && h('small', `heard “${w.heard}”`), w.status === 'missed' && h('small', 'not heard'))));
 }
 
@@ -311,7 +328,6 @@ function judgeTalk(item, result) {
 }
 
 /* ---------- mouth shapes ---------- */
-const drawing = svg => { const t = document.createElement('template'); t.innerHTML = svg; return t.content; };      // drawings come from mouth.js only
 function mouth(key, heading, hear) {
   const s = SHAPES[key];
   return h('figure.mouth', h('div.views', drawing(sideView(key)), drawing(frontView(key))),
@@ -340,7 +356,7 @@ function summaryView() {
   if (!f.counted) return [h('section.finish', title('Session ended'), h('p', 'You tried fewer than five items, so this one doesn’t count for your streak.'), h('button.go', { type: 'button', onclick: () => begin(f.lesson) }, 'Start the lesson again'))];
   return [h('section.finish', h('p.plate', `Lesson ${lesson.id}: ${lesson.title}`), title(n > f.before ? `${plural(n, 'day')} in a row` : 'Session complete'),
     h('dl.facts', f.score !== null && h('div', h('dt', 'Words clear'), h('dd', `${f.score}%`)), f.wpm && h('div', h('dt', 'Words per minute'), h('dd', f.wpm)), h('div', h('dt', 'Minutes'), h('dd', Math.max(1, Math.round(f.secs / 60))))),
-    tomorrow.length > 0 && h('div', h('h2', 'Coming back tomorrow'), h('ul.words', tomorrow.slice(0, 12).map(w => h('li', h('button', { type: 'button', onclick: () => model(w) }, w))))),
+    tomorrow.length > 0 && h('div', h('h2', 'Coming back tomorrow'), h('ul.words', tomorrow.slice(0, 12).map(w => h('li', h('button', { type: 'button', onclick: e => explain(e.currentTarget, w, false) }, w))))),
     h('button.go', { type: 'button', onclick: () => go('today') }, 'Back to Today'))];
 }
 

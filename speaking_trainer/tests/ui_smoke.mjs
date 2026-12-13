@@ -86,10 +86,13 @@ try {
   const figures = () => js(`[...document.querySelectorAll('.mouth')].map(f => f.innerText.replace(/\\s+/g, ' '))`);
   check('mouth: card shows how to make d', (await figures()).length === 1 && /\/d\//.test((await figures())[0]) && /Voice on/.test((await figures())[0]) && await js(`document.querySelectorAll('.mouth svg').length`) === 2, await figures());
   check('phonetic spelling under both words of a pair', await text('.pair') === 'card\n/kɑːrd/\nnot car /kɑːr/', await text('.pair'));
-  const shown = () => js(`[...document.querySelectorAll('.meaning')].filter(x => x.offsetParent).map(x => x.innerText)`);
+  const shown = () => js(`[...document.querySelectorAll('.meaning')].filter(x => x.offsetParent).map(x => x.innerText.replace(/\\s+/g, ' ').trim())`);
+  const card = async () => (await text('#word')).replace(/\s+/g, ' ').trim(), pictured = sel => js(`(() => { const p = document.querySelector('${sel} .picture'); return !!p && (!!p.querySelector('svg') || !!p.textContent); })()`);
   check('meaning: hidden at first', await js(`document.querySelectorAll('.meaning').length`) === 2 && !(await shown()).length && /Reveal meaning/.test(await text('#reveal')), await text('#main'));
-  const quiet = (await js(`__spoken`)).length; await click('#reveal'); check('meaning: both words of a pair, without repeating the voice', (await shown()).join('|') === 'card: cái thẻ|car: xe ô tô' && /Hide meaning/.test(await text('#reveal')) && (await js(`__spoken`)).length === quiet, await shown());
-  await shot('25-meaning-pair'); await key('v'); check('meaning: V hides it again', !(await shown()).length && /Reveal meaning/.test(await text('#reveal')), await shown()); await key('v');
+  const quiet = (await js(`__spoken`)).length; await click('#reveal'); check('meaning: both words of a pair, without repeating the voice', (await shown()).join('|') === '💳 card /kɑːrd/ cái thẻ|🚗 car /kɑːr/ xe ô tô' && await pictured('.meanings') && /Hide meaning/.test(await text('#reveal')) && (await js(`__spoken`)).length === quiet, await shown());
+  await shot('25-meaning-pair'); await key('v'); check('meaning: V hides it again', !(await shown()).length && /Reveal meaning/.test(await text('#reveal')), await shown()); 
+  await click('.versus button'); check('word: the other word of the pair is explained', await card() === '🚗 car /kɑːr/ xe ô tô ×' && await pictured('#word') && (await js(`__spoken`)).at(-1)[1] === 'car', await card());
+  await key('v'); check('word: no double card when the meaning is revealed', await js(`!document.querySelector('#word')`), await card());
   await take('car|card'); check('meaning: a try leaves it open', (await shown()).length === 2, await shown()); check('pair: hearing the other word', /sounded like “car”/.test(await text('#feedback')), await text('#feedback'));
   await shot('2-pair');
   await take('cart|card'); check('pair: the word among the other guesses is close', /Close/.test(await text('#feedback')), await text('#feedback'));
@@ -107,7 +110,10 @@ try {
   check('phonetic spelling under each word of a sentence', await js(`[...document.querySelectorAll('#line .phon')].map(x => x.innerText).join(' ')`) === '/haɪ/ /aɪ/ /dʒʌst/ /dʒɔɪnd/ /ðə/ /ˈfɜːrmwer/ /tiːm/', await text('#line'));
   await take('hi I just joined the film team'); check('sentence: marked word with what was heard', await text('.word.wrong') === 'firmware' && /heard “film”/.test(await text('#line')) && /6 of 7 words clear/.test(await text('#feedback')), await text('#main'));
   await click('#reveal'); check('meaning: sentence', (await shown()).join() === 'Chào, tôi vừa vào đội firmware.', await shown()); await shot('3-sentence');
-  await click('#back'); await click('#next'); check('back and forward', /1 of 6/.test(await text('.cue')), await text('.cue'));
+  await js(`[...document.querySelectorAll('#line .word')].find(x => x.innerText === 'firmware').click()`); check('word: selecting one in a sentence shows its meaning and picture', /^firmware .*phần mềm nhúng/.test(await card()) && await pictured('#word'), await card()); await shot('26-word');
+  await js(`document.querySelector('#line .word.light').click()`); check('word: small words are explained too, one card at a time', /^I .*tôi/.test(await card()) && await js(`document.querySelectorAll('.card').length`) === 1, await card());
+  await click('#word button'); check('word: the card can be closed', await js(`!document.querySelector('#word')`), ''); await js(`document.querySelector('#line .word').click()`);
+  await click('#back'); await click('#next'); check('word: gone on the next item', await js(`!document.querySelector('#word')`), ''); check('back and forward', /1 of 6/.test(await text('.cue')), await text('.cue'));
 
   await call('Page.reload'); await sleep(400); await until(`!!document.querySelector('#start')`, 'reload');
   check('a session can be continued after a reload', await text('#start') === 'Continue', await text('#start'));
@@ -116,7 +122,7 @@ try {
   for (const s of l.repeat) { await take(s); check(`clear: ${s}`, /Every word was clear/.test(await text('#feedback')), await text('#feedback')); await click('#next'); }
   await sleep(60); check('role-play: the other person speaks with another voice', (await js(`__spoken`)).at(-1)[0] !== (await js(`__spoken`))[0][0] && (await js(`__spoken`)).at(-1)[1] === l.role.turns[0].them, (await js(`__spoken`)).at(-1));
   check('role-play: phonetic spelling under the other person’s words', await js(`[...document.querySelectorAll('.them rt')].slice(0, 4).map(x => x.textContent).join(' ')`) === '/haɪ/ /aɪ/ /doʊnt/ /θɪŋk/', await text('.them'));
-  check('meaning: role-play starts hidden', !(await shown()).length, await shown()); await click('#reveal'); check('meaning: role-play situation, other person and answer', (await shown()).join('|') === 'Bạn gặp một đồng nghiệp trong ngày đầu đi làm.|Chào! Hình như chúng ta chưa gặp nhau. Bạn là người mới à?|Vâng, tôi bắt đầu ở đội firmware tuần này.', await shown()); await shot('4-role');
+  await js(`document.querySelectorAll('.them .tap')[4].click()`); check('word: also in what the other person says', /^we've .*chúng tôi đã/.test(await card()) && await js(`!!document.querySelector('.them #word')`), await card()); check('meaning: role-play starts hidden', !(await shown()).length, await shown()); await click('#reveal'); check('meaning: role-play situation, other person and answer', (await shown()).join('|') === 'Bạn gặp một đồng nghiệp trong ngày đầu đi làm.|Chào! Hình như chúng ta chưa gặp nhau. Bạn là người mới à?|Vâng, tôi bắt đầu ở đội firmware tuần này.', await shown()); await shot('4-role');
   for (const t of l.role.turns) { await take(t.you); await click('#next'); }
   const under = sel => js(`[...document.querySelectorAll('${sel} rt')].map(x => x.textContent).join(' ')`);
   check('free talk: phonetic spelling under the question and the hints', (await under('.question')).startsWith('/huː/ /ər/ /juː/ /ənd/') && (await under('.hints')).startsWith('/jɔːr/ /roʊl/'), [await under('.question'), await under('.hints')]);
@@ -131,13 +137,13 @@ try {
   await shot('6-summary');
   const s = await stored(); check('session is stored', s.history.length === 1 && s.history[0].lesson === 1 && s.history[0].score > 80 && s.current === null, s);
 
-  await click('.go'); check('today: next lesson, streak kept', /The daily stand-up/.test(await text('.sign')) && /Done for today/.test(await text('aside')), await text('#main'));
+  await click('.words button'); check('word: also in the word lists', await pictured('#word') || (await card()).length > 5, await card()); await click('.go'); check('today: next lesson, streak kept', /The daily stand-up/.test(await text('.sign')) && /Done for today/.test(await text('aside')), await text('#main'));
   await scheme('dark'); await shot('7-today-dark');
   await click('#start'); for (let i = 0; i < 9; i++) await click('#next'); await take('yesterday I finished the drive test'); await shot('8-sentence-dark'); await scheme('light');
   await js(`document.querySelector('.bar .quiet').click()`);
   await tab('Lessons'); check('lessons: 30 listed, first one scored', await js(`document.querySelectorAll('.lessons li').length`) === 30 && /%/.test(await text('.lessons .mark')), await text('.lessons'));
   await shot('9-lessons');
-  await js(`document.querySelectorAll('.lessons button')[13].click()`); check('stress lesson shows the stressed part', await text('.single .word') === 'de·vice' && await text('.single .word b') === 'vice', await text('#line')); await click('#reveal'); check('meaning: stress word', (await shown()).join() === 'thiết bị', await shown());
+  await js(`document.querySelectorAll('.lessons button')[13].click()`); check('stress lesson shows the stressed part', await text('.single .word') === 'de·vice' && await text('.single .word b') === 'vice', await text('#line')); await click('#reveal'); check('meaning: stress word', (await shown()).join() === 'device /dɪˈvaɪs/ thiết bị', await shown());
   for (let i = 0; i < 30 && await js(`document.querySelector('#main').className`) === 'practice'; i++) await click('#next');
   check('a skipped session does not count', /fewer than five/.test(await text('#main')) && (await stored()).history.length === 1, await text('#main'));
   await tab('Settings'); await shot('10-settings');
@@ -175,7 +181,7 @@ try {
   await size(390, 850); check('no sideways scrolling: mouth shapes at 390', await js(`document.documentElement.scrollWidth <= innerWidth`), ''); await shot('17-mouth-narrow'); await js(`document.querySelector('.bar .quiet').click()`);
   for (const w of [1280, 820, 390]) { await size(w, 850); for (const v of ['Today', 'Sounds', 'Lessons', 'Settings']) { await tab(v); check(`no sideways scrolling: ${v} at ${w}`, await js(`document.documentElement.scrollWidth <= innerWidth`), await js(`document.documentElement.scrollWidth`)); } }
   await tab('Today'); await shot('11-today-narrow'); await click('#start'); for (let i = 0; i < 9; i++) await click('#next');
-  await click('#reveal'); check('no sideways scrolling: practice at 390', await js(`document.documentElement.scrollWidth <= innerWidth`), ''); await shot('12-sentence-narrow');
+  await click('#reveal'); await js(`document.querySelector('#line .word').click()`); check('no sideways scrolling: practice at 390', await js(`document.documentElement.scrollWidth <= innerWidth`), ''); await shot('12-sentence-narrow');
   for (let i = 0; i < 25 && !await js(`!!document.querySelector('.question')`); i++) await click('#next');
   await click('#reveal'); check('no sideways scrolling: free talk at 390', await js(`!!document.querySelector('.question') && document.documentElement.scrollWidth <= innerWidth`), ''); await shot('18-question-narrow');
   // two devices: this browser is first one, then, after losing its progress, the other

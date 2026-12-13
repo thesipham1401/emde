@@ -42,6 +42,8 @@ Missed words come back the next day, then after 2 and 5 days, until you have sai
 
 The meaning is hidden so that you listen and think in English first. Select **Reveal meaning** (key V) to see it; the next item starts hidden again. It covers words, sentences, the role-play, the free talk question with its hints, and the sample answer.
 
+Select any single word, also in the role-play and the sample answer, to hear it and see its own meaning. Words that can be shown have a picture: an emoji of your device, or a drawing for technical words. Words like *because* have none.
+
 ## Phonetic spelling
 
 Each word has its American pronunciation under it, like /tekst/. `ˈ` stands before the stressed part. Inside a sentence, small words show their light form: *to* is /tə/, *for* is /fər/. You can hide it in Settings.
@@ -67,6 +69,6 @@ The app checks which words Edge's speech recogniser understood. It doesn't measu
     node tests/ui_smoke.mjs         # a whole session in headless Edge, with fake speech
     node tools/publish.mjs          # put the current version on the web (gh-pages branch)
 
-After changing lessons, update the meanings in `app/vi.js` (the tests report what is missing) and run `node tools/make_ipa.mjs path/to/cmudict.dict` to update the phonetic spelling (from [CMUdict](https://github.com/cmusphinx/cmudict), licence in `licenses/`).
+After changing lessons, update the meanings in `app/vi.js` (the tests report what is missing), add pictures in `app/pictures.js` and run `node tools/make_ipa.mjs path/to/cmudict.dict` to update the phonetic spelling (from [CMUdict](https://github.com/cmusphinx/cmudict), licence in `licenses/`).
 
 Lessons are in `app/lessons.js`; the design is in `docs/`.
