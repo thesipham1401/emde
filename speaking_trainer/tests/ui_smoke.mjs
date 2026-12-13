@@ -218,7 +218,7 @@ try {
   await js(`__gh.offline = false; dispatchEvent(new Event('online'))`); await until(`/Last synced/.test(document.querySelector('#sync').innerText) && !/can’t be reached/.test(document.querySelector('#sync').innerText)`, 'sync: catches up when online again');
   await restore(JSON.stringify({ ...s, history: [{ ...s.history[0], lesson: 22 }] })); check('restore: adds to synced progress instead of replacing it', (await stored()).history.length === had + 3 && /Added/.test(await text('#status')), await text('#status'));
   await until(idle, 'idle'); await click('#disconnect'); check('sync: turning it off removes the code, keeps the progress', await js(`localStorage.getItem('speaking-trainer-sync')`) === null && (await stored()).history.length === had + 3 && await js(`!!document.querySelector('#token')`), await text('#sync'));
-  await size(390, 850); check('no sideways scrolling: sync at 390', await js(`document.documentElement.scrollWidth <= innerWidth`), ''); await shot('24-sync-narrow');
+  await size(390, 850); await tab('Lessons'); await shot('34-levels-narrow'); await tab('Settings'); check('no sideways scrolling: sync at 390', await js(`document.documentElement.scrollWidth <= innerWidth`), ''); await shot('24-sync-narrow');
 
   // a phone: only one part of the browser may use the microphone at a time
   await call('Emulation.setUserAgentOverride', { userAgent: 'Mozilla/5.0 (Linux; Android 15; Pixel 8) AppleWebKit/537.36 Chrome/150.0 Mobile Safari/537.36' });

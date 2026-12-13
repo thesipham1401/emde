@@ -201,11 +201,11 @@ button.ready { background: var(--blue); border-color: var(--blue); color: #fff; 
 .levels [aria-pressed=true] { background: var(--blue); border-color: var(--blue); color: #fff; }
 .levels [aria-pressed=true] small { color: #d3e2f5; }
 ol.lessons { columns: 2; column-gap: 2rem; margin-top: 1.2rem; }
-.lessons li { break-inside: avoid; }
-.lessons button { display: grid; grid-template-columns: 2.2rem minmax(0, 1fr) auto; gap: .6rem; width: 100%; text-align: left; background: none; border: 0; border-bottom: 1px solid var(--edge); border-radius: 0; padding: .6rem .3rem; align-items: baseline; }
-.lessons button:hover { background: var(--panel); }
-.lessons b { font: 500 1.1rem var(--din); display: block; }
-.lessons small { color: var(--soft); }
+ol.lessons li { break-inside: avoid; }
+ol.lessons button { display: grid; grid-template-columns: 2.2rem minmax(0, 1fr) auto; gap: .6rem; width: 100%; text-align: left; background: none; border: 0; border-bottom: 1px solid var(--edge); border-radius: 0; padding: .6rem .3rem; align-items: baseline; }
+ol.lessons button:hover { background: var(--panel); }
+ol.lessons b { font: 500 1.1rem var(--din); display: block; }
+ol.lessons small { color: var(--soft); }
 .num, .mark { font-family: var(--din); font-variant-numeric: tabular-nums; color: var(--soft); }
 .mark { color: var(--good); }
 .settings { max-width: 700px; }
