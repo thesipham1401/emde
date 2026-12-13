@@ -80,6 +80,18 @@ main { max-width: 1120px; margin: auto; padding: .5rem 1.5rem 4rem; }
 .meaning { display: block; font: 400 1.1rem/1.45 var(--text); color: var(--ink); max-width: 65ch; margin-bottom: .5rem; }
 .them .meaning { font-size: 1.05rem; color: var(--ink); margin: .3rem 0 .4rem; }
 .setup .meaning, .hints .meaning { font-size: 1rem; margin: 0; color: var(--soft); }
+.meanings { display: flex; flex-wrap: wrap; gap: .8rem; }
+.card { display: flex; align-items: center; gap: 1rem; width: fit-content; max-width: 100%; min-height: 5.6rem; background: var(--panel); color: var(--ink); border-radius: 12px; padding: .7rem 1.1rem; margin: 0 0 .9rem; font: 400 1.1rem/1.4 var(--text); }
+.picture { flex: none; width: 4.2rem; height: 4.2rem; display: grid; place-items: center; font: 3.3rem/1 "Segoe UI Emoji", "Apple Color Emoji", "Noto Color Emoji", sans-serif; }
+.picture svg { width: 100%; height: 100%; fill: none; stroke: currentColor; stroke-width: 2.5; stroke-linecap: round; stroke-linejoin: round; }
+.picture text { fill: currentColor; stroke: none; font-family: var(--din); font-weight: 600; }
+.picture .a { stroke: var(--link); stroke-width: 3.5; } .picture .f { fill: var(--link); stroke: none; } .picture .thick { stroke-width: 6; }
+.picture .stop { fill: var(--bad); stroke: none; } .picture .stop-line { stroke: var(--bad); stroke-dasharray: 6 6; } .picture .cover { fill: var(--panel); }
+.about b { font: 600 1.35rem var(--din); margin-right: .4rem; }
+.about [lang=vi] { display: block; }
+#word .quiet { align-self: flex-start; margin: -.3rem -.6rem 0 0; font-size: 1.3rem; line-height: 1; }
+.tap { cursor: pointer; }
+.tap:hover { color: var(--link); }
 .them .quiet { margin: .2rem 0 -.3rem -.6rem; }
 .line { display: flex; flex-wrap: wrap; gap: .8rem .12rem; margin: 1.4rem 0 1.2rem -.35rem; }
 .slot { display: inline-flex; flex-direction: column; align-items: center; }

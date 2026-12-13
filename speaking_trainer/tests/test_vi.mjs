@@ -1,7 +1,7 @@
 import { test, eq, ok } from './harness.mjs';
 import { meaning, VI_LESSONS, VI_PHRASES, VI_WORDS } from '../app/vi.js';
 import { LESSONS, SOUNDS } from '../app/lessons.js';
-import { cleanWord, isFunctionWord } from '../app/score.js';
+import { cleanWord } from '../app/score.js';
 const marks = s => /[àáảãạăằắẳẵặâầấẩẫậđèéẻẽẹêềếểễệìíỉĩịòóỏõọôồốổỗộơờớởỡợùúủũụưừứửữựỳýỷỹỵ]/i.test(s);
 
 test('meaning: every text of every lesson', () => { eq(VI_LESSONS.length, 30); VI_LESSONS.forEach((v, i) => { eq(v.lines, 19, 'lesson ' + (i + 1)); for (const s of [...v.repeat, ...v.turns.flatMap(t => [t.them, t.you]), v.question, ...v.hints, v.sample]) ok(s && marks(s), `lesson ${i + 1}: ${s}`); }); });
@@ -11,11 +11,11 @@ test('meaning: questions stay questions, so the lines are in step', () => {
     eq(v.sample.split(/[.?] /).length, l.talk.sample.split(/[.?] /).length, `sample ${l.id}`); });
 });
 test('meaning: both phrases of every sound', () => { for (const id of Object.keys(SOUNDS)) { eq(VI_PHRASES[id]?.length, 2, id); for (const s of VI_PHRASES[id]) ok(marks(s), s); } });
-test('meaning: every word that can be practised alone', () => {
-  const words = new Set(Object.values(SOUNDS).flatMap(s => s.pairs.flatMap(p => s.stress ? [p[0]] : p)));
-  for (const t of [...LESSONS.flatMap(l => [...l.repeat, ...l.role.turns.map(x => x.you)]), ...Object.values(SOUNDS).flatMap(s => s.phrases)]) for (const w of t.split(/\s+/)) if (!isFunctionWord(w)) words.add(cleanWord(w));
-  eq([...words].map(cleanWord).filter(w => w && !VI_WORDS.get(w)), []);
-});
+export const lessonWords = () => {
+  const texts = [...LESSONS.flatMap(l => [...l.repeat, l.role.setup, ...l.role.turns.flatMap(t => [t.them, t.you]), l.talk.question, ...l.talk.hints, l.talk.sample]), ...Object.values(SOUNDS).flatMap(s => [...s.phrases, ...s.pairs.flatMap(p => s.stress ? [p[0]] : p)])];
+  return new Set(texts.flatMap(t => t.split(/\s+/)).map(cleanWord).filter(Boolean));
+};
+test('meaning: every single word in the lessons', () => eq([...lessonWords()].filter(w => !VI_WORDS.get(w)), []));
 test('meaning: found by the English text', () => {
   for (const l of LESSONS) for (const s of [...l.repeat, l.role.setup, ...l.role.turns.flatMap(t => [t.them, t.you]), l.talk.question, ...l.talk.hints, l.talk.sample]) ok(marks(meaning(s) ?? ''), s);
   eq(meaning(SOUNDS.thin.phrases[1]), VI_PHRASES.thin[1]);
