@@ -1,0 +1,351 @@
+// Screens: today, practice, summary, lessons, settings.
+import { LESSONS, SOUNDS } from './lessons.js';
+import { createMirror } from './mirror.js';
+import { SHAPES, frontView, shapesFor, sideView } from './mouth.js';
+import { transcribe } from './ipa.js';
+import { score, pairResult, fluency, isFunctionWord, cleanWord } from './score.js';
+import { addDays, dateKey, dueWords, finishSession, newState, pickLesson, recordWord, reviewWords, sessionItems, streak } from './schedule.js';
+import { load, parseBackup, save } from './store.js';
+import { isPhone, langTag } from './device.js';
+import { canRecognise, englishVoices, hush, onVoices, playTake, speak, startRecording, startTake } from './speech.js';
+
+const $ = id => document.getElementById(id);
+// h('p.note', {onclick}, 'text', child): strings always become text nodes, never markup.
+function h(tag, props, ...children) {
+  if (props instanceof Node || typeof props !== 'object' || Array.isArray(props) || props === null) { children.unshift(props); props = {}; }
+  const [name, ...classes] = tag.split('.'), el = document.createElement(name);
+  if (classes.length) el.className = classes.join(' ');
+  for (const [k, v] of Object.entries(props)) if (k.startsWith('on') || k in el && k !== 'list') el[k] = v; else if (v !== null && v !== undefined) el.setAttribute(k, v);
+  el.append(...children.flat(Infinity).filter(c => c !== null && c !== undefined && c !== false));
+  return el;
+}
+const mirror = createMirror(h);
+const say = text => { $('live').textContent = text; };
+const plural = (n, one, many = one + 's') => `${n} ${n === 1 ? one : many}`;
+
+let state = load(), view = 'today', saved = true;
+const today = () => dateKey(new Date());
+const keep = () => { saved = save(state); };
+const lessonOf = id => LESSONS[id - 1];
+const halfOf = lesson => lesson.id > 15 ? 1 : 0;
+
+const STEPS = [
+  { id: 'warm', name: 'Warm-up', min: 3 }, { id: 'repeat', name: 'Repeat after me', min: 5 }, { id: 'role', name: 'Role-play', min: 4 },
+  { id: 'talk', name: 'Free talk', min: 2 }, { id: 'review', name: 'Review', min: 1 },
+];
+
+/* ---------- voices ---------- */
+const rate = () => state.settings.rate ?? 0.9;
+const voice = () => { const v = englishVoices(); return v.find(x => x.voiceURI === state.settings.voice) ?? v[0]; };
+const partner = () => { const mine = voice(); return englishVoices().find(v => v !== mine && v.lang === mine.lang) ?? mine; };
+const model = (text, slow) => speak(text, { voice: voice(), rate: slow ? rate() * 0.65 : rate() });
+
+/* ---------- frame ---------- */
+function go(next) { leaveItem(); view = next; render(); window.scrollTo(0, 0); }
+function render() {
+  const tab = (id, name) => h('button.tab', { type: 'button', onclick: () => go(id), 'aria-current': view === id ? 'page' : null }, name);
+  $('top').replaceChildren(h('span.brand', 'Speaking trainer'), h('nav', { 'aria-label': 'Main' }, tab('today', 'Today'), tab('sounds', 'Sounds'), tab('lessons', 'Lessons'), tab('settings', 'Settings')));
+  $('top').hidden = view === 'practice';
+  $('main').className = view;
+  $('main').replaceChildren(...[!saved && h('p.alert', 'Your progress could not be saved in this browser. Download a backup in Settings before you close the page.'), ...{ today: todayView, practice: practiceView, summary: summaryView, sounds: soundsView, lessons: lessonsView, settings: settingsView }[view]()].filter(Boolean));
+  mirror.settle();
+  $('main').querySelector('h1')?.focus({ preventScroll: true });
+}
+const title = (...c) => h('h1', { tabIndex: -1 }, ...c);
+
+/* ---------- today ---------- */
+const openSession = () => state.current?.date === today() ? state.current : null;
+
+function todayView() {
+  const open = openSession(), doneToday = state.history.filter(x => x.date === today()), lesson = open ? lessonOf(open.lesson) : pickLesson(state, LESSONS), n = streak(state.history, today());
+  const due = dueWords(state, today()), detail = { warm: SOUNDS[lesson.sound].name, repeat: 'Six sentences for work', role: `With: ${lesson.role.who.toLowerCase()}`, talk: lesson.talk.question, review: due.length ? `${plural(due.length, 'word')} from earlier days` : 'The words you miss today' };
+  const label = open ? 'Continue' : doneToday.length ? 'Practise another lesson' : 'Start today’s practice';
+  return [h('div.board',
+    h('section.sign', { 'aria-label': 'Today’s practice' },
+      h('div.plate', `Lesson ${lesson.id} of ${LESSONS.length}`),
+      title(lesson.title),
+      h('ol.route', STEPS.map(s => h('li', h('span.place', s.name), h('span.via', detail[s.id]), h('span.dist', s.min, h('small', ' min'))))),
+      h('button.go', { type: 'button', id: 'start', onclick: () => open ? go('practice') : begin(lesson.id) }, label)),
+    h('aside',
+      h('section', h('h2', 'Streak'),
+        h('p.streak', h('b', n), n === 1 ? ' day' : ' days'),
+        h('p.note', doneToday.length ? 'Done for today.' : n ? 'Practise today to keep it.' : 'Finish one session to start it.'), calendar()),
+      h('section', h('h2', 'Words to practise'), weakList())))];
+}
+
+function calendar() {
+  const t = today(), [y, m, d] = t.split('-').map(Number), weekday = (new Date(y, m - 1, d).getDay() + 6) % 7, first = addDays(t, -weekday - 28), done = new Set(state.history.map(x => x.date));
+  return h('ol.cal', { 'aria-label': 'Last five weeks' }, ['M', 'T', 'W', 'T', 'F', 'S', 'S'].map(x => h('li.dow', { 'aria-hidden': 'true' }, x)),
+    Array.from({ length: 35 }, (_, i) => addDays(first, i)).map(k => h(`li${done.has(k) ? '.done' : ''}${k === t ? '.now' : ''}${k > t ? '.later' : ''}`, { title: `${k}${done.has(k) ? ': practised' : ''}`, 'aria-label': `${k}${done.has(k) ? ', practised' : ''}` }, Number(k.slice(8)))));
+}
+
+function weakList() {
+  const words = Object.entries(state.weak).sort((a, b) => a[1].due < b[1].due ? -1 : a[1].due > b[1].due ? 1 : b[1].misses - a[1].misses);
+  if (!words.length) return h('p.note', state.mastered.length ? `None left. You have mastered ${plural(state.mastered.length, 'word')}.` : 'Words you miss appear here and come back on later days until you say them well.');
+  return [h('ul.words', words.slice(0, 16).map(([w, x]) => h('li', h('button', { type: 'button', title: `Missed ${plural(x.misses, 'time')}. Select to hear it.`, onclick: () => model(w) }, w)))),
+    h('p.note', [words.length > 16 && `And ${words.length - 16} more. `, state.mastered.length > 0 && `${plural(state.mastered.length, 'word')} mastered.`])];
+}
+
+/* ---------- practice ---------- */
+let items = [], take = null, last = null, clock = 0, token = 0, finished = null;
+const session = () => state.current;
+
+function begin(id) {
+  if (openSession() && !confirm('You have an unfinished session. Start a new one instead?')) return;
+  state.current = { date: today(), lesson: id, pos: 0, results: {}, wpm: null, secs: 0, review: null };
+  keep(); go('practice');
+}
+const buildItems = () => { const s = session(), lesson = lessonOf(s.lesson); items = sessionItems(lesson, SOUNDS[lesson.sound], halfOf(lesson), s.review ?? []); };
+
+function leaveItem() {
+  token++; hush();
+  if (take) { take.stop(); take = null; }
+  if (last?.url) URL.revokeObjectURL(last.url);
+  last = null;
+  if (clock && session()) session().secs += Math.round(Math.min(120, (performance.now() - clock) / 1000));
+  clock = 0;
+}
+
+function next() {
+  leaveItem();
+  const s = session(); s.pos++;
+  if (s.pos >= items.length && !s.review) { s.review = reviewWords(state, s.date); buildItems(); }
+  if (s.pos >= items.length) {
+    const before = streak(state.history, today()), { date, lesson, wpm, secs } = s;
+    finished = { date, lesson, wpm, secs, ...finishSession(state), before }; keep(); go('summary'); return;
+  }
+  keep(); go('practice');
+}
+function back() { leaveItem(); session().pos--; keep(); go('practice'); }
+
+const INTRO = { warm: 'Say the word', repeat: 'Listen, then say it', role: 'Answer with this line', talk: 'Speak for about a minute', review: 'Say it clearly' };
+
+function practiceView() {
+  buildItems();
+  const s = session(), item = items[s.pos], lesson = lessonOf(s.lesson), sound = SOUNDS[lesson.sound], step = STEPS.find(x => x.id === item.step), inStep = items.filter(x => x.step === item.step), at = inStep.indexOf(item);
+  clock = performance.now();
+  const mine = token;
+  queueMicrotask(async () => {           // each item opens with the voice
+    if (mine !== token || item.kind === 'talk') return;
+    if (item.them) await speak(item.them, { voice: partner(), rate: rate() }); else await model(item.text);
+  });
+  const note = item.step === 'warm' && h('aside.tip', h('b', sound.name), h('p', sound.tip), state.settings.vi !== false && h('p', { lang: 'vi' }, sound.vi), item.kind === 'pair' && mouths(sound, item));
+  return [
+    h('div.bar',
+      h('ol.steps', { 'aria-label': 'Steps' }, STEPS.map(x => {
+        const all = items.map((it, i) => [it, i]).filter(([it]) => it.step === x.id), done = all.length ? all.filter(([, i]) => i < s.pos).length / all.length : 0;
+        return h('li', { 'aria-current': x === step ? 'step' : null }, x.name, h('i', { style: `--done:${done}` }));
+      })),
+      h('button.quiet', { type: 'button', onclick: () => go('today') }, 'Save and exit')),
+    h('section.stage',
+      h('p.cue', title(INTRO[item.step]), inStep.length > 1 && h('span', `${at + 1} of ${inStep.length}`)),
+      item.step === 'role' && at === 0 && h('p.setup', lesson.role.setup),
+      item.them && h('div.them', h('span', lesson.role.who), h('p', annotated(item.them)), h('button.quiet', { type: 'button', onclick: () => speak(item.them, { voice: partner(), rate: rate() }) }, 'Hear again')),
+      item.kind === 'talk' ? h('div', h('p.question', annotated(lesson.talk.question)), h('ul.hints', lesson.talk.hints.map(x => h('li', annotated(x))))) : h('div#line', { id: 'line' }, sentence(item)),
+      h('div', { id: 'feedback' }, item.step === 'repeat' && at === 0 && s.results[s.pos] === undefined && h('p.note', 'Heavy words carry the stress; light words are quick and soft. Select any word to hear it alone.')),
+      controls(item),
+      note),
+  ].filter(Boolean);
+}
+
+const phonetic = text => state.settings.phon === false ? [] : transcribe(text).map(p => p && h('span.phon', `/${p}/`));
+
+// Running text with the phonetic spelling under each word.
+function annotated(text) {
+  if (state.settings.phon === false) return text;
+  const phon = transcribe(text);
+  return text.split(/\s+/).flatMap((w, i) => [i ? ' ' : '', phon[i] ? h('ruby', w, h('rt', { 'aria-hidden': 'true' }, `/${phon[i]}/`)) : w]);
+}
+
+function sentence(item, result) {
+  if (item.kind === 'pair') return h('p.pair', h('span.target', item.text, phonetic(item.text)), h('span.versus', 'not ', h('button', { type: 'button', onclick: () => model(item.not), title: 'Hear this word' }, item.not), ' ', phonetic(item.not)));
+  const phon = phonetic(item.text);
+  const words = result ?? item.text.split(/\s+/).map(text => ({ text }));
+  const shown = w => item.mark ? item.mark.split('·').flatMap((x, i) => [i ? '·' : '', x === x.toUpperCase() ? h('b', x.toLowerCase()) : x]) : w.text;
+  return h(`p.line${item.kind === 'word' ? '.single' : ''}`, words.map((w, i) => h('span.slot', h(`button.word${isFunctionWord(w.text) ? '.light' : ''}${w.status ? '.' + w.status : ''}`, { type: 'button', onclick: () => model(cleanWord(w.text), true), title: 'Hear this word' }, shown(w)), phon[i],
+    w.status === 'wrong' && h('small', `heard “${w.heard}”`), w.status === 'missed' && h('small', 'not heard'))));
+}
+
+function controls(item) {
+  const s = session(), tried = s.results[s.pos] !== undefined, talk = item.kind === 'talk';
+  const btn = (id, key, text, props) => h('button', { type: 'button', id, 'aria-keyshortcuts': key, ...props }, text, h('kbd', { 'aria-hidden': 'true' }, key));
+  return h('div.controls',
+    h('div.main',
+      btn('record', 'R', h('span', { id: 'recordText' }, tried ? 'Try again' : 'Record'), { className: 'record', onclick: () => record(item) })),
+    h('div.more',
+      !talk && btn('listen', 'L', 'Listen', { onclick: () => model(item.text) }),
+      !talk && btn('slow', 'S', 'Slowly', { onclick: () => model(item.text, true) }),
+      !(talk && isPhone()) && btn('compare', 'C', talk ? 'Play my answer' : 'Compare', { disabled: !isPhone(), onclick: () => compare(item) }),
+      s.pos > 0 && btn('back', 'B', 'Back', { onclick: back }),
+      btn('next', 'N', tried ? 'Next' : 'Skip', { onclick: next, className: tried ? 'ready' : '' })));
+}
+
+async function compare(item) {
+  if (isPhone()) return compareOnPhone(item);
+  if (!last?.url) return;
+  const url = last.url;
+  if (item.kind === 'talk' || await model(item.text)) await playTake(url);
+}
+
+// A phone can't record while it recognises, so here the learner says it once more after the voice.
+const OTHERS = ['listen', 'slow', 'compare', 'back', 'next'], enable = on => { for (const id of OTHERS) if ($(id)) $(id).disabled = !on; };
+async function compareOnPhone(item) {
+  const mine = token, button = $('record'), label = $('recordText'), was = label.textContent;
+  enable(false); button.disabled = true;
+  await model(item.text);
+  if (mine !== token) return;
+  feedback('mid', 'Now you: say it.');
+  button.disabled = false; button.classList.add('on'); label.textContent = 'Stop';
+  take = startRecording({ max: 2500 + item.text.split(/\s+/).length * 600, onLevel: x => button.style.setProperty('--level', x.toFixed(2)) });
+  const url = await take.done;
+  if (mine !== token) { if (url) URL.revokeObjectURL(url); return; }
+  take = null; enable(true); button.disabled = false; button.classList.remove('on'); label.textContent = was;
+  if (!url) return trouble(item, { problem: 'mic' });
+  if (last?.url) URL.revokeObjectURL(last.url);
+  last = { url };
+  feedback('mid', 'This is you.', h('p', h('button', { type: 'button', id: 'mine', onclick: () => playTake(url) }, 'Play me again'), ' ', h('button', { type: 'button', onclick: () => model(item.text) }, 'Play the voice')));
+  playTake(url);                       // some phones only play after a tap: then the button does it
+}
+
+async function record(item) {
+  if (take) { take.stop(); $('record').disabled = true; return; }
+  hush();
+  if (last?.url) URL.revokeObjectURL(last.url);
+  last = null;
+  const mine = token, talk = item.kind === 'talk', button = $('record'), feedback = $('feedback'), heard = h('p.heard', 'Listening…'), started = performance.now();
+  button.classList.add('on'); $('recordText').textContent = 'Stop';
+  enable(false);
+  if (!talk) $('line').replaceChildren(sentence(item));
+  feedback.replaceChildren(...talk ? [h('p.timer', { id: 'timer' }, '0:00'), heard] : [heard]);
+  const ticking = talk && setInterval(() => { const t = Math.floor((performance.now() - started) / 1000); $('timer').textContent = `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`; }, 250);
+  say('Recording');
+  take = startTake({ lang: langTag(voice()), quiet: talk ? 0 : item.kind === 'line' ? 2200 : 1300, max: talk ? 180000 : 20000, onText: t => { if (mine === token) heard.textContent = t; }, onStop: () => { if (mine === token) { button.disabled = true; $('recordText').textContent = 'Checking…'; } }, onLevel: x => button.style.setProperty('--level', x.toFixed(2)) });
+  const result = await take.done;
+  clearInterval(ticking);
+  if (mine !== token) { if (result.url) URL.revokeObjectURL(result.url); return; }       // the learner has moved on
+  take = null; last = result;
+  button.classList.remove('on'); button.disabled = false; $('recordText').textContent = 'Try again';
+  enable(true);
+  if ($('compare')) $('compare').disabled = !isPhone() && !result.url;
+  (talk ? judgeTalk : judge)(item, result);
+}
+
+function attempted(value) { const s = session(); s.results[s.pos] = value; keep(); const n = $('next'); n.classList.add('ready'); n.firstChild.textContent = 'Next'; }
+function feedback(tone, text, ...more) { $('feedback').replaceChildren(h(`p.verdict.${tone}`, text), ...more.filter(Boolean)); say(text); }
+
+function trouble(item, result) {
+  if (result.problem === 'mic') return feedback('bad', 'The browser can’t use your microphone.', h('p.note', isPhone() ? 'Allow the microphone for this page in your browser’s site settings. Until then, say it aloud after the voice and rate yourself.' : 'Plug one in, or select the microphone icon in the address bar and allow it. Until then, say it aloud after the voice and rate yourself.'), rate_(item));
+  if (result.problem === 'service' && !result.text) return feedback('bad', canRecognise() ? 'Speech recognition isn’t reachable.' : 'This browser has no speech recognition.', h('p.note', canRecognise() ? 'It needs internet. You can still record: select Compare to hear the voice and then yourself, and rate it.' : 'For word-by-word feedback, use Edge on a PC, Chrome on Android or Safari on iPhone. Here you can compare and rate yourself.'), rate_(item));
+  return feedback('mid', 'No words came through.', h('p.note', 'Speak a little louder or closer to the microphone, then try again. This try doesn’t count.'));
+}
+function rate_(item) {
+  const done = good => () => { if (item.kind !== 'line' && item.kind !== 'talk') { recordWord(state, item.text, good, session().date); } attempted(null); feedback(good ? 'good' : 'mid', good ? 'Good. Go on to the next one.' : 'Listen once more, then try again.'); };
+  return h('div.rate', h('span', 'How was it?'), h('button', { type: 'button', onclick: done(true) }, 'Good'), h('button', { type: 'button', onclick: done(false) }, 'Needs work'));
+}
+
+function judge(item, result) {
+  if (!result.text) return trouble(item, result);
+  const day = session().date;
+  if (item.kind === 'pair') {
+    const { status, heard } = pairResult(item.text, item.not, result.guesses);
+    if (status === 'ok' || status === 'partner') recordWord(state, item.text, status === 'ok', day);
+    attempted({ ok: 100, close: 50, partner: 0 }[status] ?? null);
+    if (status === 'ok') return feedback('good', `Clear: “${item.text}”.`);
+    if (status === 'partner') return feedback('bad', `That sounded like “${heard}”.`, h('p.note', 'Select Compare and listen for the difference.'));
+    return feedback('mid', status === 'close' ? `Close. The app first heard “${heard}”.` : `The app heard “${heard}”.`, h('p.note', 'Single short words are hard for it, so trust your ear: select Compare.'));
+  }
+  const r = score(item.text, result.text);
+  $('line').replaceChildren(sentence(item, r.words));
+  for (const w of r.words) recordWord(state, w.text, w.status === 'ok', day);
+  attempted(r.pct);
+  const missed = r.words.filter(w => w.status !== 'ok').length;
+  if (!missed) return feedback('good', item.mark ? 'Understood. Now compare the stress.' : item.kind === 'word' ? 'Clear.' : 'Every word was clear.');
+  if (item.kind === 'word') return feedback('bad', `The app heard “${result.text}”.`, h('p.note', 'Select Slowly, then try again.'));
+  feedback(r.pct >= 70 ? 'mid' : 'bad', `${r.words.length - missed} of ${plural(r.words.length, 'word')} clear.`, h('p.note', 'Select a marked word to hear it slowly, then try the whole sentence again.'));
+}
+
+function judgeTalk(item, result) {
+  const lesson = lessonOf(session().lesson), sample = h('details.sample', h('summary', 'Sample answer'), h('p', annotated(lesson.talk.sample)), h('button.quiet', { type: 'button', onclick: () => model(lesson.talk.sample) }, 'Listen to it'));
+  if (!result.text) { trouble(item, result); $('feedback').append(sample); return; }
+  const f = fluency(result.text, result.seconds), enough = f.words >= 20 && result.seconds >= 5;       // too short a time gives a meaningless pace
+  if (f.words >= 10) { session().wpm = enough ? f.wpm : null; attempted(null); }
+  const pace = !enough ? 'Say a little more to measure your pace.' : f.wpm < 90 ? 'Slow and careful. Aim for 110 to 150.' : f.wpm < 110 ? 'Nearly there. Aim for 110 to 150.' : f.wpm <= 160 ? 'A comfortable pace.' : 'Fast. Slow down so that word endings stay clear.';
+  feedback(enough ? 'good' : 'mid', enough ? 'This is what came through.' : 'That was short. Try for five or six sentences.',
+    h('blockquote', result.text),
+    h('dl.facts', h('div', h('dt', 'Words'), h('dd', f.words)), enough && h('div', h('dt', 'Words per minute'), h('dd', f.wpm)), h('div', h('dt', 'Fillers heard'), h('dd', f.fillers))),
+    h('p.note', pace), sample);
+}
+
+/* ---------- mouth shapes ---------- */
+const drawing = svg => { const t = document.createElement('template'); t.innerHTML = svg; return t.content; };      // drawings come from mouth.js only
+function mouth(key, heading, hear) {
+  const s = SHAPES[key];
+  return h('figure.mouth', h('div.views', drawing(sideView(key)), drawing(frontView(key))),
+    h('figcaption', heading && h('span.for', heading), h('b.ipa', `/${s.ipa}/`), h('span.voicing', s.voice ? 'Voice on' : 'No voice'), h('p', s.en), state.settings.vi !== false && h('p', { lang: 'vi' }, s.vi),
+      hear && h('button', { type: 'button', onclick: () => model(s.word) }, `Hear “${s.word}”`, ' ', phonetic(s.word))));
+}
+const legend = () => h('p.legend', h('span', h('i.x', '×'), ' the air stops here'), h('span', h('i', '←'), ' the air flows out'), h('span', h('i', '≈'), ' your throat buzzes'));
+function mouths(sound, item) {
+  const shapes = shapesFor(sound, item.text);
+  if (!shapes) return null;
+  const order = (list, i) => list.length > 1 ? `${i + 1}. ` : '';
+  return [mirror.control, h('div.mouths',
+    shapes.say.length ? shapes.say.map((k, i) => mouth(k, `${order(shapes.say, i)}In “${item.text}”`)) : h('p.vowel', `“${item.text}” ends on the vowel. Don’t add /${shapes.not.map(k => SHAPES[k].ipa).join('')}/.`),
+    mirror.card,
+    // a group of sounds is shown on its own: its partner only leaves one of them out
+    shapes.say.length === 1 && shapes.not.length === 1 && mouth(shapes.not[0], `Not as in “${item.not}”`),
+    legend())];
+}
+function soundsView() {
+  return [title('Sounds'), h('p.note', 'Side view: lips on the left, throat on the right. Turn on the mirror, copy the shape, then listen and say it.'), mirror.control, mirror.card, legend(), h('div.mouths', Object.keys(SHAPES).map(k => mouth(k, null, true)))];
+}
+
+/* ---------- summary ---------- */
+function summaryView() {
+  const f = finished, lesson = lessonOf(f.lesson), n = streak(state.history, today()), tomorrow = dueWords(state, addDays(f.date, 1));
+  if (!f.counted) return [h('section.finish', title('Session ended'), h('p', 'You tried fewer than five items, so this one doesn’t count for your streak.'), h('button.go', { type: 'button', onclick: () => begin(f.lesson) }, 'Start the lesson again'))];
+  return [h('section.finish', h('p.plate', `Lesson ${lesson.id}: ${lesson.title}`), title(n > f.before ? `${plural(n, 'day')} in a row` : 'Session complete'),
+    h('dl.facts', f.score !== null && h('div', h('dt', 'Words clear'), h('dd', `${f.score}%`)), f.wpm && h('div', h('dt', 'Words per minute'), h('dd', f.wpm)), h('div', h('dt', 'Minutes'), h('dd', Math.max(1, Math.round(f.secs / 60))))),
+    tomorrow.length > 0 && h('div', h('h2', 'Coming back tomorrow'), h('ul.words', tomorrow.slice(0, 12).map(w => h('li', h('button', { type: 'button', onclick: () => model(w) }, w))))),
+    h('button.go', { type: 'button', onclick: () => go('today') }, 'Back to Today'))];
+}
+
+/* ---------- lessons ---------- */
+function lessonsView() {
+  const best = new Map(); for (const x of state.history) best.set(x.lesson, Math.max(best.get(x.lesson) ?? -1, x.score ?? -1));
+  return [title('Lessons'), h('p.note', 'Today follows this order. You can also start any lesson here.'),
+    h('ol.lessons', LESSONS.map(l => h('li', h('button', { type: 'button', onclick: () => begin(l.id) }, h('span.num', l.id), h('span', h('b', l.title), h('small', SOUNDS[l.sound].name)), h('span.mark', best.has(l.id) ? best.get(l.id) < 0 ? 'Done' : `${best.get(l.id)}%` : '')))))];
+}
+
+/* ---------- settings ---------- */
+function settingsView() {
+  const voices = englishVoices(), s = state.settings, set = (k, v) => { s[k] = v; keep(); };
+  const message = h('p.note', { role: 'status' });
+  const file = h('input', { type: 'file', accept: '.json,application/json', id: 'file', onchange: async () => {
+    try {
+      const data = parseBackup(await file.files[0].text());
+      if (state.history.length && !confirm(`Replace your ${plural(state.history.length, 'session')} here with the ${data.history.length} in this backup?`)) return;
+      state = data; keep(); render(); $('status').textContent = `Restored ${plural(data.history.length, 'session')}.`;
+    } catch (e) { message.textContent = e.message; } finally { file.value = ''; }
+  } });
+  message.id = 'status';
+  const download = () => { const url = URL.createObjectURL(new Blob([JSON.stringify({ ...newState(), ...state, current: null }, null, 1)], { type: 'application/json' })); h('a', { href: url, download: `speaking-trainer-${today()}.json` }).click(); setTimeout(() => URL.revokeObjectURL(url), 1000); };
+  return [title('Settings'),
+    h('div.field', h('label', { htmlFor: 'voice' }, 'Voice'), h('select', { id: 'voice', onchange: e => { set('voice', e.target.value); model('This is how I sound.'); } }, voices.length ? voices.map(v => h('option', { value: v.voiceURI, selected: v === voice() }, v.name.replace(/^Microsoft /, ''))) : h('option', 'No English voice found')), h('p.note', 'Voices marked Natural sound best. They need internet.')),
+    h('div.field', h('label', { htmlFor: 'rate' }, 'Speed'), h('select', { id: 'rate', onchange: e => { set('rate', Number(e.target.value)); model('This is how fast I speak.'); } }, [[0.75, 'Slow'], [0.9, 'A little slower'], [1, 'Normal'], [1.15, 'Fast']].map(([v, name]) => h('option', { value: v, selected: v === rate() }, name)))),
+    h('div.field', h('label.check', h('input', { type: 'checkbox', id: 'vi', checked: s.vi !== false, onchange: e => set('vi', e.target.checked) }), 'Show pronunciation tips in Vietnamese too'),
+      h('label.check', h('input', { type: 'checkbox', id: 'phon', checked: s.phon !== false, onchange: e => set('phon', e.target.checked) }), 'Show phonetic spelling under words, like /tekst/')),
+    h('div.field', h('h2', 'Backup'), h('p.note', 'Progress is kept in this browser on this device. Clearing browsing data deletes it, so download a backup now and then. To move to another device, download here and restore there.'), h('div.row', h('button', { type: 'button', id: 'download', onclick: download }, 'Download backup'), h('label.button', { htmlFor: 'file' }, 'Restore backup'), file), message),
+    h('div.field', h('h2', 'Your voice and picture'), h('p.note', 'While you record, the browser sends the sound to its speech service (Microsoft for Edge, Google for Chrome, Apple for Safari) to turn it into text. This app keeps the recording only until you move on, and never saves it. The mirror picture stays on this device: it isn’t recorded or sent.'))];
+}
+
+/* ---------- keys ---------- */
+document.addEventListener('keydown', e => {
+  if (!['practice', 'sounds'].includes(view) || e.ctrlKey || e.metaKey || e.altKey || e.repeat || /^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName)) return;
+  const b = document.querySelector(`[aria-keyshortcuts="${CSS.escape(e.key.toUpperCase())}"]`);
+  if (b && !b.disabled) { e.preventDefault(); b.click(); }
+});
+addEventListener('pagehide', () => { mirror.stop(); if (session()) { leaveItem(); keep(); } });
+addEventListener('storage', () => { leaveItem(); state = load(); if (view === 'practice' || view === 'summary') view = 'today'; render(); });      // another tab saved newer progress
+onVoices(() => { if (view === 'settings') render(); });
+render();
