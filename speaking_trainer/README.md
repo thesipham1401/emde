@@ -19,6 +19,10 @@ Listen, press **R** to record, and stop talking: the recording ends by itself. E
 
 Missed words come back the next day, then after 2 and 5 days, until you have said them well three times. A session counts for your streak when you have tried at least 5 items. You can stop and continue later the same day.
 
+## Phonetic spelling
+
+Each word has its American pronunciation under it, like /tekst/. `ˈ` stands before the stressed part. Inside a sentence, small words show their light form: *to* is /tə/, *for* is /fər/. You can hide it in Settings.
+
 ## Mouth shapes
 
 The warm-up shows how to place tongue, teeth and lips for each word, next to the sound it is often confused with. **Sounds** lists all 18 shapes, each with an example to hear. Use a mirror and copy the lips.
@@ -36,5 +40,7 @@ The app checks which words Edge's speech recogniser understood. It doesn't measu
 
     node tests/run_tests.mjs        # scoring, schedule, storage, lessons, server
     node tests/ui_smoke.mjs         # a whole session in headless Edge, with fake speech
+
+After changing lessons, run `node tools/make_ipa.mjs path/to/cmudict.dict` to update the phonetic spelling (from [CMUdict](https://github.com/cmusphinx/cmudict), licence in `licenses/`).
 
 Lessons are in `app/lessons.js`; the design is in `docs/`.

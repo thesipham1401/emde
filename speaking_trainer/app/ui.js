@@ -1,6 +1,7 @@
 // Screens: today, practice, summary, lessons, settings.
 import { LESSONS, SOUNDS } from './lessons.js';
 import { SHAPES, frontView, shapesFor, sideView } from './mouth.js';
+import { transcribe } from './ipa.js';
 import { score, pairResult, fluency, isFunctionWord, cleanWord } from './score.js';
 import { addDays, dateKey, dueWords, finishSession, newState, pickLesson, recordWord, reviewWords, sessionItems, streak } from './schedule.js';
 import { load, parseBackup, save } from './store.js';
@@ -143,11 +144,14 @@ function practiceView() {
   ].filter(Boolean);
 }
 
+const phonetic = text => state.settings.phon === false ? [] : transcribe(text).map(p => p && h('span.phon', `/${p}/`));
+
 function sentence(item, result) {
-  if (item.kind === 'pair') return h('p.pair', h('span.target', item.text), h('span.versus', 'not ', h('button', { type: 'button', onclick: () => model(item.not), title: 'Hear this word' }, item.not)));
+  if (item.kind === 'pair') return h('p.pair', h('span.target', item.text, phonetic(item.text)), h('span.versus', 'not ', h('button', { type: 'button', onclick: () => model(item.not), title: 'Hear this word' }, item.not), ' ', phonetic(item.not)));
+  const phon = phonetic(item.text);
   const words = result ?? item.text.split(/\s+/).map(text => ({ text }));
   const shown = w => item.mark ? item.mark.split('·').flatMap((x, i) => [i ? '·' : '', x === x.toUpperCase() ? h('b', x.toLowerCase()) : x]) : w.text;
-  return h(`p.line${item.kind === 'word' ? '.single' : ''}`, words.map(w => h('span.slot', h(`button.word${isFunctionWord(w.text) ? '.light' : ''}${w.status ? '.' + w.status : ''}`, { type: 'button', onclick: () => model(cleanWord(w.text), true), title: 'Hear this word' }, shown(w)),
+  return h(`p.line${item.kind === 'word' ? '.single' : ''}`, words.map((w, i) => h('span.slot', h(`button.word${isFunctionWord(w.text) ? '.light' : ''}${w.status ? '.' + w.status : ''}`, { type: 'button', onclick: () => model(cleanWord(w.text), true), title: 'Hear this word' }, shown(w)), phon[i],
     w.status === 'wrong' && h('small', `heard “${w.heard}”`), w.status === 'missed' && h('small', 'not heard'))));
 }
 
@@ -246,7 +250,7 @@ function mouth(key, heading, hear) {
   const s = SHAPES[key];
   return h('figure.mouth', h('div.views', drawing(sideView(key)), drawing(frontView(key))),
     h('figcaption', heading && h('span.for', heading), h('b.ipa', `/${s.ipa}/`), h('span.voicing', s.voice ? 'Voice on' : 'No voice'), h('p', s.en), state.settings.vi !== false && h('p', { lang: 'vi' }, s.vi),
-      hear && h('button', { type: 'button', onclick: () => model(s.word) }, `Hear “${s.word}”`)));
+      hear && h('button', { type: 'button', onclick: () => model(s.word) }, `Hear “${s.word}”`, ' ', phonetic(s.word))));
 }
 const legend = () => h('p.legend', h('span', h('i.x', '×'), ' the air stops here'), h('span', h('i', '←'), ' the air flows out'), h('span', h('i', '≈'), ' your throat buzzes'));
 function mouths(sound, item) {
@@ -296,7 +300,8 @@ function settingsView() {
   return [title('Settings'),
     h('div.field', h('label', { htmlFor: 'voice' }, 'Voice'), h('select', { id: 'voice', onchange: e => { set('voice', e.target.value); model('This is how I sound.'); } }, voices.length ? voices.map(v => h('option', { value: v.voiceURI, selected: v === voice() }, v.name.replace(/^Microsoft /, ''))) : h('option', 'No English voice found')), h('p.note', 'Voices marked Natural sound best. They need internet.')),
     h('div.field', h('label', { htmlFor: 'rate' }, 'Speed'), h('select', { id: 'rate', onchange: e => { set('rate', Number(e.target.value)); model('This is how fast I speak.'); } }, [[0.75, 'Slow'], [0.9, 'A little slower'], [1, 'Normal'], [1.15, 'Fast']].map(([v, name]) => h('option', { value: v, selected: v === rate() }, name)))),
-    h('div.field', h('label.check', h('input', { type: 'checkbox', id: 'vi', checked: s.vi !== false, onchange: e => set('vi', e.target.checked) }), 'Show pronunciation tips in Vietnamese too')),
+    h('div.field', h('label.check', h('input', { type: 'checkbox', id: 'vi', checked: s.vi !== false, onchange: e => set('vi', e.target.checked) }), 'Show pronunciation tips in Vietnamese too'),
+      h('label.check', h('input', { type: 'checkbox', id: 'phon', checked: s.phon !== false, onchange: e => set('phon', e.target.checked) }), 'Show phonetic spelling under words, like /tekst/')),
     h('div.field', h('h2', 'Backup'), h('p.note', 'Progress is kept in this browser on this PC. Clearing browsing data deletes it, so download a backup now and then.'), h('div.row', h('button', { type: 'button', id: 'download', onclick: download }, 'Download backup'), h('label.button', { htmlFor: 'file' }, 'Restore backup'), file), message),
     h('div.field', h('h2', 'Your voice'), h('p.note', 'While you record, Edge sends the sound to its speech service to turn it into text. This app keeps the recording only until you move on, and never saves it.'))];
 }

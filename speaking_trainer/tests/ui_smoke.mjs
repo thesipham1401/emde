@@ -70,12 +70,13 @@ try {
   check('warm-up: the voice says the word first', (await js(`__spoken`)).at(-1)?.[1] === 'card', await js(`__spoken`));
   const figures = () => js(`[...document.querySelectorAll('.mouth')].map(f => f.innerText.replace(/\\s+/g, ' '))`);
   check('mouth: card shows how to make d', (await figures()).length === 1 && /\/d\//.test((await figures())[0]) && /Voice on/.test((await figures())[0]) && await js(`document.querySelectorAll('.mouth svg').length`) === 2, await figures());
+  check('phonetic spelling under both words of a pair', await text('.pair') === 'card\n/kɑːrd/\nnot car /kɑːr/', await text('.pair'));
   await take('car|card'); check('pair: hearing the other word', /sounded like “car”/.test(await text('#feedback')), await text('#feedback'));
   await shot('2-pair');
   await take('cart|card'); check('pair: the word among the other guesses is close', /Close/.test(await text('#feedback')), await text('#feedback'));
   await take('card'); check('pair: clear', /Clear/.test(await text('#feedback')), await text('#feedback'));
   check('compare is available after a take', await js(`!document.querySelector('#compare').disabled`), '');
-  await key('n'); await sleep(30); check('N goes on', await text('.target') === 'car', await text('.target'));
+  await key('n'); await sleep(30); check('N goes on', (await text('.target')).startsWith('car\n'), await text('.target'));
   check('mouth: car ends on its vowel', /ends on the vowel/.test(await text('.tip')), await text('.tip'));
   await take(''); check('silence is not counted', /No words came through/.test(await text('#feedback')) && (await stored()).current.results[1] === undefined, await stored());
   await js(`window.__fail = 'mic'`); await take('car'); check('blocked microphone: explained, self-rating offered', /microphone/.test(await text('#feedback')) && await js(`document.querySelectorAll('.rate button').length`) === 2, await text('#feedback'));
@@ -84,6 +85,7 @@ try {
 
   for (let i = 1; i < 9; i++) await click('#next');
   check('repeat step begins', await text('#line') !== '' && /1 of 6/.test(await text('.cue')), await text('.cue'));
+  check('phonetic spelling under each word of a sentence', await js(`[...document.querySelectorAll('#line .phon')].map(x => x.innerText).join(' ')`) === '/haɪ/ /aɪ/ /dʒʌst/ /dʒɔɪnd/ /ðə/ /ˈfɜːrmwer/ /tiːm/', await text('#line'));
   await take('hi I just joined the film team'); check('sentence: marked word with what was heard', await text('.word.wrong') === 'firmware' && /heard “film”/.test(await text('#line')) && /6 of 7 words clear/.test(await text('#feedback')), await text('#main'));
   await shot('3-sentence');
   await click('#back'); await click('#next'); check('back and forward', /1 of 6/.test(await text('.cue')), await text('.cue'));
@@ -116,6 +118,7 @@ try {
   check('a skipped session does not count', /fewer than five/.test(await text('#main')) && (await stored()).history.length === 1, await text('#main'));
   await tab('Settings'); await shot('10-settings');
   await js(`(() => { const e = document.querySelector('#rate'); e.value = '1'; e.dispatchEvent(new Event('change')); })()`); check('settings: speed is used and kept', (await js(`__spoken`)).at(-1)[2] === 1 && (await stored()).settings.rate === 1, await stored());
+  await click('#phon'); check('settings: phonetic spelling can be hidden', (await stored()).settings.phon === false, await stored()); await click('#phon');
   const restore = body => js(`(async () => { const d = new DataTransfer(); d.items.add(new File([${JSON.stringify(body)}], 'b.json')); const f = document.querySelector('#file'); f.files = d.files; f.dispatchEvent(new Event('change')); await new Promise(r => setTimeout(r, 100)); })()`);
   await restore('nonsense'); check('restore: a wrong file is refused', /not a speaking trainer backup/.test(await text('#status')) && (await stored()).history.length === 1, await text('#status'));
   await restore(JSON.stringify({ ...s, history: [...s.history, { ...s.history[0], lesson: 2 }] })); check('restore: a backup is loaded', /Restored 2 sessions/.test(await text('#status')) && (await stored()).history.length === 2, await text('#status'));

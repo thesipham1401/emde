@@ -78,11 +78,14 @@ main { max-width: 1120px; margin: auto; padding: .5rem 1.5rem 4rem; }
 .them span { font: 500 .9rem var(--din); color: var(--soft); }
 .them p { font-size: 1.2rem; }
 .them .quiet { margin: .2rem 0 -.3rem -.6rem; }
-.line { display: flex; flex-wrap: wrap; gap: .2rem .12rem; margin: 1.4rem 0 1.2rem -.35rem; }
+.line { display: flex; flex-wrap: wrap; gap: .8rem .12rem; margin: 1.4rem 0 1.2rem -.35rem; }
 .slot { display: inline-flex; flex-direction: column; align-items: center; }
 .slot small { color: var(--soft); font-size: .84rem; line-height: 1.3; }
 .word { background: none; border: 0; border-bottom: 4px solid transparent; border-radius: 5px 5px 0 0; padding: 0 .28rem; font: 700 clamp(1.8rem, 4.8vw, 3rem)/1.25 var(--din); }
 .word.light { font-weight: 300; }
+.phon { font: 400 1.05rem/1.35 "Segoe UI", sans-serif; color: var(--soft); white-space: nowrap; }
+.target .phon { display: block; font-size: 1.7rem; }
+.single .phon { font-size: 1.7rem; }
 .word:hover { background: color-mix(in srgb, var(--link) 14%, transparent); }
 .word.ok { border-bottom-color: var(--good); }
 .word.wrong { color: var(--mid); border-bottom: 4px double var(--mid); }
@@ -157,7 +160,7 @@ kbd { font: 400 .78rem var(--din); opacity: .65; margin-left: .5rem; }
 .mark { color: var(--good); }
 .settings { max-width: 700px; }
 .field { margin-top: 1.6rem; display: grid; grid-template-columns: minmax(0, 1fr); gap: .4rem; justify-items: start; }
-.field > label:first-child { font: 600 1.05rem var(--din); }
+.field > label:first-child:not(.check) { font: 600 1.05rem var(--din); }
 .field select { max-width: 100%; }
 .field .check { display: flex; gap: .6rem; align-items: center; font: inherit; }
 .check input { width: 1.15rem; height: 1.15rem; }
