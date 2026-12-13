@@ -1,0 +1,48 @@
+# Speaking trainer: design
+
+Approved 2026-12-13. Daily 15-minute practice of spoken work English on a Windows PC, for a Vietnamese-speaking embedded engineer.
+
+## Speech
+
+Edge's built-in services: `speechSynthesis` for the model voice, `SpeechRecognition` for feedback (needs internet; audio goes to Microsoft), `MediaRecorder` for hearing yourself. Feedback is per word, not per sound: the recogniser guesses likely words and can forgive an accent, so every item also offers "Compare" (model voice, then your recording). Scoring only takes text, so a phoneme-level service can be added later.
+
+## Session
+
+| Step | Minutes | Content |
+|---|---|---|
+| Warm-up | 3 | One sound: 4 minimal pairs (both words) and a phrase |
+| Repeat after me | 5 | 6 work sentences |
+| Role-play | 4 | 4 exchanges; the app plays the other person |
+| Free talk | 2 | One question; transcript, words per minute, fillers, sample answer |
+| Review | 1 | Weak words: due from earlier days, then today's. At most 8 |
+
+A session can be resumed on the same day. It counts for the streak when at least 5 items were attempted.
+
+## Rules
+
+- A missed content word becomes weak and is due the next day. Said well on a due day, it returns after 2, then 5 days, then is mastered. A miss starts it again. Function words (a, the, of) are never added.
+- 30 lessons in order. After that, the lesson holding most weak words, leaving out the last 7 done.
+- A streak runs up to today, or yesterday if today is not done yet.
+
+## Parts
+
+| File | Job |
+|---|---|
+| `server.mjs`, `start.cmd` | Serve `app/` on 127.0.0.1:5178 only, open Edge |
+| `app/score.js` | Compare target and heard text; fluency |
+| `app/schedule.js` | Weak words, streak, lesson choice, session items |
+| `app/store.js` | Load, save, export, import |
+| `app/lessons.js` | 15 sounds, 30 lessons |
+| `app/mouth.js` | 18 mouth drawings (side and front view), chosen per word by `shapes` in the lessons |
+| `app/ipa.js`, `ipa-data.js`, `tools/make_ipa.mjs` | Phonetic spelling per word, generated from CMUdict; light forms inside sentences |
+| `app/mirror.js` | Webcam as a mirror beside the mouth drawings; released when no drawing is shown |
+| `app/speech.js` | Voice, recogniser, recorder |
+| `app/ui.js`, `style.css`, `index.html` | Screens |
+
+## When something fails
+
+No microphone, no internet or no recogniser: say what happened, and offer listening, recording where possible, and rating yourself. Self-ratings count as attempts but not towards the score.
+
+## Not included
+
+Accounts, phone sync, AI conversation, reminders.
