@@ -16,7 +16,7 @@ import { phone } from './phones.js';
 import { CALLS } from './dental-calls.js';
 import { FIELDS, shown, check, recordListen } from './listen.js';
 import { isBrave, isPhone, langTag } from './device.js';
-import { canRecognise, englishVoices, hush, onVoices, playTake, speak, startRecording, startTake, testHearing, testVoice } from './speech.js';
+import { canRecognise, englishVoices, hush, onVoices, playTake, speak, startRecording, startTake, testHearing, testVoice, events } from './speech.js';
 import { advice, heardResult, iosVersion, voiceResult } from './check.js';
 import { iconFor } from './icons.js';
 
@@ -589,7 +589,10 @@ function checkSection() {
   if (checked.voice || checked.heard) report();
   return h('div.field', { id: 'soundCheck' }, h('h2', 'Sound and microphone check'),
     h('p.note', 'No voice, or the app doesn’t hear you? Test each one here and follow the advice.', COURSE_INFO.showVi ? h('small', 'Không nghe tiếng, hoặc ứng dụng không nghe bạn nói? Bấm thử từng nút và làm theo hướng dẫn.') : ''),
-    h('div.row', play, hear), out);
+    h('div.row', play, hear), out,
+    h('details', { id: 'events' }, h('summary', 'What the voice and microphone did'),
+      h('p.note', 'Recording works only once? Make two recordings in a lesson, then come back here and take a screenshot of this list.', COURSE_INFO.showVi ? h('small', 'Chỉ ghi âm được lần đầu? Ghi âm hai lần trong bài học, rồi quay lại đây và chụp màn hình danh sách này.') : ''),
+      h('ol.events', events.length ? [...events].reverse().map(e => h('li', e)) : h('li', 'Nothing yet.'))));
 }
 
 function settingsView() {
