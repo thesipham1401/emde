@@ -46,7 +46,9 @@ Choose a level under **Lessons**: 1 Basic (everyday situations, familiar words),
 
 A course for a beginner who works with foreign patients at a dental clinic. Open <https://thesipham1401.github.io/emde/?course=dental>, or `http://127.0.0.1:5178/?course=dental` on the PC. The phone remembers the choice, so later the plain address opens it too, and `?course=work` goes back to the work course.
 
-On an iPhone: open the link in Safari, allow the microphone, then select **Share → Add to Home Screen**. The icon is called *Dental English*.
+On an iPhone: open the link in Safari, allow the microphone, then select **Share → Add to Home Screen**. The icon is called *Dental English*. Switch off *Open as Web App* when adding it, or speech recognition may be missing.
+
+No voice, or the app doesn't hear her? **Settings → Sound and microphone check** tests the voice and the microphone on that phone and says, in English and Vietnamese, what to change: silent mode, Dictation, the microphone permission, or opening the link in Safari.
 
 - 37 lessons. Level 1, *Front desk* (1–15): greeting, booking, times, prices, paying, the phone. Level 2, *Consulting and aftercare* (16–30): cleaning, fillings, crowns, implants, braces, whitening, veneers, root canals, packages, aftercare, follow-up calls, complaints. Level 3, *Implants and crowns* (31–37): asking about the teeth and the patient's health, explaining a scan, choosing an implant, choosing porcelain crowns, implant or bridge, and answering a patient who is not sure. The prices in the lessons are examples.
 - In every role-play the other person is a patient, and you answer as the clinic staff.

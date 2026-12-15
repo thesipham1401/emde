@@ -16,7 +16,8 @@ import { phone } from './phones.js';
 import { CALLS } from './dental-calls.js';
 import { FIELDS, shown, check, recordListen } from './listen.js';
 import { isBrave, isPhone, langTag } from './device.js';
-import { canRecognise, englishVoices, hush, onVoices, playTake, speak, startRecording, startTake } from './speech.js';
+import { canRecognise, englishVoices, hush, onVoices, playTake, speak, startRecording, startTake, testHearing, testVoice } from './speech.js';
+import { advice, heardResult, iosVersion, voiceResult } from './check.js';
 
 const $ = id => document.getElementById(id);
 // h('p.note', {onclick}, 'text', child): strings always become text nodes, never markup.
@@ -562,6 +563,26 @@ function lessonsView() {
 }
 
 /* ---------- settings ---------- */
+// Tells what the phone does with the voice and the microphone, and what to change if they don't work.
+const checked = {};            // results of the check, kept when Settings is drawn again
+function checkSection() {
+  const out = h('ul.advice', { id: 'checkOut', role: 'status' });
+  const show = lines => out.replaceChildren(...lines.map(([en, vi]) => h('li', en, vi && COURSE_INFO.showVi ? h('small', vi) : '')));
+  const report = () => {
+    const v = englishVoices(), ios = iosVersion(navigator.userAgent);
+    show([[`${ios ? `iOS ${ios}` : 'This device'}: ${v.length} English voice${v.length === 1 ? '' : 's'}${voice() ? `, using ${voice().name}` : ''}.`],
+      checked.voice && [voiceResult(checked.voice)], checked.heard && [heardResult(checked.heard, checked.text)],
+      ...advice({ english: v.length, ...checked })].filter(Boolean));
+  };
+  const run = async (button, job) => { button.disabled = true; try { await job(); } finally { button.disabled = false; report(); } };
+  const play = h('button', { type: 'button', id: 'checkVoice', onclick: () => run(play, async () => { show([['Playing a test sentence…']]); checked.voice = await testVoice('One, two, three. Can you hear me?', voice()); }) }, 'Test the voice');
+  const hear = h('button', { type: 'button', id: 'checkMic', onclick: () => run(hear, async () => { show([['Say “good morning” now…', COURSE_INFO.showVi ? 'Hãy nói “good morning” ngay bây giờ…' : '']]); const r = await testHearing(); checked.heard = r.heard; checked.text = r.text; }) }, 'Test the microphone');
+  if (checked.voice || checked.heard) report();
+  return h('div.field', { id: 'soundCheck' }, h('h2', 'Sound and microphone check'),
+    h('p.note', 'No voice, or the app doesn’t hear you? Test each one here and follow the advice.', COURSE_INFO.showVi ? h('small', 'Không nghe tiếng, hoặc ứng dụng không nghe bạn nói? Bấm thử từng nút và làm theo hướng dẫn.') : ''),
+    h('div.row', play, hear), out);
+}
+
 function settingsView() {
   const voices = englishVoices(), s = state.settings, set = (k, v) => { s[k] = v; keep(); };
   const message = h('p.note', { role: 'status' });
@@ -580,6 +601,7 @@ function settingsView() {
     h('div.field', h('label', { htmlFor: 'rate' }, 'Speed'), h('select', { id: 'rate', onchange: e => { set('rate', Number(e.target.value)); model('This is how fast I speak.'); } }, [[0.75, 'Slow'], [0.9, 'A little slower'], [1, 'Normal'], [1.15, 'Fast']].map(([v, name]) => h('option', { value: v, selected: v === rate() }, name)))),
     h('div.field', h('label.check', h('input', { type: 'checkbox', id: 'vi', checked: s.vi !== false, onchange: e => set('vi', e.target.checked) }), 'Show pronunciation tips in Vietnamese too'),
       h('label.check', h('input', { type: 'checkbox', id: 'phon', checked: s.phon !== false, onchange: e => set('phon', e.target.checked) }), 'Show phonetic spelling under words, like /tekst/')),
+    checkSection(),
     azureSection(),
     syncSection(),
     h('div.field', h('h2', 'Backup'), h('p.note', 'Progress is kept in this browser on this device. Clearing browsing data deletes it, so download a backup now and then.'), h('div.row', h('button', { type: 'button', id: 'download', onclick: download }, 'Download backup'), h('label.button', { htmlFor: 'file' }, 'Restore backup'), file), message),

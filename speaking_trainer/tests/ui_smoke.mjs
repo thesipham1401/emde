@@ -37,7 +37,7 @@ const FAKES = `(() => {
   window.__spoken = []; window.__say = ''; window.__fail = '';
   const voices = [{ name: 'Microsoft Ava Online (Natural) - English (United States)', lang: 'en-US', voiceURI: 'ava' }, { name: 'Microsoft Andrew Online (Natural) - English (United States)', lang: 'en-US', voiceURI: 'andrew' }];
   Object.defineProperty(window, 'SpeechSynthesisUtterance', { value: class { constructor(t) { this.text = t; } } });
-  Object.defineProperty(window, 'speechSynthesis', { value: { getVoices: () => voices, addEventListener() {}, cancel() {}, speak(u) { __spoken.push([u.voice?.voiceURI, u.text, u.rate]); setTimeout(() => u.onend?.(), 5); } } });
+  Object.defineProperty(window, 'speechSynthesis', { value: { getVoices: () => voices, addEventListener() {}, cancel() {}, speak(u) { __spoken.push([u.voice?.voiceURI, u.text, u.rate]); setTimeout(() => { u.onstart?.(); u.onend?.(); }, 5); } } });
   navigator.mediaDevices.getUserMedia = async want => {
     if (want.video) {           // a real video stream, drawn on a canvas. __asked: what was requested; __cams: every camera track handed out
       (window.__asked ??= []).push(want); if (window.__noCam) throw new DOMException('no', __noCam); await new Promise(r => setTimeout(r, window.__slowCam ?? 0));
@@ -293,7 +293,15 @@ try {
   check('dental: after the try the English shows, marked', (await text('#line')).includes('welcome') && await js(`document.querySelectorAll('#line .word.ok').length`) > 3, await text('#line'));
   await click('#next'); await click('#answer'); check('dental: Show English reveals the sentence', (await text('#line')).includes(d1.repeat[d1.recall[1]].split(' ')[0]), await text('#line'));
   // listening: a phone call, the booking form, the result
-  await js(`document.querySelector('.bar .quiet').click()`); await tab('Listening');
+  // the sound and microphone check in Settings
+  await js(`document.querySelector('.bar .quiet').click()`); await tab('Settings'); const checkOut = () => text('#checkOut');
+  await click('#checkVoice'); await until(`/played to the end/.test(document.querySelector('#checkOut').innerText)`, 'check: the voice is tested');
+  check('check: the voice result, with silent-mode advice in Vietnamese', /English voices/.test(await checkOut()) && /im lặng/.test(await checkOut()), await checkOut());
+  await js(`window.__say = 'good morning'`); await click('#checkMic'); await until(`/heard: “good morning”/.test(document.querySelector('#checkOut').innerText)`, 'check: the microphone is tested');
+  await js(`window.__fail = 'not-allowed'`); await click('#checkMic'); await until(`/failed \\(not-allowed\\)/.test(document.querySelector('#checkOut').innerText)`, 'check: a refused microphone');
+  check('check: a refused microphone says where to allow it', /Allow the microphone/.test(await checkOut()) && /Dictation/.test(await checkOut()), await checkOut());
+  await js(`document.querySelector('#soundCheck').scrollIntoView()`); await shot('53-sound-check'); check('check: no sideways scrolling', await js(`document.documentElement.scrollWidth <= innerWidth`), ''); await js(`window.__fail = ''`);
+  await tab('Listening');
   check('listening: twelve phone bookings and eight implant consultations', await js(`document.querySelectorAll('ol.calls button').length`) === 20 && /Implant consultations/.test(await text('#main')), await text('#main'));
   await js(`document.querySelector('ol.calls button').click()`); await sleep(50);
   const c1 = CALLS[0], heardBefore = (await js('__spoken')).length; await click('#play');
