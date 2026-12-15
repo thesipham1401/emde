@@ -2,8 +2,8 @@
 // Each course keeps its own progress and sync file (storageKey); the work course keeps the names it always had.
 const KEY = 'speaking-trainer-course';
 export const INFO = {
-  work: { name: 'Speaking trainer', lines: 'Six sentences for work', showVi: false },
-  dental: { name: 'Dental English', lines: 'Six sentences for the clinic', showVi: true },
+  work: { name: 'Speaking trainer', lines: 'Six sentences for work', showVi: false, listening: false },
+  dental: { name: 'Dental English', lines: 'Six sentences for the clinic', showVi: true, listening: true },
 };
 export function pickCourse(search, storage) {
   const asked = new URLSearchParams(search).get('course');

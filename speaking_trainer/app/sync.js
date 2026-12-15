@@ -2,6 +2,7 @@
 import { cleanWord } from './score.js';
 import { parseBackup } from './store.js';
 import { storageKey } from './course.js';
+import { mergeListen } from './listen.js';
 
 export const FILE = storageKey('speaking-trainer') + '.json';
 const KEY = storageKey('speaking-trainer-sync'), API = 'https://api.github.com';      // the code is kept apart from the progress, so it is never in a backup or in the gist
@@ -27,10 +28,10 @@ export function merge(a, b) {
     const views = [av, bv].flatMap(v => Object.hasOwn(v, w) ? [v[w]] : []).sort((p, q) => (q.at ?? 0) - (p.at ?? 0) || p.box - q.box || compare(p.due, q.due));
     vocab[w] = { ...views[0], misses: Math.max(...views.map(v => v.misses)) };
   }
-  return { ...a, history, weak, mastered, gone, vocab };
+  return { ...a, history, weak, mastered, gone, vocab, listen: mergeListen(a.listen, b.listen) };
 }
 // What goes to the other devices: not the settings, and not a session that is still open.
-export const shared = s => { const { history, weak, mastered, gone, vocab } = merge(s, s); return { v: 1, history, weak: sorted(weak), mastered, gone: sorted(gone), vocab: sorted(vocab) }; };
+export const shared = s => { const { history, weak, mastered, gone, vocab, listen } = merge(s, s); return { v: 1, history, weak: sorted(weak), mastered, gone: sorted(gone), vocab: sorted(vocab), listen }; };
 const same = (a, b) => JSON.stringify(shared(a)) === JSON.stringify(shared(b));
 
 /* ---------- GitHub ---------- */
@@ -73,7 +74,7 @@ export function createSync({ getState, apply, onStatus = () => {}, storage = loc
     }
     let theirs; try { theirs = parseBackup(gist.files[file].content); } catch { throw new Problem('damaged', `The progress stored on GitHub is damaged, so nothing was changed. Delete the gist “${NAME}” on GitHub, then sync again.`); }
     const mine = getState(), both = merge(mine, theirs);                              // read now, not before the request: the learner may have gone on
-    if (!same(mine, both)) { const { history, weak, mastered, gone, vocab } = both; apply({ history, weak, mastered, gone, vocab }); }
+    if (!same(mine, both)) { const { history, weak, mastered, gone, vocab, listen } = both; apply({ history, weak, mastered, gone, vocab, listen }); }
     if (!same(theirs, both) && !await call(token, `/gists/${gist.id}`, 'PATCH', files(both))) throw new Problem('auth', 'This code isn’t allowed to write gists. Create one with the Gists permission set to “Read and write”.');
     return gist.id;
   }
