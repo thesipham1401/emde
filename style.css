@@ -299,6 +299,3 @@ a { color: var(--link); }
 ul.advice { margin: .6rem 0 0; padding-left: 1.2rem; }
 ul.advice li { margin: .35rem 0; }
 ul.advice small, #soundCheck .note small { display: block; color: var(--soft); }
-#events { margin-top: .8rem; }
-#events summary { cursor: pointer; }
-ol.events { font: .85rem/1.4 ui-monospace, monospace; padding-left: 1.6rem; overflow-wrap: anywhere; }
