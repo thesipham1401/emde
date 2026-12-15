@@ -303,6 +303,8 @@ try {
   await js(`window.__say = 'good morning'`); await click('#checkMic'); await until(`/heard: “good morning”/.test(document.querySelector('#checkOut').innerText)`, 'check: the microphone is tested');
   await js(`window.__fail = 'not-allowed'`); await click('#checkMic'); await until(`/failed \\(not-allowed\\)/.test(document.querySelector('#checkOut').innerText)`, 'check: a refused microphone');
   check('check: a refused microphone says where to allow it', /Allow the microphone/.test(await checkOut()) && /Dictation/.test(await checkOut()), await checkOut());
+  check('check: the log shows what the recogniser and the voice did', /rec: new, lang/.test(await js(`document.querySelector('ol.events').textContent`)) && /voice: speak/.test(await js(`document.querySelector('ol.events').textContent`)), await js(`document.querySelector('ol.events').textContent`));
+  await js(`document.querySelector('#events').open = true`);
   await js(`document.querySelector('#soundCheck').scrollIntoView()`); await shot('53-sound-check'); check('check: no sideways scrolling', await js(`document.documentElement.scrollWidth <= innerWidth`), ''); await js(`window.__fail = ''`);
   await tab('Listening');
   check('listening: twelve phone bookings and eight implant consultations', await js(`document.querySelectorAll('ol.calls button').length`) === 20 && /Implant consultations/.test(await text('#main')), await text('#main'));
