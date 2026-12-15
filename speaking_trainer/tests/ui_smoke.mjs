@@ -108,6 +108,8 @@ try {
   await take('cart|card'); check('pair: the word among the other guesses is close', /Close/.test(await text('#feedback')), await text('#feedback'));
   await take('card'); check('pair: clear', /Clear/.test(await text('#feedback')), await text('#feedback'));
   check('compare is available after a take', await js(`!document.querySelector('#compare').disabled`), '');
+  await js(`window.__played = []; HTMLMediaElement.prototype.play = function () { __played.push(this.src); setTimeout(() => this.onended?.(), 5); return Promise.resolve(); }`);
+  const voiced = (await js(`__spoken`)).length; await key('p'); await sleep(50); check('play me: P plays only the last recording, without the voice', await js(`__played.length === 1 && __played[0].startsWith('blob:')`) && (await js(`__spoken`)).length === voiced, await js(`__played`));
   await key('n'); await sleep(30); check('meaning: hidden again for the next word', !(await shown()).length && /Reveal/.test(await text('#reveal')), await shown()); check('N goes on', (await text('.target')).startsWith('car\n'), await text('.target'));
   check('mouth: car ends on its vowel', /ends on the vowel/.test(await text('.tip')), await text('.tip'));
   await take(''); check('silence is not counted', /No words came through/.test(await text('#feedback')) && (await stored()).current.results[1] === undefined, await stored());

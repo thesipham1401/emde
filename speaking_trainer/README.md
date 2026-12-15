@@ -31,6 +31,7 @@ Listen, press **R** to record, and stop talking: the recording ends by itself. E
 |---|---|
 | R | Record, stop |
 | L, S | Listen, listen slowly |
+| P | Play me (only your last recording, PC) |
 | C | Compare |
 | V | Reveal, hide the Vietnamese meaning |
 | N, B | Next, back |
