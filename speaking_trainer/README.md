@@ -42,6 +42,19 @@ Missed words come back the next day, then after 2 and 5 days, until you have sai
 
 Choose a level under **Lessons**: 1 Basic (everyday situations, familiar words), 2 Intermediate (explaining, discussing, technical words) or 3 Advanced (arguing, negotiating, persuading). **Today** picks the next new lesson of that level, and goes on to the next level when one is done. You can change it at any time; nothing you have done is lost. The choice is kept on each device. Sentences have about 8 words in levels 1 and 2, and 12 in level 3. The levels are our own estimate, not an official scale.
 
+## Dental English (a second course)
+
+A course for a beginner who works with foreign patients at a dental clinic. Open <https://thesipham1401.github.io/emde/?course=dental>, or `http://127.0.0.1:5178/?course=dental` on the PC. The phone remembers the choice, so later the plain address opens it too, and `?course=work` goes back to the work course.
+
+On an iPhone: open the link in Safari, allow the microphone, then select **Share → Add to Home Screen**. The icon is called *Dental English*.
+
+- 30 lessons. Level 1, *Front desk* (1–15): greeting, booking, times, prices, paying, the phone. Level 2, *Consulting and aftercare* (16–30): cleaning, fillings, crowns, implants, braces, whitening, veneers, root canals, packages, aftercare, follow-up calls, complaints.
+- In every role-play the other person is a patient, and you answer as the clinic staff.
+- Level 1 has **Say it in English** instead of a free talk: you see the Vietnamese, say the English from memory, and then see the sentence with each word marked. **Show English** (key A) shows it at once.
+- The Vietnamese meaning is shown from the start. **Hide meaning** (key V) hides it.
+- Progress, streak, words and syncing are kept apart from the work course: a separate gist file, `speaking-trainer-dental.json`. The Azure key is shared by both courses on a device.
+- The translations of dental words are our own. Check them against the words used at your clinic.
+
 ## Vietnamese meaning
 
 The meaning is hidden so that you listen and think in English first. Select **Reveal meaning** (key V) to see it; the next item starts hidden again. It covers words, sentences, the role-play, the free talk question with its hints, and the sample answer.
