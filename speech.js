@@ -1,5 +1,5 @@
 // Everything that touches audio: the model voice, the recogniser and the recorder.
-import { isAndroid, isPhone, langTag, sortVoices } from './device.js';
+import { isPhone, langTag, sortVoices } from './device.js';
 
 const Recogniser = () => window.SpeechRecognition ?? window.webkitSpeechRecognition;
 export const canRecognise = () => Boolean(Recogniser());
@@ -107,7 +107,7 @@ export function startTake({ lang = 'en-US', quiet = 2000, max = 20000, onText = 
     const text = () => `${before} ${now}`.trim();
     const fail = why => { problem = why; if (phone) s.stop(); else onFail(); };                      // without a recording there is nothing left to wait for
     const listen = () => {
-      rec = new (Recogniser())(); Object.assign(rec, { lang, continuous: !isAndroid(), interimResults: true, maxAlternatives: 5 });      // Android repeats words in continuous mode
+      rec = new (Recogniser())(); Object.assign(rec, { lang, continuous: !phone, interimResults: true, maxAlternatives: 5 });      // Android repeats words in continuous mode; iPhone Safari stops hearing after the first take
       ended = new Promise(resolve => {
         rec.onresult = e => {
           const results = [...e.results].filter(r => r[0]?.transcript.trim());       // the service sends empty results in between

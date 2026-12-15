@@ -251,6 +251,7 @@ function controls(item) {
     h('div.more',
       !talk && btn('listen', 'L', 'Listen', { onclick: () => model(item.text) }),
       !talk && btn('slow', 'S', 'Slowly', { onclick: () => model(item.text, true) }),
+      !talk && !isPhone() && btn('playMe', 'P', 'Play me', { disabled: true, title: 'Hear only your last recording', onclick: () => last?.url && playTake(last.url) }),
       !(talk && isPhone()) && btn('compare', 'C', talk ? 'Play my answer' : isPhone() && assess.status().connected ? 'Check sounds' : 'Compare', { disabled: !isPhone(), onclick: () => compare(item) }),
       item.hide && btn('answer', 'A', 'Show English', { onclick: () => $('line').replaceChildren(sentence(item)) }),
       btn('reveal', 'V', h('span', { id: 'revealText' }, revealText()), { onclick: reveal }),
@@ -291,6 +292,7 @@ async function record(item) {
   hush();
   if (last?.url) URL.revokeObjectURL(last.url);
   last = null;
+  if ($('playMe')) $('playMe').disabled = true;
   const mine = token, talk = item.kind === 'talk', recall = item.kind === 'recall', button = $('record'), feedback = $('feedback'), heard = h('p.heard', 'Listening…'), started = performance.now();
   button.classList.add('on'); $('recordText').textContent = 'Stop';
   enable(false);
@@ -306,6 +308,7 @@ async function record(item) {
   button.classList.remove('on'); button.disabled = false; $('recordText').textContent = 'Try again';
   enable(true);
   if ($('compare')) $('compare').disabled = !isPhone() && !result.url;
+  if ($('playMe')) $('playMe').disabled = !result.url;
   if (!talk && !recall && result.url && result.problem === 'service' && !result.text && assess.status().connected) return judgeBySounds(item, result);
   (talk ? judgeTalk : recall ? judgeAnswer : judge)(item, result);
   if (!talk && !recall && result.url && result.text) scoreSounds(item, result.url);
