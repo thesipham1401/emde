@@ -1,5 +1,8 @@
 // Listening: hear a phone call, fill in the booking form, check it. Best score per call, merged across devices by the higher one.
-export const FIELDS = [['name', 'Name', 'Tên'], ['phone', 'Phone', 'Số điện thoại'], ['day', 'Day', 'Ngày'], ['time', 'Time', 'Giờ'], ['reason', 'Problem', 'Vấn đề']];
+// A phone booking fills in BOOKING; a consultation note uses some of CONSULT, in this order.
+export const BOOKING = [['name', 'Name', 'Tên'], ['phone', 'Phone', 'Số điện thoại'], ['day', 'Day', 'Ngày'], ['time', 'Time', 'Giờ'], ['reason', 'Problem', 'Vấn đề']];
+export const CONSULT = [['tooth', 'Tooth', 'Răng cần làm'], ['worry', 'Worry', 'Điều bệnh nhân lo'], ['choice', 'Choice', 'Phương án chọn'], ['price', 'Price', 'Giá'], ['duration', 'Time needed', 'Thời gian'], ['next', 'Next step', 'Bước tiếp theo']];
+export const FIELDS = [...BOOKING, ...CONSULT];
 
 // The options of field n of a call, in a fixed order that moves the answer around from call to call.
 export const shown = (options, id, n) => { const k = (id * 3 + n) % options.length; return [...options.slice(k), ...options.slice(0, k)]; };
