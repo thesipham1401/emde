@@ -59,3 +59,8 @@ test('sync: another course keeps its own file and settings', async () => {
   eq(Object.keys(g.files), ['speaking-trainer-dental.json']); eq(Object.keys(d.box.d), ['speaking-trainer-sync-dental']);
   const work = device(gh); await work.sync.connect(GOOD); eq(Object.keys(gh.gists).length, 2); eq(work.state.history.length, 0);
 });
+test('merge: listening scores travel, the higher best of each call wins', () => {
+  const a = state(), b = state(); a.listen = { 1: { best: 50, at: 1 } }; b.listen = { 1: { best: 100, at: 2 }, 4: { best: 75, at: 3 } };
+  eq(merge(a, b).listen, { 1: { best: 100, at: 2 }, 4: { best: 75, at: 3 } }); eq(shared(merge(a, b)).listen, merge(b, a).listen);
+  const old = state(); delete old.listen; eq(merge(old, b).listen, b.listen);
+});

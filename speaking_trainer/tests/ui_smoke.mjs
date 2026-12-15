@@ -8,6 +8,7 @@ import path from 'node:path';
 import { createApp } from '../server.mjs';
 import { LESSONS, PACKS } from '../app/lessons.js';
 import { VI } from '../app/vi.js';
+import { CALLS } from '../app/dental-calls.js';
 import { fakeGithub } from './fake_github.js';
 import { fakeAzure } from './fake_azure.js';
 import { encodeWav } from '../app/assess.js';
@@ -291,10 +292,25 @@ try {
   await js(`window.__say = ${JSON.stringify(d1.repeat[d1.recall[0]])}`); await click('#record'); await until(`/clear/.test(document.querySelector('#feedback').innerText)`, 'dental: say it is judged');
   check('dental: after the try the English shows, marked', (await text('#line')).includes('welcome') && await js(`document.querySelectorAll('#line .word.ok').length`) > 3, await text('#line'));
   await click('#next'); await click('#answer'); check('dental: Show English reveals the sentence', (await text('#line')).includes(d1.repeat[d1.recall[1]].split(' ')[0]), await text('#line'));
+  // listening: a phone call, the booking form, the result
+  await js(`document.querySelector('.bar .quiet').click()`); await tab('Listening');
+  check('listening: twelve calls in three levels', await js(`document.querySelectorAll('ol.calls button').length`) === 12, await text('#main'));
+  await js(`document.querySelector('ol.calls button').click()`); await sleep(50);
+  const c1 = CALLS[0], heardBefore = (await js('__spoken')).length; await click('#play');
+  await until(`__spoken.some(s => s[1] === ${JSON.stringify(c1.lines.at(-1)[1])})`, 'listening: the whole call is played');
+  const said = (await js('__spoken')).slice(heardBefore), voiceOf = who => new Set(said.filter(s => c1.lines.some(l => l[0] === who && l[1] === s[1])).map(s => s[0]));
+  check('listening: two voices, no text before checking', voiceOf('p').size === 1 && voiceOf('c').size === 1 && [...voiceOf('p')][0] !== [...voiceOf('c')][0] && !(await text('#main')).includes(c1.lines[0][1]), said);
+  const choose = (i, o) => js(`[...document.querySelectorAll('.booking-field')[${i}].querySelectorAll('.choice')].find(b => b.innerText === ${JSON.stringify(o)}).click()`);
+  for (const [i, f] of c1.form.entries()) await choose(i, f.key === 'reason' ? f.options[1] : f.answer);
+  await click('#check'); await sleep(50);
+  check('listening: right and wrong fields, the transcript after checking', await text('#listenResult') === '3 of 4 right.' && await js(`document.querySelectorAll('.booking-field.wrong').length`) === 1 && /patient/i.test(await text('.transcript .who')) && (await text('.transcript')).includes(c1.lines[0][2]), await text('#main'));
+  check('listening: the best score is kept', JSON.parse(await js(`localStorage.getItem('speaking-trainer-dental')`)).listen[1].best === 75, '');
+  await shot('52-dental-listening');
   await call('Page.navigate', { url: URL_ }); await sleep(400); await until(`!!document.querySelector('#start')`, 'reopen');
   check('dental: remembered when opened without the link', await text('.brand') === 'Dental English', await text('.brand'));
   await call('Page.navigate', { url: URL_ + '?course=work' }); await sleep(400); await until(`!!document.querySelector('#start')`, 'back to work');
   check('dental: ?course=work goes back', await text('.brand') === 'Speaking trainer' && /Introducing yourself/.test(await text('.sign')), await text('.sign'));
+  check('listening: not in the work course', !/Listening/.test(await text('nav')), await text('nav'));
   check('no script errors', !problems.length, problems);
 } catch (e) { console.error(e); failed++; }
 console.log(failed ? `\n${failed} failed` : '\nUI smoke test passed');

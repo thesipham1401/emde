@@ -14,6 +14,7 @@ function check(s) {
     && Object.values(s.weak).every(isWord)
     && (s.gone === undefined || (isObject(s.gone) && Object.values(s.gone).every(Number.isFinite)))
     && (s.mastered === undefined || (Array.isArray(s.mastered) && s.mastered.every(w => typeof w === 'string')))
+    && (s.listen === undefined || (isObject(s.listen) && Object.values(s.listen).every(x => isObject(x) && Number.isFinite(x.best) && Number.isFinite(x.at))))
     && (s.settings === undefined || isObject(s.settings));
   if (!fine) throw new Error('This file is not a speaking trainer backup.');
   return { ...newState(), ...s };
