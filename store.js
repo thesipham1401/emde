@@ -1,6 +1,7 @@
 // Keeps progress in the browser, and checks backups before they replace it.
 import { newState } from './schedule.js';
-const KEY = 'speaking-trainer';
+import { storageKey } from './course.js';
+const KEY = storageKey('speaking-trainer');
 const isDate = d => typeof d === 'string' && /^\d{4}-\d\d-\d\d$/.test(d);
 const isObject = o => typeof o === 'object' && o !== null && !Array.isArray(o);
 const isNumberOrNull = n => n === null || Number.isFinite(n);

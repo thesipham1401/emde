@@ -1,5 +1,6 @@
 // Scores every sound of a recording with Azure's pronunciation assessment, using the learner's own key.
 import { phone } from './phones.js';
+import { score as compare } from './score.js';
 
 const STORE = 'speaking-trainer-azure';          // the key is kept apart from the progress, so it is never in a backup or in the gist
 const RATE = 16000;
@@ -40,20 +41,28 @@ const grade = n => n >= 80 ? 'good' : n >= 60 ? 'mid' : 'bad';
 export function readResult(data) {
   if (['InitialSilenceTimeout', 'NoMatch', 'BabbleTimeout'].includes(data?.RecognitionStatus)) return problem('silence');
   const best = data?.NBest?.[0], words = (best?.Words ?? []).filter(w => scores(w).ErrorType !== 'Insertion').map(w => ({
-    text: w.Word, missed: scores(w).ErrorType === 'Omission',
-    sounds: (w.Phonemes ?? []).filter(p => p.Phoneme && Number.isFinite(scores(p).AccuracyScore)).map(p => {
-      const { ipa } = phone(p.Phoneme), score = Math.round(scores(p).AccuracyScore), level = grade(score), top = scores(p).NBestPhonemes?.[0]?.Phoneme, heard = top ? phone(top).ipa : ipa;
+    text: w.Word, missed: scores(w).ErrorType === 'Omission', clear: scores(w).ErrorType !== 'Omission' && scores(w).AccuracyScore >= 60,      // 60 is also Azure's limit
+    sounds: (w.Phonemes ?? []).filter(p => p.Phoneme).map(p => {
+      const { ipa } = phone(p.Phoneme);
+      if (!Number.isFinite(scores(p).AccuracyScore)) return { ipa, score: null, level: 'none', heard: null };
+      const score = Math.round(scores(p).AccuracyScore), level = grade(score), top = scores(p).NBestPhonemes?.[0]?.Phoneme, heard = top ? phone(top).ipa : ipa;
       return { ipa, score, level, heard: level === 'good' || heard === ipa ? null : heard };
     }),
   }));
-  if (!words.some(w => w.missed || w.sounds.length)) return problem('empty');
+  if (!words.some(w => w.missed || w.sounds.some(s => s.score !== null))) return problem('empty');
   return { problem: null, score: Number.isFinite(scores(best).AccuracyScore) ? Math.round(scores(best).AccuracyScore) : null, words };
 }
 // Where the weakest sound is: [word, sound], or null if all are good.
 export function worst({ words }) {
   let found = null, low = 80;
-  words.forEach((w, i) => { if (!w.missed) w.sounds.forEach((s, j) => { if (s.score < low) { low = s.score; found = [i, j]; } }); });
+  words.forEach((w, i) => { if (!w.missed) w.sounds.forEach((s, j) => { if (s.score !== null && s.score < low) { low = s.score; found = [i, j]; } }); });
   return found;
+}
+
+// The same per-word result as score() gives for recognised text, for browsers without a recogniser.
+export function wordsFrom(text, { words }) {
+  const said = list => compare(text, list.map(w => w.text).join(' ')), clear = said(words.filter(w => w.clear)), spoken = said(words.filter(w => !w.missed));
+  return { pct: clear.pct, words: clear.words.map((w, i) => ({ text: w.text, status: w.status === 'ok' ? 'ok' : spoken.words[i].status === 'ok' ? 'wrong' : 'missed' })) };
 }
 
 const goodKey = k => typeof k === 'string' && /^[A-Za-z0-9]{32,200}$/.test(k), goodRegion = r => typeof r === 'string' && /^[a-z0-9]{3,40}$/.test(r);      // the region becomes part of the address: letters and digits only

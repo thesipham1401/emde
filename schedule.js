@@ -58,7 +58,8 @@ export function sessionItems(lesson, sound, half, review) {
     { step: 'warm', kind: 'line', text: sound.phrases[half] },
     ...lesson.repeat.map(text => ({ step: 'repeat', kind: 'line', text })),
     ...lesson.role.turns.map(t => ({ step: 'role', kind: 'line', text: t.you, them: t.them })),
-    { step: 'talk', kind: 'talk' },
+    ...(lesson.recall ?? []).map(i => ({ step: 'say', kind: 'line', text: lesson.repeat[i], hide: true })),
+    ...(lesson.talk ? [{ step: 'talk', kind: 'talk' }] : []),
     ...review.map(text => ({ step: 'review', kind: 'word', text })),
   ];
 }
