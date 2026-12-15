@@ -24,3 +24,7 @@ test('pair: a repeated word still counts', () => eq(pairResult('ship', 'sheep', 
 test('fluency: pace and fillers', () => { const f = fluency('um I think you know the test failed uh twice', 6); eq(f.words, 10); eq(f.wpm, 100); eq(f.fillers, 3); });
 test('fluency: too short to measure pace', () => eq(fluency('', 0).wpm, 0));
 test('words: function words and cleaning', () => { ok(isFunctionWord('The')); ok(!isFunctionWord('sensor')); eq(cleanWord('“Sensor,”'), 'sensor'); eq(cleanWord("don't."), "don't"); });
+test('score: prices in millions and clock times, as a recogniser writes them', () => {
+  eq(score('It costs twenty million dong.', 'it costs 20,000,000 dong').pct, 100); eq(score('one million five hundred thousand', '1,500,000').pct, 100);
+  eq(score('Is three thirty okay?', 'is 3:30 okay').pct, 100); eq(score('We open at eight.', 'we open at 8:00').pct, 100);
+});

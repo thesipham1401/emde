@@ -17,11 +17,550 @@ Tôi tên là Anna.
 Cảm ơn chị Anna. Mời chị ngồi.
 Tôi phải đợi bao lâu?
 Khoảng năm phút.
+
+Anh/chị đánh vần tên giúp tôi được không?
+Số điện thoại của anh/chị là gì?
+Còn ngày sinh của anh/chị?
+Anh/chị có địa chỉ email không?
+Để tôi kiểm tra lại.
+Cảm ơn, tôi chỉ cần vậy thôi.
+Chào bạn, tôi là bệnh nhân mới.
+Chào mừng chị. Cho tôi xin họ tên đầy đủ được không?
+Tôi là Maria Lopez.
+Họ của chị đánh vần thế nào?
+Lopez, có chữ Z ở cuối.
+Cảm ơn chị. Còn số điện thoại của chị?
+Đây là danh thiếp có số của tôi.
+Tốt quá, tôi đã lưu lại rồi.
+
+Anh/chị muốn đến khi nào?
+Chúng tôi có giờ trống vào thứ Hai.
+Buổi sáng hay buổi chiều tiện hơn?
+Tôi có thể đặt lịch cho anh/chị vào thứ Ba tới.
+Buổi khám mất khoảng ba mươi phút.
+Tôi sẽ gửi tin nhắn cho anh/chị.
+Tôi muốn đặt lịch khám định kỳ.
+Dạ được. Ngày nào thuận tiện cho anh/chị?
+Tuần này còn lịch trống nào không?
+Chúng tôi có thứ Năm lúc hai giờ.
+Thứ Năm lúc hai giờ được.
+Tuyệt. Anh/chị đã được đặt lịch.
+Tôi có thể đi cùng con trai không?
+Dạ được ạ. Chúng tôi cũng khám cho trẻ em.
+
+Chúng tôi mở cửa từ tám giờ đến sáu giờ.
+Chủ nhật phòng khám đóng cửa.
+Lịch hẹn của anh/chị vào ngày ba tháng Năm.
+Vui lòng đến sớm mười phút.
+Ba giờ ba mươi có được không?
+Sáng thứ Năm đã kín lịch.
+Ngày mai mấy giờ phòng khám mở cửa?
+Chúng tôi mở cửa lúc tám giờ sáng.
+Thứ Bảy có mở cửa không?
+Có ạ, từ tám giờ đến trưa.
+Tôi có thể đến lúc bảy giờ tối không?
+Xin lỗi, chúng tôi đóng cửa lúc sáu giờ.
+Vậy tôi sẽ đến vào thứ Bảy.
+Cảm ơn anh/chị. Hẹn gặp vào thứ Bảy.
+
+Anh/chị có cần đổi lịch hẹn không?
+Ngày nào tốt hơn cho anh/chị?
+Tôi có thể dời sang thứ Sáu.
+Ngày đó không còn chỗ trống.
+Giờ hẹn mới của anh/chị là mười giờ ba mươi.
+Vui lòng gọi cho chúng tôi nếu anh/chị không đến được.
+Xin lỗi, ngày mai tôi không đến được.
+Không sao ạ. Mình tìm ngày khác nhé?
+Thứ Năm có được không?
+Thứ Năm kín lịch rồi, nhưng thứ Sáu còn trống.
+Vậy thì chiều thứ Sáu.
+Vâng. Thứ Sáu lúc ba giờ chiều.
+Cảm ơn sự giúp đỡ của bạn.
+Không có gì ạ. Hẹn gặp lại anh/chị.
+
+Hôm nay nha sĩ đến trễ một chút.
+Xin lỗi đã để anh/chị phải chờ.
+Tiếp theo là anh/chị.
+Nhà vệ sinh ở bên phải.
+Ở đây có wifi miễn phí.
+Mời anh/chị theo tôi đến phòng số hai.
+Xin lỗi, còn phải chờ bao lâu nữa?
+Khoảng mười phút nữa, tôi xin lỗi.
+Nhà vệ sinh ở đâu?
+Đi dọc hành lang, ở bên trái.
+Tôi có thể sạc điện thoại không?
+Được ạ, có ổ cắm cạnh ghế sofa.
+Cảm ơn. Có cà phê không?
+Chúng tôi có trà và nước.
+
+Vui lòng điền vào mẫu đơn này.
+Anh/chị có đang dùng thuốc gì không?
+Anh/chị có bị dị ứng gì không?
+Vui lòng ký ở đây, phía dưới cùng.
+Chị có đang mang thai không?
+Thông tin của anh/chị được bảo mật.
+Tôi có cần điền hết chỗ này không?
+Chỉ trang đầu thôi ạ.
+Câu hỏi này nghĩa là gì?
+Câu đó hỏi về các vấn đề sức khỏe của anh/chị.
+Tôi bị huyết áp cao.
+Cảm ơn anh/chị. Vui lòng ghi vào đây.
+Cho tôi mượn cây bút được không?
+Dạ được, của anh/chị đây.
+
+Anh/chị đau ở đâu?
+Ở hàm trên hay hàm dưới?
+Anh/chị có đau khi ăn không?
+Có ê buốt khi uống đồ lạnh không?
+Anh/chị bị đau như vậy bao lâu rồi?
+Nha sĩ sẽ xem cho anh/chị.
+Răng tôi đau quá.
+Tôi rất tiếc. Là răng nào vậy?
+Cái này, ở phía trong.
+Bên trái hay bên phải ạ?
+Bên trái. Nó bắt đầu từ tối qua.
+Có đau liên tục không ạ?
+Chỉ khi tôi uống đồ lạnh.
+Vâng, tôi sẽ báo với nha sĩ.
+
+Mặt anh/chị có bị sưng không?
+Anh/chị có bị sốt không?
+Chúng tôi có thể khám cho anh/chị hôm nay.
+Vui lòng đến càng sớm càng tốt.
+Anh/chị có bị gãy răng không?
+Hãy giữ mảnh răng trong sữa.
+Cứu tôi với, tôi bị gãy răng cửa!
+Ôi không. Anh/chị có đau nhiều không?
+Có, và nó đang chảy máu một chút.
+Vui lòng cắn chặt một miếng vải sạch.
+Nha sĩ có thể khám cho tôi bây giờ không?
+Được ạ, mời anh/chị đến ngay.
+Tôi sẽ đến trong hai mươi phút.
+Vâng, chúng tôi sẽ chuẩn bị sẵn.
+
+Một lần khám định kỳ giá ba trăm nghìn đồng.
+Cạo vôi răng đã bao gồm trong giá.
+Chụp phim tốn thêm một chút.
+Đây là bảng giá của chúng tôi.
+Giá tùy thuộc vào từng chiếc răng.
+Chúng tôi giảm giá cho gia đình.
+Cạo vôi răng giá bao nhiêu?
+Giá bốn trăm nghìn đồng ạ.
+Tôi có thể trả bằng đô la không?
+Xin lỗi, chỉ trả bằng tiền đồng Việt Nam.
+Rẻ hơn ở nước tôi.
+Vâng, nhiều du khách cũng nói với chúng tôi như vậy.
+Tôi trả trước hay sau?
+Anh/chị thanh toán sau khi điều trị.
+
+Tổng cộng của anh/chị là năm trăm nghìn đồng.
+Anh/chị muốn thanh toán bằng cách nào?
+Chúng tôi nhận tiền mặt và tất cả các loại thẻ.
+Vui lòng đặt thẻ vào đây.
+Đây là biên lai của anh/chị.
+Anh/chị có cần hóa đơn in ra không?
+Tôi phải trả bao nhiêu?
+Tổng cộng là chín trăm nghìn đồng.
+Tôi trả bằng thẻ tín dụng được không?
+Được ạ, Visa và Mastercard đều được.
+Thẻ không dùng được.
+Để tôi thử lại, vui lòng chờ một chút.
+Được rồi, lần này thì được.
+Tốt quá. Đây là biên lai của anh/chị.
+
+Chào buổi chiều, đây là phòng khám nha khoa.
+Tôi có thể giúp gì cho anh/chị?
+Anh/chị có thể nói chậm hơn được không?
+Xin lỗi, tôi nghe chưa rõ.
+Vui lòng giữ máy một chút.
+Tôi gọi lại cho anh/chị sau được không?
+Xin chào, bạn có nói tiếng Anh không?
+Dạ có, một chút. Tôi giúp gì được ạ?
+Tôi cần gặp nha sĩ trong tuần này.
+Dạ được. Anh/chị gặp vấn đề gì ạ?
+Hôm qua tôi bị rơi một miếng trám.
+Xin lỗi, anh/chị nhắc lại chậm hơn được không?
+Tôi bị rơi miếng trám.
+Tôi hiểu rồi. Ngày mai lúc chín giờ anh/chị đến được không?
+
+Chúng tôi ở cạnh siêu thị lớn.
+Phòng khám ở tầng hai.
+Anh/chị có thể đỗ xe trước tòa nhà.
+Rẽ trái ở đèn giao thông.
+Tôi sẽ gửi địa chỉ cho anh/chị.
+Hãy đưa bản đồ này cho tài xế taxi.
+Chào bạn, hình như tôi bị lạc.
+Không sao ạ. Bây giờ anh/chị đang ở đâu?
+Tôi đang ở trước một ngân hàng.
+Có phải ngân hàng màu xanh ở góc đường không?
+Đúng, tôi thấy nó.
+Anh/chị đi qua đó, chúng tôi ở ngay bên cạnh.
+Tuyệt, giờ tôi thấy biển hiệu rồi.
+Tuyệt vời. Anh/chị lên tầng hai nhé.
+
+Anh/chị có bảo hiểm du lịch không?
+Chúng tôi có thể xuất hóa đơn bằng tiếng Anh.
+Công ty bảo hiểm sẽ hoàn tiền cho anh/chị.
+Vui lòng giữ tài liệu này.
+Chúng tôi cần bản sao hộ chiếu của anh/chị.
+Bản báo cáo ghi rõ từng lần điều trị.
+Bạn có thể viết báo cáo cho bảo hiểm của tôi không?
+Dạ được, chúng tôi có thể làm việc đó cho anh/chị.
+Nha sĩ có cần ký vào không?
+Có ạ, bác sĩ sẽ ký và đóng dấu.
+Khi nào tôi nhận được?
+Sáng mai sẽ có ạ.
+Bạn gửi qua email được không?
+Dạ được. Địa chỉ email của anh/chị là gì?
+
+Lần khám định kỳ tới của anh/chị là sau sáu tháng.
+Chúng tôi sẽ gửi tin nhắc lịch cho anh/chị.
+Cảm ơn anh/chị đã đến hôm nay.
+Chúc anh/chị một ngày tốt lành.
+Xin cẩn thận, sàn nhà bị ướt.
+Chúng tôi mong được gặp lại anh/chị.
+Cảm ơn, mọi người rất tử tế.
+Không có gì ạ. Mời anh/chị quay lại bất cứ lúc nào.
+Khi nào tôi nên quay lại?
+Sau sáu tháng, cho lần cạo vôi tiếp theo.
+Bạn có thể giới thiệu một nhà hàng ngon không?
+Dạ có, có một quán ngon ở bên kia đường.
+Tuyệt, cảm ơn vì tất cả.
+Tạm biệt, chúc anh/chị chuyến đi vui vẻ.
+
+Đầu tiên, nha sĩ sẽ kiểm tra răng và nướu của anh/chị.
+Sau đó chuyên viên vệ sinh răng sẽ làm sạch và đánh bóng răng.
+Việc làm sạch mất khoảng bốn mươi phút và không đau.
+Anh/chị có một ít vôi răng ở hàm dưới.
+Chúng tôi khuyên nên làm sạch răng sáu tháng một lần.
+Nướu của anh/chị hơi chảy máu, nên hãy chải nhẹ nhàng hơn.
+Làm sạch răng có đau không?
+Hầu hết mọi người chỉ thấy hơi ê một chút.
+Nướu tôi rất nhạy cảm.
+Anh/chị cứ báo, chúng tôi sẽ làm chậm hơn.
+Bạn có cần chụp hình răng của tôi không?
+Có ạ, chúng tôi chụp phim nhanh để kiểm tra các vấn đề.
+Tất cả những việc này giá bao nhiêu?
+Khám và làm sạch răng tổng cộng là sáu trăm nghìn.
+Hãy giải thích cho bệnh nhân chuyện gì diễn ra trong buổi khám định kỳ.
+nha sĩ kiểm tra những gì
+mất bao lâu
+bao lâu nên đến một lần
+Đầu tiên, nha sĩ kiểm tra răng và nướu của anh/chị. Sau đó chúng tôi làm sạch và đánh bóng răng. Việc này mất khoảng một tiếng và không đau. Chúng tôi khuyên nên khám định kỳ sáu tháng một lần.
+
+Anh/chị có một lỗ sâu nhỏ ở chiếc răng này.
+Chúng tôi có thể xử lý bằng một miếng trám màu trắng.
+Miếng trám có màu giống răng của anh/chị.
+Chúng tôi sẽ gây tê răng trước, nên sẽ không đau.
+Vui lòng không ăn trong hai tiếng sau đó.
+Môi anh/chị có thể bị tê trong vài tiếng.
+Tôi có thật sự cần trám răng không?
+Có ạ, nếu chờ thì lỗ sâu sẽ to hơn.
+Hôm nay làm luôn được không?
+Được ạ, nha sĩ còn thời gian sau ca này.
+Miếng trám dùng được bao lâu?
+Một miếng trám tốt có thể dùng mười năm hoặc lâu hơn.
+Tiêm thuốc tê có đau không?
+Anh/chị sẽ thấy nhói nhẹ thôi, không có gì hơn.
+Hãy nói với bệnh nhân vì sao họ cần trám răng.
+vấn đề là gì
+chuyện gì xảy ra nếu họ chờ
+trám răng được làm như thế nào
+Anh/chị có một lỗ nhỏ ở chiếc răng này. Nếu chờ, nó sẽ to hơn và có thể gây đau. Hôm nay chúng tôi có thể làm sạch và trám bằng vật liệu màu trắng. Việc này mất khoảng ba mươi phút.
+
+Chiếc răng này yếu nên cần bọc mão.
+Mão răng là một chiếc chụp bao phủ toàn bộ răng.
+Chúng tôi làm nó từ sứ trắng chắc chắn.
+Đầu tiên chúng tôi quét răng của anh/chị.
+Anh/chị sẽ đeo mão tạm trong một tuần.
+Mão răng mới trông giống hệt răng thật.
+Tại sao tôi cần bọc mão răng?
+Răng có một vết nứt lớn và có thể bị vỡ.
+Vật liệu nào tốt nhất?
+Sứ zirconia chắc và trông rất tự nhiên.
+Tôi cần đến bao nhiêu lần?
+Hai lần, cách nhau khoảng một tuần.
+Mười ngày nữa tôi bay về nước.
+Như vậy là đủ thời gian để làm xong.
+Hãy giải thích cho bệnh nhân mão răng là gì.
+nó trông như thế nào
+vì sao chiếc răng cần nó
+cần đến mấy lần
+Mão răng là một chiếc chụp bao phủ toàn bộ răng của anh/chị. Nó bảo vệ chiếc răng yếu hoặc bị vỡ. Nó trông giống hệt các răng khác của anh/chị. Chúng tôi cần hai lần hẹn, cách nhau khoảng một tuần.
+
+Implant thay thế chân của chiếc răng đã mất.
+Nha sĩ đặt một trụ titan nhỏ vào xương.
+Xương cần ba đến bốn tháng để lành.
+Sau đó chúng tôi gắn một mão răng lên trên implant.
+Nếu chăm sóc tốt, implant có thể dùng cả đời.
+Chúng tôi dùng implant của Thụy Sĩ và Hàn Quốc.
+Năm ngoái tôi bị mất một chiếc răng.
+Cấy implant là cách tốt nhất để thay thế nó.
+Phẫu thuật có đau không?
+Chúng tôi gây tê vùng đó, nên anh/chị gần như không thấy gì.
+Một trụ implant giá bao nhiêu?
+Khoảng hai mươi triệu đồng, đã gồm mão răng.
+Tôi có thể làm xong tất cả trong chuyến này không?
+Chúng tôi cấy trụ bây giờ, còn mão răng làm sau.
+Hãy giải thích cho bệnh nhân implant hoạt động thế nào.
+implant là gì
+mất bao lâu
+dùng được bao lâu
+Implant là một trụ titan nhỏ thay thế chân răng. Đầu tiên, nha sĩ đặt nó vào xương. Sau ba hoặc bốn tháng, chúng tôi gắn mão răng lên trên. Nếu chăm sóc tốt, nó có thể dùng cả đời.
+
+Niềng răng di chuyển răng từ từ về đúng vị trí.
+Khay niềng trong suốt gần như không nhìn thấy được.
+Anh/chị có thể tháo khay niềng ra khi ăn.
+Việc điều trị thường mất một đến hai năm.
+Anh/chị cần đến gặp chúng tôi mỗi tháng.
+Niềng mắc cài kim loại rẻ hơn khay niềng trong suốt.
+Con gái tôi bị răng khấp khểnh.
+Cháu bao nhiêu tuổi rồi ạ?
+Cháu mười hai tuổi.
+Đó là độ tuổi rất tốt để bắt đầu.
+Cái nào tốt hơn, mắc cài hay khay niềng?
+Khay niềng trông đẹp hơn, nhưng mắc cài rẻ hơn.
+Chúng tôi sống ở nước ngoài. Như vậy có sao không?
+Với khay niềng, anh/chị có thể ít phải đến hơn.
+Hãy so sánh niềng mắc cài và khay niềng trong suốt cho bệnh nhân.
+trông chúng như thế nào
+giá cả
+điều trị mất bao lâu
+Niềng mắc cài kim loại được gắn cố định lên răng và rẻ hơn. Khay niềng trong suốt gần như vô hình, và anh/chị có thể tháo ra. Cả hai thường mất một đến hai năm. Nhiều người lớn chọn khay niềng.
+
+Tẩy trắng làm răng sáng hơn vài tông màu.
+Điều trị tại phòng khám mất khoảng một tiếng.
+Răng anh/chị có thể bị ê buốt trong một hai ngày.
+Tránh cà phê, trà và rượu vang đỏ trong hai ngày.
+Chúng tôi cũng có bộ dụng cụ để anh/chị dùng tại nhà.
+Tẩy trắng không làm đổi màu các miếng trám.
+Tôi muốn nụ cười trắng hơn.
+Dịch vụ tẩy trắng của chúng tôi có thể giúp được.
+Nó có an toàn cho răng của tôi không?
+Có ạ, nó an toàn khi do nha sĩ thực hiện.
+Hiệu quả kéo dài bao lâu?
+Thường là một đến hai năm, nếu anh/chị giữ gìn.
+Tôi uống rất nhiều cà phê.
+Vậy anh/chị hãy dùng ống hút và súc miệng bằng nước sau đó.
+Hãy giải thích về tẩy trắng răng và những điều bệnh nhân nên tránh sau đó.
+mất bao lâu
+cảm giác có thể ra sao
+nên tránh gì
+Tẩy trắng tại phòng khám mất khoảng một tiếng. Răng anh/chị có thể bị ê buốt trong một hai ngày. Trong hai ngày, vui lòng tránh cà phê, trà và rượu vang đỏ. Kết quả thường kéo dài một đến hai năm.
+
+Mặt dán sứ là những lớp vỏ mỏng dán lên mặt trước của răng.
+Chúng có thể thay đổi hình dáng và màu sắc nụ cười của anh/chị.
+Chúng tôi cần mài đi một lớp men răng rất mỏng.
+Anh/chị có thể chọn màu cùng với nha sĩ.
+Mỗi mặt dán được làm thủ công tại xưởng của chúng tôi.
+Mặt dán sứ thường dùng được mười đến mười lăm năm.
+Tôi thấy mặt dán sứ trên mạng.
+Nhiều bệnh nhân đến chỗ chúng tôi để làm mặt dán sứ.
+Tôi cần bao nhiêu cái?
+Đa số chọn tám hoặc mười cái cho hàm trên.
+Tôi xem vài tấm ảnh trước được không?
+Dạ được. Đây là hình ảnh của các bệnh nhân chúng tôi.
+Trông có tự nhiên không?
+Có ạ, chúng tôi làm cho phù hợp với khuôn mặt và làn da của anh/chị.
+Hãy trả lời bệnh nhân đang hỏi mặt dán sứ có phù hợp với họ hay không.
+mặt dán sứ có thể thay đổi những gì
+nha sĩ mài đi cái gì
+chúng dùng được bao lâu
+Mặt dán sứ là những lớp vỏ mỏng dán lên mặt trước của răng. Chúng có thể thay đổi màu sắc và hình dáng nụ cười. Trước tiên nha sĩ mài đi một lớp men răng rất mỏng. Chúng thường dùng được mười đến mười lăm năm.
+
+Dây thần kinh bên trong chiếc răng này bị nhiễm trùng.
+Điều trị tủy có thể giữ lại chiếc răng.
+Chúng tôi làm sạch bên trong răng và trám kín lại.
+Cảm giác giống như trám răng bình thường.
+Anh/chị có thể cần hai hoặc ba lần hẹn.
+Sau đó, chiếc răng thường cần bọc mão.
+Bạn tôi nói chữa tủy rất kinh khủng.
+Ngày nay nó dễ chịu hơn nhiều so với mọi người nghĩ.
+Bạn nhổ luôn chiếc răng được không?
+Được ạ, nhưng tốt hơn là giữ lại nó.
+Tôi có hết đau không?
+Có ạ, đa số bệnh nhân thấy đỡ hơn vào ngày hôm sau.
+Được rồi, làm đi.
+Tốt ạ. Tôi sẽ đặt lịch lần đầu cho anh/chị ngay.
+Hãy trấn an một bệnh nhân đang lo lắng vì cần điều trị tủy.
+vì sao chiếc răng cần điều trị
+cảm giác thế nào
+sau đó sẽ thế nào
+Dây thần kinh bên trong răng của anh/chị bị nhiễm trùng, vì thế nó mới đau. Điều trị tủy giúp chúng tôi giữ lại chiếc răng. Anh/chị sẽ được gây tê, nên cảm giác giống như trám răng bình thường. Sau đó, chúng tôi sẽ bọc mão cho chiếc răng.
+
+Gói này bao gồm trụ implant, mão răng và các lần tái khám.
+Anh/chị tiết kiệm được mười phần trăm với gói này.
+Anh/chị có thể trả làm ba đợt.
+Chúng tôi yêu cầu đặt cọc ba mươi phần trăm.
+Phần còn lại trả khi điều trị xong.
+Ưu đãi này có hiệu lực đến cuối tháng.
+Một phòng khám khác rẻ hơn.
+Giá của chúng tôi đã bao gồm mão răng và năm năm bảo hành.
+Tôi có phải trả hết hôm nay không?
+Không ạ, hôm nay anh/chị chỉ trả tiền đặt cọc.
+Tiền đặt cọc có được hoàn lại không?
+Có ạ, nếu anh/chị hủy trước khi bắt đầu điều trị.
+Bạn có thể đưa tôi bảng báo giá bằng văn bản không?
+Dạ được. Tôi sẽ in cho anh/chị.
+Hãy giải thích một gói điều trị và cách bệnh nhân có thể thanh toán.
+gói bao gồm những gì
+tiền đặt cọc
+khi nào trả phần còn lại
+Gói này bao gồm trụ implant, mão răng và tất cả các lần tái khám. Hôm nay anh/chị đặt cọc ba mươi phần trăm. Anh/chị trả phần còn lại khi điều trị xong. Với gói này, anh/chị tiết kiệm được mười phần trăm.
+
+Anh/chị cần quay lại ba lần.
+Lần hẹn đầu tiên mất khoảng hai tiếng.
+Giữa các lần hẹn, chúng tôi làm mão răng tại xưởng.
+Anh/chị ở lại Việt Nam bao lâu?
+Chúng tôi có thể sắp xếp mọi thứ theo chuyến bay của anh/chị.
+Lần hẹn cuối là một buổi kiểm tra ngắn.
+Tôi chỉ ở đây hai tuần thôi.
+Như vậy là đủ để làm mão răng.
+Còn cấy implant thì sao?
+Với implant, anh/chị cần quay lại thêm một chuyến sau này.
+Giữa hai chuyến cách nhau bao lâu?
+Khoảng ba đến bốn tháng.
+Bạn có thể viết kế hoạch cho tôi không?
+Dạ được, tôi sẽ gửi email cho anh/chị tất cả các ngày hẹn.
+Hãy giải thích kế hoạch điều trị cho một bệnh nhân ở đây hai tuần.
+số lần hẹn
+chuyện gì diễn ra giữa các lần hẹn
+khi nào quay lại
+Anh/chị cần đến ba lần trong hai tuần này. Giữa các lần hẹn, chúng tôi làm mão răng tại xưởng. Lần hẹn cuối là buổi kiểm tra ngắn trước chuyến bay của anh/chị. Sau sáu tháng, vui lòng quay lại để khám định kỳ.
+
+Hãy cắn miếng gạc này trong ba mươi phút.
+Hôm nay đừng súc miệng.
+Ăn đồ mềm và mát trong hai ngày.
+Không hút thuốc hay uống rượu bia.
+Uống thuốc giảm đau này nếu bị đau.
+Gọi cho chúng tôi nếu máu không ngừng chảy.
+Tối nay tôi ăn bình thường được không?
+Anh/chị nên ăn đồ mềm, như súp hoặc cháo.
+Khi nào tôi được chải răng?
+Tối nay ạ, nhưng nhẹ nhàng ở gần vết thương.
+Nó vẫn còn chảy máu một chút.
+Điều đó bình thường trong ngày đầu tiên.
+Mai tôi đi bơi được không?
+Tốt hơn là chờ hai hoặc ba ngày.
+Hãy dặn dò bệnh nhân sau khi nhổ răng.
+nên ăn gì
+nên tránh gì
+khi nào gọi cho phòng khám
+Hãy cắn miếng gạc trong ba mươi phút. Ăn đồ mềm và mát trong hai ngày. Đừng hút thuốc, và hôm nay đừng súc miệng mạnh. Nếu máu không ngừng chảy, vui lòng gọi cho chúng tôi.
+
+Chải răng hai lần mỗi ngày bằng bàn chải lông mềm.
+Làm sạch kẽ răng bằng chỉ nha khoa mỗi tối.
+Đừng cắn đá hoặc kẹo cứng.
+Đeo máng bảo vệ ban đêm nếu anh/chị nghiến răng.
+Vệ sinh khay niềng mỗi sáng và tối.
+Hãy quay lại khám định kỳ mỗi sáu tháng.
+Tôi vệ sinh mão răng mới thế nào?
+Giống như răng thật, bằng bàn chải và chỉ nha khoa.
+Chúng có bị sâu không?
+Mão răng thì không, nhưng phần viền nướu thì có thể.
+Tôi nên dùng kem đánh răng nào?
+Kem đánh răng nào có fluor cũng được.
+Nếu có gì bị vỡ khi ở nhà thì sao?
+Hãy gửi ảnh cho chúng tôi, chúng tôi sẽ hỗ trợ.
+Hãy hướng dẫn bệnh nhân cách chăm sóc mão răng hoặc mặt dán sứ mới.
+chải răng và dùng chỉ nha khoa
+những thứ không nên cắn
+khám định kỳ
+Chải răng hai lần mỗi ngày bằng bàn chải lông mềm. Dùng chỉ nha khoa mỗi tối, nhất là gần nướu. Đừng cắn đá hoặc dùng răng mở nắp chai. Hãy quay lại khám định kỳ mỗi sáu tháng.
+
+Tôi gọi từ phòng khám nha khoa.
+Anh/chị cảm thấy thế nào sau khi điều trị?
+Cơn đau đã hết chưa?
+Tôi rất vui vì mọi thứ đều ổn.
+Lần hẹn tới của anh/chị đã được đặt vào tháng Ba.
+Chúng tôi đã gửi ảnh và báo cáo qua email.
+Xin chào, ai vậy?
+Chào anh/chị, phòng khám nha khoa gọi ạ.
+À, chào bạn. Cảm ơn đã gọi.
+Chúng tôi muốn hỏi thăm anh/chị cảm thấy thế nào.
+Đỡ hơn nhiều rồi. Hết sưng rồi.
+Thật là tin tốt. Anh/chị có đau khi ăn không?
+Chỉ hơi đau một chút ở bên trái.
+Sẽ sớm hết thôi, nhưng nếu không hết thì hãy gọi cho chúng tôi.
+Hãy gọi cho bệnh nhân sau khi điều trị và hỏi họ cảm thấy thế nào.
+bạn là ai
+các câu hỏi về cơn đau
+lần hẹn tới
+Xin chào, phòng khám nha khoa gọi ạ. Chúng tôi muốn hỏi anh/chị cảm thấy thế nào sau khi điều trị. Cơn đau và sưng đã hết chưa? Lần khám định kỳ tới của anh/chị đã được đặt vào tháng Ba.
+
+Nhiều bệnh nhân thấy lo lắng, điều đó là bình thường.
+Hãy giơ tay nếu anh/chị muốn chúng tôi dừng lại.
+Nha sĩ sẽ giải thích từng bước trước.
+Anh/chị có thể nghe nhạc trong lúc điều trị.
+Chúng tôi dùng gel, nên tiêm thuốc tê sẽ đỡ đau hơn.
+Hãy hít thở sâu và thả lỏng vai.
+Tôi thật sự rất sợ nha sĩ.
+Tôi hiểu. Không chỉ mình anh/chị đâu.
+Lần trước đau lắm.
+Hôm nay chúng tôi sẽ làm chậm và hỏi ý anh/chị.
+Nếu tôi cần nghỉ thì sao?
+Anh/chị cứ giơ tay, chúng tôi sẽ dừng lại.
+Được rồi, tôi sẽ thử.
+Anh/chị làm tốt lắm. Chúng tôi luôn ở đây vì anh/chị.
+Hãy trấn an một bệnh nhân đang lo lắng trước khi điều trị.
+cảm thấy sợ là bình thường
+cách để nha sĩ dừng lại
+điều gì giúp thư giãn
+Nhiều bệnh nhân thấy lo lắng, điều đó là bình thường. Nha sĩ sẽ giải thích từng bước trước khi bắt đầu. Nếu anh/chị muốn nghỉ, chỉ cần giơ tay. Anh/chị cũng có thể nghe nhạc để thư giãn.
+
+Tôi rất xin lỗi về vấn đề này.
+Anh/chị có thể kể cho tôi chính xác chuyện gì đã xảy ra không?
+Tôi hiểu vì sao anh/chị không vui.
+Hôm nay nha sĩ sẽ kiểm tra miễn phí.
+Điều trị của anh/chị có bảo hành, nên anh/chị không phải trả gì.
+Cảm ơn anh/chị đã cho chúng tôi biết, điều đó giúp chúng tôi cải thiện.
+Mão răng mới của tôi bị rơi ra!
+Tôi rất xin lỗi. Anh/chị có mang theo mão răng không?
+Có, nó ở trong hộp này.
+Cảm ơn anh/chị. Sáng nay nha sĩ có thể gắn lại.
+Tôi có phải trả tiền lại không?
+Không ạ, nó nằm trong bảo hành của chúng tôi.
+Lần trước tôi đã phải chờ rất lâu.
+Anh/chị nói đúng. Chuyện đó sẽ không xảy ra nữa.
+Hãy trả lời một bệnh nhân phàn nàn rằng mão răng bị rơi ra.
+nói lời xin lỗi
+bạn sẽ làm gì
+chế độ bảo hành
+Tôi rất xin lỗi về mão răng của anh/chị. Hôm nay nha sĩ sẽ kiểm tra và gắn lại. Việc này nằm trong bảo hành của chúng tôi, nên anh/chị không phải trả gì. Cảm ơn anh/chị đã quay lại với chúng tôi.
 `;
 
 // The situation of each role-play.
 export const SETUPS = `
 Một bệnh nhân nước ngoài bước vào phòng khám.
+Một bệnh nhân mới cung cấp thông tin ở quầy lễ tân.
+Một bệnh nhân muốn đặt lịch khám định kỳ.
+Một bệnh nhân hỏi về giờ mở cửa.
+Một bệnh nhân gọi điện để đổi giờ hẹn.
+Một bệnh nhân đang chờ nha sĩ.
+Một bệnh nhân có thắc mắc về mẫu đơn.
+Một bệnh nhân bị đau răng.
+Một bệnh nhân gọi điện vì bị đau.
+Một bệnh nhân hỏi về giá cả.
+Một bệnh nhân thanh toán sau khi điều trị.
+Một bệnh nhân gọi điện đến phòng khám.
+Một bệnh nhân bị lạc đường.
+Một bệnh nhân cần giấy tờ cho bảo hiểm.
+Một bệnh nhân đang rời phòng khám.
+Một bệnh nhân đến khám và làm sạch răng.
+Nha sĩ đã phát hiện một lỗ sâu răng.
+Một bệnh nhân hỏi về mão răng.
+Một bệnh nhân đang cân nhắc cấy ghép implant.
+Một phụ huynh hỏi về niềng răng cho con gái.
+Một bệnh nhân muốn răng trắng hơn.
+Một bệnh nhân muốn có nụ cười mới.
+Một bệnh nhân sợ điều trị tủy.
+Một bệnh nhân so sánh giá.
+Một du khách chỉ có hai tuần.
+Nha sĩ vừa nhổ một chiếc răng.
+Một bệnh nhân vừa làm mão răng mới.
+Bạn gọi cho bệnh nhân vài ngày sau khi điều trị.
+Một bệnh nhân rất sợ nha sĩ.
+Một bệnh nhân tức giận quay lại phòng khám.
 `.trim().split('\n');
 
 export const PHRASES = {
@@ -73,4 +612,208 @@ special: đặc biệt
 teeth: răng (số nhiều)
 tooth: răng, chiếc răng
 water: nước
+abroad: ở nước ngoài
+bottom: phía dưới, hàm dưới
+care: chăm sóc
+charge: sạc (pin); tính phí (free of charge: miễn phí)
+copy: bản sao
+cover covered: bao gồm (trong bảo hành); che phủ
+document: tài liệu, giấy tờ
+fix fixed: gắn, cố định; sửa
+hard: cứng; khó
+lab: xưởng (labo) nha khoa
+root: chân răng; gốc
+scan: chụp phim, quét
+top: phía trên, hàm trên
+across: bên kia, băng qua
+address: địa chỉ
+adults: người lớn
+age: tuổi, độ tuổi
+alcohol: rượu bia, đồ uống có cồn
+aligners: khay niềng trong suốt
+allergic: bị dị ứng
+anytime: bất cứ lúc nào
+apart: cách nhau
+bathroom: nhà vệ sinh, phòng tắm
+birth: sự ra đời; date of birth: ngày sinh
+bleed bleeding: chảy máu
+blood: máu
+bone: xương
+borrow: mượn
+bottles: chai
+box: hộp
+braces: niềng răng mắc cài
+breaks: bị vỡ, bị gãy
+breath: hơi thở
+calls: gọi điện
+canal canals: ống tủy; root canal: điều trị tủy
+cancel: hủy
+cap: chụp, nắp
+cards: các loại thẻ
+cavity cavities: lỗ sâu răng
+ceramic: sứ
+cheaper: rẻ hơn
+children: trẻ em
+cloth: miếng vải
+color: màu sắc
+company: công ty
+complains: phàn nàn
+cool: mát
+corner: góc đường
+covers: che phủ, bao phủ
+crack: vết nứt
+credit: tín dụng; credit card: thẻ tín dụng
+crooked: khấp khểnh, lệch
+dates: các ngày (hẹn)
+daughter: con gái
+deep: sâu
+deposit: tiền đặt cọc
+discount: giảm giá
+dollars: đô la
+dong: đồng (tiền Việt Nam)
+drink drinks: uống; đồ uống
+enamel: men răng
+especially: đặc biệt là, nhất là
+excuse: xin lỗi (excuse me: làm phiền)
+face: khuôn mặt
+families: các gia đình
+feeling: cảm thấy
+fell: rơi, rớt
+fever: sốt
+floor: tầng; sàn nhà
+fluoride: fluor (chất bảo vệ răng)
+fly: bay
+form: mẫu đơn
+friend: bạn bè
+fully: hoàn toàn; fully booked: kín lịch
+gauze: miếng gạc
+gel: gel, thuốc bôi
+gentle gently: nhẹ nhàng
+goodbye: tạm biệt
+grind: nghiến (răng)
+guard: máng bảo vệ
+hall: hành lang
+heal: lành lại
+health: sức khỏe
+her: của cô ấy; cô ấy
+high: cao
+hold: giữ máy; giữ
+hole: lỗ
+hope: hy vọng, mong
+hundred: trăm
+hygienist: chuyên viên vệ sinh răng
+included includes: bao gồm
+infected: bị nhiễm trùng
+injection: mũi tiêm
+inside: bên trong
+internet: mạng internet
+invisible: vô hình, không nhìn thấy được
+invoice: hóa đơn
+kit: bộ dụng cụ
+korea: Hàn Quốc
+lasts: kéo dài, dùng được
+leaving: rời đi
+lifetime: cả đời
+lighter: sáng hơn, nhạt hơn
+lip: môi
+lopez: Lopez (họ)
+lower: dưới, phía dưới
+map: bản đồ
+maria: Maria (tên riêng)
+mastercard: thẻ Mastercard
+matches: khớp, hợp với
+material: vật liệu
+medicine: thuốc
+metal: kim loại
+milk: sữa
+million: triệu
+music: âm nhạc
+natural: tự nhiên
+nerve: dây thần kinh
+nicer: đẹp hơn
+normally: bình thường
+numb: tê
+opening: mở cửa; opening hours: giờ mở cửa
+owe: nợ, phải trả
+package: gói (điều trị)
+painful: đau đớn
+painkiller: thuốc giảm đau
+papers: giấy tờ
+parent: phụ huynh, cha mẹ
+past: qua, đi qua
+pays: trả tiền
+photos: ảnh
+pinch: cái nhói, véo
+places: đặt vào
+polish: đánh bóng
+porridge: cháo
+post: trụ
+pregnant: mang thai
+prices: giá cả
+print printed: in
+protects: bảo vệ
+quote: bảng báo giá
+raise: giơ lên
+refundable: có thể hoàn lại
+regular: định kỳ, thường xuyên
+reminder: lời nhắc
+remove removes: lấy đi, loại bỏ
+replaces: thay thế
+restaurant: nhà hàng
+scared: sợ
+seal: trám kín, bịt kín
+sensitive: nhạy cảm, ê buốt
+shade shades: tông màu
+shape: hình dáng
+shells: lớp vỏ
+shoulders: vai
+skin: làn da
+smile: nụ cười; mỉm cười
+smoke: hút thuốc
+sofa: ghế sofa
+soft: mềm
+son: con trai
+spell: đánh vần
+stamp: đóng dấu
+starts: bắt đầu
+straw: ống hút
+supermarket: siêu thị
+surgery: phẫu thuật
+sweets: kẹo
+swelling swollen: sưng
+swimming: bơi
+switzerland: Thụy Sĩ
+taken: lấy ra; taken out: nhổ (răng)
+tartar: vôi răng
+tea: trà
+telling: kể, cho biết
+temporary: tạm thời
+thousand: nghìn
+titanium: titan
+toothache: đau răng
+toothbrush: bàn chải đánh răng
+toothpaste: kem đánh răng
+total: tổng cộng
+tourist: du khách
+travel: du lịch
+treatment: điều trị
+trips: chuyến đi
+veneer veneers: mặt dán sứ
+vietnam: Việt Nam
+vietnamese: thuộc Việt Nam; tiếng Việt
+visa: thẻ Visa
+visitors: du khách
+visits: lần hẹn, lần đến
+waited: đã chờ
+warranty: bảo hành
+weak: yếu
+wet: ướt
+white: trắng
+whiter whitening: trắng hơn; tẩy trắng
+wifi: wifi
+wine: rượu vang
+worried: lo lắng
+wound: vết thương
+z: chữ Z
+zirconia: sứ zirconia
 `;

@@ -3,13 +3,13 @@ import { PACKS } from '../app/lessons.js';
 import { VI } from '../app/vi.js';
 import { score, cleanWord } from '../app/score.js';
 const { lessons: LESSONS, sounds: SOUNDS, levels: LEVELS } = PACKS.dental, V = VI.dental;
-const COUNT = 1;          // lessons written so far; 30 when the course is complete
+const COUNT = 30;
 const lines = l => [...l.repeat, ...l.role.turns.map(t => t.you)];
 const texts = l => [...l.repeat, l.role.setup, ...l.role.turns.flatMap(t => [t.them, t.you]), ...l.talk ? [l.talk.question, ...l.talk.hints, l.talk.sample] : []];
 const marks = s => /[àáảãạăằắẳẵặâầấẩẫậđèéẻẽẹêềếểễệìíỉĩịòóỏõọôồốổỗộơờớởỡợùúủũụưừứửữựỳýỷỹỵ]/i.test(s);
 
 test('dental: lessons in order, unique titles, level 1 then 2', () => {
-  ok(LESSONS.length >= COUNT, LESSONS.length); eq(LESSONS.map(l => l.id), LESSONS.map((_, i) => i + 1)); eq(new Set(LESSONS.map(l => l.title)).size, LESSONS.length);
+  eq(LESSONS.length, COUNT); eq(LESSONS.map(l => l.id), LESSONS.map((_, i) => i + 1)); eq(new Set(LESSONS.map(l => l.title)).size, LESSONS.length);
   for (const l of LESSONS) eq(l.level, l.id <= 15 ? 1 : 2, l.id); eq(LEVELS.map(x => x[0]), [1, 2]);
 });
 test('dental: complete; recall at level 1, talk at level 2', () => {
