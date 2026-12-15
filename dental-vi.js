@@ -750,6 +750,46 @@ teeth: răng (số nhiều)
 tooth: răng, chiếc răng
 water: nước
 abroad: ở nước ngoài
+tom: Tom (tên riêng)
+baker: Baker (tên riêng)
+lee: Lee (tên riêng)
+sarah: Sarah (tên riêng)
+jones: Jones (tên riêng)
+max: Max (tên riêng)
+miller: Miller (tên riêng)
+david: David (tên riêng)
+brown: Brown (tên riêng)
+emily: Emily (tên riêng)
+clark: Clark (tên riêng)
+lucas: Lucas (tên riêng)
+martin: Martin (tên riêng)
+paul: Paul (tên riêng)
+wilson: Wilson (tên riêng)
+kate: Kate (tên riêng)
+haddon: Haddon (tên riêng)
+mia: Mia (tên riêng)
+turner: Turner (tên riêng)
+jack: Jack (tên riêng)
+ryan: Ryan (tên riêng)
+olivia: Olivia (tên riêng)
+ben: Ben (tên riêng)
+scott: Scott (tên riêng)
+o'clock: giờ (đúng)
+son's: của con trai
+mr: ông, anh (danh xưng)
+wedding: đám cưới
+consultation: buổi tư vấn
+h: chữ H
+d: chữ D
+o: chữ O
+n: chữ N
+s: chữ S
+t: chữ T
+ts: các chữ T
+double: đôi, hai (double D: hai chữ D)
+forty-five: bốn mươi lăm
+visiting: đến thăm, đi du lịch
+australia: nước Úc
 abutment: khớp nối (abutment) giữa trụ implant và mão răng
 america: Mỹ
 area: vùng, khu vực

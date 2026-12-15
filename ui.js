@@ -13,6 +13,8 @@ import { gap, judgeRecall, recordRecall, round, vocabStats } from './vocab.js';
 import { createSync, merge } from './sync.js';
 import { createAssess, toWav, wordsFrom, worst } from './assess.js';
 import { phone } from './phones.js';
+import { CALLS } from './dental-calls.js';
+import { FIELDS, shown, check, recordListen } from './listen.js';
 import { isBrave, isPhone, langTag } from './device.js';
 import { canRecognise, englishVoices, hush, onVoices, playTake, speak, startRecording, startTake } from './speech.js';
 
@@ -47,7 +49,7 @@ const stepsOf = lesson => STEPS.filter(s => s.id === 'say' ? lesson.recall : s.i
 /* ---------- sync ---------- */
 const sync = createSync({
   getState: () => state,
-  apply: changes => { Object.assign(state, changes); keep(); if (view === 'today' || view === 'lessons' || (view === 'vocab' && !quiz)) render(); },
+  apply: changes => { Object.assign(state, changes); keep(); if (view === 'today' || view === 'lessons' || (view === 'vocab' && !quiz) || (view === 'listen' && !listening)) render(); },
   onStatus: () => { const old = $('sync'); if (old) old.replaceWith(syncSection()); },
 });
 const NEW_CODE = `https://github.com/settings/personal-access-tokens/new?${new URLSearchParams({ name: 'Speaking trainer', description: 'Syncs speaking practice between my devices', expires_in: 366, gists: 'write' })}`;
@@ -102,13 +104,13 @@ const tap = (word, ...shown) => h('span.tap', { title: 'Hear this word and see i
 const model = (text, slow) => speak(text, { voice: voice(), rate: slow ? rate() * 0.65 : rate() });
 
 /* ---------- frame ---------- */
-function go(next) { leaveItem(); quiz = null; view = next; render(); window.scrollTo(0, 0); }
+function go(next) { leaveItem(); quiz = null; listening = null; view = next; render(); window.scrollTo(0, 0); }
 function render() {
   const tab = (id, name) => h('button.tab', { type: 'button', onclick: () => go(id), 'aria-current': view === id ? 'page' : null }, name);
-  $('top').replaceChildren(h('span.brand', COURSE_INFO.name), h('nav', { 'aria-label': 'Main' }, tab('today', 'Today'), tab('vocab', 'Vocabulary'), tab('sounds', 'Sounds'), tab('lessons', 'Lessons'), tab('settings', 'Settings')));
+  $('top').replaceChildren(h('span.brand', COURSE_INFO.name), h('nav', { 'aria-label': 'Main' }, tab('today', 'Today'), tab('vocab', 'Vocabulary'), COURSE_INFO.listening && tab('listen', 'Listening'), tab('sounds', 'Sounds'), tab('lessons', 'Lessons'), tab('settings', 'Settings')));
   $('top').hidden = view === 'practice' || Boolean(quiz && quiz.pos < quiz.items.length);
   $('main').className = view;
-  $('main').replaceChildren(...[!saved && h('p.alert', 'Your progress could not be saved in this browser. Download a backup in Settings before you close the page.'), ...{ today: todayView, practice: practiceView, summary: summaryView, vocab: vocabView, sounds: soundsView, lessons: lessonsView, settings: settingsView }[view]()].filter(Boolean));
+  $('main').replaceChildren(...[!saved && h('p.alert', 'Your progress could not be saved in this browser. Download a backup in Settings before you close the page.'), ...{ today: todayView, practice: practiceView, summary: summaryView, vocab: vocabView, listen: listenView, sounds: soundsView, lessons: lessonsView, settings: settingsView }[view]()].filter(Boolean));
   mirror.settle();
   $('main').querySelector('h1')?.focus({ preventScroll: true });
 }
@@ -405,6 +407,49 @@ function judgeTalk(item, result) {
     h('p.note', pace), sample);
 }
 
+/* ---------- listening ---------- */
+let listening = null;          // { call, answers, result }: the call on screen. Only the best score is kept.
+const SPEED = { 1: 0.85, 2: 1, 3: 1.15 }, speaker = who => who === 'p' ? partner() : voice();
+const keyed = (id, key, text, props) => h('button', { type: 'button', id, 'aria-keyshortcuts': key, ...props }, text, h('kbd', { 'aria-hidden': 'true' }, key));
+function openCall(id) { leaveItem(); listening = { call: CALLS.find(c => c.id === id), answers: {}, result: null }; render(); window.scrollTo(0, 0); }
+async function playCall(slow) {
+  leaveItem();
+  const mine = token, { call } = listening, r = rate() * SPEED[call.level] * (slow ? 0.7 : 1);
+  for (const [who, text] of call.lines) { if (mine !== token) return; await speak(text, { voice: speaker(who), rate: r }); }
+}
+function checkCall() {
+  const l = listening; leaveItem();
+  l.result = check(l.call, l.answers); recordListen(state, l.call.id, l.result.pct); keep(); sync.run(); render();
+  say(`${l.result.fields.filter(f => f.ok).length} of ${l.result.fields.length} right.`);
+}
+
+function listenView() {
+  if (!listening) return listenHome();
+  const { call, answers, result } = listening, after = CALLS.find(c => c.id === call.id + 1);
+  const field = (f, n) => {
+    const [, en, vi] = FIELDS.find(([k]) => k === f.key), r = result?.fields.find(x => x.key === f.key);
+    const pick = (o, b) => { answers[f.key] = o; for (const x of b.parentNode.children) x.setAttribute('aria-pressed', String(x === b)); };
+    return h(`fieldset.booking-field${r ? (r.ok ? '.right' : '.wrong') : ''}`, h('legend', en, ' ', h('span', { lang: 'vi' }, `· ${vi}`)),
+      h('div.choices', shown(f.options, call.id, n).map(o => h(`button.choice${r && o === f.answer ? '.answer' : ''}`, { type: 'button', 'aria-pressed': String(answers[f.key] === o), disabled: Boolean(result), onclick: e => pick(o, e.currentTarget) }, o))),
+      r && !r.ok && h('p.note', 'Answer: ', h('b', f.answer)));
+  };
+  return [h('div.bar', h('span.count', `Call ${call.id} of ${CALLS.length} · Level ${call.level}`), h('button.quiet', { type: 'button', onclick: () => go('listen') }, 'All calls')),
+    h('section.stage', title(call.title),
+      h('p.note', 'A patient calls the clinic. Listen, then fill in the booking form. You can listen as often as you like.'),
+      h('div.controls', h('div.main', keyed('play', 'P', 'Listen to the call', { className: 'record', onclick: () => playCall(false) })), h('div.more', keyed('slow', 'S', 'Slowly', { onclick: () => playCall(true) }))),
+      h('div.booking', call.form.map(field)),
+      result ? [h(`p.verdict.${result.pct === 100 ? 'good' : result.pct >= 50 ? 'mid' : 'bad'}`, { id: 'listenResult' }, `${result.fields.filter(f => f.ok).length} of ${result.fields.length} right.`),
+        h('details.transcript', { open: true }, h('summary', 'What they said'), h('ol', call.lines.map(([who, en, vi]) => h('li', h('span.who', who === 'p' ? 'Patient' : 'Clinic'), h('p', annotated(en)), h('p.note', { lang: 'vi' }, vi), h('button.quiet', { type: 'button', onclick: () => speak(en, { voice: speaker(who), rate: rate() }) }, 'Hear again'))))),
+        h('div.row', h('button', { type: 'button', id: 'again', onclick: () => openCall(call.id) }, 'Try again'), after && h('button.go', { type: 'button', id: 'nextCall', onclick: () => openCall(after.id) }, 'Next call'))]
+        : h('div.row', keyed('check', 'K', 'Check', { className: 'go', onclick: checkCall })))];
+}
+
+function listenHome() {
+  const best = id => state.listen?.[id]?.best;
+  return [title('Listening'), h('p.note', 'Phone calls to the clinic. Listen, then fill in the booking form: name, day, time and problem. Level 3 also asks for the phone number.'),
+    ...[1, 2, 3].map(n => h('section', h('h2', `Level ${n}`), h('ol.calls', CALLS.filter(c => c.level === n).map(c => h('li', h('button', { type: 'button', onclick: () => openCall(c.id) }, h('span.num', c.id), ' ', c.title, best(c.id) !== undefined && h('small', ` · best ${best(c.id)}%`)))))))];
+}
+
 /* ---------- vocabulary ---------- */
 let quiz = null;             // { items, pos, known, missed }: one round. Answers are kept at once, so a round can be left at any time.
 function startQuiz() { leaveItem(); quiz = { items: round(state, today()), pos: 0, known: 0, missed: [] }; render(); window.scrollTo(0, 0); }
@@ -541,7 +586,7 @@ function settingsView() {
 
 /* ---------- keys ---------- */
 document.addEventListener('keydown', e => {
-  if (!['practice', 'sounds', 'vocab'].includes(view) || e.ctrlKey || e.metaKey || e.altKey || e.repeat || /^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName)) return;
+  if (!['practice', 'sounds', 'vocab', 'listen'].includes(view) || e.ctrlKey || e.metaKey || e.altKey || e.repeat || /^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName)) return;
   const b = document.querySelector(`[aria-keyshortcuts="${CSS.escape(e.key.toUpperCase())}"]`);
   if (b && !b.disabled) { e.preventDefault(); b.click(); }
 });

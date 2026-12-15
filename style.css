@@ -253,3 +253,20 @@ a { color: var(--link); }
 @media (max-width: 480px) { #top nav { gap: .2rem .75rem; } .tab { font-size: .95rem; } }
 @media (hover: none) { kbd { display: none; } button, .button { min-height: 2.75rem; } .word, .versus button { min-height: 0; } }
 @media (prefers-reduced-motion: no-preference) { .record { transition: box-shadow 80ms linear; } .steps i { transition: background .2s; } }
+
+/* listening */
+.booking { display: grid; gap: .8rem; margin: 1.2rem 0; }
+.booking-field { border: 1px solid var(--edge); border-radius: 8px; padding: .5rem .8rem .8rem; margin: 0; background: var(--panel); }
+.booking-field legend { font-weight: 600; padding: 0 .3rem; }
+.booking-field legend span { color: var(--soft); font-weight: 400; }
+.choices { display: flex; flex-wrap: wrap; gap: .5rem; }
+.choice[aria-pressed=true] { background: var(--blue); border-color: var(--blue); color: var(--on-blue); }
+.booking-field.right { border-color: var(--good); border-width: 2px; }
+.booking-field.wrong { border-color: var(--bad); border-width: 2px; }
+.choice.answer { outline: 3px solid var(--good); outline-offset: 1px; }
+.transcript ol { list-style: none; padding: 0; display: grid; gap: .8rem; }
+.transcript .who { font-size: .85rem; font-weight: 600; color: var(--soft); text-transform: uppercase; letter-spacing: .04em; }
+.transcript p { margin: .15rem 0; }
+.calls { list-style: none; padding: 0; display: grid; gap: .5rem; }
+.calls button { width: 100%; text-align: left; }
+.calls .num { font-weight: 700; margin-right: .3rem; }
