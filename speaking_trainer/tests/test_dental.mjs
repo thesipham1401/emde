@@ -3,19 +3,21 @@ import { PACKS } from '../app/lessons.js';
 import { VI } from '../app/vi.js';
 import { score, cleanWord } from '../app/score.js';
 const { lessons: LESSONS, sounds: SOUNDS, levels: LEVELS } = PACKS.dental, V = VI.dental;
-const COUNT = 30;
+const COUNT = 37;
+const levelOf = id => id <= 15 ? 1 : id <= 30 ? 2 : 3;
 const lines = l => [...l.repeat, ...l.role.turns.map(t => t.you)];
 const texts = l => [...l.repeat, l.role.setup, ...l.role.turns.flatMap(t => [t.them, t.you]), ...l.talk ? [l.talk.question, ...l.talk.hints, l.talk.sample] : []];
 const marks = s => /[àáảãạăằắẳẵặâầấẩẫậđèéẻẽẹêềếểễệìíỉĩịòóỏõọôồốổỗộơờớởỡợùúủũụưừứửữựỳýỷỹỵ]/i.test(s);
 
-test('dental: lessons in order, unique titles, level 1 then 2', () => {
+test('dental: lessons in order, unique titles, levels 1, 2 and 3', () => {
   eq(LESSONS.length, COUNT); eq(LESSONS.map(l => l.id), LESSONS.map((_, i) => i + 1)); eq(new Set(LESSONS.map(l => l.title)).size, LESSONS.length);
-  for (const l of LESSONS) eq(l.level, l.id <= 15 ? 1 : 2, l.id); eq(LEVELS.map(x => x[0]), [1, 2]);
+  for (const l of LESSONS) eq(l.level, levelOf(l.id), l.id); eq(LEVELS.map(x => x[0]), [1, 2, 3]);
 });
-test('dental: complete; recall at level 1, talk at level 2', () => {
+test('dental: complete; recall at level 1, talk at level 2, either at level 3', () => {
   for (const l of LESSONS) {
     eq(l.repeat.length, 6, 'repeat ' + l.id); eq(l.role.turns.length, 4, 'role ' + l.id); ok(l.role.setup && l.role.who, 'setup ' + l.id); for (const t of l.role.turns) ok(t.them && t.you, l.id);
-    if (l.level === 1) { eq(l.talk, undefined, 'talk ' + l.id); eq(l.recall.length, 4, 'recall ' + l.id); eq(new Set(l.recall).size, 4); ok(l.recall.every(i => Number.isInteger(i) && i >= 0 && i < 6), l.id); }
+    ok(Boolean(l.recall) !== Boolean(l.talk), 'recall or talk ' + l.id); ok(l.level !== 1 || l.recall, 'level 1 has recall ' + l.id); ok(l.level !== 2 || l.talk, 'level 2 has talk ' + l.id);
+    if (l.recall) { eq(l.talk, undefined, 'talk ' + l.id); eq(l.recall.length, 4, 'recall ' + l.id); eq(new Set(l.recall).size, 4); ok(l.recall.every(i => Number.isInteger(i) && i >= 0 && i < 6), l.id); }
     else { eq(l.recall, undefined, 'recall ' + l.id); ok(/[.?]$/.test(l.talk.question), 'question ' + l.id); eq(l.talk.hints.length, 3); const n = l.talk.sample.split(/(?<=[.?!]) /).length; ok(n >= 3 && n <= 5, `sample ${l.id}: ${n} sentences`); }
   }
 });

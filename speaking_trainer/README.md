@@ -48,7 +48,7 @@ A course for a beginner who works with foreign patients at a dental clinic. Open
 
 On an iPhone: open the link in Safari, allow the microphone, then select **Share → Add to Home Screen**. The icon is called *Dental English*.
 
-- 30 lessons. Level 1, *Front desk* (1–15): greeting, booking, times, prices, paying, the phone. Level 2, *Consulting and aftercare* (16–30): cleaning, fillings, crowns, implants, braces, whitening, veneers, root canals, packages, aftercare, follow-up calls, complaints.
+- 37 lessons. Level 1, *Front desk* (1–15): greeting, booking, times, prices, paying, the phone. Level 2, *Consulting and aftercare* (16–30): cleaning, fillings, crowns, implants, braces, whitening, veneers, root canals, packages, aftercare, follow-up calls, complaints. Level 3, *Implants and crowns* (31–37): asking about the teeth and the patient's health, explaining a scan, choosing an implant, choosing porcelain crowns, implant or bridge, and answering a patient who is not sure. The prices in the lessons are examples.
 - In every role-play the other person is a patient, and you answer as the clinic staff.
 - Level 1 has **Say it in English** instead of a free talk: you see the Vietnamese, say the English from memory, and then see the sentence with each word marked. **Show English** (key A) shows it at once.
 - The Vietnamese meaning is shown from the start. **Hide meaning** (key V) hides it.
