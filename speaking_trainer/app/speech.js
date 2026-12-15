@@ -25,6 +25,39 @@ export function speak(text, { voice, rate = 1 } = {}) {
   });
 }
 
+// For the check in Settings: resolves to 'ended', 'no-start' or 'error:<code>'.
+export function testVoice(text, voice) {
+  hush();
+  return new Promise(resolve => {
+    const u = new SpeechSynthesisUtterance(text); let started = false;
+    if (voice) u.voice = voice;
+    u.lang = langTag(voice);
+    const timer = setTimeout(() => done(started ? 'ended' : 'no-start'), 8000);
+    const done = r => { clearTimeout(timer); u.onstart = u.onend = u.onerror = null; resolve(r); };
+    u.onstart = () => { started = true; };
+    u.onend = () => done(started ? 'ended' : 'no-start');
+    u.onerror = e => done(`error:${e.error ?? 'unknown'}`);
+    speechSynthesis.speak(u);
+  });
+}
+
+// Listens for at most `ms`. Resolves to { heard: 'none' | 'words' | 'silent' | 'error:<code>', text }.
+export function testHearing(ms = 6000) {
+  hush();
+  if (!canRecognise()) return Promise.resolve({ heard: 'none', text: '' });
+  return new Promise(resolve => {
+    const rec = new (Recogniser())(); let text = '', error = null;
+    Object.assign(rec, { lang: 'en-US', continuous: false, interimResults: true });
+    const timer = setTimeout(() => { try { rec.stop(); } catch { /* ended */ } }, ms);
+    const end = setTimeout(finish, ms + 4000);              // some services never end
+    function finish() { clearTimeout(timer); clearTimeout(end); rec.onresult = rec.onerror = rec.onend = null; resolve({ heard: error ? `error:${error}` : text ? 'words' : 'silent', text }); }
+    rec.onresult = e => { text = [...e.results].map(r => r[0]?.transcript ?? '').join(' ').trim(); };
+    rec.onerror = e => { if (e.error !== 'no-speech') error = e.error ?? 'unknown'; };
+    rec.onend = finish;
+    try { rec.start(); } catch (e) { error = e.name || 'start'; finish(); }
+  });
+}
+
 let player;
 export function playTake(url) {
   hush(); const mine = current;

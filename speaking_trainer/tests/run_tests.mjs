@@ -11,6 +11,7 @@ import './test_sync.mjs';
 import './test_vi.mjs';
 import './test_dental.mjs';
 import './test_listen.mjs';
+import './test_check.mjs';
 import './test_vocab.mjs';
 import './test_pictures.mjs';
 import './test_assess.mjs';

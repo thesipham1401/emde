@@ -270,3 +270,6 @@ a { color: var(--link); }
 .calls { list-style: none; padding: 0; display: grid; gap: .5rem; }
 .calls button { width: 100%; text-align: left; }
 .calls .num { font-weight: 700; margin-right: .3rem; }
+ul.advice { margin: .6rem 0 0; padding-left: 1.2rem; }
+ul.advice li { margin: .35rem 0; }
+ul.advice small, #soundCheck .note small { display: block; color: var(--soft); }
