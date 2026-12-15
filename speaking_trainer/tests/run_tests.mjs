@@ -1,4 +1,5 @@
 // Usage (from speaking_trainer):  node tests/run_tests.mjs [part of a test name]
+import './test_course.mjs';
 import './test_score.mjs';
 import './test_schedule.mjs';
 import './test_store.mjs';
