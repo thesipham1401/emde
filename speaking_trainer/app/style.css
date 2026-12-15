@@ -134,9 +134,24 @@ blockquote { background: var(--panel); border-radius: 10px; padding: .9rem 1.1re
 .sample p:not(:has(ruby)) { margin: .5rem 0; }
 .rate { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem; margin-top: .7rem; }
 .controls { display: flex; flex-wrap: wrap; align-items: center; gap: .8rem 1.4rem; }
-.more { display: flex; flex-wrap: wrap; gap: .5rem; }
-kbd { font: 400 .78rem var(--din); opacity: .65; margin-left: .5rem; }
-.record, .record:hover:not(:disabled) { background: var(--yellow); color: var(--on-yellow); border: 0; font: 600 1.25rem var(--din); border-radius: 10px; padding: .85rem 1.5rem; min-width: 10rem; }
+.more { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; flex: 1; }
+/* Buttons with an icon: icon, label and key on one line. */
+button:has(> .ico) { display: inline-flex; align-items: center; justify-content: center; gap: .4rem; }
+.ico { width: 1.15em; height: 1.15em; flex: none; }
+.more button { font-size: .95rem; padding: .4rem .75rem; border-radius: 999px; }
+kbd { font: 500 .7rem/1 var(--din); opacity: .6; margin-left: .15rem; padding: .18rem .3rem; border: 1px solid currentColor; border-radius: 4px; }
+/* The ways to hear: one joined strip. */
+.group { display: inline-flex; }
+.more .group > button { border-radius: 0; margin-left: -1px; }
+.more .group > button:first-child { border-radius: 999px 0 0 999px; margin-left: 0; padding-left: .9rem; }
+.more .group > button:last-child { border-radius: 0 999px 999px 0; padding-right: .9rem; }
+.more .group > button:only-child { border-radius: 999px; }
+.more .group > button:hover:not(:disabled) { position: relative; }
+.nav { display: flex; gap: .5rem; margin-left: auto; }
+.record, .record:hover:not(:disabled) { background: var(--yellow); color: var(--on-yellow); border: 0; font: 600 1.25rem var(--din); border-radius: 999px; padding: .8rem 1.6rem .8rem 1.3rem; min-width: 10rem; gap: .55rem; }
+.record .ico { width: 1.3em; height: 1.3em; }
+.record .i-stop, .record.on .i-mic { display: none; }
+.record.on .i-stop { display: block; }
 .record.on { box-shadow: 0 0 0 calc(3px + var(--level, 0) * 22px) color-mix(in srgb, var(--yellow) 45%, transparent); }
 .tip { margin-top: 2.2rem; padding-top: 1rem; border-top: 1px solid var(--edge); display: grid; gap: .3rem; }
 .tip b { font-family: var(--din); }
@@ -251,6 +266,17 @@ a { color: var(--link); }
   .steps { align-items: end; }
 }
 @media (max-width: 480px) { #top nav { gap: .2rem .75rem; } .tab { font-size: .95rem; } }
+/* Narrow screens: the ways to hear become a row of equal tiles, icon over label; no key hints. */
+@media (max-width: 600px) {
+  kbd { display: none; }
+  .controls .main, .controls .record { width: 100%; }
+  .group { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; width: 100%; }
+  .more .group > button { flex-direction: column; gap: .15rem; font-size: .8rem; padding: .45rem .2rem; line-height: 1.15; }
+  .more .group > button:first-child { border-radius: 12px 0 0 12px; padding-left: .2rem; }
+  .more .group > button:last-child { border-radius: 0 12px 12px 0; padding-right: .2rem; }
+  .more .group > button:only-child { border-radius: 12px; }
+  .more .group .ico { width: 1.35rem; height: 1.35rem; }
+}
 @media (hover: none) { kbd { display: none; } button, .button { min-height: 2.75rem; } .word, .versus button { min-height: 0; } }
 @media (prefers-reduced-motion: no-preference) { .record { transition: box-shadow 80ms linear; } .steps i { transition: background .2s; } }
 
