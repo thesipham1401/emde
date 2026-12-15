@@ -1,7 +1,10 @@
-// Listening: phone calls to the clinic. p is the patient, c is the clinic. The learner hears the call and fills in the booking form.
+// Listening. 1-12: phone calls to book a visit; the learner fills in the booking form. 13-20: implant consultations at the clinic; the learner fills in a consultation note.
+// p is the patient, c is the clinic.
 // Level 1: slow and clear. Level 2: normal speed, the details spread through the call. Level 3: faster, spelling, phone numbers, a change of mind.
 // In a form, the first option is the answer; listen.js decides the order on screen. The numbers never change: stored progress refers to them.
-const call = (level, title, lines, form) => ({ level, title, lines, form: Object.entries(form).map(([key, options]) => ({ key, answer: options[0], options })) });
+const call = (level, title, lines, form, kind = 'booking') => ({ kind, level, title, lines, form: Object.entries(form).map(([key, options]) => ({ key, answer: options[0], options })) });
+
+const consult = (level, title, lines, form) => call(level, title, lines, form, 'consult');
 
 const LIST = [
   call(1, 'A check-up', [
@@ -116,4 +119,85 @@ const LIST = [
     ['c', 'Lovely. See you both on Saturday.', 'Tuyệt ạ. Hẹn gặp anh chị vào thứ Bảy.'],
   ], { name: ['Olivia and Ben Scott', 'Olivia and Ken Scott', 'Lydia and Ben Scott', 'Olivia and Ben Stott'], phone: ['093 551 268', '093 515 268', '039 551 268', '093 551 286'], day: ['Saturday', 'Sunday', 'Thursday', 'Friday'], time: ['10:00 and 10:45', '10:00 and 11:00', '9:00 and 9:45', '10:15 and 11:00'], reason: ['Cleaning', 'Check-up', 'Whitening', 'Braces'] }),
 ];
-export const CALLS = LIST.map((c, i) => ({ id: i + 1, ...c }));
+const CONSULTS = [
+  consult(2, 'A missing back tooth', [
+    ['p', 'Hello. I lost a back tooth last year, and now it is hard to chew.', 'Xin chào. Năm ngoái tôi mất một răng hàm, và giờ nhai rất khó.'],
+    ['c', 'I see. Is it on the top or the bottom?', 'Tôi hiểu. Ở hàm trên hay hàm dưới ạ?'],
+    ['p', 'The bottom, on the left side.', 'Hàm dưới, bên trái.'],
+    ['c', 'An implant is the best way to replace it. First we take a scan to check the bone.', 'Implant là cách tốt nhất để thay thế nó. Trước tiên chúng tôi chụp phim để kiểm tra xương.'],
+    ['p', 'And how much does it cost?', 'Vậy giá bao nhiêu?'],
+    ['c', 'One implant with a crown costs about eighteen million dong.', 'Một implant kèm mão răng khoảng mười tám triệu đồng.'],
+    ['p', 'That is fine. What do I do next?', 'Được. Tiếp theo tôi phải làm gì?'],
+    ['c', 'Let me book a scan for you this week.', 'Để tôi đặt lịch chụp phim cho anh/chị trong tuần này.'],
+  ], { tooth: ['Lower left back tooth', 'Upper left back tooth', 'Lower right back tooth', 'Front tooth'], worry: ['Hard to chew', 'Pain', 'The price', 'It looks bad'], price: ['18 million dong', '8 million dong', '80 million dong', '15 million dong'], next: ['Book a scan', 'Book the surgery', 'Come back in six months', 'Pay a deposit'] }),
+  consult(2, 'Afraid of the surgery', [
+    ['p', 'I want an implant, but I am really afraid of the surgery.', 'Tôi muốn cấy implant, nhưng tôi rất sợ phẫu thuật.'],
+    ['c', 'That is very normal. We numb the area, so you feel only pressure.', 'Điều đó rất bình thường. Chúng tôi gây tê vùng đó, nên anh/chị chỉ thấy hơi ấn thôi.'],
+    ['p', 'How long does the surgery take?', 'Phẫu thuật mất bao lâu?'],
+    ['c', 'For one implant, about one hour.', 'Với một implant, khoảng một tiếng.'],
+    ['p', 'And will it hurt afterwards?', 'Sau đó có đau không?'],
+    ['c', 'Maybe for two or three days. The dentist gives you painkillers.', 'Có thể đau hai ba ngày. Nha sĩ sẽ cho anh/chị thuốc giảm đau.'],
+    ['p', 'Okay. Can I go back to work the next day?', 'Được. Ngày hôm sau tôi đi làm lại được không?'],
+    ['c', 'Yes, most patients go back to work the next day.', 'Được ạ, đa số bệnh nhân đi làm lại vào ngày hôm sau.'],
+  ], { worry: ['Pain during the surgery', 'The price', 'Too many visits', 'Bone loss'], duration: ['About one hour', 'About three hours', 'Two or three days', 'Half an hour'], next: ['Back to work the next day', 'Rest for one week', 'Come back tomorrow', 'No work for three days'] }),
+  consult(2, 'Korean or Swiss?', [
+    ['p', 'What is the difference between the Korean and the Swiss implant?', 'Implant Hàn Quốc và Thụy Sĩ khác nhau thế nào?'],
+    ['c', 'Both are good. The Swiss one heals faster and has a lifetime warranty.', 'Cả hai đều tốt. Loại Thụy Sĩ lành nhanh hơn và được bảo hành trọn đời.'],
+    ['p', 'And the price?', 'Còn giá thì sao?'],
+    ['c', 'The Korean implant is fifteen million, and the Swiss one is twenty five million.', 'Implant Hàn Quốc giá mười lăm triệu, còn loại Thụy Sĩ hai mươi lăm triệu.'],
+    ['p', 'It is for a front tooth. Which one do you recommend?', 'Là cho răng cửa. Bạn khuyên loại nào?'],
+    ['c', 'For a front tooth, I recommend the Swiss implant. It looks more natural.', 'Với răng cửa, tôi khuyên dùng implant Thụy Sĩ. Trông tự nhiên hơn.'],
+    ['p', 'Then I will take the Swiss one.', 'Vậy tôi chọn loại Thụy Sĩ.'],
+  ], { tooth: ['Front tooth', 'Back tooth', 'Two back teeth', 'Wisdom tooth'], worry: ['Which implant to choose', 'Pain', 'Bone loss', 'Time off work'], choice: ['Swiss implant', 'Korean implant', 'American implant', 'Not decided'], price: ['25 million dong', '15 million dong', '20 million dong', '35 million dong'] }),
+  consult(2, 'Living abroad', [
+    ['p', 'I live in Australia, and I am here for two weeks only.', 'Tôi sống ở Úc, và tôi chỉ ở đây hai tuần.'],
+    ['c', 'That is enough time for the first step. We place the implant this week.', 'Như vậy đủ thời gian cho bước đầu tiên. Chúng tôi cấy implant trong tuần này.'],
+    ['p', 'And then?', 'Rồi sao nữa?'],
+    ['c', 'The bone needs three to four months to heal. Then you come back for the crown.', 'Xương cần ba đến bốn tháng để lành. Sau đó anh/chị quay lại để làm mão răng.'],
+    ['p', 'So I need two trips? How much is the second one?', 'Vậy tôi cần hai chuyến? Chuyến thứ hai giá bao nhiêu?'],
+    ['c', 'Nothing extra. The crown is included in the price.', 'Không tốn thêm. Mão răng đã bao gồm trong giá.'],
+    ['p', 'Good. I can come back in April.', 'Tốt. Tôi có thể quay lại vào tháng Tư.'],
+  ], { worry: ['Lives abroad, little time', 'Pain', 'The price', 'Diabetes'], price: ['Crown included in the price', 'The crown costs extra', 'Ten million extra', 'Five million extra'], duration: ['Three to four months', 'Two weeks', 'One month', 'One year'], next: ['Come back in April for the crown', 'Stay two more weeks', 'Come back next week', 'Get the crown this week'] }),
+  consult(3, 'Not enough bone', [
+    ['c', 'I have looked at your scan. You have lost some bone where the tooth was.', 'Tôi đã xem phim chụp. Anh/chị đã bị tiêu một phần xương ở chỗ răng cũ.'],
+    ['p', 'Is that a problem? Can I still get an implant?', 'Như vậy có sao không? Tôi vẫn cấy implant được chứ?'],
+    ['c', 'Yes, but first we need to add some bone. It is called a bone graft.', 'Được ạ, nhưng trước tiên cần bổ sung xương. Gọi là ghép xương.'],
+    ['p', 'Does that cost more?', 'Việc đó có tốn thêm không?'],
+    ['c', 'It is about six million dong extra, and healing takes about six months in total.', 'Thêm khoảng sáu triệu đồng, và tổng thời gian lành khoảng sáu tháng.'],
+    ['p', 'Six months? I hoped it would be faster.', 'Sáu tháng à? Tôi đã mong là nhanh hơn.'],
+    ['c', 'I understand. But with enough bone, the implant will last much longer.', 'Tôi hiểu. Nhưng khi đủ xương, implant sẽ bền hơn nhiều.'],
+    ['p', 'Okay, let us book it.', 'Được, đặt lịch đi.'],
+  ], { worry: ['It takes longer', 'Pain', 'The color', 'Allergy'], price: ['6 million extra', '16 million extra', '60 million extra', 'No extra cost'], duration: ['About six months', 'About three months', 'One year', 'Two weeks'], next: ['Book the bone graft', 'Get a bridge instead', 'Wait and see', 'Take another scan'] }),
+  consult(3, 'Diabetes and smoking', [
+    ['p', 'I need an implant for my upper front tooth.', 'Tôi cần cấy implant cho răng cửa hàm trên.'],
+    ['c', 'Before we start, do you have any health problems?', 'Trước khi bắt đầu, anh/chị có vấn đề sức khỏe nào không?'],
+    ['p', 'I have diabetes, but I take my medicine every day.', 'Tôi bị tiểu đường, nhưng tôi uống thuốc hằng ngày.'],
+    ['c', 'Good. Please bring your last blood test. And do you smoke?', 'Tốt ạ. Vui lòng mang theo kết quả xét nghiệm máu gần nhất. Anh/chị có hút thuốc không?'],
+    ['p', 'Yes, about ten cigarettes a day. Is that bad for implants?', 'Có, khoảng mười điếu mỗi ngày. Như vậy có hại cho implant không?'],
+    ['c', 'Smoking makes healing slower. Please stop two weeks before and two months after the surgery.', 'Hút thuốc làm vết thương lành chậm hơn. Vui lòng ngưng hai tuần trước và hai tháng sau phẫu thuật.'],
+    ['p', 'Two months? That is hard, but I will try.', 'Hai tháng à? Khó đấy, nhưng tôi sẽ cố.'],
+    ['c', 'The dentist will check your blood test, and then we can plan the surgery.', 'Nha sĩ sẽ xem kết quả xét nghiệm máu, rồi chúng ta lên kế hoạch phẫu thuật.'],
+  ], { tooth: ['Upper front tooth', 'Lower front tooth', 'Upper back tooth', 'Lower back tooth'], worry: ['Smoking and diabetes', 'Pain', 'The price', 'Time off work'], next: ['Bring the blood test', 'Book the surgery today', 'Stop the medicine', 'Take a scan'] }),
+  consult(3, 'Bridge or implant?', [
+    ['p', 'My friend has a bridge. Why not a bridge for me too?', 'Bạn tôi làm cầu răng. Sao tôi không làm cầu răng luôn?'],
+    ['c', 'A bridge is possible, but we must grind the two teeth next to the gap.', 'Làm cầu răng cũng được, nhưng chúng tôi phải mài hai răng bên cạnh chỗ trống.'],
+    ['p', 'But those teeth are healthy.', 'Nhưng mấy răng đó còn khỏe mà.'],
+    ['c', 'Exactly. An implant does not touch them, and it protects the bone.', 'Đúng vậy. Implant không ảnh hưởng đến chúng, và còn bảo vệ xương.'],
+    ['p', 'Is a bridge cheaper?', 'Cầu răng có rẻ hơn không?'],
+    ['c', 'At first, yes. A bridge is about twelve million, and an implant about eighteen.', 'Lúc đầu thì có. Cầu răng khoảng mười hai triệu, còn implant khoảng mười tám triệu.'],
+    ['c', 'But a bridge often needs to be replaced after about ten years.', 'Nhưng cầu răng thường phải làm lại sau khoảng mười năm.'],
+    ['p', 'Then the implant is better in the long run. Let me think about it until Monday.', 'Vậy về lâu dài implant tốt hơn. Để tôi suy nghĩ đến thứ Hai.'],
+    ['c', 'Of course. I will call you on Monday.', 'Dạ được. Tôi sẽ gọi cho anh/chị vào thứ Hai.'],
+  ], { worry: ['Grinding healthy teeth', 'Pain', 'The color', 'Bone graft'], choice: ['Implant, after thinking', 'Bridge', 'Crown only', 'Nothing'], price: ['Bridge 12 million, implant 18 million', 'Bridge 18 million, implant 12 million', 'Both 12 million', 'Bridge 20 million, implant 18 million'], next: ['Call the patient on Monday', 'Book the surgery today', 'Take a scan', 'Send the price by email'] }),
+  consult(3, 'Too expensive', [
+    ['p', 'Honestly, twenty five million is too much for me right now.', 'Thật lòng mà nói, hai mươi lăm triệu lúc này là quá nhiều với tôi.'],
+    ['c', 'I understand. We have a payment plan with no interest.', 'Tôi hiểu. Chúng tôi có gói trả góp không lãi suất.'],
+    ['p', 'How does it work?', 'Cách đó thế nào?'],
+    ['c', 'You pay a deposit of five million today, and the rest over ten months.', 'Hôm nay anh/chị đặt cọc năm triệu, phần còn lại trả trong mười tháng.'],
+    ['p', 'Actually, I think the Korean implant is enough for a back tooth.', 'Thật ra tôi nghĩ implant Hàn Quốc là đủ cho răng hàm.'],
+    ['c', 'That is fine. Then the price is fifteen million, and the deposit is three million.', 'Được ạ. Vậy giá là mười lăm triệu, và tiền đặt cọc là ba triệu.'],
+    ['p', 'Good. Can I start next week?', 'Tốt. Tuần sau tôi bắt đầu được không?'],
+    ['c', 'Yes. I will book you for next Tuesday.', 'Được ạ. Tôi sẽ đặt lịch cho anh/chị vào thứ Ba tới.'],
+  ], { tooth: ['Back tooth', 'Front tooth', 'Two front teeth', 'Wisdom tooth'], worry: ['The price', 'Pain', 'Healing time', 'Bone loss'], choice: ['Korean implant', 'Swiss implant', 'Bridge', 'Not decided'], price: ['15 million, deposit 3 million', '25 million, deposit 5 million', '15 million, deposit 5 million', '25 million, deposit 3 million'], next: ['Start next Tuesday', 'Pay over ten months', 'Call back on Monday', 'Take a scan first'] }),
+];
+export const CALLS = [...LIST, ...CONSULTS].map((c, i) => ({ id: i + 1, ...c }));
