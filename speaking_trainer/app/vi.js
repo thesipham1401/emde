@@ -1,4 +1,6 @@
-import { LESSONS, SOUNDS } from './lessons.js';
+import { COURSE } from './course.js';
+import { PACKS } from './lessons.js';
+import * as DENTAL from './dental/vi.js';
 import { cleanWord } from './score.js';
 
 // Vietnamese meanings, shown only when the learner asks. Words are translated as they are used in the lessons.
@@ -1206,9 +1208,10 @@ làm sao để duy trì
 Tôi sẽ khuyên họ nói ngay từ ngày đầu tiên, dù thấy không thoải mái. Nhiều năm liền tôi chỉ làm bài tập trong sách, vậy mà vẫn không gọi nổi một ly cà phê mà không hoảng. Điều cuối cùng có hiệu quả là mỗi ngày nói thành tiếng mười lăm phút và nghe lại chính mình. Luyện mỗi ngày một chút tốt hơn là mỗi tuần học một lần vài tiếng. Và tôi sẽ nhắc họ rằng mọi người quan tâm đến điều bạn nói, không phải ngữ pháp hoàn hảo của bạn.
 `;
 
-export const VI_LESSONS = BLOCKS.trim().split('\n\n').map(block => {
+// A block has 14 lines, or 19 when the lesson has a free talk.
+export const parseBlocks = text => text.trim().split('\n\n').map(block => {
   const l = block.split('\n');
-  return { repeat: l.slice(0, 6), turns: [6, 8, 10, 12].map(i => ({ them: l[i], you: l[i + 1] })), question: l[14], hints: l.slice(15, 18), sample: l[18], lines: l.length };
+  return { repeat: l.slice(0, 6), turns: [6, 8, 10, 12].map(i => ({ them: l[i], you: l[i + 1] })), ...l.length > 14 && { question: l[14], hints: l.slice(15, 18), sample: l[18] }, lines: l.length };
 });
 
 // The situation of each role-play.
@@ -1275,7 +1278,7 @@ Bạn nói chuyện với một người ở hội nghị.
 Bạn cùng người hướng dẫn nhìn lại tiến bộ của mình.
 `.trim().split('\n');
 
-export const VI_PHRASES = {
+const WORK_PHRASES = {
   finalT: ['Tôi cần thêm một điểm đo trên bo mạch.', 'Chúng tôi đã phải gửi báo cáo cập nhật lúc khuya.'],
   finalS: ['Công cụ gửi kết quả và đóng các tệp.', 'Cô ấy kiểm tra log và báo các lỗi.'],
   finalK: ['Vui lòng để liên kết sao lưu trên bàn của bạn.', 'Kiểm tra clock và dừng ở bước tiếp theo.'],
@@ -2868,15 +2871,28 @@ zero: số không
 zip: nén tệp; khóa kéo
 zoo: sở thú
 `;
-export const VI_WORDS = new Map(WORDS.trim().split('\n').flatMap(line => { const i = line.indexOf(': '); return line.slice(0, i).split(' ').map(w => [w, line.slice(i + 2)]); }));
+export const parseWords = text => new Map(text.trim().split('\n').flatMap(line => { const i = line.indexOf(': '); return line.slice(0, i).split(' ').map(w => [w, line.slice(i + 2)]); }));
 
-const TEXTS = new Map();
-LESSONS.forEach((l, i) => {
-  const v = VI_LESSONS[i], add = (en, vi) => TEXTS.set(en, vi);
-  l.repeat.forEach((s, n) => add(s, v.repeat[n])); l.role.turns.forEach((t, n) => { add(t.them, v.turns[n].them); add(t.you, v.turns[n].you); });
-  add(l.role.setup, SETUPS[i]); add(l.talk.question, v.question); l.talk.hints.forEach((s, n) => add(s, v.hints[n])); add(l.talk.sample, v.sample);
-});
-for (const [id, s] of Object.entries(SOUNDS)) s.phrases.forEach((x, n) => TEXTS.set(x, VI_PHRASES[id][n]));
+// English text to Vietnamese, for every text of a course.
+export function textsFor(lessons, sounds, viLessons, setups, phrases) {
+  const texts = new Map(), add = (en, vi) => texts.set(en, vi);
+  lessons.forEach((l, i) => {
+    const v = viLessons[i];
+    l.repeat.forEach((s, n) => add(s, v.repeat[n])); l.role.turns.forEach((t, n) => { add(t.them, v.turns[n].them); add(t.you, v.turns[n].you); }); add(l.role.setup, setups[i]);
+    if (l.talk) { add(l.talk.question, v.question); l.talk.hints.forEach((s, n) => add(s, v.hints[n])); add(l.talk.sample, v.sample); }
+  });
+  for (const [id, s] of Object.entries(sounds)) s.phrases.forEach((x, n) => add(x, phrases[id][n]));
+  return texts;
+}
+const pack = ({ lessons, sounds }, viLessons, setups, phrases, words) => {
+  const texts = textsFor(lessons, sounds, viLessons, setups, phrases);
+  return { lessons: viLessons, setups, phrases, words, meaning: text => texts.get(text) ?? words.get(cleanWord(text)) };
+};
+const WORK_WORDS = parseWords(WORDS);
+export const VI = {
+  work: pack(PACKS.work, parseBlocks(BLOCKS), SETUPS, WORK_PHRASES, WORK_WORDS),
+  dental: pack(PACKS.dental, parseBlocks(DENTAL.BLOCKS), DENTAL.SETUPS, DENTAL.PHRASES, new Map([...WORK_WORDS, ...parseWords(DENTAL.WORDS)])),
+};
 
-// The Vietnamese for a text or a word of the lessons.
-export const meaning = text => TEXTS.get(text) ?? VI_WORDS.get(cleanWord(text));
+// The Vietnamese for a text or a word of the lessons of this page's course.
+export const { lessons: VI_LESSONS, phrases: VI_PHRASES, words: VI_WORDS, meaning } = VI[COURSE];

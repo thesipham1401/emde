@@ -50,3 +50,9 @@ test('finish: counts with 5 attempts, averages scored items', () => {
 });
 test('finish: too few attempts are not counted', () => { const s = newState(); s.current = { date: D, lesson: 4, results: { 0: 100 }, wpm: null, secs: 9 }; eq(finishSession(s).counted, false); eq(s.history, []); });
 test('finish: only self-rated gives no score', () => { const s = newState(); s.current = { date: D, lesson: 1, results: { 0: null, 1: null, 2: null, 3: null, 4: null }, wpm: null, secs: 9 }; eq(finishSession(s), { counted: true, score: null }); });
+test('session: a lesson with recall has Say-it steps instead of the talk', () => {
+  const sound = { pairs: ['a b', 'c d', 'e f', 'g h', 'i j', 'k l', 'm n', 'o p'].map(x => x.split(' ')), phrases: ['one', 'two'] };
+  const l = { ...lessons[0], repeat: ['a b c', 'd e f', 'g h i', 'j k l'], recall: [0, 2], talk: undefined }, it = sessionItems(l, sound, 0, []);
+  eq(it.filter(x => x.step === 'say').map(x => [x.text, x.hide]), [['a b c', true], ['g h i', true]]); eq(it.some(x => x.step === 'talk'), false);
+  ok(sessionItems(lessons[0], sound, 0, []).some(x => x.step === 'talk') && !sessionItems(lessons[0], sound, 0, []).some(x => x.step === 'say'));
+});

@@ -1,8 +1,11 @@
 // Content. A sound serves two lessons, 15 days apart: pairs 1-4 and phrase 1 first, then pairs 5-8 and phrase 2.
 // shapes: the mouth drawings (mouth.js) for each pair, '-' for none, '+' between sounds said one after the other.
+import { COURSE } from './course.js';
+import { DENTAL_LESSONS, DENTAL_LEVELS, DENTAL_PHRASES } from './dental/lessons.js';
+
 const pairs = s => s.trim().split(/\s+/).map(p => p.split('/'));
 
-export const SOUNDS = {
+const SOUNDS_WORK = {
   finalT: { name: 'Final t and d', tip: 'Finish the word. Put your tongue behind your top teeth and stop the air; don’t let the word end on the vowel.', vi: 'Đừng nuốt âm cuối: chặn hơi bằng đầu lưỡi ở cuối từ.',
     pairs: pairs('card/car  seat/sea  note/no  bite/buy  road/row  side/sigh  plate/play  need/knee'), shapes: 'd/- t/- t/- t/- d/- d/- t/- d/-'.split(' '), phrases: ['I need to add one test point on the board.', 'We had to send the updated report late at night.'] },
   finalS: { name: 'Final s and z', tip: 'The last s carries meaning: one test, two tests. Let the air hiss after the final consonant.', vi: 'Âm s cuối cho biết số nhiều hoặc thì hiện tại, nên phải đọc rõ.',
@@ -39,8 +42,9 @@ const talk = (question, hints, sample) => ({ question, hints, sample });
 const role = (who, setup, ...lines) => ({ who, setup, turns: lines.map(([them, you]) => ({ them, you })) });
 
 // Level 1: everyday situations and familiar words. Level 2: explaining, discussing and technical words. Level 3 (from 46): longer, more natural sentences; arguing, negotiating, persuading. The numbers never change: stored progress refers to them.
+const WORK_LEVELS = [[1, 'Basic', 'Everyday situations and familiar words.'], [2, 'Intermediate', 'Explaining, discussing and technical words.'], [3, 'Advanced', 'Longer, more natural sentences: arguing, negotiating, persuading.']];
 const LEVEL_1 = new Set([1, 2, 3, 6, 7, 10, 13, 15, 18, 22, 24, 29, 30, 37, 38, 39, 41, 42, 44, 45]);
-export const LESSONS = [
+const WORK = [
   { title: 'Introducing yourself', sound: 'finalT',
     repeat: ['Hi, I just joined the firmware team.', 'I work on embedded software for cars.', 'My main language is C.', 'I have been doing this for a few years.', 'Right now I am learning about communication drivers.', 'I look forward to working with all of you.'],
     role: role('New colleague', 'You meet a colleague on your first day.', ['Hi! I don’t think we’ve met. Are you new here?', 'Yes, I started on the firmware team this week.'], ['Nice to meet you. What did you do before?', 'I worked on software for control units.'], ['Interesting. What will you work on here?', 'I will start with the driver for the sensor board.'], ['Great. Tell me if you need anything.', 'Thank you, I will probably have some questions.']),
@@ -282,3 +286,8 @@ export const LESSONS = [
     role: role('Mentor', 'You look back on your progress with your mentor.', ['How does it feel to have come this far?', 'Pretty good, although I can now hear mistakes that I never used to notice.'], ['That’s a sign of progress, believe me. What was the turning point?', 'Probably the day I stopped preparing every sentence in my head.'], ['And what has been the biggest benefit at work?', 'People ask for my opinion now, because I finally put it into words.'], ['So, what’s your next step?', 'I’d like to give a talk in English before the end of the year.']),
     talk: talk('What advice would you give to someone who has just started to learn English?', ['what worked for you', 'what was a waste of time', 'how to keep going'], 'I’d tell them to speak from the very first day, even if it feels uncomfortable. For years I only did exercises in a book, and I still couldn’t order a coffee without panicking. What finally worked was speaking for fifteen minutes every day, out loud, and listening to myself. It’s better to practise a little every day than to study for hours once a week. And I’d remind them that people care about what you say, not about your perfect grammar.') },
 ].map((l, i) => ({ id: i + 1, level: LEVEL_1.has(i + 1) ? 1 : i < 45 ? 2 : 3, ...l }));
+
+// Both courses, by name; the rest of the app uses the one this page shows.
+const withPhrases = phrases => Object.fromEntries(Object.entries(SOUNDS_WORK).map(([id, s]) => [id, { ...s, phrases: phrases[id] }]));
+export const PACKS = { work: { lessons: WORK, sounds: SOUNDS_WORK, levels: WORK_LEVELS }, dental: { lessons: DENTAL_LESSONS, sounds: withPhrases(DENTAL_PHRASES), levels: DENTAL_LEVELS } };
+export const { lessons: LESSONS, sounds: SOUNDS, levels: LEVELS } = PACKS[COURSE];
