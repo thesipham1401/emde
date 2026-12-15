@@ -1,5 +1,6 @@
 // Screens: today, practice, summary, lessons, settings.
-import { LESSONS, SOUNDS } from './lessons.js';
+import { LESSONS, LEVELS, SOUNDS } from './lessons.js';
+import { COURSE_INFO, storageKey } from './course.js';
 import { createMirror } from './mirror.js';
 import { SHAPES, frontView, shapesFor, sideView } from './mouth.js';
 import { transcribe } from './ipa.js';
@@ -33,14 +34,15 @@ let state = load(), view = 'today', saved = true;
 const today = () => dateKey(new Date());
 const keep = () => { saved = save(state); };
 const lessonOf = id => LESSONS[id - 1];
-const LEVELS = [[1, 'Basic', 'Everyday situations and familiar words.'], [2, 'Intermediate', 'Explaining, discussing and technical words.'], [3, 'Advanced', 'Longer, more natural sentences: arguing, negotiating, persuading.']];
 const level = () => LEVELS.some(([n]) => n === state.settings.level) ? state.settings.level : 1;
 const halfOf = lesson => Math.floor((lesson.id - 1) / 15) % 2;       // which half of a sound's words: it changes every 15 lessons
 
 const STEPS = [
   { id: 'warm', name: 'Warm-up', min: 3 }, { id: 'repeat', name: 'Repeat after me', min: 5 }, { id: 'role', name: 'Role-play', min: 4 },
-  { id: 'talk', name: 'Free talk', min: 2 }, { id: 'review', name: 'Review', min: 1 },
+  { id: 'say', name: 'Say it in English', min: 2 }, { id: 'talk', name: 'Free talk', min: 2 }, { id: 'review', name: 'Review', min: 1 },
 ];
+// A lesson has either Say it in English (from the Vietnamese, without the text) or a free talk.
+const stepsOf = lesson => STEPS.filter(s => s.id === 'say' ? lesson.recall : s.id === 'talk' ? lesson.talk : true);
 
 /* ---------- sync ---------- */
 const sync = createSync({
@@ -103,7 +105,7 @@ const model = (text, slow) => speak(text, { voice: voice(), rate: slow ? rate() 
 function go(next) { leaveItem(); quiz = null; view = next; render(); window.scrollTo(0, 0); }
 function render() {
   const tab = (id, name) => h('button.tab', { type: 'button', onclick: () => go(id), 'aria-current': view === id ? 'page' : null }, name);
-  $('top').replaceChildren(h('span.brand', 'Speaking trainer'), h('nav', { 'aria-label': 'Main' }, tab('today', 'Today'), tab('vocab', 'Vocabulary'), tab('sounds', 'Sounds'), tab('lessons', 'Lessons'), tab('settings', 'Settings')));
+  $('top').replaceChildren(h('span.brand', COURSE_INFO.name), h('nav', { 'aria-label': 'Main' }, tab('today', 'Today'), tab('vocab', 'Vocabulary'), tab('sounds', 'Sounds'), tab('lessons', 'Lessons'), tab('settings', 'Settings')));
   $('top').hidden = view === 'practice' || Boolean(quiz && quiz.pos < quiz.items.length);
   $('main').className = view;
   $('main').replaceChildren(...[!saved && h('p.alert', 'Your progress could not be saved in this browser. Download a backup in Settings before you close the page.'), ...{ today: todayView, practice: practiceView, summary: summaryView, vocab: vocabView, sounds: soundsView, lessons: lessonsView, settings: settingsView }[view]()].filter(Boolean));
@@ -117,13 +119,13 @@ const openSession = () => state.current?.date === today() ? state.current : null
 
 function todayView() {
   const open = openSession(), doneToday = state.history.filter(x => x.date === today()), lesson = open ? lessonOf(open.lesson) : levelLesson(state, LESSONS, level()), n = streak(state.history, today());
-  const due = dueWords(state, today()), detail = { warm: SOUNDS[lesson.sound].name, repeat: 'Six sentences for work', role: `With: ${lesson.role.who.toLowerCase()}`, talk: lesson.talk.question, review: due.length ? `${plural(due.length, 'word')} from earlier days` : 'The words you miss today' };
+  const due = dueWords(state, today()), detail = { warm: SOUNDS[lesson.sound].name, repeat: COURSE_INFO.lines, role: `With: ${lesson.role.who.toLowerCase()}`, say: 'From Vietnamese, without the text', talk: lesson.talk?.question, review: due.length ? `${plural(due.length, 'word')} from earlier days` : 'The words you miss today' };
   const label = open ? 'Continue' : doneToday.length ? 'Practise another lesson' : 'Start today’s practice';
   return [sync.status().problem?.kind === 'auth' && sync.status().connected && h('p.alert', 'Syncing has stopped: GitHub no longer accepts your code. Enter a new one in Settings.'), h('div.board',
     h('section.sign', { 'aria-label': 'Today’s practice' },
       h('div.plate', `Level ${lesson.level} · Lesson ${lesson.id}`),
       title(lesson.title),
-      h('ol.route', STEPS.map(s => h('li', h('span.place', s.name), h('span.via', detail[s.id]), h('span.dist', s.min, h('small', ' min'))))),
+      h('ol.route', stepsOf(lesson).map(s => h('li', h('span.place', s.name), h('span.via', detail[s.id]), h('span.dist', s.min, h('small', ' min'))))),
       h('button.go', { type: 'button', id: 'start', onclick: () => open ? go('practice') : begin(lesson.id) }, label)),
     h('aside',
       h('section', h('h2', 'Streak'),
@@ -178,9 +180,9 @@ function next() {
 }
 function back() { leaveItem(); session().pos--; keep(); go('practice'); }
 
-const INTRO = { warm: 'Say the word', repeat: 'Listen, then say it', role: 'Answer with this line', talk: 'Speak for about a minute', review: 'Say it clearly' };
+const INTRO = { warm: 'Say the word', repeat: 'Listen, then say it', role: 'Answer with this line', say: 'Say it in English', talk: 'Speak for about a minute', review: 'Say it clearly' };
 
-// The Vietnamese meaning stays hidden until the learner asks, and hides again on the next item.
+// The Vietnamese meaning stays hidden until the learner asks, and hides again on the next item (in a course for beginners: the other way round).
 const vi = text => { const m = meaning(text); return m && h('span.meaning', { lang: 'vi', hidden: !revealed }, m); };
 const viWord = word => h('div.meaning.card', { hidden: !revealed, 'data-word': word }, wordInfo(word));
 function reveal() {
@@ -192,19 +194,19 @@ function reveal() {
 const revealText = () => revealed ? 'Hide meaning' : 'Reveal meaning';
 
 function practiceView() {
-  revealed = false;
+  revealed = COURSE_INFO.showVi;
   buildItems();
   const s = session(), item = items[s.pos], lesson = lessonOf(s.lesson), sound = SOUNDS[lesson.sound], step = STEPS.find(x => x.id === item.step), inStep = items.filter(x => x.step === item.step), at = inStep.indexOf(item);
   clock = performance.now();
   const mine = token;
   queueMicrotask(async () => {           // each item opens with the voice
-    if (mine !== token || item.kind === 'talk') return;
+    if (mine !== token || item.kind === 'talk' || item.hide) return;
     if (item.them) await speak(item.them, { voice: partner(), rate: rate() }); else await model(item.text);
   });
   const note = item.step === 'warm' && h('aside.tip', h('b', sound.name), h('p', sound.tip), state.settings.vi !== false && h('p', { lang: 'vi' }, sound.vi), item.kind === 'pair' && mouths(sound, item));
   return [
     h('div.bar',
-      h('ol.steps', { 'aria-label': 'Steps' }, STEPS.map(x => {
+      h('ol.steps', { 'aria-label': 'Steps' }, stepsOf(lesson).map(x => {
         const all = items.map((it, i) => [it, i]).filter(([it]) => it.step === x.id), done = all.length ? all.filter(([, i]) => i < s.pos).length / all.length : 0;
         return h('li', { 'aria-current': x === step ? 'step' : null }, x.name, h('i', { style: `--done:${done}` }));
       })),
@@ -213,7 +215,7 @@ function practiceView() {
       h('p.cue', title(INTRO[item.step]), inStep.length > 1 && h('span', `${at + 1} of ${inStep.length}`)),
       item.step === 'role' && at === 0 && h('p.setup', lesson.role.setup, vi(lesson.role.setup)),
       item.them && h('div.them', h('span', lesson.role.who), h('p', annotated(item.them)), vi(item.them), h('button.quiet', { type: 'button', onclick: () => speak(item.them, { voice: partner(), rate: rate() }) }, 'Hear again')),
-      item.kind === 'talk' ? h('div', h('p.question', annotated(lesson.talk.question)), vi(lesson.talk.question), h('ul.hints', lesson.talk.hints.map(x => h('li', annotated(x), vi(x))))) : [h('div', { id: 'line' }, sentence(item)), item.kind === 'pair' ? h('div.meanings', viWord(item.text), viWord(item.not)) : item.kind === 'word' ? viWord(item.text) : vi(item.text)],
+      item.kind === 'talk' ? h('div', h('p.question', annotated(lesson.talk.question)), vi(lesson.talk.question), h('ul.hints', lesson.talk.hints.map(x => h('li', annotated(x), vi(x))))) : item.hide ? [h('p.prompt', { lang: 'vi' }, meaning(item.text)), h('div', { id: 'line' }, s.results[s.pos] === undefined ? [] : sentence(item))] : [h('div', { id: 'line' }, sentence(item)), item.kind === 'pair' ? h('div.meanings', viWord(item.text), viWord(item.not)) : item.kind === 'word' ? viWord(item.text) : vi(item.text)],
       h('div', { id: 'feedback' }, item.step === 'repeat' && at === 0 && s.results[s.pos] === undefined && h('p.note', 'Heavy words carry the stress; light words are quick and soft. Select any word to hear it and see its meaning.')),
       controls(item),
       note),
@@ -247,6 +249,7 @@ function controls(item) {
       !talk && btn('listen', 'L', 'Listen', { onclick: () => model(item.text) }),
       !talk && btn('slow', 'S', 'Slowly', { onclick: () => model(item.text, true) }),
       !(talk && isPhone()) && btn('compare', 'C', talk ? 'Play my answer' : isPhone() && assess.status().connected ? 'Check sounds' : 'Compare', { disabled: !isPhone(), onclick: () => compare(item) }),
+      item.hide && btn('answer', 'A', 'Show English', { onclick: () => $('line').replaceChildren(sentence(item)) }),
       btn('reveal', 'V', h('span', { id: 'revealText' }, revealText()), { onclick: reveal }),
       s.pos > 0 && btn('back', 'B', 'Back', { onclick: back }),
       btn('next', 'N', tried ? 'Next' : 'Skip', { onclick: next, className: tried ? 'ready' : '' })));
@@ -288,7 +291,7 @@ async function record(item) {
   const mine = token, talk = item.kind === 'talk', recall = item.kind === 'recall', button = $('record'), feedback = $('feedback'), heard = h('p.heard', 'Listening…'), started = performance.now();
   button.classList.add('on'); $('recordText').textContent = 'Stop';
   enable(false);
-  if (!talk && !recall) $('line').replaceChildren(sentence(item));
+  if (!talk && !recall && !item.hide) $('line').replaceChildren(sentence(item));       // a hidden sentence shows with its result
   feedback.replaceChildren(...talk ? [h('p.timer', { id: 'timer' }, '0:00'), heard] : [heard]);
   const ticking = talk && setInterval(() => { const t = Math.floor((performance.now() - started) / 1000); $('timer').textContent = `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`; }, 250);
   say('Recording');
@@ -543,7 +546,9 @@ document.addEventListener('keydown', e => {
   if (b && !b.disabled) { e.preventDefault(); b.click(); }
 });
 addEventListener('pagehide', () => { mirror.stop(); if (session()) { leaveItem(); keep(); } });
-addEventListener('storage', e => { if (e.key !== null && e.key !== 'speaking-trainer') return; leaveItem(); state = load(); quiz = null; if (view === 'practice' || view === 'summary') view = 'today'; render(); });      // another tab saved newer progress
+addEventListener('storage', e => { if (e.key !== null && e.key !== storageKey('speaking-trainer')) return; leaveItem(); state = load(); quiz = null; if (view === 'practice' || view === 'summary') view = 'today'; render(); });      // another tab saved newer progress
+document.title = COURSE_INFO.name;
+document.head.append(h('meta', { name: 'apple-mobile-web-app-title', content: COURSE_INFO.name }));
 onVoices(() => { if (view === 'settings' && !$('token')?.value && !$('azureKey')?.value) render(); });
 render();
 

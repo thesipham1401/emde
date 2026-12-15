@@ -37,8 +37,8 @@ Vietnamese translations cover every sentence, exchange, hint and sample, plus ev
   - `COURSE`
   - `storageKey(base)`: `base` for work, `base + '-dental'` for dental
   - per-course settings: title, level names, whether Vietnamese is shown by default
-- `app/dental/lessons.js` (new) holds `LESSONS`, `LEVELS` and `PHRASES` (sound id → 2 phrases).
-- `app/dental/vi.js` (new) holds the translation blocks and word meanings, in the format of `app/vi.js`.
+- `app/dental-lessons.js` (new) holds `LESSONS`, `LEVELS` and `PHRASES` (sound id → 2 phrases).
+- `app/dental-vi.js` (new) holds the translation blocks and word meanings, in the format of `app/vi.js`.
 - `app/lessons.js` and `app/vi.js` export the active course's lessons, sound phrases and meanings. Other modules keep importing them unchanged.
 - `app/pictures.js`: about 15 new pictures (tooth, implant, braces, crown, toothbrush, calendar…).
 - `app/store.js`: the progress key comes from `storageKey('speaking-trainer')`. `app/sync.js`: the gist file name comes from `storageKey('speaking-trainer') + '.json'`. The Azure and sync credentials stay per device and are shared by the two courses.

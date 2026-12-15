@@ -41,8 +41,8 @@ Spec: `docs/2026-12-15-dental-course-design.md`.
 | File | Change |
 |---|---|
 | `app/course.js` | new: `pickCourse`, `COURSE`, `storageKey`, `COURSE_INFO`, `INFO` |
-| `app/dental/lessons.js` | new: `DENTAL_LESSONS`, `DENTAL_PHRASES`, `DENTAL_LEVELS` |
-| `app/dental/vi.js` | new: `BLOCKS`, `SETUPS`, `PHRASES`, `WORDS` (raw text, same format as `app/vi.js`) |
+| `app/dental-lessons.js` | new: `DENTAL_LESSONS`, `DENTAL_PHRASES`, `DENTAL_LEVELS` |
+| `app/dental-vi.js` | new: `BLOCKS`, `SETUPS`, `PHRASES`, `WORDS` (raw text, same format as `app/vi.js`) |
 | `app/lessons.js` | `PACKS = { work, dental }`; `LESSONS`, `SOUNDS`, `LEVELS` = active pack |
 | `app/vi.js` | parsing becomes functions; `VI = { work, dental }`; `meaning` = active pack |
 | `app/store.js` | key from `storageKey` |
@@ -122,7 +122,7 @@ Add `import './test_course.mjs';` to `run_tests.mjs`.
 ### Task 2: Course packs in lessons.js and vi.js, and the "say" step in the schedule
 
 **Files:**
-- Create: `app/dental/lessons.js`, `app/dental/vi.js` (lesson 1 only at first), `tests/test_dental.mjs`
+- Create: `app/dental-lessons.js`, `app/dental-vi.js` (lesson 1 only at first), `tests/test_dental.mjs`
 - Modify: `app/lessons.js`, `app/vi.js`, `app/schedule.js:53-65`, `tests/test_schedule.mjs`, `tests/run_tests.mjs`
 
 **Interfaces:**
@@ -175,7 +175,7 @@ While only lesson 1 exists, the count check is `>= 1`. Task 4 changes it to exac
 
 ```js
 import { COURSE } from './course.js';
-import { DENTAL_LESSONS, DENTAL_PHRASES, DENTAL_LEVELS } from './dental/lessons.js';
+import { DENTAL_LESSONS, DENTAL_PHRASES, DENTAL_LEVELS } from './dental-lessons.js';
 const withPhrases = phrases => Object.fromEntries(Object.entries(SOUNDS_WORK).map(([id, s]) => [id, { ...s, phrases: phrases[id] }]));
 export const PACKS = { work: { lessons: WORK, sounds: SOUNDS_WORK, levels: WORK_LEVELS }, dental: { lessons: DENTAL_LESSONS, sounds: withPhrases(DENTAL_PHRASES), levels: DENTAL_LEVELS } };
 export const { lessons: LESSONS, sounds: SOUNDS, levels: LEVELS } = PACKS[COURSE];
@@ -183,7 +183,7 @@ export const { lessons: LESSONS, sounds: SOUNDS, levels: LEVELS } = PACKS[COURSE
 
 (`SOUNDS` is renamed internally to `SOUNDS_WORK`. Imports go at the top of the file.)
 
-`app/dental/lessons.js` exports:
+`app/dental-lessons.js` exports:
 - `DENTAL_LEVELS = [[1, 'Front desk', 'Greeting patients, booking, paying: short phrases.'], [2, 'Consulting and aftercare', 'Explaining treatments, prices and care after a visit.']]`
 - `DENTAL_PHRASES` (2 clinic phrases for each of the 15 sound ids)
 - `DENTAL_LESSONS`, with ids and levels added the same way as `WORK`. It has its own `role` and `talk` helpers.
@@ -231,7 +231,7 @@ export const { lessons: LESSONS, sounds: SOUNDS, levels: LEVELS } = PACKS[COURSE
 
 ### Task 4: Lessons 2–30, translations and pictures
 
-**Files:** Modify `app/dental/lessons.js`, `app/dental/vi.js`, `app/pictures.js`, `tests/test_dental.mjs`.
+**Files:** Modify `app/dental-lessons.js`, `app/dental-vi.js`, `app/pictures.js`, `tests/test_dental.mjs`.
 
 Lesson plan (title · who · topic):
 

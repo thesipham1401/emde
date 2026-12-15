@@ -1,7 +1,7 @@
 // Content. A sound serves two lessons, 15 days apart: pairs 1-4 and phrase 1 first, then pairs 5-8 and phrase 2.
 // shapes: the mouth drawings (mouth.js) for each pair, '-' for none, '+' between sounds said one after the other.
 import { COURSE } from './course.js';
-import { DENTAL_LESSONS, DENTAL_LEVELS, DENTAL_PHRASES } from './dental/lessons.js';
+import { DENTAL_LESSONS, DENTAL_LEVELS, DENTAL_PHRASES } from './dental-lessons.js';
 
 const pairs = s => s.trim().split(/\s+/).map(p => p.split('/'));
 

@@ -6,7 +6,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { createApp } from '../server.mjs';
-import { LESSONS } from '../app/lessons.js';
+import { LESSONS, PACKS } from '../app/lessons.js';
+import { VI } from '../app/vi.js';
 import { fakeGithub } from './fake_github.js';
 import { fakeAzure } from './fake_azure.js';
 import { encodeWav } from '../app/assess.js';
@@ -272,6 +273,28 @@ try {
   check('phone: no play button for an answer that isn’t recorded', await js(`!document.querySelector('#compare')`), ''); await shot('21-phone');
   await js(`document.querySelector('.bar .quiet').click()`); await tab('Settings'); await azure('a'.repeat(32), 'southeastasia'); await until(`/Scoring is on/.test(document.querySelector('#azure').innerText)`, 'phone: key accepted'); await tab('Lessons'); await lesson(1); check('phone: the button says what it does', /Check sounds/.test(await text('#compare')), await text('#compare'));
   await js(`__az.weak = { card: { 3: [20, 't'] } }`); await click('#compare'); await until(`/Now you/.test(document.querySelector('#feedback').innerText)`, 'phone: asks to speak'); await click('#record'); await scored('phone: sounds are scored'); check('phone: own voice and scores together', await js(`!!document.querySelector('#mine')`) && /closer to/.test(await text('#phone')), await text('#feedback')); await js(`document.querySelector('.sounds').scrollIntoView()`); await shot('40-sounds-phone');
+  // the dental course on an iPhone: its own link, title, progress and the Say-it step
+  const d1 = PACKS.dental.lessons[0], cue = () => text('.cue h1');
+  await call('Emulation.setUserAgentOverride', { userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1' });
+  await call('Page.navigate', { url: 'about:blank' }); await sleep(200); await call('Storage.clearDataForOrigin', { origin: new URL(URL_).origin, storageTypes: 'local_storage' });
+  await call('Page.navigate', { url: URL_ + '?course=dental' }); await sleep(400); await until(`!!document.querySelector('#start')`, 'dental opens');
+  check('dental: own name, first lesson, Say it instead of free talk', await text('.brand') === 'Dental English' && await js('document.title') === 'Dental English' && await js(`document.querySelector('meta[name="apple-mobile-web-app-title"]').content`) === 'Dental English' && /Welcome to the clinic/.test(await text('.sign')) && /Say it in English/.test(await text('.route')) && !/Free talk/.test(await text('.route')), await text('.sign'));
+  await shot('50-dental-today');
+  await tab('Lessons'); check('dental: its own levels', /Front desk/.test(await text('.levels')) && !/Advanced/.test(await text('.levels')), await text('.levels')); await tab('Today');
+  await js('window.__endsItself = true'); await click('#start'); await sleep(50);
+  check('dental: progress kept apart from the work course', await js(`localStorage.getItem('speaking-trainer')`) === null && JSON.parse(await js(`localStorage.getItem('speaking-trainer-dental')`)).current.lesson === 1, '');
+  for (let i = 0; i < 30 && await cue() !== 'Listen, then say it'; i++) await click('#next');
+  check('dental: the meaning is shown without asking', (await text('#main')).includes(VI.dental.meaning(d1.repeat[0])) && /Hide meaning/.test(await text('#reveal')), await text('#main'));
+  for (let i = 0; i < 30 && await cue() !== 'Say it in English'; i++) await click('#next');
+  check('dental: Say it shows the Vietnamese, not the English', await text('.prompt') === VI.dental.meaning(d1.repeat[d1.recall[0]]) && await text('#line') === '' && !!await js(`document.querySelector('#answer')`), await text('#main'));
+  await shot('51-dental-say');
+  await js(`window.__say = ${JSON.stringify(d1.repeat[d1.recall[0]])}`); await click('#record'); await until(`/clear/.test(document.querySelector('#feedback').innerText)`, 'dental: say it is judged');
+  check('dental: after the try the English shows, marked', (await text('#line')).includes('welcome') && await js(`document.querySelectorAll('#line .word.ok').length`) > 3, await text('#line'));
+  await click('#next'); await click('#answer'); check('dental: Show English reveals the sentence', (await text('#line')).includes(d1.repeat[d1.recall[1]].split(' ')[0]), await text('#line'));
+  await call('Page.navigate', { url: URL_ }); await sleep(400); await until(`!!document.querySelector('#start')`, 'reopen');
+  check('dental: remembered when opened without the link', await text('.brand') === 'Dental English', await text('.brand'));
+  await call('Page.navigate', { url: URL_ + '?course=work' }); await sleep(400); await until(`!!document.querySelector('#start')`, 'back to work');
+  check('dental: ?course=work goes back', await text('.brand') === 'Speaking trainer' && /Introducing yourself/.test(await text('.sign')), await text('.sign'));
   check('no script errors', !problems.length, problems);
 } catch (e) { console.error(e); failed++; }
 console.log(failed ? `\n${failed} failed` : '\nUI smoke test passed');

@@ -1,4 +1,4 @@
-// Vietnamese for the dental clinic course, in the format of ../vi.js. Words already in ../vi.js keep that meaning unless listed here.
+// Vietnamese for the dental clinic course, in the format of vi.js. Words already in vi.js keep that meaning unless listed here.
 // "anh/chị" stands for the polite "you" to a patient.
 
 // One block per lesson, one line per text: 6 sentences; 4 exchanges (patient, you); from lesson 16 also the question, 3 hints and the sample answer.

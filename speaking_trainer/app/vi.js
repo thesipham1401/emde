@@ -1,6 +1,6 @@
 import { COURSE } from './course.js';
 import { PACKS } from './lessons.js';
-import * as DENTAL from './dental/vi.js';
+import * as DENTAL from './dental-vi.js';
 import { cleanWord } from './score.js';
 
 // Vietnamese meanings, shown only when the learner asks. Words are translated as they are used in the lessons.
