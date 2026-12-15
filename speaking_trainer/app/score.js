@@ -20,11 +20,12 @@ function numberWords(n) {
   if (n < 100) return TENS[Math.floor(n / 10)] + (n % 10 ? ' ' + ONES[n % 10] : '');
   if (n < 1000) return ONES[Math.floor(n / 100)] + ' hundred' + (n % 100 ? ' ' + numberWords(n % 100) : '');
   if (n < 1e6) return numberWords(Math.floor(n / 1000)) + ' thousand' + (n % 1000 ? ' ' + numberWords(n % 1000) : '');
+  if (n < 1e9) return numberWords(Math.floor(n / 1e6)) + ' million' + (n % 1e6 ? ' ' + numberWords(n % 1e6) : '');
   return String(n);
 }
 
 function tokens(text) {
-  const s = String(text).toLowerCase().replace(/[’‘]/g, "'").replace(/%/g, ' percent ').replace(/(\d),(?=\d{3})/g, '$1').replace(/(\d):00\b/g, '$1')
+  const s = String(text).toLowerCase().replace(/[’‘]/g, "'").replace(/%/g, ' percent ').replace(/(\d),(?=\d{3})/g, '$1').replace(/(\d):00\b/g, '$1').replace(/(\d):(\d\d)\b/g, '$1 $2')
     .replace(/\b([a-z])\.(?=[a-z]\b)/g, '$1').replace(/[^a-z0-9' ]+/g, ' ');
   const out = [];
   for (let w of s.split(/\s+/)) {

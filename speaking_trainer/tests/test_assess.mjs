@@ -1,5 +1,5 @@
 import { test, eq, ok } from './harness.mjs';
-import { createAssess, encodeWav, readResult, worst } from '../app/assess.js';
+import { createAssess, encodeWav, readResult, wordsFrom, worst } from '../app/assess.js';
 import { phone } from '../app/phones.js';
 import { IPA } from '../app/ipa-data.js';
 import { SHAPES } from '../app/mouth.js';
@@ -71,4 +71,15 @@ test('assess: an answer without scores is a problem, not a perfect result', () =
 });
 test('assess: a good key is kept when silence gets an answer without scores', async () => {
   const a = createAssess({ storage: memory(), fetch: async () => new Response('{"RecognitionStatus":"Success","NBest":[]}') }); await a.connect(KEY, 'southeastasia'); eq(a.status().connected, true); eq(a.status().problem, null);
+});
+test('assess: words can be judged without the browser’s recogniser', () => {
+  const word = (text, AccuracyScore, ErrorType = 'None') => ({ Word: text, AccuracyScore, ErrorType, Phonemes: ErrorType === 'Omission' ? [] : [{ Phoneme: 't', AccuracyScore }] });
+  const read = Words => readResult({ RecognitionStatus: 'Success', NBest: [{ Words }] });
+  const r = wordsFrom('Hi, the follow-up works.', read([word('hi', 90), word('the', 0, 'Omission'), word('follow', 90), word('up', 80), word('works', 40, 'Mispronunciation')]));
+  eq(r.words, [{ text: 'Hi,', status: 'ok' }, { text: 'the', status: 'missed' }, { text: 'follow-up', status: 'ok' }, { text: 'works.', status: 'wrong' }]); eq(r.pct, 50);
+  eq(wordsFrom('card', read([word('card', 60)])).pct, 100); eq(wordsFrom('card', read([word('card', 59)])), { pct: 0, words: [{ text: 'card', status: 'wrong' }] });
+});
+test('assess: a sound without a score is shown, not hidden', () => {
+  const r = readResult({ RecognitionStatus: 'Success', NBest: [{ Words: [{ Word: 'car', AccuracyScore: 90, Phonemes: [{ Phoneme: 'k', AccuracyScore: 90 }, { Phoneme: 'ɹ' }] }] }] });
+  eq(r.words[0].sounds.map(s => [s.ipa, s.score, s.level]), [['k', 90, 'good'], ['r', null, 'none']]); eq(worst(r), null);
 });

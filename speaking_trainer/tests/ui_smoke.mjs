@@ -6,7 +6,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { createApp } from '../server.mjs';
-import { LESSONS } from '../app/lessons.js';
+import { LESSONS, PACKS } from '../app/lessons.js';
+import { VI } from '../app/vi.js';
 import { fakeGithub } from './fake_github.js';
 import { fakeAzure } from './fake_azure.js';
 import { encodeWav } from '../app/assess.js';
@@ -110,7 +111,7 @@ try {
   check('mouth: car ends on its vowel', /ends on the vowel/.test(await text('.tip')), await text('.tip'));
   await take(''); check('silence is not counted', /No words came through/.test(await text('#feedback')) && (await stored()).current.results[1] === undefined, await stored());
   await js(`window.__fail = 'mic'`); await take('car'); check('blocked microphone: explained, self-rating offered', /microphone/.test(await text('#feedback')) && await js(`document.querySelectorAll('.rate button').length`) === 2, await text('#feedback'));
-  await js(`window.__fail = 'network'`); await take('car'); check('no internet: recording can still be compared', /internet/.test(await text('#feedback')) && await js(`!document.querySelector('#compare').disabled`), await text('#feedback'));
+  await js(`window.__fail = 'network'`); await take('car'); check('no recogniser: recording can still be compared', /didn’t answer/.test(await text('#feedback')) && await js(`!document.querySelector('#compare').disabled`), await text('#feedback'));
   await js(`document.querySelector('.rate button').click(); window.__fail = ''`); check('self-rating counts as an attempt', (await stored()).current.results[1] === null, await stored());
 
   for (let i = 1; i < 9; i++) await click('#next');
@@ -243,10 +244,14 @@ try {
   await js(`__az.weak = {}`); await take('card'); await scored('sounds: scored again'); check('sounds: all good', /Every sound was good/.test(await text('.sounds')) && await js(`!document.querySelector('#phone')`), await text('.sounds'));
   await js(`__az.status = 429`); await take('card'); await until(`/busy/.test(document.querySelector('#feedback').innerText)`, 'sounds: busy is explained'); check('sounds: word feedback stays', /Clear/.test(await text('#feedback')), ''); await js(`__az.status = 0; document.querySelector('#rescore').click()`); await scored('sounds: the same recording can be scored again');
   await js(`window.__broken = true`); await take('card'); await until(`/can’t be read/.test(document.querySelector('#feedback').innerText)`, 'sounds: an unreadable recording is explained'); await js(`window.__broken = false`);
-  await js(`window.__fail = 'network'`); await take('card'); await scored('sounds: scored when only the recogniser fails'); await js(`window.__fail = ''`);
+  await js(`window.__fail = 'network'`); await take('card'); await scored('sounds: scored when only the recogniser fails'); check('no recogniser: Azure judges the word', /Clear/.test(await text('.verdict')) && !/internet/.test(await text('#feedback')) && /Azure checked/.test(await text('#feedback')) && (await stored()).current.results[0] === 100, await text('#feedback'));
+  await js(`__az.low = { card: 40 }`); await take('card'); await scored('no recogniser: unclear word'); check('no recogniser: an unclear word', /Not clear yet/.test(await text('.verdict')) && (await stored()).current.results[0] === 0, await text('#feedback')); await js(`__az.low = {}`);
+  await js(`__az.silent = true`); await take(''); await until(`/No words came through/.test(document.querySelector('#feedback').innerText)`, 'no recogniser: silence'); await js(`__az.silent = false; __az.offline = true`); await take('card'); await until(`/can’t be reached/.test(document.querySelector('#feedback').innerText)`, 'both fail'); check('both fail: self-rating is offered', await js(`document.querySelectorAll('.rate button').length`) === 2 && /didn’t answer/.test(await text('.verdict')), await text('#feedback')); await js(`__az.offline = false`);
+  await js(`navigator.brave = {}; __az.offline = true`); await take('card'); await until(`/Brave/.test(document.querySelector('.verdict')?.innerText)`, 'Brave is named'); await js(`delete navigator.brave; __az.offline = false; window.__fail = ''`);
   const sent = await js(`__az.log.length`); await take(''); await sleep(100); check('sounds: silence isn’t sent', await js(`__az.log.length`) === sent, '');
   await js(`__az.delay = 300`); await take('card'); await click('#next'); await sleep(500); check('sounds: a late score doesn’t appear on the next word', await js(`!document.querySelector('.sounds')`), ''); await js(`__az.delay = 0`);
   for (let i = 1; i < 9; i++) await click('#next'); await js(`__az.weak = { firmware: { 0: [40, 'd'] }, the: { 1: [65, 'ə'] } }; __az.missed = ['just']`); await take('hi I just joined the firmware team'); await scored('sounds: sentence'); check('sounds: every word of a sentence, also one left out', await js(`document.querySelectorAll('.sounds .spoken').length`) === 7 && /not heard/.test(await text('.sounds')), await text('.sounds')); await js(`document.querySelector('.sounds').scrollIntoView({ block: 'center' })`); await shot('37-sounds-sentence');
+  await js(`window.__fail = 'network'; __az.low = { team: 30 }`); await take('x'); await until(`/5 of 7 words clear/.test(document.querySelector('#feedback').innerText)`, 'no recogniser: sentence'); check('no recogniser: unclear and left out words are marked', await text('.word.wrong') === 'team.' && /not clear/.test(await text('#line')) && await text('.word.missed') === 'just', await text('#line')); await shot('41-azure-words'); await js(`window.__fail = ''; __az.low = {}`);
   await size(390, 850); check('no sideways scrolling: sounds at 390', await js(`document.documentElement.scrollWidth <= innerWidth`), await js(`[...document.querySelectorAll('#main *')].filter(e => e.getBoundingClientRect().right > innerWidth).map(e => e.tagName + '.' + e.className + '#' + e.id + ' ' + e.getBoundingClientRect().right)`)); await js(`document.querySelector('.sounds').scrollIntoView()`); await shot('38-sounds-narrow'); await scheme('dark'); await shot('39-sounds-dark'); await scheme('light'); await size(1280, 1000);
   // the browser's own recorder, fed by a tone instead of a microphone
   const real = await js(`(async () => { const { toWav } = await import(new URL('assess.js', location.href)); const ctx = new __RealAudio(), o = ctx.createOscillator(), d = ctx.createMediaStreamDestination(); o.frequency.value = 440; o.connect(d); o.start(); await ctx.resume(); const r = new __RealRecorder(d.stream), parts = []; r.ondataavailable = e => parts.push(e.data); const end = new Promise(f => { r.onstop = f; }); r.start(); await new Promise(f => setTimeout(f, 1000)); r.stop(); await end; ctx.close(); const b = await toWav(URL.createObjectURL(new Blob(parts, { type: r.mimeType }))), v = new DataView(b.buffer); let ups = 0, top = 0; for (let i = 46; i < b.length; i += 2) { const x = v.getInt16(i, true); if (x >= 0 && v.getInt16(i - 2, true) < 0) ups++; top = Math.max(top, x); } return { type: r.mimeType, seconds: (b.length - 44) / 32000, hertz: ups / ((b.length - 44) / 32000), top }; })()`);
@@ -268,6 +273,28 @@ try {
   check('phone: no play button for an answer that isn’t recorded', await js(`!document.querySelector('#compare')`), ''); await shot('21-phone');
   await js(`document.querySelector('.bar .quiet').click()`); await tab('Settings'); await azure('a'.repeat(32), 'southeastasia'); await until(`/Scoring is on/.test(document.querySelector('#azure').innerText)`, 'phone: key accepted'); await tab('Lessons'); await lesson(1); check('phone: the button says what it does', /Check sounds/.test(await text('#compare')), await text('#compare'));
   await js(`__az.weak = { card: { 3: [20, 't'] } }`); await click('#compare'); await until(`/Now you/.test(document.querySelector('#feedback').innerText)`, 'phone: asks to speak'); await click('#record'); await scored('phone: sounds are scored'); check('phone: own voice and scores together', await js(`!!document.querySelector('#mine')`) && /closer to/.test(await text('#phone')), await text('#feedback')); await js(`document.querySelector('.sounds').scrollIntoView()`); await shot('40-sounds-phone');
+  // the dental course on an iPhone: its own link, title, progress and the Say-it step
+  const d1 = PACKS.dental.lessons[0], cue = () => text('.cue h1');
+  await call('Emulation.setUserAgentOverride', { userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1' });
+  await call('Page.navigate', { url: 'about:blank' }); await sleep(200); await call('Storage.clearDataForOrigin', { origin: new URL(URL_).origin, storageTypes: 'local_storage' });
+  await call('Page.navigate', { url: URL_ + '?course=dental' }); await sleep(400); await until(`!!document.querySelector('#start')`, 'dental opens');
+  check('dental: own name, first lesson, Say it instead of free talk', await text('.brand') === 'Dental English' && await js('document.title') === 'Dental English' && await js(`document.querySelector('meta[name="apple-mobile-web-app-title"]').content`) === 'Dental English' && /Welcome to the clinic/.test(await text('.sign')) && /Say it in English/.test(await text('.route')) && !/Free talk/.test(await text('.route')), await text('.sign'));
+  await shot('50-dental-today');
+  await tab('Lessons'); check('dental: its own levels', /Front desk/.test(await text('.levels')) && !/Advanced/.test(await text('.levels')), await text('.levels')); await tab('Today');
+  await js('window.__endsItself = true'); await click('#start'); await sleep(50);
+  check('dental: progress kept apart from the work course', await js(`localStorage.getItem('speaking-trainer')`) === null && JSON.parse(await js(`localStorage.getItem('speaking-trainer-dental')`)).current.lesson === 1, '');
+  for (let i = 0; i < 30 && await cue() !== 'Listen, then say it'; i++) await click('#next');
+  check('dental: the meaning is shown without asking', (await text('#main')).includes(VI.dental.meaning(d1.repeat[0])) && /Hide meaning/.test(await text('#reveal')), await text('#main'));
+  for (let i = 0; i < 30 && await cue() !== 'Say it in English'; i++) await click('#next');
+  check('dental: Say it shows the Vietnamese, not the English', await text('.prompt') === VI.dental.meaning(d1.repeat[d1.recall[0]]) && await text('#line') === '' && !!await js(`document.querySelector('#answer')`), await text('#main'));
+  await shot('51-dental-say');
+  await js(`window.__say = ${JSON.stringify(d1.repeat[d1.recall[0]])}`); await click('#record'); await until(`/clear/.test(document.querySelector('#feedback').innerText)`, 'dental: say it is judged');
+  check('dental: after the try the English shows, marked', (await text('#line')).includes('welcome') && await js(`document.querySelectorAll('#line .word.ok').length`) > 3, await text('#line'));
+  await click('#next'); await click('#answer'); check('dental: Show English reveals the sentence', (await text('#line')).includes(d1.repeat[d1.recall[1]].split(' ')[0]), await text('#line'));
+  await call('Page.navigate', { url: URL_ }); await sleep(400); await until(`!!document.querySelector('#start')`, 'reopen');
+  check('dental: remembered when opened without the link', await text('.brand') === 'Dental English', await text('.brand'));
+  await call('Page.navigate', { url: URL_ + '?course=work' }); await sleep(400); await until(`!!document.querySelector('#start')`, 'back to work');
+  check('dental: ?course=work goes back', await text('.brand') === 'Speaking trainer' && /Introducing yourself/.test(await text('.sign')), await text('.sign'));
   check('no script errors', !problems.length, problems);
 } catch (e) { console.error(e); failed++; }
 console.log(failed ? `\n${failed} failed` : '\nUI smoke test passed');

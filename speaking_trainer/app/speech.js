@@ -61,7 +61,7 @@ export function startRecording({ max, onLevel = () => {} }) {
 /* Recognises one take, and on a PC records it at the same time. On a phone only one of the two can have the microphone, so url is null.
    quiet: stop by itself after this many ms without new words (0: never).  max: longest take in ms.
    done resolves to { text, guesses, seconds, url, problem }, problem being null, 'mic' (no microphone) or 'service' (no recognition). */
-export function startTake({ lang = 'en-US', quiet = 2000, max = 20000, onText = () => {}, onStop = () => {}, onLevel = () => {} }) {
+export function startTake({ lang = 'en-US', quiet = 2000, max = 20000, onText = () => {}, onFail = () => {}, onStop = () => {}, onLevel = () => {} }) {
   const s = stopper(), phone = isPhone(), nothing = problem => ({ text: '', guesses: [], seconds: 0, url: null, problem });
 
   const done = (async () => {
@@ -72,7 +72,7 @@ export function startTake({ lang = 'en-US', quiet = 2000, max = 20000, onText = 
 
     let problem = canRecognise() ? null : 'service', before = '', now = '', guesses = [], first = 0, last = 0, rec, ended = Promise.resolve();
     const text = () => `${before} ${now}`.trim();
-    const fail = why => { problem = why; if (phone) s.stop(); };                      // without a recording there is nothing left to wait for
+    const fail = why => { problem = why; if (phone) s.stop(); else onFail(); };                      // without a recording there is nothing left to wait for
     const listen = () => {
       rec = new (Recogniser())(); Object.assign(rec, { lang, continuous: !isAndroid(), interimResults: true, maxAlternatives: 5 });      // Android repeats words in continuous mode
       ended = new Promise(resolve => {
@@ -93,7 +93,7 @@ export function startTake({ lang = 'en-US', quiet = 2000, max = 20000, onText = 
       });
       try { rec.start(); } catch { fail('service'); }
     };
-    if (!problem) listen(); else if (phone) s.stop();
+    if (!problem) listen(); else if (phone) s.stop(); else onFail();
 
     const watch = setInterval(() => {
       const t = performance.now();

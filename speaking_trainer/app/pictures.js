@@ -419,6 +419,43 @@ out: out
 🚩: flag
 📹: video
 🔘: button press
+🦷: tooth teeth toothache cavity cavities
+🪥: toothbrush brush brushing toothpaste
+📅: appointment dates
+💲: dollars dong
+💳: credit visa mastercard
+😁: smile whiter whitening
+🧑‍⚕️: dentist dentists nurse hygienist
+🏥: clinic
+💉: injection numb
+💊: medicine painkiller
+🤒: fever
+🥛: milk
+🍵: tea
+🍷: wine alcohol
+🚬: smoke
+🛋️: sofa
+🚻: bathroom
+🧾: invoice
+🛡️: insurance warranty
+🦴: bone
+🔩: implant implants titanium
+👑: crown crowns
+🤰: pregnant
+🩸: blood bleeding bleed
+😨: scared afraid
+🎵: music
+🗺️: map
+🏪: supermarket
+🧒: children son daughter
+🍬: sweets
+🥣: porridge
+😬: braces
+🌉: bridge
+🩻: jaw
+🚭: smoking cigarettes
+❤️: heart
+🤧: pain
 `;
 
 export const PICTURES = LIST.trim().split('\n').map(l => { const i = l.indexOf(': '), id = l.slice(0, i), words = l.slice(i + 2).split(' '); return Object.hasOwn(DRAWINGS, id) || /^[a-z]/.test(id) ? { drawing: id, words } : { emoji: id, words }; });
