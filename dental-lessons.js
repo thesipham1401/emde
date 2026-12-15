@@ -1,11 +1,12 @@
 // Content of the dental clinic course: English for a beginner who receives, advises and looks after foreign patients.
 // The learner speaks as the clinic staff; the other person is a patient. Lesson n works on the same sound as lesson n of the work course.
 // Level 1 (1-15): the front desk, short phrases, with recall (Say it in English) in place of free talk. Level 2 (16-30): treatments and aftercare.
+// Level 3 (31-37): consulting on implants and crowns, starting with questions about the teeth; recall or a free talk.
 // The numbers never change: stored progress refers to them.
 const talk = (question, hints, sample) => ({ question, hints, sample });
 const role = (who, setup, ...lines) => ({ who, setup, turns: lines.map(([them, you]) => ({ them, you })) });
 
-export const DENTAL_LEVELS = [[1, 'Front desk', 'Greeting patients, booking and paying: short phrases.'], [2, 'Consulting and aftercare', 'Explaining treatments, prices and care after a visit.']];
+export const DENTAL_LEVELS = [[1, 'Front desk', 'Greeting patients, booking and paying: short phrases.'], [2, 'Consulting and aftercare', 'Explaining treatments, prices and care after a visit.'], [3, 'Implants and crowns', 'Asking about the teeth, explaining scans, implants and crowns, answering doubts.']];
 
 // Two clinic phrases for each sound of the work course; its word pairs and tips stay the same.
 export const DENTAL_PHRASES = {
@@ -147,5 +148,33 @@ const LESSONS = [
     repeat: ['I am very sorry about this problem.', 'Could you tell me exactly what happened?', 'I understand why you are upset.', 'The dentist will check it today, free of charge.', 'Your treatment has a warranty, so you pay nothing.', 'Thank you for telling us, it helps us improve.'],
     role: role('Patient', 'An angry patient comes back to the clinic.', ['My new crown fell off!', 'I am so sorry. Do you have the crown with you?'], ['Yes, it is here in this box.', 'Thank you. The dentist can fix it this morning.'], ['Do I have to pay again?', 'No, it is covered by our warranty.'], ['I waited a long time last visit.', 'You are right. It will not happen again.']),
     talk: talk('Answer a patient who complains that a crown fell off.', ['say sorry', 'what you will do', 'the warranty'], 'I am very sorry about your crown. The dentist will check it and fix it today. It is covered by our warranty, so you pay nothing. Thank you for coming back to us.') },
+  { title: 'Asking about the teeth', sound: 'finalT',
+    repeat: ['What brings you in today?', 'Which tooth is bothering you?', 'Do your gums bleed when you brush?', 'Does the tooth feel loose?', 'Does it hurt when you chew?', 'When did you last see a dentist?'],
+    recall: [0, 1, 3, 4],
+    role: role('Patient', 'A new patient describes the problem.', ['I have a problem with a back tooth.', 'I see. Is it on the upper or lower side?'], ['Lower right. It feels a bit loose.', 'How long has it been loose?'], ['About two months, maybe longer.', 'Is there any swelling or a bad taste?'], ['Yes, sometimes my gum is swollen.', 'Thank you. The dentist will take a scan first.']) },
+  { title: 'Health questions before an implant', sound: 'finalS',
+    repeat: ['Do you have diabetes?', 'Do you take blood thinners?', 'How many cigarettes do you smoke a day?', 'Have you had any heart problems?', 'Are you allergic to any medicine?', 'Please tell the dentist about all your medicines.'],
+    recall: [0, 1, 3, 4],
+    role: role('Patient', 'A patient wants an implant and fills in the health form.', ['Why do you need my health history?', 'Some illnesses can slow down healing after surgery.'], ['I have diabetes, but it is under control.', 'Good. Please bring your latest blood test.'], ['I also smoke a little.', 'Smoking can make implants fail, so please stop for two weeks.'], ['Is it still safe for me?', 'Yes, for most people. The dentist will check everything.']) },
+  { title: 'Explaining the scan', sound: 'finalK',
+    repeat: ['This is the scan of your upper and lower jaw.', 'Here you can see the infection at the root.', 'You have lost some bone in this area.', 'We need a bone graft before the implant.', 'The sinus is too close, so we lift it a little.', 'The other teeth look healthy.'],
+    role: role('Patient', 'The dentist has the scan, and you explain it.', ['What is this dark area here?', 'That is an infection under the old crown.'], ['Can you save the tooth?', 'Sadly no, the root is cracked.'], ['Is there enough bone for an implant?', 'Almost. We will add a little bone at the same time.'], ['Does bone grafting cost extra?', 'Yes, it costs about five million dong more.']),
+    talk: talk('Explain a scan to a patient who needs an implant.', ['what the scan shows', 'the problem with the bone', 'what the dentist will do'], 'This scan shows your upper and lower jaw. Here you can see that you have lost some bone. Before the implant, we need to add a little bone. The dentist can do both on the same day.') },
+  { title: 'Choosing an implant', sound: 'thin',
+    repeat: ['We have implants from Korea, America and Switzerland.', 'Korean implants are good and cost less.', 'Swiss implants heal faster and last longer.', 'The price includes the abutment and the crown.', 'Every implant comes with a lifetime warranty.', 'Most patients choose the middle option.'],
+    role: role('Patient', 'A patient compares types of implants.', ['What is the difference between these implants?', 'Mainly the brand, the healing time and the warranty.'], ['Which one would you choose?', 'For a back tooth, the Korean one is a good choice.'], ['And for a front tooth?', 'For the front, we recommend the Swiss implant.'], ['Is the crown included in the price?', 'Yes, the crown and all check-ups are included.']),
+    talk: talk('Help a patient choose between two types of implants.', ['where they come from', 'the difference in price', 'the warranty'], 'We have a Korean implant and a Swiss implant. The Korean one costs about fifteen million dong, and the Swiss one about twenty five million. The Swiss implant heals faster and lasts longer. Both come with a lifetime warranty.') },
+  { title: 'Choosing porcelain crowns', sound: 'this',
+    repeat: ['Metal ceramic crowns are the cheapest option.', 'The gum line can turn grey after a few years.', 'Zirconia crowns are strong and look natural.', 'Emax is the best choice for front teeth.', 'We match the color to your other teeth.', 'Zirconia crowns have a ten year warranty.'],
+    role: role('Patient', 'A patient wants porcelain crowns on the front teeth.', ['Which crowns look the most natural?', 'Emax and zirconia look the most natural.'], ['Why is metal ceramic cheaper?', 'It has metal inside, so it can look grey.'], ['Do you need to grind my teeth?', 'Yes, a little, so the crown fits well.'], ['Can I choose a whiter color?', 'Yes, but it should still look natural with your face.']),
+    talk: talk('Explain the types of porcelain crowns to a patient.', ['metal ceramic', 'zirconia and Emax', 'price and warranty'], 'Metal ceramic crowns are the cheapest, but the gum line can turn grey. Zirconia crowns are strong and look natural. Emax is the most beautiful choice for front teeth. Zirconia and Emax cost more, but they have a longer warranty.') },
+  { title: 'Implant, bridge or crown?', sound: 'sh',
+    repeat: ['A bridge uses the teeth on both sides for support.', 'For a bridge, we must grind two healthy teeth.', 'An implant does not touch the teeth next to it.', 'A bridge is faster and cheaper at the start.', 'An implant also stops the bone from shrinking.', 'If the root is healthy, a crown is enough.'],
+    role: role('Patient', 'A patient is missing one tooth and asks what to do.', ['Should I get a bridge or an implant?', 'An implant is better if your bone is good.'], ['But a bridge is cheaper, right?', 'Yes, at first, but it may need replacing later.'], ['What happens to the teeth next to it?', 'For a bridge, we grind them down a little.'], ['Then I prefer the implant.', 'I think that is a good choice for you.']),
+    talk: talk('Compare a bridge and an implant for a patient.', ['the teeth next to the gap', 'the price', 'how long they last'], 'A bridge is faster and cheaper at the start. But we must grind the teeth on both sides. An implant does not touch the other teeth and protects the bone. With good care, an implant lasts much longer.') },
+  { title: 'When the patient is not sure', sound: 'ch',
+    repeat: ['I understand, it is a big decision.', 'Would you like to think about it at home?', 'You can pay in monthly payments with no interest.', 'This price is only for this month.', 'Here are some reviews from our patients.', 'Shall I hold this appointment for you?'],
+    role: role('Patient', 'A patient likes the plan but is not sure yet.', ['It is a lot of money for me.', 'I understand. We can split it into monthly payments.'], ['I am also afraid of the pain.', 'You will be numb, and most patients feel very little.'], ['Let me talk to my husband first.', 'Of course. Here is the plan to show him.'], ['Can you keep this price for me?', 'Yes, I can keep it until Friday.']),
+    talk: talk('Answer a patient who says the treatment is too expensive.', ['show that you understand', 'the payment plan', 'what is included'], 'I understand, it is a big decision. You can pay in monthly payments with no interest. The price includes the crown, all check-ups and a long warranty. If you like, I can hold this price until Friday.') },
 ];
-export const DENTAL_LESSONS = LESSONS.map((l, i) => ({ id: i + 1, level: i < 15 ? 1 : 2, ...l }));
+export const DENTAL_LESSONS = LESSONS.map((l, i) => ({ id: i + 1, level: i < 15 ? 1 : i < 30 ? 2 : 3, ...l }));

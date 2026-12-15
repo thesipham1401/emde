@@ -451,6 +451,10 @@ out: out
 🍬: sweets
 🥣: porridge
 😬: braces
+🌉: bridge
+🩻: jaw
+🚭: smoking cigarettes
+❤️: heart
 🤧: pain
 `;
 

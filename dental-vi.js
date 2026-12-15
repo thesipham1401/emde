@@ -527,6 +527,136 @@ nói lời xin lỗi
 bạn sẽ làm gì
 chế độ bảo hành
 Tôi rất xin lỗi về mão răng của anh/chị. Hôm nay nha sĩ sẽ kiểm tra và gắn lại. Việc này nằm trong bảo hành của chúng tôi, nên anh/chị không phải trả gì. Cảm ơn anh/chị đã quay lại với chúng tôi.
+
+Hôm nay anh/chị đến khám vì vấn đề gì?
+Chiếc răng nào đang làm anh/chị khó chịu?
+Nướu anh/chị có chảy máu khi chải răng không?
+Chiếc răng có bị lung lay không?
+Anh/chị có đau khi nhai không?
+Lần cuối anh/chị đi nha sĩ là khi nào?
+Tôi có vấn đề với một chiếc răng hàm.
+Tôi hiểu. Ở hàm trên hay hàm dưới ạ?
+Hàm dưới bên phải. Nó hơi lung lay.
+Nó bị lung lay bao lâu rồi?
+Khoảng hai tháng, có thể lâu hơn.
+Có bị sưng hay có vị khó chịu trong miệng không?
+Có, thỉnh thoảng nướu tôi bị sưng.
+Cảm ơn anh/chị. Nha sĩ sẽ chụp phim trước.
+
+Anh/chị có bị tiểu đường không?
+Anh/chị có dùng thuốc chống đông máu không?
+Mỗi ngày anh/chị hút bao nhiêu điếu thuốc?
+Anh/chị có từng bị bệnh tim không?
+Anh/chị có dị ứng với thuốc nào không?
+Vui lòng cho nha sĩ biết tất cả các loại thuốc anh/chị đang dùng.
+Sao bạn cần biết tiền sử sức khỏe của tôi?
+Một số bệnh có thể làm vết thương lành chậm sau phẫu thuật.
+Tôi bị tiểu đường, nhưng đã kiểm soát được.
+Tốt ạ. Vui lòng mang theo kết quả xét nghiệm máu gần nhất.
+Tôi cũng hút thuốc một chút.
+Hút thuốc có thể làm implant thất bại, nên vui lòng ngưng hai tuần.
+Như vậy vẫn an toàn cho tôi chứ?
+Có ạ, với hầu hết mọi người. Nha sĩ sẽ kiểm tra mọi thứ.
+
+Đây là phim chụp hàm trên và hàm dưới của anh/chị.
+Ở đây anh/chị có thể thấy chỗ nhiễm trùng ở chân răng.
+Anh/chị đã bị tiêu một phần xương ở vùng này.
+Chúng tôi cần ghép xương trước khi cấy implant.
+Xoang quá gần, nên chúng tôi nâng nó lên một chút.
+Các răng khác trông khỏe mạnh.
+Vùng tối ở đây là gì vậy?
+Đó là chỗ nhiễm trùng dưới mão răng cũ.
+Bạn giữ lại chiếc răng được không?
+Tiếc là không ạ, chân răng đã bị nứt.
+Có đủ xương để cấy implant không?
+Gần đủ ạ. Chúng tôi sẽ ghép thêm một ít xương cùng lúc.
+Ghép xương có tốn thêm tiền không?
+Có ạ, tốn thêm khoảng năm triệu đồng.
+Hãy giải thích phim chụp cho một bệnh nhân cần cấy implant.
+phim cho thấy điều gì
+vấn đề về xương
+nha sĩ sẽ làm gì
+Phim này cho thấy hàm trên và hàm dưới của anh/chị. Ở đây anh/chị có thể thấy mình đã bị tiêu một phần xương. Trước khi cấy implant, chúng tôi cần ghép thêm một ít xương. Nha sĩ có thể làm cả hai trong cùng một ngày.
+
+Chúng tôi có implant của Hàn Quốc, Mỹ và Thụy Sĩ.
+Implant Hàn Quốc tốt và giá thấp hơn.
+Implant Thụy Sĩ lành nhanh hơn và bền hơn.
+Giá đã bao gồm khớp nối (abutment) và mão răng.
+Mỗi implant đều có bảo hành trọn đời.
+Đa số bệnh nhân chọn mức giữa.
+Những loại implant này khác nhau thế nào?
+Chủ yếu là thương hiệu, thời gian lành và bảo hành.
+Nếu là bạn thì bạn chọn loại nào?
+Với răng hàm, loại của Hàn Quốc là lựa chọn tốt.
+Còn răng cửa thì sao?
+Với răng cửa, chúng tôi khuyên dùng implant Thụy Sĩ.
+Mão răng có bao gồm trong giá không?
+Có ạ, mão răng và tất cả các lần tái khám đều đã bao gồm.
+Hãy giúp bệnh nhân chọn giữa hai loại implant.
+chúng đến từ đâu
+chênh lệch về giá
+chế độ bảo hành
+Chúng tôi có implant Hàn Quốc và implant Thụy Sĩ. Loại Hàn Quốc khoảng mười lăm triệu đồng, còn loại Thụy Sĩ khoảng hai mươi lăm triệu. Implant Thụy Sĩ lành nhanh hơn và bền hơn. Cả hai đều có bảo hành trọn đời.
+
+Răng sứ kim loại là lựa chọn rẻ nhất.
+Viền nướu có thể bị xám sau vài năm.
+Răng sứ zirconia chắc và trông tự nhiên.
+Emax là lựa chọn tốt nhất cho răng cửa.
+Chúng tôi chọn màu khớp với các răng còn lại.
+Răng sứ zirconia được bảo hành mười năm.
+Loại răng sứ nào trông tự nhiên nhất?
+Emax và zirconia trông tự nhiên nhất.
+Sao sứ kim loại lại rẻ hơn?
+Bên trong có kim loại, nên có thể bị xám.
+Bạn có cần mài răng của tôi không?
+Có ạ, mài một chút để mão răng vừa khít.
+Tôi có thể chọn màu trắng hơn không?
+Được ạ, nhưng vẫn nên trông tự nhiên với khuôn mặt anh/chị.
+Hãy giải thích các loại răng sứ cho bệnh nhân.
+sứ kim loại
+zirconia và Emax
+giá và bảo hành
+Răng sứ kim loại rẻ nhất, nhưng viền nướu có thể bị xám. Răng sứ zirconia chắc và trông tự nhiên. Emax là lựa chọn đẹp nhất cho răng cửa. Zirconia và Emax đắt hơn, nhưng được bảo hành lâu hơn.
+
+Cầu răng dựa vào các răng hai bên để nâng đỡ.
+Để làm cầu răng, chúng tôi phải mài hai răng khỏe.
+Implant không ảnh hưởng đến các răng bên cạnh.
+Cầu răng nhanh hơn và rẻ hơn lúc đầu.
+Implant còn giúp ngăn tiêu xương.
+Nếu chân răng còn khỏe, chỉ cần bọc mão là đủ.
+Tôi nên làm cầu răng hay cấy implant?
+Cấy implant tốt hơn nếu xương của anh/chị tốt.
+Nhưng cầu răng rẻ hơn, đúng không?
+Đúng ạ, lúc đầu thôi, nhưng sau này có thể phải làm lại.
+Các răng bên cạnh sẽ thế nào?
+Với cầu răng, chúng tôi phải mài bớt chúng một chút.
+Vậy tôi chọn implant.
+Tôi nghĩ đó là lựa chọn tốt cho anh/chị.
+Hãy so sánh cầu răng và implant cho bệnh nhân.
+các răng bên cạnh chỗ trống
+giá cả
+chúng dùng được bao lâu
+Cầu răng nhanh hơn và rẻ hơn lúc đầu. Nhưng chúng tôi phải mài các răng ở hai bên. Implant không ảnh hưởng đến các răng khác và bảo vệ xương. Nếu chăm sóc tốt, implant dùng được lâu hơn nhiều.
+
+Tôi hiểu, đây là một quyết định lớn.
+Anh/chị có muốn về nhà suy nghĩ thêm không?
+Anh/chị có thể trả góp hằng tháng không lãi suất.
+Giá này chỉ áp dụng trong tháng này.
+Đây là một số đánh giá từ bệnh nhân của chúng tôi.
+Tôi giữ lịch hẹn này cho anh/chị nhé?
+Với tôi đó là một số tiền lớn.
+Tôi hiểu. Chúng tôi có thể chia ra trả góp hằng tháng.
+Tôi cũng sợ đau.
+Anh/chị sẽ được gây tê, và đa số bệnh nhân thấy rất ít đau.
+Để tôi bàn với chồng trước đã.
+Dạ được. Đây là kế hoạch để anh/chị cho anh ấy xem.
+Bạn giữ giá này cho tôi được không?
+Được ạ, tôi có thể giữ đến thứ Sáu.
+Hãy trả lời bệnh nhân nói rằng điều trị quá đắt.
+cho thấy bạn thông cảm
+kế hoạch trả góp
+những gì đã bao gồm
+Tôi hiểu, đây là một quyết định lớn. Anh/chị có thể trả góp hằng tháng không lãi suất. Giá đã bao gồm mão răng, tất cả các lần tái khám và bảo hành dài hạn. Nếu anh/chị muốn, tôi có thể giữ giá này đến thứ Sáu.
 `;
 
 // The situation of each role-play.
@@ -561,6 +691,13 @@ Một bệnh nhân vừa làm mão răng mới.
 Bạn gọi cho bệnh nhân vài ngày sau khi điều trị.
 Một bệnh nhân rất sợ nha sĩ.
 Một bệnh nhân tức giận quay lại phòng khám.
+Một bệnh nhân mới mô tả vấn đề của mình.
+Một bệnh nhân muốn cấy implant và đang điền phiếu sức khỏe.
+Nha sĩ đã có phim chụp, và bạn giải thích cho bệnh nhân.
+Một bệnh nhân so sánh các loại implant.
+Một bệnh nhân muốn bọc răng sứ cho răng cửa.
+Một bệnh nhân bị mất một răng và hỏi nên làm gì.
+Một bệnh nhân thích kế hoạch nhưng vẫn chưa chắc chắn.
 `.trim().split('\n');
 
 export const PHRASES = {
@@ -613,6 +750,61 @@ teeth: răng (số nhiều)
 tooth: răng, chiếc răng
 water: nước
 abroad: ở nước ngoài
+abutment: khớp nối (abutment) giữa trụ implant và mão răng
+america: Mỹ
+area: vùng, khu vực
+control: kiểm soát; under control: đã kiểm soát được
+fail: thất bại, hỏng
+history: tiền sử (bệnh); lịch sử
+line: đường viền; gum line: viền nướu
+loose: lung lay, lỏng
+reviews: đánh giá, nhận xét
+test: xét nghiệm; kiểm tra
+turn: trở nên (turn grey: bị xám); xoay
+beautiful: đẹp
+bothering: làm khó chịu
+brand: thương hiệu
+bridge: cầu răng
+brings: mang đến; what brings you in: anh/chị đến vì việc gì
+cheapest: rẻ nhất
+chew: nhai
+cigarettes: điếu thuốc lá
+cracked: bị nứt
+dark: tối, sẫm màu
+describes: mô tả
+diabetes: bệnh tiểu đường
+emax: sứ Emax
+fills: điền vào
+fits: vừa, vừa khít
+gap: chỗ trống (răng mất)
+graft grafting: ghép (xương)
+grey: xám
+healing heals: lành lại, sự lành thương
+healthy: khỏe mạnh
+heart: tim
+husband: chồng
+illnesses: bệnh tật
+infection: nhiễm trùng
+interest: lãi suất
+jaw: hàm
+korean: thuộc Hàn Quốc
+lift: nâng lên
+likes: thích
+mainly: chủ yếu
+medicines: các loại thuốc
+monthly: hằng tháng
+payment payments: khoản thanh toán; monthly payments: trả góp hằng tháng
+porcelain: sứ; porcelain crown: răng sứ
+replacing: thay thế, làm lại
+sadly: tiếc là
+shrinking: teo lại, tiêu (xương)
+sinus: xoang
+smoking: việc hút thuốc
+support: nâng đỡ, chống đỡ
+swiss: thuộc Thụy Sĩ
+taste: vị
+thinners: blood thinners: thuốc chống đông máu
+types: các loại
 bottom: phía dưới, hàm dưới
 care: chăm sóc
 charge: sạc (pin); tính phí (free of charge: miễn phí)
