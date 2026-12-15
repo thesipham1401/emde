@@ -50,7 +50,7 @@ const FAKES = `(() => {
   const wav = Uint8Array.from(atob('${SOUND}'), c => c.charCodeAt(0));
   window.MediaRecorder = class { mimeType = 'audio/wav'; start() {} stop() { this.ondataavailable({ data: new Blob([window.__broken ? 'x' : wav]) }); this.onstop(); } };
   window.AudioContext = undefined;
-  const R = class { start() { setTimeout(() => { if (__fail === 'network' || __fail === 'not-allowed') { this.onerror?.({ error: __fail }); this.onend?.(); } else if (__say) this.onresult?.({ results: [[{ transcript: '' }], __say.split('|').map(transcript => ({ transcript }))] }); if (window.__endsItself) this.onend?.(); }, 10); } stop() { setTimeout(() => this.onend?.(), 5); } };
+  const R = class { start() { window.__continuous = this.continuous; setTimeout(() => { if (__fail === 'network' || __fail === 'not-allowed') { this.onerror?.({ error: __fail }); this.onend?.(); } else if (__say) this.onresult?.({ results: [[{ transcript: '' }], __say.split('|').map(transcript => ({ transcript }))] }); if (window.__endsItself) this.onend?.(); }, 10); } stop() { setTimeout(() => this.onend?.(), 5); } };
   window.SpeechRecognition = window.webkitSpeechRecognition = R;
   window.confirm = () => true;
   // GitHub, with its gists kept in sessionStorage so that they outlive a reload
@@ -292,6 +292,7 @@ try {
   check('dental: Say it shows the Vietnamese, not the English', await text('.prompt') === VI.dental.meaning(d1.repeat[d1.recall[0]]) && await text('#line') === '' && !!await js(`document.querySelector('#answer')`), await text('#main'));
   await shot('51-dental-say');
   await js(`window.__say = ${JSON.stringify(d1.repeat[d1.recall[0]])}`); await click('#record'); await until(`/clear/.test(document.querySelector('#feedback').innerText)`, 'dental: say it is judged');
+  check('iPhone: the recogniser stops after each sentence (Safari breaks after the first take in continuous mode)', await js('window.__continuous') === false, await js('window.__continuous'));
   check('dental: after the try the English shows, marked', (await text('#line')).includes('welcome') && await js(`document.querySelectorAll('#line .word.ok').length`) > 3, await text('#line'));
   await click('#next'); await click('#answer'); check('dental: Show English reveals the sentence', (await text('#line')).includes(d1.repeat[d1.recall[1]].split(' ')[0]), await text('#line'));
   // listening: a phone call, the booking form, the result
