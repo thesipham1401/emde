@@ -6,10 +6,10 @@ const PROBLEMS = {
 };
 
 // card: the picture. control: the button with its messages. Both are made once and moved from page to page, so the picture doesn't restart.
-export function createMirror(h) {
+export function createMirror(h, iconFor = () => null) {
   const video = h('video', { muted: true, autoplay: true, playsInline: true }), label = h('span', 'Turn on mirror'), message = h('span.note', { role: 'status' });
   const card = h('figure.mirror', { hidden: true }, video, h('figcaption', h('b', 'You'), h('p.note', 'Move closer until your mouth fills the picture. Only you can see this; nothing is recorded or sent.')));
-  const control = h('div.mirror-control', h('button', { type: 'button', id: 'mirror', 'aria-keyshortcuts': 'M', onclick: () => wanted ? stop() : start() }, label, h('kbd', { 'aria-hidden': 'true' }, 'M')), message);
+  const control = h('div.mirror-control', h('button', { type: 'button', id: 'mirror', 'aria-keyshortcuts': 'M', onclick: () => wanted ? stop() : start() }, iconFor('mirror'), label, h('kbd', { 'aria-hidden': 'true' }, 'M')), message);
   let wanted = false, stream = null, request = 0;
 
   function stop(why = '') {

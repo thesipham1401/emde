@@ -16,8 +16,9 @@ import { phone } from './phones.js';
 import { CALLS } from './dental-calls.js';
 import { FIELDS, shown, check, recordListen } from './listen.js';
 import { isBrave, isPhone, langTag } from './device.js';
-import { canRecognise, englishVoices, hush, onVoices, playTake, speak, startRecording, startTake, testHearing, testVoice } from './speech.js';
+import { canRecognise, englishVoices, hush, onVoices, playTake, speak, startRecording, startTake, testHearing, testVoice, events } from './speech.js';
 import { advice, heardResult, iosVersion, voiceResult } from './check.js';
+import { iconFor } from './icons.js';
 
 const $ = id => document.getElementById(id);
 // h('p.note', {onclick}, 'text', child): strings always become text nodes, never markup.
@@ -29,7 +30,12 @@ function h(tag, props, ...children) {
   el.append(...children.flat(Infinity).filter(c => c !== null && c !== undefined && c !== false));
   return el;
 }
-const mirror = createMirror(h);
+// A button with its icon, its label and its key. Next has its arrow after the label.
+function btn(id, key, text, props = {}) {
+  const icon = iconFor(id);
+  return h('button', { type: 'button', id, 'aria-keyshortcuts': key, ...props }, id !== 'next' && icon, h('span.label', text), id === 'next' && icon, h('kbd', { 'aria-hidden': 'true' }, key));
+}
+const mirror = createMirror(h, iconFor);
 const say = text => { $('live').textContent = text; };
 const plural = (n, one, many = one + 's') => `${n} ${n === 1 ? one : many}`;
 
@@ -244,19 +250,19 @@ function sentence(item, result) {
 
 function controls(item) {
   const s = session(), tried = s.results[s.pos] !== undefined, talk = item.kind === 'talk';
-  const btn = (id, key, text, props) => h('button', { type: 'button', id, 'aria-keyshortcuts': key, ...props }, text, h('kbd', { 'aria-hidden': 'true' }, key));
   return h('div.controls',
     h('div.main',
       btn('record', 'R', h('span', { id: 'recordText' }, tried ? 'Try again' : 'Record'), { className: 'record', onclick: () => record(item) })),
     h('div.more',
+      h('div.group', { role: 'group', 'aria-label': 'Hear' },
       !talk && btn('listen', 'L', 'Listen', { onclick: () => model(item.text) }),
       !talk && btn('slow', 'S', 'Slowly', { onclick: () => model(item.text, true) }),
       !talk && !isPhone() && btn('playMe', 'P', 'Play me', { disabled: true, title: 'Hear only your last recording', onclick: () => last?.url && playTake(last.url) }),
-      !(talk && isPhone()) && btn('compare', 'C', talk ? 'Play my answer' : isPhone() && assess.status().connected ? 'Check sounds' : 'Compare', { disabled: !isPhone(), onclick: () => compare(item) }),
+      !(talk && isPhone()) && btn('compare', 'C', talk ? 'Play my answer' : isPhone() && assess.status().connected ? 'Check sounds' : 'Compare', { disabled: !isPhone(), onclick: () => compare(item) })),
       item.hide && btn('answer', 'A', 'Show English', { onclick: () => $('line').replaceChildren(sentence(item)) }),
       btn('reveal', 'V', h('span', { id: 'revealText' }, revealText()), { onclick: reveal }),
-      s.pos > 0 && btn('back', 'B', 'Back', { onclick: back }),
-      btn('next', 'N', tried ? 'Next' : 'Skip', { onclick: next, className: tried ? 'ready' : '' })));
+      h('div.nav', s.pos > 0 && btn('back', 'B', 'Back', { onclick: back }),
+        btn('next', 'N', tried ? 'Next' : 'Skip', { onclick: next, className: tried ? 'ready' : '' }))));
 }
 
 async function compare(item) {
@@ -314,7 +320,7 @@ async function record(item) {
   if (!talk && !recall && result.url && result.text) scoreSounds(item, result.url);
 }
 
-function attempted(value) { const s = session(); s.results[s.pos] = value; keep(); const n = $('next'); n.classList.add('ready'); n.firstChild.textContent = 'Next'; }
+function attempted(value) { const s = session(); s.results[s.pos] = value; keep(); const n = $('next'); n.classList.add('ready'); n.querySelector('.label').textContent = 'Next'; }
 function feedback(tone, text, ...more) { $('feedback').replaceChildren(h(`p.verdict.${tone}`, text), ...more.filter(Boolean)); say(text); }
 
 function trouble(item, result) {
@@ -414,7 +420,7 @@ function judgeTalk(item, result) {
 /* ---------- listening ---------- */
 let listening = null;          // { call, answers, result }: the call on screen. Only the best score is kept.
 const SPEED = { 1: 0.85, 2: 1, 3: 1.15 }, speaker = who => who === 'p' ? partner() : voice();
-const keyed = (id, key, text, props) => h('button', { type: 'button', id, 'aria-keyshortcuts': key, ...props }, text, h('kbd', { 'aria-hidden': 'true' }, key));
+const keyed = btn;
 function openCall(id) { leaveItem(); listening = { call: CALLS.find(c => c.id === id), answers: {}, result: null }; render(); window.scrollTo(0, 0); }
 async function playCall(slow) {
   leaveItem();
@@ -464,7 +470,7 @@ function vocabView() {
   if (!quiz) return vocabHome();
   const item = quiz.items[quiz.pos];
   if (!item) return vocabEnd();
-  const btn = (id, key, text, props) => h('button', { type: 'button', id, 'aria-keyshortcuts': key, ...props }, text, h('kbd', { 'aria-hidden': 'true' }, key)), p = picture(item.word);
+  const p = picture(item.word);
   return [h('div.bar', h('span.count', `${quiz.pos + 1} of ${quiz.items.length}`), h('button.quiet', { type: 'button', onclick: () => { go('vocab'); sync.run(); } }, 'Stop')),
     h('section.stage',
       h('p.cue', title('Say the English word')),
@@ -480,10 +486,10 @@ function vocabView() {
 // Once the answer is on screen: either it was said, or the learner decides.
 function showAnswer(item, said) {
   hush();
-  const btn = (id, key, text, known) => h('button', { type: 'button', id, 'aria-keyshortcuts': key, className: known && said ? 'ready' : '', onclick: () => nextWord(item, known) }, text, h('kbd', { 'aria-hidden': 'true' }, key));
+  const pick = (id, key, text, known) => btn(id, key, text, { className: known && said ? 'ready' : '', onclick: () => nextWord(item, known) });
   $('gap').replaceChildren(...item.text.split(/([\p{L}\p{N}'’-]+)/u).map(x => cleanWord(x) === item.word ? h('b', x) : x));
   $('feedback').replaceChildren(...[said && h('p.verdict.good', 'Right.'), h('div.card', wordInfo(item.word)), h('p.note', { lang: 'vi' }, meaning(item.text))].filter(Boolean));
-  $('answering').replaceChildren(h('div.more', said ? btn('next', 'N', 'Next', true) : [btn('knew', 'K', 'I knew it', true), btn('forgot', 'F', 'I forgot', false)], h('button', { type: 'button', id: 'listen', 'aria-keyshortcuts': 'L', onclick: () => model(item.word) }, 'Listen', h('kbd', { 'aria-hidden': 'true' }, 'L'))));
+  $('answering').replaceChildren(h('div.more', said ? pick('next', 'N', 'Next', true) : [pick('knew', 'K', 'I knew it', true), pick('forgot', 'F', 'I forgot', false)], btn('listen', 'L', 'Listen', { onclick: () => model(item.word) })));
   say(`${said ? 'Right. ' : ''}${item.word}`);
   model(item.word);
 }
@@ -583,7 +589,10 @@ function checkSection() {
   if (checked.voice || checked.heard) report();
   return h('div.field', { id: 'soundCheck' }, h('h2', 'Sound and microphone check'),
     h('p.note', 'No voice, or the app doesn’t hear you? Test each one here and follow the advice.', COURSE_INFO.showVi ? h('small', 'Không nghe tiếng, hoặc ứng dụng không nghe bạn nói? Bấm thử từng nút và làm theo hướng dẫn.') : ''),
-    h('div.row', play, hear), out);
+    h('div.row', play, hear), out,
+    h('details', { id: 'events' }, h('summary', 'What the voice and microphone did'),
+      h('p.note', 'Recording works only once? Make two recordings in a lesson, then come back here and take a screenshot of this list.', COURSE_INFO.showVi ? h('small', 'Chỉ ghi âm được lần đầu? Ghi âm hai lần trong bài học, rồi quay lại đây và chụp màn hình danh sách này.') : ''),
+      h('ol.events', events.length ? [...events].reverse().map(e => h('li', e)) : h('li', 'Nothing yet.'))));
 }
 
 function settingsView() {

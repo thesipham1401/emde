@@ -7,6 +7,11 @@ export const canRecognise = () => Boolean(Recogniser());
 export const englishVoices = () => sortVoices(speechSynthesis.getVoices());
 export const onVoices = fn => speechSynthesis.addEventListener?.('voiceschanged', fn);
 
+// What the voice and the recogniser did lately, for the check in Settings.
+export const events = [];
+const t0 = performance.now();
+export function note(what) { events.push(`${((performance.now() - t0) / 1000).toFixed(1)}s ${what}`); if (events.length > 60) events.shift(); }
+
 let current = 0;
 export function hush() { current++; speechSynthesis.cancel(); player?.pause(); }
 
@@ -20,7 +25,10 @@ export function speak(text, { voice, rate = 1 } = {}) {
     u.rate = rate;
     const timer = setTimeout(finish, 6000 + text.length * 150 / rate);      // some voices never report the end
     function finish() { clearTimeout(timer); resolve(mine === current); }
-    u.onend = u.onerror = finish;
+    u.onstart = () => note('voice: start');
+    u.onend = () => { note('voice: end'); finish(); };
+    u.onerror = e => { note(`voice: error ${e.error}`); finish(); };
+    note(`voice: speak "${text.slice(0, 24)}"`);
     speechSynthesis.speak(u);
   });
 }
@@ -114,17 +122,20 @@ export function startTake({ lang = 'en-US', quiet = 2000, max = 20000, onText = 
           now = results.map(r => r[0].transcript.trim()).join(' ').trim();
           guesses = results.length === 1 ? [...results[0]].map(a => a.transcript.trim()).filter(Boolean) : [];
           if (now) { last = performance.now(); first ||= last; onText(text()); }
+          note(`rec: result "${now.slice(0, 24)}"`);
         };
+        for (const ev of ['start', 'audiostart', 'soundstart', 'speechstart', 'speechend', 'audioend', 'nomatch']) rec.addEventListener?.(ev, () => note(`rec: ${ev}`));
         rec.onspeechstart = () => { first ||= performance.now(); };
-        rec.onerror = e => { if (!['no-speech', 'aborted'].includes(e.error)) fail(phone && ['not-allowed', 'audio-capture'].includes(e.error) ? 'mic' : 'service'); };
+        rec.onerror = e => { note(`rec: error ${e.error}`); if (!['no-speech', 'aborted'].includes(e.error)) fail(phone && ['not-allowed', 'audio-capture'].includes(e.error) ? 'mic' : 'service'); };
         rec.onend = () => {
-          resolve();
+          note('rec: end'); resolve();
           if (s.halted || problem) return;
           if (phone && quiet) { s.stop(); return; }                                  // a phone notices the end of a sentence itself
           before = text(); now = ''; setTimeout(() => { if (!s.halted) listen(); }, 100);      // the service closes long sessions: carry on
         };
       });
-      try { rec.start(); } catch { fail('service'); }
+      note(`rec: new, lang ${lang}, continuous ${rec.continuous}`);
+      try { rec.start(); } catch (e) { note(`rec: start threw ${e.name}`); fail('service'); }
     };
     if (!problem) listen(); else if (phone) s.stop(); else onFail();
 
@@ -133,6 +144,7 @@ export function startTake({ lang = 'en-US', quiet = 2000, max = 20000, onText = 
       if (t - began > max || (!problem && quiet && (last ? t - last > quiet : t - began > 9000))) s.stop();
     }, 100);
     await s.stopped;
+    note(`take: stopped after ${((performance.now() - began) / 1000).toFixed(1)}s`);
     clearInterval(watch);
     const end = performance.now(); onStop();
     const url = recorder && await recorder.stop();
