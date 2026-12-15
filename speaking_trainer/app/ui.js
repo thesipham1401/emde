@@ -425,7 +425,7 @@ function checkCall() {
 
 function listenView() {
   if (!listening) return listenHome();
-  const { call, answers, result } = listening, after = CALLS.find(c => c.id === call.id + 1);
+  const { call, answers, result } = listening, same = CALLS.filter(c => c.kind === call.kind), after = same[same.indexOf(call) + 1], talk = call.kind === 'consult';
   const field = (f, n) => {
     const [, en, vi] = FIELDS.find(([k]) => k === f.key), r = result?.fields.find(x => x.key === f.key);
     const pick = (o, b) => { answers[f.key] = o; for (const x of b.parentNode.children) x.setAttribute('aria-pressed', String(x === b)); };
@@ -433,21 +433,23 @@ function listenView() {
       h('div.choices', shown(f.options, call.id, n).map(o => h(`button.choice${r && o === f.answer ? '.answer' : ''}`, { type: 'button', 'aria-pressed': String(answers[f.key] === o), disabled: Boolean(result), onclick: e => pick(o, e.currentTarget) }, o))),
       r && !r.ok && h('p.note', 'Answer: ', h('b', f.answer)));
   };
-  return [h('div.bar', h('span.count', `Call ${call.id} of ${CALLS.length} · Level ${call.level}`), h('button.quiet', { type: 'button', onclick: () => go('listen') }, 'All calls')),
+  return [h('div.bar', h('span.count', `${talk ? 'Consultation' : 'Call'} ${same.indexOf(call) + 1} of ${same.length} · Level ${call.level}`), h('button.quiet', { type: 'button', onclick: () => go('listen') }, 'All calls')),
     h('section.stage', title(call.title),
-      h('p.note', 'A patient calls the clinic. Listen, then fill in the booking form. You can listen as often as you like.'),
-      h('div.controls', h('div.main', keyed('play', 'P', 'Listen to the call', { className: 'record', onclick: () => playCall(false) })), h('div.more', keyed('slow', 'S', 'Slowly', { onclick: () => playCall(true) }))),
+      h('p.note', talk ? 'A patient asks about an implant. Listen, then fill in the consultation note. You can listen as often as you like.' : 'A patient calls the clinic. Listen, then fill in the booking form. You can listen as often as you like.'),
+      h('div.controls', h('div.main', keyed('play', 'P', talk ? 'Listen' : 'Listen to the call', { className: 'record', onclick: () => playCall(false) })), h('div.more', keyed('slow', 'S', 'Slowly', { onclick: () => playCall(true) }))),
       h('div.booking', call.form.map(field)),
       result ? [h(`p.verdict.${result.pct === 100 ? 'good' : result.pct >= 50 ? 'mid' : 'bad'}`, { id: 'listenResult' }, `${result.fields.filter(f => f.ok).length} of ${result.fields.length} right.`),
-        h('details.transcript', { open: true }, h('summary', 'What they said'), h('ol', call.lines.map(([who, en, vi]) => h('li', h('span.who', who === 'p' ? 'Patient' : 'Clinic'), h('p', annotated(en)), h('p.note', { lang: 'vi' }, vi), h('button.quiet', { type: 'button', onclick: () => speak(en, { voice: speaker(who), rate: rate() }) }, 'Hear again'))))),
-        h('div.row', h('button', { type: 'button', id: 'again', onclick: () => openCall(call.id) }, 'Try again'), after && h('button.go', { type: 'button', id: 'nextCall', onclick: () => openCall(after.id) }, 'Next call'))]
+        h('details.transcript', { open: true }, h('summary', 'What they said'), h('ol', call.lines.map(([who, en, vi]) => h('li', h('span.who', who === 'p' ? 'Patient' : talk ? 'Consultant' : 'Clinic'), h('p', annotated(en)), h('p.note', { lang: 'vi' }, vi), h('button.quiet', { type: 'button', onclick: () => speak(en, { voice: speaker(who), rate: rate() }) }, 'Hear again'))))),
+        h('div.row', h('button', { type: 'button', id: 'again', onclick: () => openCall(call.id) }, 'Try again'), after && h('button.go', { type: 'button', id: 'nextCall', onclick: () => openCall(after.id) }, talk ? 'Next consultation' : 'Next call'))]
         : h('div.row', keyed('check', 'K', 'Check', { className: 'go', onclick: checkCall })))];
 }
 
 function listenHome() {
   const best = id => state.listen?.[id]?.best;
-  return [title('Listening'), h('p.note', 'Phone calls to the clinic. Listen, then fill in the booking form: name, day, time and problem. Level 3 also asks for the phone number.'),
-    ...[1, 2, 3].map(n => h('section', h('h2', `Level ${n}`), h('ol.calls', CALLS.filter(c => c.level === n).map(c => h('li', h('button', { type: 'button', onclick: () => openCall(c.id) }, h('span.num', c.id), ' ', c.title, best(c.id) !== undefined && h('small', ` · best ${best(c.id)}%`)))))))];
+  const list = calls => h('ol.calls', calls.map(c => h('li', h('button', { type: 'button', onclick: () => openCall(c.id) }, h('span.num', c.id), ' ', c.title, ` · level ${c.level}`, best(c.id) !== undefined && h('small', ` · best ${best(c.id)}%`)))));
+  return [title('Listening'),
+    h('section', h('h2', 'Phone bookings'), h('p.note', 'A patient calls the clinic. Fill in the booking form: name, day, time and problem; at level 3 also the phone number.'), list(CALLS.filter(c => c.kind === 'booking'))),
+    h('section', h('h2', 'Implant consultations'), h('p.note', 'A patient asks about an implant. Fill in the consultation note: the tooth, the worry, the choice, the price, the time and the next step.'), list(CALLS.filter(c => c.kind === 'consult')))];
 }
 
 /* ---------- vocabulary ---------- */

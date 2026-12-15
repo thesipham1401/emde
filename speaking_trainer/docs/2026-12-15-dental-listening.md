@@ -44,3 +44,11 @@ A **Listening** tab that appears only in the dental course. It has 12 phone call
   - a wrong answer is marked wrong
   - the transcript appears after checking
   - the best score is saved
+
+## Addition: implant consultations
+
+Requested and approved on 2026-12-15. Calls 13–20 have `kind: 'consult'` (calls 1–12 have `kind: 'booking'`). They are levels 2, 2, 2, 2, 3, 3, 3, 3.
+
+Instead of the booking form, each one has a consultation note: 3 to 5 of the fields in `CONSULT` (tooth, worry, choice, price, time needed, next step), in that order.
+
+The Listening tab lists the two kinds in separate sections. Inside a call, the screen speaks of a *Consultation* and the *Consultant*.

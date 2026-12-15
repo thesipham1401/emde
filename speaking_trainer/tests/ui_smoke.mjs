@@ -294,7 +294,7 @@ try {
   await click('#next'); await click('#answer'); check('dental: Show English reveals the sentence', (await text('#line')).includes(d1.repeat[d1.recall[1]].split(' ')[0]), await text('#line'));
   // listening: a phone call, the booking form, the result
   await js(`document.querySelector('.bar .quiet').click()`); await tab('Listening');
-  check('listening: twelve calls in three levels', await js(`document.querySelectorAll('ol.calls button').length`) === 12, await text('#main'));
+  check('listening: twelve phone bookings and eight implant consultations', await js(`document.querySelectorAll('ol.calls button').length`) === 20 && /Implant consultations/.test(await text('#main')), await text('#main'));
   await js(`document.querySelector('ol.calls button').click()`); await sleep(50);
   const c1 = CALLS[0], heardBefore = (await js('__spoken')).length; await click('#play');
   await until(`__spoken.some(s => s[1] === ${JSON.stringify(c1.lines.at(-1)[1])})`, 'listening: the whole call is played');
@@ -306,6 +306,12 @@ try {
   check('listening: right and wrong fields, the transcript after checking', await text('#listenResult') === '3 of 4 right.' && await js(`document.querySelectorAll('.booking-field.wrong').length`) === 1 && /patient/i.test(await text('.transcript .who')) && (await text('.transcript')).includes(c1.lines[0][2]), await text('#main'));
   check('listening: the best score is kept', JSON.parse(await js(`localStorage.getItem('speaking-trainer-dental')`)).listen[1].best === 75, '');
   await shot('52-dental-listening');
+  const c13 = CALLS[12]; await click('.bar .quiet'); await js(`[...document.querySelectorAll('ol.calls button')].find(b => b.querySelector('.num').innerText === '13').click()`); await sleep(50);
+  check('consultation: its own note, not the booking form', (await text('.booking')).includes('Tooth') && !(await text('.booking')).includes('Name') && /Consultation 1 of 8/.test(await text('.bar')), await text('.booking'));
+  for (const [i, f] of c13.form.entries()) await choose(i, f.answer);
+  await click('#check'); await sleep(50);
+  check('consultation: all right, the consultant speaks in the transcript', await text('#listenResult') === `${c13.form.length} of ${c13.form.length} right.` && /consultant/i.test(await text('.transcript')), await text('#main'));
+  await shot('53-dental-consultation');
   await call('Page.navigate', { url: URL_ }); await sleep(400); await until(`!!document.querySelector('#start')`, 'reopen');
   check('dental: remembered when opened without the link', await text('.brand') === 'Dental English', await text('.brand'));
   await call('Page.navigate', { url: URL_ + '?course=work' }); await sleep(400); await until(`!!document.querySelector('#start')`, 'back to work');

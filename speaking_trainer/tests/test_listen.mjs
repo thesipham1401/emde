@@ -1,16 +1,18 @@
 import { test, eq, ok } from './harness.mjs';
 import { CALLS } from '../app/dental-calls.js';
-import { FIELDS, shown, check, recordListen, mergeListen } from '../app/listen.js';
+import { BOOKING, CONSULT, shown, check, recordListen, mergeListen } from '../app/listen.js';
 import { VI } from '../app/vi.js';
 import { cleanWord } from '../app/score.js';
 import { newState } from '../app/schedule.js';
 import { parseBackup } from '../app/store.js';
 const marks = s => /[àáảãạăằắẳẵặâầấẩẫậđèéẻẽẹêềếểễệìíỉĩịòóỏõọôồốổỗộơờớởỡợùúủũụưừứửữựỳýỷỹỵ]/i.test(s);
 
-test('calls: twelve, four in each level, in order', () => { eq(CALLS.map(c => c.id), Array.from({ length: 12 }, (_, i) => i + 1)); eq(CALLS.map(c => c.level), [1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3]); eq(new Set(CALLS.map(c => c.title)).size, 12); });
-test('calls: the form has name, day, time and problem, and the phone at level 3', () => {
+test('calls: twelve bookings and eight implant consultations, in order', () => { eq(CALLS.map(c => c.id), Array.from({ length: 20 }, (_, i) => i + 1)); eq(CALLS.map(c => c.kind), [...Array(12).fill('booking'), ...Array(8).fill('consult')]); eq(CALLS.map(c => c.level), [1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3, 2, 2, 2, 2, 3, 3, 3, 3]); eq(new Set(CALLS.map(c => c.title)).size, 20); });
+test('calls: the form has name, day, time and problem (and the phone at level 3); a consultation note 3 to 5 of its fields', () => {
   for (const c of CALLS) {
-    const keys = c.form.map(f => f.key); eq(keys, FIELDS.map(([k]) => k).filter(k => k !== 'phone' || c.level === 3), c.id);
+    const keys = c.form.map(f => f.key);
+    if (c.kind === 'booking') eq(keys, BOOKING.map(([k]) => k).filter(k => k !== 'phone' || c.level === 3), c.id);
+    else { ok(keys.length >= 3 && keys.length <= 5, c.id); eq(keys, CONSULT.map(([k]) => k).filter(k => keys.includes(k)), c.id); }
     for (const f of c.form) { eq(f.options.length, 4, `${c.id} ${f.key}`); eq(new Set(f.options).size, 4, `${c.id} ${f.key}`); ok(f.options.includes(f.answer), `${c.id} ${f.key}`); }
   }
 });

@@ -750,6 +750,11 @@ teeth: răng (số nhiều)
 tooth: răng, chiếc răng
 water: nước
 abroad: ở nước ngoài
+april: tháng Tư
+called: được gọi là
+eighteen: mười tám
+honestly: thật lòng mà nói
+painkillers: thuốc giảm đau
 tom: Tom (tên riêng)
 baker: Baker (tên riêng)
 lee: Lee (tên riêng)
