@@ -24,7 +24,7 @@ const OWN = {
   received: 'R IH0 S IY1 V D', replace: 'R IH0 P L EY1 S', estimate: 'EH1 S T IH0 M EY2 T', updates: 'AH1 P D EY2 T S', sometimes: 'S AH1 M T AY2 M Z', emails: 'IY1 M EY2 L Z', enjoy: 'IH0 N JH OY1',
   outside: '/ˌaʊtˈsaɪd', overall: '/ˌoʊvərˈɔːl', online: '/ˌɑːnˈlaɪn', fifteen: '/ˌfɪfˈtiːn',
   enjoyed: 'IH0 N JH OY1 D', strength: 'S T R EH1 NG TH', usually: 'Y UW1 ZH UW0 AH0 L IY0', really: 'R IY1 L IY0', prefer: 'P R IH0 F ER1', report: 'R IH0 P AO1 R T', without: 'W IH0 DH AW1 T', update: 'AH2 P D EY1 T', updated: 'AH2 P D EY1 T IH0 D',
-  monday: 'M AH1 N D EY0', wednesday: 'W EH1 N Z D EY0', friday: 'F R AY1 D EY0', saturday: 'S AE1 T ER0 D EY0', nobody: 'N OW1 B AH0 D IY0', disadvantage: 'D IH2 S AH0 D V AE1 N T IH0 JH',
+  udder: 'AH1 D ER0', monday: 'M AH1 N D EY0', wednesday: 'W EH1 N Z D EY0', friday: 'F R AY1 D EY0', saturday: 'S AE1 T ER0 D EY0', nobody: 'N OW1 B AH0 D IY0', disadvantage: 'D IH2 S AH0 D V AE1 N T IH0 JH',
 };
 const VOWELS = { AA: 'ɑː', AE: 'æ', AO: 'ɔː', AW: 'aʊ', AY: 'aɪ', EH: 'e', EY: 'eɪ', IH: 'ɪ', IY: 'iː', OW: 'oʊ', OY: 'ɔɪ', UH: 'ʊ', UW: 'uː', AH: 'ʌ', ER: 'ɜːr' };
 const CONSONANTS = { B: 'b', CH: 'tʃ', D: 'd', DH: 'ð', F: 'f', G: 'ɡ', HH: 'h', JH: 'dʒ', K: 'k', L: 'l', M: 'm', N: 'n', NG: 'ŋ', P: 'p', R: 'r', S: 's', SH: 'ʃ', T: 't', TH: 'θ', V: 'v', W: 'w', Y: 'j', Z: 'z', ZH: 'ʒ' };

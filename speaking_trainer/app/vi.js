@@ -1279,21 +1279,21 @@ Bạn cùng người hướng dẫn nhìn lại tiến bộ của mình.
 `.trim().split('\n');
 
 const WORK_PHRASES = {
-  finalT: ['Tôi cần thêm một điểm đo trên bo mạch.', 'Chúng tôi đã phải gửi báo cáo cập nhật lúc khuya.'],
-  finalS: ['Công cụ gửi kết quả và đóng các tệp.', 'Cô ấy kiểm tra log và báo các lỗi.'],
-  finalK: ['Vui lòng để liên kết sao lưu trên bàn của bạn.', 'Kiểm tra clock và dừng ở bước tiếp theo.'],
-  thin: ['Tôi nghĩ luồng thứ ba đáng để kiểm tra.', 'Cảm ơn cả hai bạn đã test kỹ lưỡng.'],
-  this: ['Đây là những giá trị khác mà họ đã thu thập.', 'Cái này tốt hơn cái họ có ở đó.'],
-  sh: ['Cô ấy nên chia sẻ bản đặc tả trong buổi này.', 'Chúng tôi đã gửi sáu cảm biến đến cùng một cửa hàng.'],
-  ch: ['Mỗi chip có một checksum khớp với nó.', 'Chọn kênh cần theo dõi và chia sẻ nó.'],
-  z: ['Kích thước bằng không vì thiết kế bị sai.', 'Nó làm mất kết quả và phát sinh một ngoại lệ.'],
-  ee: ['Chúng ta cần sáu chân sạch trên mỗi linh kiện.', 'Anh ấy có để trường này trong danh sách không?'],
-  ae: ['Lô vừa rồi có mười bộ chuyển đổi bị hỏng.', 'Người đàn ông đó đã gửi trả các linh kiện hỏng.'],
-  lr: ['Vui lòng nạp lại đúng thư viện và chạy lại.', 'Đèn đỏ nghĩa là có vấn đề thật sự.'],
-  clusters: ['Chạy script và quét các chuỗi văn bản.', 'Ba bước tiếp theo giải thích xung nhọn kỳ lạ đó.'],
-  ed: ['Tôi đã test nó, sửa nó và đẩy code lên.', 'Chúng tôi đã đổi code và kiểm tra chuyện gì xảy ra.'],
-  stress: ['Chúng tôi phát triển một linh kiện cho thiết bị này.', 'Hãy cấu hình thanh ghi trước khi dùng bộ nhớ.'],
-  pb: ['Đặt chân nguồn trở lại đúng vị trí.', 'Đầu dò bắt được một xung trên bus.'],
+  finalT: ['Tôi cần thêm một điểm đo trên bo mạch.', 'Chúng tôi đã phải gửi báo cáo cập nhật lúc khuya.', 'Chờ bo mạch khởi động xong rồi mới bắt đầu test.'],
+  finalS: ['Công cụ gửi kết quả và đóng các tệp.', 'Cô ấy kiểm tra log và báo các lỗi.', 'Anh ấy test các driver và ghi log kết quả.'],
+  finalK: ['Vui lòng để liên kết sao lưu trên bàn của bạn.', 'Kiểm tra clock và dừng ở bước tiếp theo.', 'Xem nhanh stack trace một chút.'],
+  thin: ['Tôi nghĩ luồng thứ ba đáng để kiểm tra.', 'Cảm ơn cả hai bạn đã test kỹ lưỡng.', 'Tôi đã nghĩ cả hai phương pháp đều đáng để test.'],
+  this: ['Đây là những giá trị khác mà họ đã thu thập.', 'Cái này tốt hơn cái họ có ở đó.', 'Có cách nào khác để thu thập các giá trị này không?'],
+  sh: ['Cô ấy nên chia sẻ bản đặc tả trong buổi này.', 'Chúng tôi đã gửi sáu cảm biến đến cùng một cửa hàng.', 'Chúng ta có nên đẩy bản build mới lên server dùng chung không?'],
+  ch: ['Mỗi chip có một checksum khớp với nó.', 'Chọn kênh cần theo dõi và chia sẻ nó.', 'Kiểm tra từng thay đổi trước khi bạn merge nhánh.'],
+  z: ['Kích thước bằng không vì thiết kế bị sai.', 'Nó làm mất kết quả và phát sinh một ngoại lệ.', 'Vui lòng tăng kích thước bộ đệm lên mức tối đa.'],
+  ee: ['Chúng ta cần sáu chân sạch trên mỗi linh kiện.', 'Anh ấy có để trường này trong danh sách không?', 'Chúng ta cần ba số đo sạch (không nhiễu) từ cảm biến này.'],
+  ae: ['Lô vừa rồi có mười bộ chuyển đổi bị hỏng.', 'Người đàn ông đó đã gửi trả các linh kiện hỏng.', 'Gửi file map đã sửa về lại bàn test.'],
+  lr: ['Vui lòng nạp lại đúng thư viện và chạy lại.', 'Đèn đỏ nghĩa là có vấn đề thật sự.', 'Vui lòng đọc log lỗi thật cẩn thận.'],
+  clusters: ['Chạy script và quét các chuỗi văn bản.', 'Ba bước tiếp theo giải thích xung nhọn kỳ lạ đó.', 'Dừng luồng dữ liệu và tách các chuỗi thành từng khối.'],
+  ed: ['Tôi đã test nó, sửa nó và đẩy code lên.', 'Chúng tôi đã đổi code và kiểm tra chuyện gì xảy ra.', 'Chúng tôi đã bắt đầu test và xem những gì đã thay đổi.'],
+  stress: ['Chúng tôi phát triển một linh kiện cho thiết bị này.', 'Hãy cấu hình thanh ghi trước khi dùng bộ nhớ.', 'Hãy hiệu chuẩn bộ xử lý trước khi chạy test chẩn đoán.'],
+  pb: ['Đặt chân nguồn trở lại đúng vị trí.', 'Đầu dò bắt được một xung trên bus.', 'Vui lòng dùng đầu dò đo cả hai chân trên bo mạch phía dưới.'],
 };
 
 // "word other-form: meaning". Every word in the lessons.
@@ -1394,6 +1394,7 @@ backup: bản sao lưu
 bad: xấu, hỏng
 badly: nặng nề, tệ
 bag: cái túi
+band: ban nhạc; dải
 bank: ngân hàng
 based: dựa trên
 basic: cơ bản
@@ -1421,9 +1422,11 @@ believe: tin
 belong: thuộc về
 below: bên dưới
 bench: bàn (test)
+bend: uốn cong, chỗ cong
 benefit: lợi ích
 benefits: các lợi ích
 best: tốt nhất
+bet: đặt cược
 better: tốt hơn
 between: ở giữa
 big: to, lớn
@@ -1441,15 +1444,19 @@ block: chặn; khối
 blocker: điều cản trở công việc
 blockers: điều cản trở công việc
 blocking: đang cản trở
+blocks: các khối
 blue: màu xanh dương
+boat: con thuyền
 book: quyển sách
 board boards: bo mạch
+boot: khởi động (máy); giày ống
 borrowed: đã mượn
 boss: sếp
 both: cả hai
 bothered: đã làm khó chịu
 bothers: làm khó chịu
 bottom: dưới cùng, đáy
+bowl: cái bát
 brakes: phanh
 branch: nhánh; cành cây
 branches: các nhánh; cành cây
@@ -1460,6 +1467,7 @@ breaking: bị ngắt quãng, làm vỡ
 breakpoint: điểm dừng (khi debug)
 breathe: thở
 breed: giống (loài), nhân giống
+bride: cô dâu
 briefly: trong thời gian ngắn
 brilliant: xuất sắc
 bring: mang đến
@@ -1478,18 +1486,22 @@ busy: bận
 but: nhưng
 button: nút bấm
 buy: mua
+buzz: tiếng vo ve
 by: bằng, bởi; trước (thời hạn)
 c: ngôn ngữ C
 cable: dây cáp
 cables: các dây cáp
 calculated: đã được tính toán
+calibrate: hiệu chuẩn
 call: cuộc gọi, gọi
+called: đã gọi; được gọi là
 calling: đang gọi
 calm: bình tĩnh
 camera: máy quay, máy ảnh
 can: có thể; lon
 can't: không thể
 cannot: không thể
+cap: nắp; mũ lưỡi trai
 car cars: xe ô tô
 card: cái thẻ
 care: sự chăm lo; quan tâm
@@ -1497,6 +1509,7 @@ careful: cẩn thận
 carefully: một cách cẩn thận
 case: trường hợp
 cash: tiền mặt
+cat: con mèo
 catch: bắt, nghe kịp
 cause: nguyên nhân, gây ra
 caused: đã gây ra
@@ -1522,9 +1535,12 @@ checklist: danh sách kiểm tra
 checksum: mã tổng kiểm tra
 chicken: thịt gà, con gà
 chilli: ớt
+chin: cằm
 chip: con chip
+chips: các con chip
 choice: sự lựa chọn
 choose: chọn
+chop: chặt, thái
 circles: các vòng tròn
 city: thành phố
 claim: lời khẳng định
@@ -1612,6 +1628,7 @@ created: đã tạo ra
 crisis: khủng hoảng
 critical: cực kỳ quan trọng
 criticise: chỉ trích
+cup: cái cốc, cái tách
 current: dòng điện; hiện tại
 customer: khách hàng
 customer's: của khách hàng
@@ -1621,6 +1638,7 @@ daily: hằng ngày
 damage: thiệt hại
 damaged: bị hư hỏng
 dan: Dan (tên người)
+dare: dám
 data: dữ liệu
 datasheet: bảng dữ liệu của linh kiện
 date: ngày tháng
@@ -1633,6 +1651,7 @@ decide: quyết định
 decided: đã quyết định
 deciding: việc quyết định
 decision: quyết định
+deep: sâu
 defensive: phòng thủ
 definitely: chắc chắn, dứt khoát
 definition: định nghĩa
@@ -1665,6 +1684,7 @@ different: khác
 differently: theo cách khác
 difficult: khó
 dinner: bữa tối
+dip: nhúng; chỗ trũng
 directly: trực tiếp
 director: giám đốc
 disadvantage: nhược điểm
@@ -1750,6 +1770,7 @@ explain: giải thích
 explained: đã giải thích
 extra: thêm, phụ
 eyes: đôi mắt
+face: khuôn mặt; đối mặt
 face-to-face: trực tiếp, mặt đối mặt
 faces: các khuôn mặt
 factory: nhà máy
@@ -1759,6 +1780,7 @@ failed: đã thất bại, bị lỗi
 failure: sự thất bại, hỏng hóc
 failures: các lỗi, hỏng hóc
 fair: công bằng, hợp lý
+faith: niềm tin
 falls: giảm, rơi
 family: gia đình
 famous: nổi tiếng
@@ -1769,9 +1791,11 @@ fault: lỗi, sự cố
 faults: các lỗi, sự cố
 feature: tính năng
 features: các tính năng
+fee: phí
 feedback: góp ý, phản hồi
 feel feels: cảm thấy
 feelings: cảm xúc
+feet: bàn chân (số nhiều); feet (đơn vị đo)
 few: một vài
 fewer: ít hơn
 field: trường dữ liệu; cánh đồng
@@ -1814,9 +1838,11 @@ found: đã tìm thấy
 four: bốn
 fourth: thứ tư (số thứ tự)
 free: rảnh; miễn phí
+freed: đã giải phóng
 fresh: tươi
 friday: thứ Sáu
 friends: bạn bè
+fright: sự hoảng sợ
 from: từ
 front: phía trước
 frustrated: bực bội
@@ -1825,6 +1851,8 @@ function functions: hàm, chức năng
 funny: buồn cười
 fuse: cầu chì
 future: tương lai
+gas: khí ga; xăng
+gather: thu thập
 gathered: đã thu thập
 gave: đã đưa; (gave up) đã từ bỏ
 general: chung chung
@@ -1850,6 +1878,7 @@ got: đã nhận được, có
 grab: lấy nhanh, chộp lấy
 grammar: ngữ pháp
 grass: cỏ
+gray: màu xám
 great: tuyệt vời
 green: màu xanh lá
 grew: đã lớn lên, tăng lên
@@ -1968,6 +1997,7 @@ keep keeps: giữ
 kept: đã giữ; (kept doing) cứ liên tục
 key: chìa khóa, phím
 kids: trẻ con, các con
+kill: giết; dừng hẳn (tiến trình)
 kilobytes: kilobyte (đơn vị bộ nhớ)
 kind: loại; tử tế
 kinds: các loại
@@ -1979,7 +2009,10 @@ knowledge: kiến thức
 known: đã biết
 lab: phòng thí nghiệm
 label: dán nhãn; nhãn
+ladder: cái thang
+lake: hồ
 land: đất liền, hạ cánh
+lane: làn đường
 language: ngôn ngữ
 languages: các ngôn ngữ
 laptop: máy tính xách tay
@@ -1989,7 +2022,9 @@ last: cuối, vừa qua
 late: muộn, trễ
 later: sau này, muộn hơn
 latest: mới nhất
+lather: bọt xà phòng
 laughed: đã cười
+lay: đặt, để nằm
 layer: lớp, tầng
 layers: các lớp
 lead: dẫn dắt
@@ -2064,7 +2099,9 @@ management: ban quản lý
 manager: người quản lý
 manual: tài liệu hướng dẫn
 many: nhiều
+map: bản đồ; file map (bản đồ bộ nhớ)
 march: tháng Ba
+marsh: đầm lầy
 mash: nghiền nát
 massive: rất lớn
 mat: tấm thảm
@@ -2076,6 +2113,7 @@ maximum: tối đa
 may: có thể; tháng Năm
 maybe: có lẽ
 me: tôi (tân ngữ)
+meal: bữa ăn
 mean means: có nghĩa là
 meant: đã có ý, đã có nghĩa là
 measure: đo
@@ -2088,12 +2126,16 @@ men: những người đàn ông
 mentor: người hướng dẫn
 merge: gộp, hợp nhất
 merged: đã gộp, đã hợp nhất
+mesh: lưới
+mess: sự bừa bộn
 message: tin nhắn, bản tin
 messages: các tin nhắn, bản tin
 met: đã gặp
+methods: các phương pháp
 microcontroller microcontrollers: vi điều khiển
 microseconds: micro giây
 middle: ở giữa
+mill: cối xay, nhà máy xay
 mind: tâm trí
 mine: của tôi
 minute minutes: phút
@@ -2222,6 +2264,7 @@ pat: vỗ nhẹ
 path: đường dẫn, lối đi
 patience: sự kiên nhẫn
 pay: trả tiền
+pea: hạt đậu Hà Lan
 peach: quả đào
 peak: đỉnh, điểm cao nhất
 peas: đậu Hà Lan
@@ -2234,6 +2277,7 @@ perfectly: một cách hoàn hảo
 perhaps: có lẽ
 person: người
 pessimistic: bi quan
+pet: thú cưng
 phone: điện thoại
 photo: tấm ảnh
 pick: chọn, nhặt
@@ -2241,6 +2285,7 @@ picked: đã nhặt, đã bắt được
 picture: bức tranh, hình ảnh
 pictures: các hình ảnh
 piece: mảnh, miếng
+pig: con lợn
 pill: viên thuốc
 pin pins: chân (linh kiện); cái ghim
 pit: cái hố
@@ -2258,6 +2303,7 @@ plenty: nhiều, dư dả
 plug: phích cắm
 point points: điểm, ý chính
 pointer: con trỏ
+pole: cái cột
 politely: một cách lịch sự
 position: vị trí
 possible: có thể, khả thi
@@ -2280,6 +2326,8 @@ pressure: áp lực
 pretty: khá; xinh đẹp
 previous: trước đó
 price: giá tiền
+pride: niềm tự hào
+print printed: in, đã in
 priority: sự ưu tiên
 private: riêng tư
 prize: giải thưởng
@@ -2318,8 +2366,11 @@ quicker: nhanh hơn
 quickly: một cách nhanh chóng
 quiet: yên tĩnh
 quite: khá, hoàn toàn
+race: cuộc đua
+racer: tay đua
 rain: mưa
 rained: đã mưa
+raise: nâng lên, tăng
 raises: nâng lên; phát sinh (lỗi)
 ran: đã chạy
 range: khoảng, phạm vi
@@ -2327,12 +2378,14 @@ rare: hiếm
 rarely: hiếm khi
 rate: tốc độ, tỉ lệ
 rather: thà, khá là
+razor: dao cạo
 reach: đạt tới, với tới
 react: phản ứng
 reacted: đã phản ứng
 reaction: phản ứng
 read reads: đọc
 reading: đang đọc
+readings: các số đo
 ready: sẵn sàng
 real: thật
 realistically: xét theo thực tế
@@ -2416,6 +2469,7 @@ rules: các quy định
 run: chạy; lần chạy
 running: đang chạy
 runs: chạy; các lần chạy
+sad: buồn
 safe: an toàn
 safety: sự an toàn
 said: đã nói
@@ -2440,6 +2494,7 @@ screen: màn hình
 screens: các màn hình
 script: kịch bản lệnh (script)
 sea: biển
+seal: con hải cẩu; con dấu; niêm phong
 search: tìm kiếm
 seat: chỗ ngồi
 second: giây; thứ hai
@@ -2448,9 +2503,11 @@ section: mục, phần
 see: nhìn thấy, hiểu
 seem seems: có vẻ
 seemed: đã có vẻ
+seen: đã thấy
 sees: nhìn thấy
 select: chọn
 self: bản thân
+sell: bán
 send sends: gửi
 sending: đang gửi
 senior: cấp cao, kỳ cựu
@@ -2472,13 +2529,17 @@ seven: bảy
 seventy: bảy mươi
 several: một vài, nhiều
 shall: sẽ; (shall we) chúng ta … nhé
+shame: sự xấu hổ; điều đáng tiếc
 share: chia sẻ
 shared: dùng chung, được chia sẻ
 sharp: sắc, nhọn
+shave: cạo (râu)
 she: cô ấy, chị ấy
 sheep: con cừu
 sheet: tờ giấy, bảng
 shelf: cái kệ
+shell: vỏ (sò, trứng)
+shin: ống chân
 shine: tỏa sáng
 ship: con tàu; gửi hàng
 shipped: đã gửi đi, đã xuất xưởng
@@ -2505,6 +2566,7 @@ similar: giống nhau, tương tự
 simple: đơn giản
 simpler: đơn giản hơn
 simplest: đơn giản nhất
+sin: tội lỗi
 since: kể từ
 single: đơn lẻ, duy nhất
 sink: bồn rửa; chìm
@@ -2516,6 +2578,7 @@ situation: tình huống
 six: sáu
 size: kích thước
 sketch: bản phác thảo
+skill: kỹ năng
 skip: bỏ qua
 sleep: ngủ
 slide: trang trình chiếu
@@ -2539,12 +2602,14 @@ something: điều gì đó
 sometimes: đôi khi
 soon: sớm
 sooner: sớm hơn
+soothe: xoa dịu, làm dịu
 sorry: xin lỗi
 sort: (sort out) giải quyết; loại
 sounds: nghe có vẻ; âm thanh
 soup: món súp
 space: chỗ trống, không gian
 spare: dự phòng
+spark: tia lửa
 speak: nói
 speaking: đang nói, việc nói
 specific: cụ thể
@@ -2583,6 +2648,7 @@ story: câu chuyện
 straight: thẳng; ngay lập tức
 strange: kỳ lạ
 strategy: chiến lược
+stream: dòng dữ liệu; con suối
 street: đường phố
 streets: đường phố
 strength: điểm mạnh
@@ -2600,6 +2666,7 @@ success: thành công
 such: như vậy; (such as) chẳng hạn như
 suddenly: đột nhiên
 sue: kiện ra tòa
+sued: đã kiện
 suffer: chịu ảnh hưởng xấu, chịu đựng
 suggest: đề xuất
 sum: tổng; (sum up) tóm lại
@@ -2631,6 +2698,7 @@ tan: rám nắng, màu nâu nhạt
 tank: cái bể, xe tăng
 targets: nền tảng đích, mục tiêu
 task tasks: công việc, tác vụ
+taught: đã dạy
 taxi: xe taxi
 team: đội, nhóm
 technical: thuộc kỹ thuật
@@ -2685,6 +2753,7 @@ three: ba
 threw: đã ném, đã vứt
 thrilled: rất vui, phấn khích
 through: xuyên qua
+thumb: ngón tay cái
 thursday: thứ Năm
 ticket: phiếu công việc; vé
 tidied: đã dọn dẹp
@@ -2712,6 +2781,7 @@ topics: các chủ đề
 touch touches touching: chạm vào
 towards: về phía
 town: thị trấn, khu phố
+trace: dấu vết; bản ghi vết (stack trace)
 track: đường đi; (on track) đúng tiến độ
 trade-off: sự đánh đổi
 traffic: giao thông
@@ -2719,6 +2789,7 @@ train: tàu hỏa
 training: đào tạo
 treat: đối xử, điều trị
 tree: cái cây
+trek: chuyến đi bộ đường dài
 tried: đã thử
 trip: chuyến đi
 trouble: rắc rối, phiền phức
@@ -2734,6 +2805,7 @@ twenty: hai mươi
 twice: hai lần
 two: hai
 type: loại; gõ phím
+udder: bầu vú (của bò)
 uncomfortable: không thoải mái
 under: dưới
 underestimate: đánh giá quá thấp
@@ -2822,11 +2894,14 @@ while: trong khi; một lúc
 who: ai
 whole: toàn bộ
 why: tại sao
+wide: rộng
 will: sẽ
 willing: sẵn lòng
 window: cửa sổ
 wires: dây điện
 wiring: hệ thống dây nối
+wish: ước, mong muốn
+witch: phù thủy
 with: với, cùng với
 within: trong vòng
 without: không có, mà không
@@ -2867,6 +2942,7 @@ you've: bạn đã
 your: của bạn
 yours: của bạn
 yourself: chính bạn
+zeal: lòng nhiệt huyết
 zero: số không
 zip: nén tệp; khóa kéo
 zoo: sở thú

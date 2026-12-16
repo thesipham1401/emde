@@ -44,7 +44,7 @@ const today = () => dateKey(new Date());
 const keep = () => { saved = save(state); };
 const lessonOf = id => LESSONS[id - 1];
 const level = () => LEVELS.some(([n]) => n === state.settings.level) ? state.settings.level : 1;
-const halfOf = lesson => Math.floor((lesson.id - 1) / 15) % 2;       // which half of a sound's words: it changes every 15 lessons
+const setOf = lesson => Math.floor((lesson.id - 1) / 15) % 3;        // which of a sound's three warm-up sets: it changes every 15 lessons
 
 const STEPS = [
   { id: 'warm', name: 'Warm-up', min: 3 }, { id: 'repeat', name: 'Repeat after me', min: 5 }, { id: 'role', name: 'Role-play', min: 4 },
@@ -166,7 +166,7 @@ function begin(id) {
   state.current = { date: today(), lesson: id, pos: 0, results: {}, wpm: null, secs: 0, review: null };
   keep(); go('practice');
 }
-const buildItems = () => { const s = session(), lesson = lessonOf(s.lesson); items = sessionItems(lesson, SOUNDS[lesson.sound], halfOf(lesson), s.review ?? []); };
+const buildItems = () => { const s = session(), lesson = lessonOf(s.lesson); items = sessionItems(lesson, SOUNDS[lesson.sound], setOf(lesson), s.review ?? []); };
 
 function leaveItem() {
   token++; hush();
