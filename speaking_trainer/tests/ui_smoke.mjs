@@ -10,6 +10,7 @@ import { LESSONS, PACKS } from '../app/lessons.js';
 import { VI } from '../app/vi.js';
 import { CALLS } from '../app/dental-calls.js';
 import { fakeGithub } from './fake_github.js';
+import { fakeGoogle } from './fake_google.js';
 import { fakeAzure } from './fake_azure.js';
 import { encodeWav } from '../app/assess.js';
 
@@ -58,7 +59,11 @@ const FAKES = `(() => {
   const gh = window.__gh = fakeGithub(JSON.parse(sessionStorage.getItem('gists') ?? '{}')); gh.changed = () => sessionStorage.setItem('gists', JSON.stringify(gh.gists));
   ${fakeAzure}
   const az = window.__az = fakeAzure();
-  const realFetch = window.fetch; window.fetch = (url, o) => String(url).startsWith('https://api.github.com') ? gh.fetch(url, o) : String(url).includes('.stt.speech.microsoft.com') ? az.fetch(url, o) : realFetch(url, o);
+  // Google sign-in and Drive, with the files kept in sessionStorage too
+  ${fakeGoogle}
+  const gg = window.__gg = fakeGoogle(JSON.parse(sessionStorage.getItem('drive') ?? '{}')); gg.changed = () => sessionStorage.setItem('drive', JSON.stringify(gg.files));
+  window.google = gg.google; window.__googleClientId = 'test.apps.googleusercontent.com';
+  const realFetch = window.fetch; window.fetch = (url, o) => String(url).startsWith('https://www.googleapis.com') ? gg.fetch(url, o) : String(url).startsWith('https://api.github.com') ? gh.fetch(url, o) : String(url).includes('.stt.speech.microsoft.com') ? az.fetch(url, o) : realFetch(url, o);
 })()`;
 
 try {
@@ -216,7 +221,7 @@ try {
   // two devices: this browser is first one, then, after losing its progress, the other
   const code = v => js(`(() => { document.querySelector('#token').value = ${JSON.stringify(v)}; document.querySelector('#connect').click(); })()`), idle = `!/Syncing/.test(document.querySelector('#sync').innerText)`, gist = () => js(`JSON.parse(Object.values(__gh.gists)[0].files['speaking-trainer.json'].content)`);
   await js(`document.querySelector('.bar .quiet')?.click()`); await size(1280, 1000); check('sync: GitHub isn’t called before it is set up', await js(`__gh.log.length`) === 0, await js(`__gh.log`));
-  await tab('Settings'); check('sync: the code is hidden while typing, the link asks only for gists', await js(`document.querySelector('#token').type`) === 'password' && /gists=write/.test(await js(`document.querySelector('#sync a').href`)), await text('#sync')); await shot('22-sync-off');
+  await tab('Settings'); check('sync: GitHub is folded away at first, the code is hidden while typing, the link asks only for gists', await js(`!document.querySelector('#sync').open && document.querySelector('#token').type`) === 'password' && /gists=write/.test(await js(`document.querySelector('#sync a').href`)), await text('#sync')); await shot('22-sync-off');
   await code('github_pat_wrong_0123456789'); await until(`/didn’t accept/.test(document.querySelector('#sync').innerText)`, 'a wrong code is refused');
   const had = (await stored()).history.length; await code('github_pat_good_0123456789'); await until(`/Last synced/.test(document.querySelector('#sync').innerText)`, 'sync connects');
   check('sync: progress is on GitHub, the code isn’t', (await gist()).history.length === had && !JSON.stringify(await js(`__gh.gists`)).includes('github_pat') && !(await js(`localStorage.getItem('speaking-trainer')`)).includes('github_pat'), await text('#sync')); await shot('23-sync-on');
@@ -229,6 +234,15 @@ try {
   await js(`__gh.offline = false; dispatchEvent(new Event('online'))`); await until(`/Last synced/.test(document.querySelector('#sync').innerText) && !/can’t be reached/.test(document.querySelector('#sync').innerText)`, 'sync: catches up when online again');
   await restore(JSON.stringify({ ...s, history: [{ ...s.history[0], lesson: 22 }] })); check('restore: adds to synced progress instead of replacing it', (await stored()).history.length === had + 3 && /Added/.test(await text('#status')), await text('#status'));
   await until(idle, 'idle'); await click('#disconnect'); check('sync: turning it off removes the code, keeps the progress', await js(`localStorage.getItem('speaking-trainer-sync')`) === null && (await stored()).history.length === had + 3 && await js(`!!document.querySelector('#token')`), await text('#sync'));
+  // signing in with Google: the progress in the hidden app folder of Drive; an hour later, one tap
+  const drv = () => js(`JSON.parse(Object.values(__gg.files)[0].content)`), gIdle = `!/Syncing/.test(document.querySelector('#google').innerText)`;
+  await tab('Settings'); check('google: offered first, GitHub below it', await js(`!!document.querySelector('#google #gSignIn') && document.querySelector('#sync').tagName === 'DETAILS' && document.querySelector('#google').compareDocumentPosition(document.querySelector('#sync')) === 4`), await text('#google')); await shot('37-google-off');
+  await click('#gSignIn'); await until(`/Last synced/.test(document.querySelector('#google').innerText)`, 'google: signs in and syncs');
+  check('google: progress is in the hidden app folder, the token isn’t', (await drv()).history.length === had + 3 && await js(`Object.values(__gg.files)[0].parents[0]`) === 'appDataFolder' && !(await js(`localStorage.getItem('speaking-trainer')`)).includes('ya29') && /lan@gmail\.com/.test(await text('#google')), await text('#google')); await shot('38-google-on');
+  await js(`(() => { const k = 'speaking-trainer-google', c = JSON.parse(localStorage.getItem(k)); c.expires = Date.now() - 1; localStorage.setItem(k, JSON.stringify(c)); })()`);
+  await tab('Today'); await js(`dispatchEvent(new Event('online'))`); await until(`!!document.querySelector('#gBanner')`, 'google: asks for one tap when the sign-in has run out'); await shot('39-google-again');
+  await click('#gBannerSignIn'); await until(`!document.querySelector('#gBanner')`, 'google: the tap signs in again'); check('google: signing in again doesn’t ask for the account', await js(`__gg.asked.at(-1).prompt`) === '' && await js(`__gg.asked.at(-1).login_hint`) === 'lan@gmail.com', await js(`__gg.asked`));
+  await tab('Settings'); await until(gIdle, 'google idle'); await click('#gSignOut'); check('google: signing out forgets the account, keeps the progress', await js(`localStorage.getItem('speaking-trainer-google')`) === null && (await stored()).history.length === had + 3 && await js(`!!document.querySelector('#gSignIn')`), await text('#google'));
   await size(390, 850); await tab('Lessons'); await shot('34-levels-narrow'); await lesson(48); for (let i = 0; i < 9; i++) await click('#next'); await click('#reveal'); await js(`scrollTo(0, 0)`); check('no sideways scrolling: a long sentence at 390', await js(`document.documentElement.scrollWidth <= innerWidth`), ''); await shot('36-long-narrow'); await js(`document.querySelector('.bar .quiet').click()`); await tab('Settings'); check('no sideways scrolling: sync at 390', await js(`document.documentElement.scrollWidth <= innerWidth`), ''); await shot('24-sync-narrow');
 
   // scoring of single sounds

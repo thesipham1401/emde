@@ -16,7 +16,29 @@ Open <https://thesipham1401.github.io/emde/> in Chrome (Android) or Safari (iPho
 
 ## One progress on all devices
 
-In Settings, **Use on several devices** shares your sessions, streak and weak words through a secret gist in your own GitHub account.
+In Settings, **Use on several devices** shares your sessions, streak and weak words between devices.
+
+### With Google (Gmail)
+
+Select **Sign in with Google** and choose your account; do the same with the same account on each device. Progress goes to a file in the hidden app folder of your own Google Drive (`appDataFolder`): the app can see only its own file there, not your email or your other files, and the file isn't listed among your files in Drive (it is a few kilobytes).
+
+- Google's sign-in lasts about an hour. After that the app keeps working and saving on the device, and the Today page shows **Sign in with Google**: one tap, usually without choosing the account again, and it syncs.
+- Each Google account and each course has its own file, so two people on two accounts never mix their progress.
+- **Sign out on this device** forgets the account here; the progress stays on the device and in Drive.
+
+This needs the app's own OAuth client ID in `app/drive.js` (`CLIENT_ID`); while it is empty, only GitHub is offered. To make one, with your Google account:
+
+1. Open [console.cloud.google.com](https://console.cloud.google.com), create a project (any name, such as "Speaking trainer").
+2. **APIs & Services → Library**: enable **Google Drive API**.
+3. **Google Auth Platform** (or **OAuth consent screen**): app name "Speaking trainer", your email as support and developer contact, audience **External**. Under **Data access**, add the scope `.../auth/drive.appdata`. Under **Audience → Test users**, add every Gmail address that will use the app (up to 100).
+4. **Clients → Create client**: type **Web application**. Authorized JavaScript origins: `https://thesipham1401.github.io` and `http://127.0.0.1:5178` (no path, no slash at the end). No redirect URI is needed.
+5. Copy the client ID (it ends in `.apps.googleusercontent.com`) into `CLIENT_ID` in `app/drive.js` and publish. The client ID is not a secret; there is no client secret in this app.
+
+While the app is in testing, Google shows "Google hasn't verified this app" at sign-in: select **Continue**. Only the test users can sign in.
+
+### With GitHub
+
+Under **Another way: a secret gist in GitHub** (or directly, when Google isn't set up):
 
 1. Create a code with the link there. It only needs the Gists permission, "Read and write".
 2. Paste it in Settings and select Connect. Do the same with the same code on the other device.
@@ -103,11 +125,12 @@ The app checks which words Edge's speech recogniser understood. Without the opti
 
 - Progress stays in the browser, separately for `http://127.0.0.1:5178` and the web address. Clearing browsing data deletes it: use Settings, Download backup.
 - While you record, the browser sends the sound to its speech service: Microsoft for Edge, Google for Chrome, Apple for Safari. The app never saves recordings.
+- With **Sign in with Google**, progress (sessions, scores, words; not the settings) is also in your Google Drive. The sign-in token stays in the browser and is sent only to Google.
 - With **Score every sound** on, recordings and the text you read also go to your Azure resource. The key stays in the browser: it is not in backups or in the gist. If you lose a device, make a new key in Azure.
 
 ## For developers
 
-    node tests/run_tests.mjs        # scoring, schedule, storage, lessons, server
+    node tests/run_tests.mjs        # scoring, schedule, storage, lessons, syncing (fake GitHub and Google), server
     node tests/ui_smoke.mjs         # a whole session in headless Edge, with fake speech
     node tools/publish.mjs          # put the current version on the web (gh-pages branch)
 

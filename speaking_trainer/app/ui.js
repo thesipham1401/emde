@@ -11,6 +11,7 @@ import { meaning } from './vi.js';
 import { picture } from './pictures.js';
 import { gap, judgeRecall, recordRecall, round, vocabStats } from './vocab.js';
 import { createSync, merge } from './sync.js';
+import { createDriveSync, loadGoogle } from './drive.js';
 import { createAssess, toWav, wordsFrom, worst } from './assess.js';
 import { phone } from './phones.js';
 import { CALLS } from './dental-calls.js';
@@ -59,13 +60,36 @@ const sync = createSync({
   apply: changes => { Object.assign(state, changes); keep(); if (view === 'today' || view === 'lessons' || (view === 'vocab' && !quiz) || (view === 'listen' && !listening)) render(); },
   onStatus: () => { const old = $('sync'); if (old) old.replaceWith(syncSection()); },
 });
+const drive = createDriveSync({
+  getState: () => state,
+  apply: changes => { Object.assign(state, changes); keep(); if (view === 'today' || view === 'lessons' || (view === 'vocab' && !quiz) || (view === 'listen' && !listening)) render(); },
+  onStatus: () => { const old = $('google'); if (old) old.replaceWith(googleSection()); if (view === 'today' && Boolean($('gBanner')) !== askGoogle()) render(); },
+});
+if (drive.offered()) loadGoogle();
+const syncAll = () => Promise.all([sync.run(), drive.run()]);
+const anySync = () => sync.status().connected || drive.status().connected;
+const askGoogle = () => { const d = drive.status(); return d.connected && !d.busy && ['signin', 'allow'].includes(d.problem?.kind); };
 const NEW_CODE = `https://github.com/settings/personal-access-tokens/new?${new URLSearchParams({ name: 'Speaking trainer', description: 'Syncs speaking practice between my devices', expires_in: 366, gists: 'write' })}`;
 const ago = t => { const m = Math.round((Date.now() - t) / 60000); return m < 1 ? 'just now' : m < 60 ? `${plural(m, 'minute')} ago` : m < 1440 ? `${plural(Math.round(m / 60), 'hour')} ago` : `${plural(Math.round(m / 1440), 'day')} ago`; };
+
+// Signing in with Google: the progress goes to a hidden folder of the learner's own Drive.
+function googleSection() {
+  if (!drive.offered()) return null;
+  const s = drive.status(), signIn = label => h('button', { type: 'button', id: 'gSignIn', disabled: s.busy, onclick: () => drive.signIn() }, label);
+  return h('div.field', { id: 'google' }, h('h2', 'Use on several devices'),
+    h('p.note', s.connected ? `Signed in with Google as ${s.email}. Progress is kept in your own Google Drive, each time you open the app and after each session.` : 'Sign in with your Google account (Gmail) to keep your streak, scores and words in your own Google Drive, and use them on your PC and your phone.'),
+    !s.connected && h('div.row', signIn('Sign in with Google')),
+    !s.connected && h('p.note', 'The app can see only its own file, in a hidden folder of your Drive: not your email or your other files. Sign in with the same account on each device.'),
+    h('p', { role: 'status', className: s.problem && !s.busy ? 'sync-problem' : 'note' }, s.busy ? 'Syncing…' : s.problem ? s.problem.text : s.connected ? `Last synced: ${ago(s.last)}.` : ''),
+    s.connected && h('div.row', drive.needsSignIn() || s.problem?.kind === 'allow' ? signIn('Sign in with Google') : h('button', { type: 'button', id: 'gSyncNow', disabled: s.busy, onclick: () => drive.run() }, 'Sync now'),
+      h('button', { type: 'button', id: 'gSignOut', onclick: () => drive.signOut() }, 'Sign out on this device')));
+}
 
 function syncSection() {
   const s = sync.status(), typed = $('token')?.value ?? '', ask = !s.connected || s.problem?.kind === 'auth';
   const token = ask && h('input', { type: 'password', id: 'token', autocomplete: 'off', placeholder: 'github_pat_…', value: s.busy || s.problem ? typed : '' });
-  return h('div.field', { id: 'sync' }, h('h2', 'Use on several devices'),
+  const other = drive.offered(), heading = other ? h('summary', 'Another way: a secret gist in GitHub') : h('h2', 'Use on several devices');
+  return h(other ? 'details.field' : 'div.field', { id: 'sync', ...other && { open: s.connected || Boolean(s.problem) || $('sync')?.open === true } }, heading,
     h('p.note', s.connected ? 'Progress is shared through a secret gist in your GitHub account, each time you open the app and after each session.' : 'Share your streak, scores and words between your PC and your phone through your own GitHub account.'),
     ask && h('ol.howto', h('li', h('a', { href: NEW_CODE, target: '_blank', rel: 'noreferrer' }, 'Create a code on GitHub'), '. The page is filled in for you: check that Gists is set to “Read and write”, select Generate token, and copy the code.'), h('li', 'Paste it here and select Connect.'), h('li', 'Open this page on your other device and enter the same code.')),
     ask && h('form.row', { onsubmit: e => { e.preventDefault(); sync.connect(token.value); } }, h('label.visually-hidden', { htmlFor: 'token' }, 'GitHub code'), token, h('button', { id: 'connect', disabled: s.busy }, 'Connect')),
@@ -130,7 +154,8 @@ function todayView() {
   const open = openSession(), doneToday = state.history.filter(x => x.date === today()), lesson = open ? lessonOf(open.lesson) : levelLesson(state, LESSONS, level()), n = streak(state.history, today());
   const due = dueWords(state, today()), detail = { warm: SOUNDS[lesson.sound].name, repeat: COURSE_INFO.lines, role: `With: ${lesson.role.who.toLowerCase()}`, say: 'From Vietnamese, without the text', talk: lesson.talk?.question, review: due.length ? `${plural(due.length, 'word')} from earlier days` : 'The words you miss today' };
   const label = open ? 'Continue' : doneToday.length ? 'Practise another lesson' : 'Start today’s practice';
-  return [sync.status().problem?.kind === 'auth' && sync.status().connected && h('p.alert', 'Syncing has stopped: GitHub no longer accepts your code. Enter a new one in Settings.'), h('div.board',
+  return [sync.status().problem?.kind === 'auth' && sync.status().connected && h('p.alert', 'Syncing has stopped: GitHub no longer accepts your code. Enter a new one in Settings.'),
+    askGoogle() && h('div.alert.google', { id: 'gBanner' }, h('span', drive.status().problem.kind === 'allow' ? drive.status().problem.text : 'Your progress is saved on this device. Sign in again to sync it with Google Drive.'), h('button', { type: 'button', id: 'gBannerSignIn', onclick: () => drive.signIn() }, 'Sign in with Google')), h('div.board',
     h('section.sign', { 'aria-label': 'Today’s practice' },
       h('div.plate', `Level ${lesson.level} · Lesson ${lesson.id}`),
       title(lesson.title),
@@ -183,7 +208,7 @@ function next() {
   if (s.pos >= items.length && !s.review) { s.review = reviewWords(state, s.date); buildItems(); }
   if (s.pos >= items.length) {
     const before = streak(state.history, today()), { date, lesson, wpm, secs } = s;
-    finished = { date, lesson, wpm, secs, ...finishSession(state), before }; keep(); go('summary'); sync.run(); return;
+    finished = { date, lesson, wpm, secs, ...finishSession(state), before }; keep(); go('summary'); syncAll(); return;
   }
   keep(); go('practice');
 }
@@ -429,7 +454,7 @@ async function playCall(slow) {
 }
 function checkCall() {
   const l = listening; leaveItem();
-  l.result = check(l.call, l.answers); recordListen(state, l.call.id, l.result.pct); keep(); sync.run(); render();
+  l.result = check(l.call, l.answers); recordListen(state, l.call.id, l.result.pct); keep(); syncAll(); render();
   say(`${l.result.fields.filter(f => f.ok).length} of ${l.result.fields.length} right.`);
 }
 
@@ -471,7 +496,7 @@ function vocabView() {
   const item = quiz.items[quiz.pos];
   if (!item) return vocabEnd();
   const p = picture(item.word);
-  return [h('div.bar', h('span.count', `${quiz.pos + 1} of ${quiz.items.length}`), h('button.quiet', { type: 'button', onclick: () => { go('vocab'); sync.run(); } }, 'Stop')),
+  return [h('div.bar', h('span.count', `${quiz.pos + 1} of ${quiz.items.length}`), h('button.quiet', { type: 'button', onclick: () => { go('vocab'); syncAll(); } }, 'Stop')),
     h('section.stage',
       h('p.cue', title('Say the English word')),
       h('div.ask', p && h('span.picture', { 'aria-hidden': 'true' }, p.svg ? drawing(p.svg) : p.emoji), h('p', { lang: 'vi' }, meaning(item.word))),
@@ -512,7 +537,7 @@ function nextWord(item, known) {
     if (known) quiz.known++; else { quiz.missed.push(item.word); quiz.items.push({ ...item, again: true }); }
   }
   quiz.pos++; render(); window.scrollTo(0, 0);
-  if (quiz.pos >= quiz.items.length) sync.run();
+  if (quiz.pos >= quiz.items.length) syncAll();
 }
 
 const facts = v => h('dl.facts', h('div', h('dt', 'To review today'), h('dd', v.due)), h('div', h('dt', 'Learning'), h('dd', v.learning)), h('div', h('dt', 'Known well'), h('dd', v.learned)));
@@ -601,7 +626,7 @@ function settingsView() {
   const file = h('input', { type: 'file', accept: '.json,application/json', id: 'file', onchange: async () => {
     try {
       const data = parseBackup(await file.files[0].text());
-      if (sync.status().connected) { state = merge(state, data); keep(); render(); $('status').textContent = `Added ${plural(data.history.length, 'session')} from the backup to your synced progress.`; sync.run(); return; }
+      if (anySync()) { state = merge(state, data); keep(); render(); $('status').textContent = `Added ${plural(data.history.length, 'session')} from the backup to your synced progress.`; syncAll(); return; }
       if (state.history.length && !confirm(`Replace your ${plural(state.history.length, 'session')} here with the ${data.history.length} in this backup?`)) return;
       state = data; keep(); render(); $('status').textContent = `Restored ${plural(data.history.length, 'session')}.`;
     } catch (e) { message.textContent = e.message; } finally { file.value = ''; }
@@ -615,6 +640,7 @@ function settingsView() {
       h('label.check', h('input', { type: 'checkbox', id: 'phon', checked: s.phon !== false, onchange: e => set('phon', e.target.checked) }), 'Show phonetic spelling under words, like /tekst/')),
     checkSection(),
     azureSection(),
+    googleSection(),
     syncSection(),
     h('div.field', h('h2', 'Backup'), h('p.note', 'Progress is kept in this browser on this device. Clearing browsing data deletes it, so download a backup now and then.'), h('div.row', h('button', { type: 'button', id: 'download', onclick: download }, 'Download backup'), h('label.button', { htmlFor: 'file' }, 'Restore backup'), file), message),
     h('div.field', h('h2', 'Your voice and picture'), h('p.note', { id: 'privacy' }, privacy()))];
@@ -634,6 +660,6 @@ onVoices(() => { if (view === 'settings' && !$('token')?.value && !$('azureKey')
 render();
 
 // Fetch what the other devices did: on opening, when the connection is back, and on returning after a while.
-sync.run().then(() => { if (view === 'today' && sync.status().problem) render(); });
-addEventListener('online', () => sync.run());
-document.addEventListener('visibilitychange', () => { const s = sync.status(); if (!document.hidden && s.connected && Date.now() - s.last > 300000) sync.run(); });
+syncAll().then(() => { if (view === 'today' && (sync.status().problem || askGoogle())) render(); });
+addEventListener('online', () => syncAll());
+document.addEventListener('visibilitychange', () => { if (document.hidden) return; for (const x of [sync, drive]) { const s = x.status(); if (s.connected && Date.now() - s.last > 300000) x.run(); } });
