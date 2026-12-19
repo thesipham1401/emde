@@ -1,7 +1,7 @@
 // Content. A sound serves a lesson every 15: pairs 1-4 and phrase 1 first, then pairs 5-8 and phrase 2, then pairs 9-12 and phrase 3, then again from the start.
 // shapes: the mouth drawings (mouth.js) for each pair, '-' for none, '+' between sounds said one after the other.
 import { COURSE } from './course.js';
-import { DENTAL_LESSONS, DENTAL_LEVELS, DENTAL_PHRASES } from './dental-lessons.js';
+import { DENTAL_LESSONS, DENTAL_LEVELS, DENTAL_PAIRS, DENTAL_PHRASES } from './dental-lessons.js';
 
 const pairs = s => s.trim().split(/\s+/).map(p => p.split('/'));
 
@@ -288,6 +288,7 @@ const WORK = [
 ].map((l, i) => ({ id: i + 1, level: LEVEL_1.has(i + 1) ? 1 : i < 45 ? 2 : 3, ...l }));
 
 // Both courses, by name; the rest of the app uses the one this page shows.
-const withPhrases = phrases => Object.fromEntries(Object.entries(SOUNDS_WORK).map(([id, s]) => [id, { ...s, phrases: phrases[id] }]));
-export const PACKS = { work: { lessons: WORK, sounds: SOUNDS_WORK, levels: WORK_LEVELS }, dental: { lessons: DENTAL_LESSONS, sounds: withPhrases(DENTAL_PHRASES), levels: DENTAL_LEVELS } };
+// The clinic course: the same sounds and tips, with its own word pairs and phrases.
+const clinic = Object.fromEntries(Object.entries(SOUNDS_WORK).map(([id, s]) => { const [p, shapes] = DENTAL_PAIRS[id]; return [id, { ...s, pairs: pairs(p), ...shapes && { shapes: shapes.split(' ') }, phrases: DENTAL_PHRASES[id] }]; }));
+export const PACKS = { work: { lessons: WORK, sounds: SOUNDS_WORK, levels: WORK_LEVELS }, dental: { lessons: DENTAL_LESSONS, sounds: clinic, levels: DENTAL_LEVELS } };
 export const { lessons: LESSONS, sounds: SOUNDS, levels: LEVELS } = PACKS[COURSE];
