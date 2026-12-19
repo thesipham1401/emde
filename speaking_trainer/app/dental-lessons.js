@@ -8,7 +8,7 @@ const role = (who, setup, ...lines) => ({ who, setup, turns: lines.map(([them, y
 
 export const DENTAL_LEVELS = [[1, 'Front desk', 'Greeting patients, booking and paying: short phrases.'], [2, 'Consulting and aftercare', 'Explaining treatments, prices and care after a visit.'], [3, 'Implants and crowns', 'Asking about the teeth, explaining scans, implants and crowns, answering doubts.']];
 
-// Three clinic phrases for each sound of the work course, one for each warm-up set; its word pairs and tips stay the same.
+// Three clinic phrases for each sound of the work course, one for each warm-up set; the tips stay the same, the word pairs are below.
 export const DENTAL_PHRASES = {
   finalT: ['Please take a seat and wait.', 'Your next visit is at eight.', 'Please sit and wait a bit.'],
   finalS: ['The dentist cleans your teeth.', 'She checks your gums and takes notes.', 'The nurse cleans the tools and gloves.'],
@@ -25,6 +25,26 @@ export const DENTAL_PHRASES = {
   ed: ['We cleaned and checked your teeth.', 'You booked and paid yesterday.', 'We filled and polished your tooth.'],
   stress: ['Your appointment is on Saturday.', 'We have a special price for implants.', 'Your consultation is on Thursday afternoon.'],
   pb: ['Please pay at the front desk.', 'Your pain will be better tomorrow.', 'Please bite gently on this pad.'],
+};
+
+// Word pairs of the clinic course, for the same sounds as the work course: words from the clinic or from everyday life, never from engineering.
+// Three warm-up sets of four pairs each, as in the work course; shapes as there ('-' for none, '+' between sounds said one after the other).
+export const DENTAL_PAIRS = {
+  finalT: ['wait/way  white/why  treat/tree  late/lay  tight/tie  height/high  goat/go  wrote/row  paid/pay  feed/fee  made/may  bead/bee', 't/- t/- t/- t/- t/- t/- t/- t/- d/- d/- d/- d/-'],
+  finalS: ['gums/gum  fillings/filling  crowns/crown  pills/pill  gloves/glove  days/day  visits/visit  drops/drop  weeks/week  cups/cup  implants/implant  nights/night', 'z/- z/- z/- z/- z/- z/- s/- s/- s/- s/- s/- s/-'],
+  finalK: ['back/bat  like/lie  soap/so  lip/lit  neck/net  bake/bay  pipe/pie  sleep/sleet  sick/sit  rock/rot  shop/shot  map/mat', 'k/t k/- p/- p/t k/t k/- p/- p/t k/t k/t p/t p/t'],
+  thin: ['mouth/mouse  teeth/teas  thing/sing  bath/bat  thaw/saw  tenth/tent  theme/seem  path/pass  thorn/torn  thread/tread  worth/worse  truth/truce', 'th/s th/z th/s th/t th/s th/t th/s th/s th/t th/t th/s th/s'],
+  this: ['seethe/seed  teethe/teed  loathe/load  bathe/bayed  there/dare  lather/ladder  soothe/sued  other/udder  they/day  then/den  those/doze  though/dough', 'dh/d dh/d dh/d dh/d dh/d dh/d dh/d dh/d dh/d dh/d dh/d dh/d'],
+  sh: ['shore/sore  shift/sift  shack/sack  shed/said  leash/lease  plush/plus  shin/sin  shoot/suit  shun/sun  sheep/seep  shake/sake  shy/sigh', 'sh/s sh/s sh/s sh/s sh/s sh/s sh/s sh/s sh/s sh/s sh/s sh/s'],
+  ch: ['chew/shoe  cheer/sheer  chore/shore  crutch/crush  chip/ship  latch/lash  batch/bash  ditch/dish  chair/share  much/mush  leech/leash  hatch/hash', 'ch/sh ch/sh ch/sh ch/sh ch/sh ch/sh ch/sh ch/sh ch/sh ch/sh ch/sh ch/sh'],
+  z: ['lose/loose  news/noose  fuzz/fuss  knees/niece  phase/face  graze/grace  lies/lice  zinc/sink  bays/base  seize/cease  maze/mace  zap/sap', 'z/s z/s z/s z/s z/s z/s z/s z/s z/s z/s z/s z/s'],
+  ee: ['peel/pill  cheek/chick  sleep/slip  seat/sit  heel/hill  feet/fit  bean/bin  teen/tin  feel/fill  cheap/chip  neat/knit  seek/sick', 'ee/i ee/i ee/i ee/i ee/i ee/i ee/i ee/i ee/i ee/i ee/i ee/i'],
+  ae: ['bat/bet  pat/pet  mat/met  sand/send  dad/dead  pack/peck  rack/wreck  jam/gem  flash/flesh  cattle/kettle  had/head  lag/leg', 'a/e a/e a/e a/e a/e a/e a/e a/e a/e a/e a/e a/e'],
+  lr: ['blush/brush  fly/fry  play/pray  lip/rip  law/raw  cloud/crowd  clue/crew  lid/rid  lake/rake  lamp/ramp  liver/river  belly/berry', 'l/r l/r l/r l/r l/r l/r l/r l/r l/r l/r l/r l/r'],
+  clusters: ['brush/rush  smile/mile  clean/lean  black/back  spit/pit  price/rice  track/rack  cream/ream  skin/kin  stick/tick  slip/lip  plan/pan', 'b+r/r s+m/m k+l/l b+l/b s+p/p p+r/r t+r/r k+r/r s+k/k s+t/t s+l/l p+l/p'],
+  ed: ['cleaned/clean  filled/fill  pulled/pull  smiled/smile  washed/wash  booked/book  brushed/brush  rinsed/rinse  treated/treat  visited/visit  needed/need  waited/wait', 'd/- d/- d/- d/- t/- t/- t/- t/- i+d/- i+d/- i+d/- i+d/-'],
+  stress: ['appointment/ap·POINT·ment  dentist/DEN·tist  hygiene/HY·giene  emergency/e·MER·gen·cy  insurance/in·SUR·ance  receptionist/re·CEP·tion·ist  sensitive/SEN·si·tive  procedure/pro·CE·dure  consultation/con·sul·TA·tion  temporary/TEM·po·rar·y  medicine/MED·i·cine  anesthetic/an·es·THET·ic', null],
+  pb: ['pay/bay  pie/buy  pea/bee  pill/bill  pump/bump  pest/best  push/bush  park/bark  pat/bat  pond/bond  pace/base  pan/ban', 'p/b p/b p/b p/b p/b p/b p/b p/b p/b p/b p/b p/b'],
 };
 
 const LESSONS = [
