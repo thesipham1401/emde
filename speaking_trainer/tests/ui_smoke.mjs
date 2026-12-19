@@ -10,6 +10,7 @@ import { LESSONS, PACKS } from '../app/lessons.js';
 import { VI } from '../app/vi.js';
 import { CALLS } from '../app/dental-calls.js';
 import { fakeGithub } from './fake_github.js';
+import { fakeGoogle } from './fake_google.js';
 import { fakeAzure } from './fake_azure.js';
 import { encodeWav } from '../app/assess.js';
 
@@ -58,7 +59,11 @@ const FAKES = `(() => {
   const gh = window.__gh = fakeGithub(JSON.parse(sessionStorage.getItem('gists') ?? '{}')); gh.changed = () => sessionStorage.setItem('gists', JSON.stringify(gh.gists));
   ${fakeAzure}
   const az = window.__az = fakeAzure();
-  const realFetch = window.fetch; window.fetch = (url, o) => String(url).startsWith('https://api.github.com') ? gh.fetch(url, o) : String(url).includes('.stt.speech.microsoft.com') ? az.fetch(url, o) : realFetch(url, o);
+  // Google sign-in and Drive, with the files kept in sessionStorage too
+  ${fakeGoogle}
+  const gg = window.__gg = fakeGoogle(JSON.parse(sessionStorage.getItem('drive') ?? '{}')); gg.changed = () => sessionStorage.setItem('drive', JSON.stringify(gg.files));
+  window.google = gg.google; window.__googleClientId = 'test.apps.googleusercontent.com';
+  const realFetch = window.fetch; window.fetch = (url, o) => String(url).startsWith('https://www.googleapis.com') ? gg.fetch(url, o) : String(url).startsWith('https://api.github.com') ? gh.fetch(url, o) : String(url).includes('.stt.speech.microsoft.com') ? az.fetch(url, o) : realFetch(url, o);
 })()`;
 
 try {
@@ -169,7 +174,7 @@ try {
   await click('#start'); for (let i = 0; i < 9; i++) await click('#next'); await take('yesterday I finished the drive test'); await shot('8-sentence-dark'); await scheme('light');
   await js(`document.querySelector('.bar .quiet').click()`);
   await tab('Lessons'); const listed = () => js(`[...document.querySelectorAll('ol.lessons .num')].map(x => Number(x.innerText))`), basic = await listed(); await click('#level2'); const harder = await listed(); await click('#level3'); const hardest = await listed(); await shot('35-level3'); await click('#level2'); check('levels: choosing one lists its lessons and is kept', basic.length > 15 && harder.length > 15 && hardest.length === 15 && new Set([...basic, ...harder, ...hardest]).size === 60 && (await stored()).settings.level === 2 && await js(`document.querySelector('#level2').getAttribute('aria-pressed')`) === 'true', [basic, harder]); await shot('33-level2'); await click('#level1'); check('lessons: first one scored', /1 of/.test(await text('#level1')) && /%/.test(await text('.lessons .mark')), await text('.lessons'));
-  await shot('9-lessons'); await lesson(31); check('new lessons: 31 starts with the first words of its sound', await text('.plate') === '' && (await text('.target')).startsWith('card'), await text('#main')); for (let i = 0; i < 9; i++) await click('#next'); await click('#reveal'); await shot('32-lesson31'); await js(`document.querySelector('.bar .quiet').click()`); await tab('Lessons');
+  await shot('9-lessons'); await lesson(31); check('new lessons: 31 starts with the third warm-up set of its sound', await text('.plate') === '' && (await text('.target')).startsWith('feet'), await text('#main')); for (let i = 0; i < 9; i++) await click('#next'); await click('#reveal'); await shot('32-lesson31'); await js(`document.querySelector('.bar .quiet').click()`); await tab('Lessons');
   await lesson(14); check('stress lesson shows the stressed part', await text('.single .word') === 'de·vice' && await text('.single .word b') === 'vice', await text('#line')); await click('#reveal'); check('meaning: stress word', (await shown()).join() === 'device /dɪˈvaɪs/ thiết bị', await shown());
   for (let i = 0; i < 30 && await js(`document.querySelector('#main').className`) === 'practice'; i++) await click('#next');
   check('a skipped session does not count', /fewer than five/.test(await text('#main')) && (await stored()).history.length === 1, await text('#main'));
@@ -216,7 +221,7 @@ try {
   // two devices: this browser is first one, then, after losing its progress, the other
   const code = v => js(`(() => { document.querySelector('#token').value = ${JSON.stringify(v)}; document.querySelector('#connect').click(); })()`), idle = `!/Syncing/.test(document.querySelector('#sync').innerText)`, gist = () => js(`JSON.parse(Object.values(__gh.gists)[0].files['speaking-trainer.json'].content)`);
   await js(`document.querySelector('.bar .quiet')?.click()`); await size(1280, 1000); check('sync: GitHub isn’t called before it is set up', await js(`__gh.log.length`) === 0, await js(`__gh.log`));
-  await tab('Settings'); check('sync: the code is hidden while typing, the link asks only for gists', await js(`document.querySelector('#token').type`) === 'password' && /gists=write/.test(await js(`document.querySelector('#sync a').href`)), await text('#sync')); await shot('22-sync-off');
+  await tab('Settings'); check('sync: GitHub is folded away at first, the code is hidden while typing, the link asks only for gists', await js(`!document.querySelector('#sync').open && document.querySelector('#token').type`) === 'password' && /gists=write/.test(await js(`document.querySelector('#sync a').href`)), await text('#sync')); await shot('22-sync-off');
   await code('github_pat_wrong_0123456789'); await until(`/didn’t accept/.test(document.querySelector('#sync').innerText)`, 'a wrong code is refused');
   const had = (await stored()).history.length; await code('github_pat_good_0123456789'); await until(`/Last synced/.test(document.querySelector('#sync').innerText)`, 'sync connects');
   check('sync: progress is on GitHub, the code isn’t', (await gist()).history.length === had && !JSON.stringify(await js(`__gh.gists`)).includes('github_pat') && !(await js(`localStorage.getItem('speaking-trainer')`)).includes('github_pat'), await text('#sync')); await shot('23-sync-on');
@@ -229,6 +234,15 @@ try {
   await js(`__gh.offline = false; dispatchEvent(new Event('online'))`); await until(`/Last synced/.test(document.querySelector('#sync').innerText) && !/can’t be reached/.test(document.querySelector('#sync').innerText)`, 'sync: catches up when online again');
   await restore(JSON.stringify({ ...s, history: [{ ...s.history[0], lesson: 22 }] })); check('restore: adds to synced progress instead of replacing it', (await stored()).history.length === had + 3 && /Added/.test(await text('#status')), await text('#status'));
   await until(idle, 'idle'); await click('#disconnect'); check('sync: turning it off removes the code, keeps the progress', await js(`localStorage.getItem('speaking-trainer-sync')`) === null && (await stored()).history.length === had + 3 && await js(`!!document.querySelector('#token')`), await text('#sync'));
+  // signing in with Google: the progress in the hidden app folder of Drive; an hour later, one tap
+  const drv = () => js(`JSON.parse(Object.values(__gg.files)[0].content)`), gIdle = `!/Syncing/.test(document.querySelector('#google').innerText)`;
+  await tab('Settings'); check('google: offered first, GitHub below it', await js(`!!document.querySelector('#google #gSignIn') && document.querySelector('#sync').tagName === 'DETAILS' && document.querySelector('#google').compareDocumentPosition(document.querySelector('#sync')) === 4`), await text('#google')); await shot('37-google-off');
+  await click('#gSignIn'); await until(`/Last synced/.test(document.querySelector('#google').innerText)`, 'google: signs in and syncs');
+  check('google: progress is in the hidden app folder, the token isn’t', (await drv()).history.length === had + 3 && await js(`Object.values(__gg.files)[0].parents[0]`) === 'appDataFolder' && !(await js(`localStorage.getItem('speaking-trainer')`)).includes('ya29') && /lan@gmail\.com/.test(await text('#google')), await text('#google')); await shot('38-google-on');
+  await js(`(() => { const k = 'speaking-trainer-google', c = JSON.parse(localStorage.getItem(k)); c.expires = Date.now() - 1; localStorage.setItem(k, JSON.stringify(c)); })()`);
+  await tab('Today'); await js(`dispatchEvent(new Event('online'))`); await until(`!!document.querySelector('#gBanner')`, 'google: asks for one tap when the sign-in has run out'); await shot('39-google-again');
+  await click('#gBannerSignIn'); await until(`!document.querySelector('#gBanner')`, 'google: the tap signs in again'); check('google: signing in again doesn’t ask for the account', await js(`__gg.asked.at(-1).prompt`) === '' && await js(`__gg.asked.at(-1).login_hint`) === 'lan@gmail.com', await js(`__gg.asked`));
+  await tab('Settings'); await until(gIdle, 'google idle'); await click('#gSignOut'); check('google: signing out forgets the account, keeps the progress', await js(`localStorage.getItem('speaking-trainer-google')`) === null && (await stored()).history.length === had + 3 && await js(`!!document.querySelector('#gSignIn')`), await text('#google'));
   await size(390, 850); await tab('Lessons'); await shot('34-levels-narrow'); await lesson(48); for (let i = 0; i < 9; i++) await click('#next'); await click('#reveal'); await js(`scrollTo(0, 0)`); check('no sideways scrolling: a long sentence at 390', await js(`document.documentElement.scrollWidth <= innerWidth`), ''); await shot('36-long-narrow'); await js(`document.querySelector('.bar .quiet').click()`); await tab('Settings'); check('no sideways scrolling: sync at 390', await js(`document.documentElement.scrollWidth <= innerWidth`), ''); await shot('24-sync-narrow');
 
   // scoring of single sounds
@@ -329,6 +343,16 @@ try {
   check('dental: remembered when opened without the link', await text('.brand') === 'Dental English', await text('.brand'));
   await call('Page.navigate', { url: URL_ + '?course=work' }); await sleep(400); await until(`!!document.querySelector('#start')`, 'back to work');
   check('dental: ?course=work goes back', await text('.brand') === 'Speaking trainer' && /Introducing yourself/.test(await text('.sign')), await text('.sign'));
+  // several people on one device: a name in the link keeps its own progress; the progress without a name can be moved to it once
+  await js(`localStorage.setItem('speaking-trainer', JSON.stringify({ v: 1, history: [{ date: '2026-12-01', lesson: 1, score: 80, wpm: 100, secs: 600 }], weak: {}, mastered: [], gone: {}, vocab: {}, listen: {}, current: null, settings: {} }))`);
+  await call('Page.navigate', { url: URL_ + '?who=Lan' }); await sleep(400); await until(`!!document.querySelector('#start')`, 'Lan opens');
+  check('person: the name is in the header, the progress starts empty', await text('.brand') === 'Speaking trainer · Lan' && await js(`document.title`) === 'Speaking trainer · Lan' && /Introducing yourself/.test(await text('.sign')), await text('.brand'));
+  await tab('Settings'); check('person: the page shows its own link', /\?who=Lan$/.test(await js(`document.querySelector('#myLink').href`)), await text('#person')); await shot('40-person');
+  await click('#movePerson'); const lan = () => js(`JSON.parse(localStorage.getItem('speaking-trainer-p-lan') ?? 'null')`);
+  check('person: the progress without a name moves to Lan once', (await lan())?.history.length === 1 && await js(`localStorage.getItem('speaking-trainer')`) === null && !await js(`!!document.querySelector('#movePerson')`) && /Moved 1 session/.test(await text('#person')), await text('#person'));
+  await call('Page.navigate', { url: URL_ }); await sleep(400); await until(`!!document.querySelector('#start')`, 'no name opens'); await tab('Settings');
+  await js(`(() => { const i = document.querySelector('#personName'); i.value = 'Minh'; i.dispatchEvent(new Event('input')); })()`);
+  check('person: a link is made for a new name; the page without a name is apart', /\?who=Minh$/.test(await js(`document.querySelector('#personLink a')?.href ?? ''`)) && await text('.brand') === 'Speaking trainer' && (await lan()).history.length === 1, await text('#person'));
   check('listening: not in the work course', !/Listening/.test(await text('nav')), await text('nav'));
   check('no script errors', !problems.length, problems);
 } catch (e) { console.error(e); failed++; }

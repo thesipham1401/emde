@@ -10,7 +10,7 @@ test('meaning: questions stay questions, so the lines are in step', () => {
     [...l.repeat.map((s, n) => [s, v.repeat[n]]), ...l.role.turns.flatMap((t, n) => [[t.them, v.turns[n].them], [t.you, v.turns[n].you]]), [l.talk.question, v.question]].forEach(([en, vi]) => eq(q(vi), q(en), `lesson ${l.id}: ${en} / ${vi}`));
     eq(v.sample.split(/[.?] /).length, l.talk.sample.split(/[.?] /).length, `sample ${l.id}`); });
 });
-test('meaning: both phrases of every sound', () => { for (const id of Object.keys(SOUNDS)) { eq(VI_PHRASES[id]?.length, 2, id); for (const s of VI_PHRASES[id]) ok(marks(s), s); } });
+test('meaning: all three phrases of every sound', () => { for (const id of Object.keys(SOUNDS)) { eq(VI_PHRASES[id]?.length, 3, id); for (const s of VI_PHRASES[id]) ok(marks(s), s); } });
 export const lessonWords = () => {
   const texts = [...LESSONS.flatMap(l => [...l.repeat, l.role.setup, ...l.role.turns.flatMap(t => [t.them, t.you]), l.talk.question, ...l.talk.hints, l.talk.sample]), ...Object.values(SOUNDS).flatMap(s => [...s.phrases, ...s.pairs.flatMap(p => s.stress ? [p[0]] : p)])];
   return new Set(texts.flatMap(t => t.split(/\s+/)).map(cleanWord).filter(Boolean));

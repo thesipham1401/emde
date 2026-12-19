@@ -38,11 +38,11 @@ test('lesson: after all 30, the one with most weak words, not recent', () => {
   eq(pickLesson(s, lessons).id, 1);
   recordWord(s, 'w12', false, D); recordWord(s, 'w29', false, D); eq(pickLesson(s, lessons).id, 12);
 });
-test('items: warm-up alternates by lesson half', () => {
-  const sound = { pairs: ['a b', 'c d', 'e f', 'g h', 'i j', 'k l', 'm n', 'o p'].map(x => x.split(' ')), phrases: ['one', 'two'] };
-  const a = sessionItems(lessons[0], sound, 0, []), b = sessionItems(lessons[15], sound, 1, ['sensor']);
+test('items: warm-up takes one of three sets', () => {
+  const sound = { pairs: ['a b', 'c d', 'e f', 'g h', 'i j', 'k l', 'm n', 'o p', 'q r', 's t', 'u v', 'w x'].map(x => x.split(' ')), phrases: ['one', 'two', 'three'] };
+  const a = sessionItems(lessons[0], sound, 0, []), b = sessionItems(lessons[15], sound, 1, ['sensor']), c = sessionItems(lessons[29], sound, 2, []);
   eq(a.slice(0, 3).map(i => i.text), ['a', 'b', 'c']); eq(a[1].not, 'a'); eq(a[8].text, 'one');
-  eq(b[0].text, 'i'); eq(b[8].text, 'two'); eq(a.map(i => i.step).filter((x, i, l) => l.indexOf(x) === i), ['warm', 'repeat', 'role', 'talk']); eq(b.at(-1), { step: 'review', kind: 'word', text: 'sensor' });
+  eq(b[0].text, 'i'); eq(b[8].text, 'two'); eq(c.slice(0, 9).map(i => i.text), ['q', 'r', 's', 't', 'u', 'v', 'w', 'x', 'three']); eq(a.map(i => i.step).filter((x, i, l) => l.indexOf(x) === i), ['warm', 'repeat', 'role', 'talk']); eq(b.at(-1), { step: 'review', kind: 'word', text: 'sensor' });
 });
 test('finish: counts with 5 attempts, averages scored items', () => {
   const s = newState(); s.current = { date: D, lesson: 4, results: { 0: 100, 1: 50, 2: null, 3: null, 4: 90 }, wpm: 110, secs: 700 };

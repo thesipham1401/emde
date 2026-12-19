@@ -50,12 +50,12 @@ export function levelLesson(state, lessons, level = 1) {
   return next ?? pickLesson(state, lessons.filter(l => l.level === level));
 }
 
-export function sessionItems(lesson, sound, half, review) {
-  const pairs = sound.pairs.slice(half * 4, half * 4 + 4);
+export function sessionItems(lesson, sound, set, review) {
+  const pairs = sound.pairs.slice(set * 4, set * 4 + 4);
   return [
     ...pairs.flatMap(([a, b]) => sound.stress ? [{ step: 'warm', kind: 'word', text: a, mark: b }]
       : [{ step: 'warm', kind: 'pair', text: a, not: b }, { step: 'warm', kind: 'pair', text: b, not: a }]),
-    { step: 'warm', kind: 'line', text: sound.phrases[half] },
+    { step: 'warm', kind: 'line', text: sound.phrases[set] },
     ...lesson.repeat.map(text => ({ step: 'repeat', kind: 'line', text })),
     ...lesson.role.turns.map(t => ({ step: 'role', kind: 'line', text: t.you, them: t.them })),
     ...(lesson.recall ?? []).map(i => ({ step: 'say', kind: 'line', text: lesson.repeat[i], hide: true })),

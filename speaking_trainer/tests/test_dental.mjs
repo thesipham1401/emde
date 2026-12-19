@@ -29,7 +29,7 @@ test('dental: lines are short and speakable, never twice', () => {
 });
 test('dental: lesson n works on the sound of work lesson n, with clinic phrases', () => {
   for (const l of LESSONS) eq(l.sound, PACKS.work.lessons[l.id - 1].sound, l.id);
-  for (const [id, s] of Object.entries(SOUNDS)) { eq(s.phrases.length, 2, id); eq(s.pairs, PACKS.work.sounds[id].pairs); ok(!PACKS.work.sounds[id].phrases.includes(s.phrases[0]), id); }
+  for (const [id, s] of Object.entries(SOUNDS)) { eq(s.phrases.length, 3, id); eq(s.pairs, PACKS.work.sounds[id].pairs); ok(!PACKS.work.sounds[id].phrases.includes(s.phrases[0]), id); }
 });
 test('dental meaning: every text of every lesson, lines in step', () => {
   eq(V.lessons.length, LESSONS.length); eq(V.setups.length, LESSONS.length);
@@ -39,7 +39,7 @@ test('dental meaning: every text of every lesson, lines in step', () => {
     for (const s of texts(l)) ok(marks(V.meaning(s) ?? ''), `lesson ${l.id}: ${s}`);
     [...l.repeat.map((s, n) => [s, v.repeat[n]]), ...l.role.turns.flatMap((t, n) => [[t.them, v.turns[n].them], [t.you, v.turns[n].you]]), ...l.talk ? [[l.talk.question, v.question]] : []].forEach(([en, vi]) => eq(q(vi), q(en), `lesson ${l.id}: ${en} / ${vi}`));
   });
-  for (const id of Object.keys(SOUNDS)) { eq(V.phrases[id]?.length, 2, id); SOUNDS[id].phrases.forEach((s, n) => eq(V.meaning(s), V.phrases[id][n])); }
+  for (const id of Object.keys(SOUNDS)) { eq(V.phrases[id]?.length, 3, id); SOUNDS[id].phrases.forEach((s, n) => eq(V.meaning(s), V.phrases[id][n])); }
 });
 export const dentalWords = () => {
   const all = [...LESSONS.flatMap(texts), ...Object.values(SOUNDS).flatMap(s => [...s.phrases, ...s.pairs.flatMap(p => s.stress ? [p[0]] : p)])];
