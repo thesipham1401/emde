@@ -8,23 +8,23 @@ const role = (who, setup, ...lines) => ({ who, setup, turns: lines.map(([them, y
 
 export const DENTAL_LEVELS = [[1, 'Front desk', 'Greeting patients, booking and paying: short phrases.'], [2, 'Consulting and aftercare', 'Explaining treatments, prices and care after a visit.'], [3, 'Implants and crowns', 'Asking about the teeth, explaining scans, implants and crowns, answering doubts.']];
 
-// Two clinic phrases for each sound of the work course; its word pairs and tips stay the same.
+// Three clinic phrases for each sound of the work course, one for each warm-up set; its word pairs and tips stay the same.
 export const DENTAL_PHRASES = {
-  finalT: ['Please take a seat and wait.', 'Your next visit is at eight.'],
-  finalS: ['The dentist cleans your teeth.', 'She checks your gums and takes notes.'],
-  finalK: ['Please come back next week.', 'Book a check-up and keep it.'],
-  thin: ['Thank you, I think that is all.', 'Brush both sides of your teeth.'],
-  this: ['This is the dentist, and that is the nurse.', 'They will see you there in a moment.'],
-  sh: ['Please show me your insurance card.', 'She should brush after each meal.'],
-  ch: ['Please choose a chair and sit down.', 'We check each tooth and each filling.'],
-  z: ['Please close your eyes and relax.', 'These are the reasons it hurts.'],
-  ee: ['Please keep your teeth clean.', 'We will see you in three weeks.'],
-  ae: ['Can you pay by cash or card?', 'Thanks, please come back after lunch.'],
-  lr: ['Please rinse and relax for a while.', 'Your filling looks really good.'],
-  clusters: ['Please brush and floss every night.', 'Your crown is strong and looks great.'],
-  ed: ['We cleaned and checked your teeth.', 'You booked and paid yesterday.'],
-  stress: ['Your appointment is on Saturday.', 'We have a special price for implants.'],
-  pb: ['Please pay at the front desk.', 'Your pain will be better tomorrow.'],
+  finalT: ['Please take a seat and wait.', 'Your next visit is at eight.', 'Please sit and wait a bit.'],
+  finalS: ['The dentist cleans your teeth.', 'She checks your gums and takes notes.', 'The nurse cleans the tools and gloves.'],
+  finalK: ['Please come back next week.', 'Book a check-up and keep it.', 'Take a break and drink some water.'],
+  thin: ['Thank you, I think that is all.', 'Brush both sides of your teeth.', 'Both teeth look healthy, thank you.'],
+  this: ['This is the dentist, and that is the nurse.', 'They will see you there in a moment.', 'Is there anything else that hurts?'],
+  sh: ['Please show me your insurance card.', 'She should brush after each meal.', 'She should rinse with fresh water.'],
+  ch: ['Please choose a chair and sit down.', 'We check each tooth and each filling.', 'Each child gets a free check-up.'],
+  z: ['Please close your eyes and relax.', 'These are the reasons it hurts.', 'Please use this toothpaste for sensitive teeth.'],
+  ee: ['Please keep your teeth clean.', 'We will see you in three weeks.', 'Please breathe deeply and keep still.'],
+  ae: ['Can you pay by cash or card?', 'Thanks, please come back after lunch.', 'Your back tooth has a black spot.'],
+  lr: ['Please rinse and relax for a while.', 'Your filling looks really good.', 'Please lie back and relax your lips.'],
+  clusters: ['Please brush and floss every night.', 'Your crown is strong and looks great.', 'Please stay still, the scan is quick.'],
+  ed: ['We cleaned and checked your teeth.', 'You booked and paid yesterday.', 'We filled and polished your tooth.'],
+  stress: ['Your appointment is on Saturday.', 'We have a special price for implants.', 'Your consultation is on Thursday afternoon.'],
+  pb: ['Please pay at the front desk.', 'Your pain will be better tomorrow.', 'Please bite gently on this pad.'],
 };
 
 const LESSONS = [

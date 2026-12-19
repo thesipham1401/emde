@@ -701,51 +701,61 @@ Một bệnh nhân thích kế hoạch nhưng vẫn chưa chắc chắn.
 `.trim().split('\n');
 
 export const PHRASES = {
-  finalT: ['Mời anh/chị ngồi và chờ.', 'Lần hẹn tới của anh/chị lúc tám giờ.'],
-  finalS: ['Nha sĩ làm sạch răng cho anh/chị.', 'Cô ấy kiểm tra nướu của anh/chị và ghi chú.'],
-  finalK: ['Mời anh/chị quay lại vào tuần sau.', 'Hãy đặt lịch khám định kỳ và giữ đúng hẹn.'],
-  thin: ['Cảm ơn anh/chị, tôi nghĩ vậy là xong.', 'Hãy chải cả hai mặt của răng.'],
-  this: ['Đây là nha sĩ, còn kia là y tá.', 'Họ sẽ gặp anh/chị ở đó trong giây lát.'],
-  sh: ['Vui lòng cho tôi xem thẻ bảo hiểm của anh/chị.', 'Cô ấy nên chải răng sau mỗi bữa ăn.'],
-  ch: ['Mời anh/chị chọn một chiếc ghế và ngồi xuống.', 'Chúng tôi kiểm tra từng chiếc răng và từng chỗ trám.'],
-  z: ['Mời anh/chị nhắm mắt và thư giãn.', 'Đây là những lý do khiến nó bị đau.'],
-  ee: ['Hãy giữ răng của anh/chị sạch sẽ.', 'Chúng tôi sẽ gặp lại anh/chị sau ba tuần.'],
-  ae: ['Anh/chị có thể trả bằng tiền mặt hay thẻ?', 'Cảm ơn, mời anh/chị quay lại sau bữa trưa.'],
-  lr: ['Mời anh/chị súc miệng và nghỉ một lát.', 'Chỗ trám của anh/chị trông rất tốt.'],
-  clusters: ['Hãy chải răng và dùng chỉ nha khoa mỗi tối.', 'Mão răng của anh/chị chắc và trông rất đẹp.'],
-  ed: ['Chúng tôi đã làm sạch và kiểm tra răng của anh/chị.', 'Anh/chị đã đặt lịch và thanh toán hôm qua.'],
-  stress: ['Lịch hẹn của anh/chị vào thứ Bảy.', 'Chúng tôi có giá đặc biệt cho cấy ghép implant.'],
-  pb: ['Vui lòng thanh toán ở quầy lễ tân.', 'Ngày mai anh/chị sẽ đỡ đau hơn.'],
+  finalT: ['Mời anh/chị ngồi và chờ.', 'Lần hẹn tới của anh/chị lúc tám giờ.', 'Mời anh/chị ngồi chờ một chút.'],
+  finalS: ['Nha sĩ làm sạch răng cho anh/chị.', 'Cô ấy kiểm tra nướu của anh/chị và ghi chú.', 'Y tá làm sạch dụng cụ và găng tay.'],
+  finalK: ['Mời anh/chị quay lại vào tuần sau.', 'Hãy đặt lịch khám định kỳ và giữ đúng hẹn.', 'Anh/chị nghỉ một chút và uống chút nước nhé.'],
+  thin: ['Cảm ơn anh/chị, tôi nghĩ vậy là xong.', 'Hãy chải cả hai mặt của răng.', 'Cả hai chiếc răng đều khỏe, cảm ơn anh/chị.'],
+  this: ['Đây là nha sĩ, còn kia là y tá.', 'Họ sẽ gặp anh/chị ở đó trong giây lát.', 'Anh/chị còn đau chỗ nào khác không?'],
+  sh: ['Vui lòng cho tôi xem thẻ bảo hiểm của anh/chị.', 'Cô ấy nên chải răng sau mỗi bữa ăn.', 'Cô ấy nên súc miệng bằng nước sạch.'],
+  ch: ['Mời anh/chị chọn một chiếc ghế và ngồi xuống.', 'Chúng tôi kiểm tra từng chiếc răng và từng chỗ trám.', 'Mỗi trẻ em được khám định kỳ miễn phí.'],
+  z: ['Mời anh/chị nhắm mắt và thư giãn.', 'Đây là những lý do khiến nó bị đau.', 'Anh/chị hãy dùng loại kem đánh răng này cho răng nhạy cảm.'],
+  ee: ['Hãy giữ răng của anh/chị sạch sẽ.', 'Chúng tôi sẽ gặp lại anh/chị sau ba tuần.', 'Anh/chị hãy hít thở sâu và giữ yên.'],
+  ae: ['Anh/chị có thể trả bằng tiền mặt hay thẻ?', 'Cảm ơn, mời anh/chị quay lại sau bữa trưa.', 'Răng hàm của anh/chị có một đốm đen.'],
+  lr: ['Mời anh/chị súc miệng và nghỉ một lát.', 'Chỗ trám của anh/chị trông rất tốt.', 'Mời anh/chị nằm ngả ra sau và thả lỏng môi.'],
+  clusters: ['Hãy chải răng và dùng chỉ nha khoa mỗi tối.', 'Mão răng của anh/chị chắc và trông rất đẹp.', 'Anh/chị giữ yên nhé, chụp phim nhanh thôi.'],
+  ed: ['Chúng tôi đã làm sạch và kiểm tra răng của anh/chị.', 'Anh/chị đã đặt lịch và thanh toán hôm qua.', 'Chúng tôi đã trám và đánh bóng răng cho anh/chị.'],
+  stress: ['Lịch hẹn của anh/chị vào thứ Bảy.', 'Chúng tôi có giá đặc biệt cho cấy ghép implant.', 'Buổi tư vấn của anh/chị vào chiều thứ Năm.'],
+  pb: ['Vui lòng thanh toán ở quầy lễ tân.', 'Ngày mai anh/chị sẽ đỡ đau hơn.', 'Anh/chị cắn nhẹ vào miếng gạc này.'],
 };
 
 // Words of this course, as they are used here. Several forms of a word can share a line.
 export const WORDS = `
 anna: Anna (tên riêng)
 appointment appointments: lịch hẹn
+black: màu đen
 booked book booking: đặt lịch, đặt chỗ
 brush brushing brushed: chải răng; bàn chải
 check-up check-ups: khám định kỳ
+child: trẻ em
 cleans clean cleaning cleaned: làm sạch; sạch
 clinic clinics: phòng khám
 crown crowns: mão răng, răng sứ bọc
+deeply: sâu (thở sâu)
 dental: nha khoa, thuộc về răng
 dentist dentists: nha sĩ
+filled: đã trám (răng)
 filling fillings: chỗ trám răng, trám răng
 floss flossing: dùng chỉ nha khoa; chỉ nha khoa
 foreign: nước ngoài
+gloves: găng tay
 gums gum: nướu, lợi
 hurts hurt hurting: đau, làm đau
 implants implant: trụ cấy ghép implant
 insurance: bảo hiểm
+lie: nằm
+lips: môi
 meal meals: bữa ăn
 nurse nurses: y tá
+pad: miếng gạc, miếng đệm
 paid pay paying: trả tiền, thanh toán
 pain: cơn đau, sự đau
 patient patients: bệnh nhân
+polished: đã đánh bóng
 reasons reason: lý do
 relax relaxed: thư giãn
 rinse rinsing: súc miệng
 special: đặc biệt
+spot: vết, đốm
 teeth: răng (số nhiều)
 tooth: răng, chiếc răng
 water: nước

@@ -1,6 +1,6 @@
 // Screens: today, practice, summary, lessons, settings.
 import { LESSONS, LEVELS, SOUNDS } from './lessons.js';
-import { COURSE_INFO, storageKey } from './course.js';
+import { COURSE, COURSE_INFO, PERSON, personLink, pickPerson, storageKey } from './course.js';
 import { createMirror } from './mirror.js';
 import { SHAPES, frontView, shapesFor, sideView } from './mouth.js';
 import { transcribe } from './ipa.js';
@@ -11,6 +11,7 @@ import { meaning } from './vi.js';
 import { picture } from './pictures.js';
 import { gap, judgeRecall, recordRecall, round, vocabStats } from './vocab.js';
 import { createSync, merge } from './sync.js';
+import { createDriveSync, loadGoogle } from './drive.js';
 import { createAssess, toWav, wordsFrom, worst } from './assess.js';
 import { phone } from './phones.js';
 import { CALLS } from './dental-calls.js';
@@ -21,6 +22,7 @@ import { advice, heardResult, iosVersion, voiceResult } from './check.js';
 import { iconFor } from './icons.js';
 
 const $ = id => document.getElementById(id);
+const APP_NAME = COURSE_INFO.name + (PERSON ? ` · ${PERSON}` : '');
 // h('p.note', {onclick}, 'text', child): strings always become text nodes, never markup.
 function h(tag, props, ...children) {
   if (props instanceof Node || typeof props !== 'object' || Array.isArray(props) || props === null) { children.unshift(props); props = {}; }
@@ -44,7 +46,7 @@ const today = () => dateKey(new Date());
 const keep = () => { saved = save(state); };
 const lessonOf = id => LESSONS[id - 1];
 const level = () => LEVELS.some(([n]) => n === state.settings.level) ? state.settings.level : 1;
-const halfOf = lesson => Math.floor((lesson.id - 1) / 15) % 2;       // which half of a sound's words: it changes every 15 lessons
+const setOf = lesson => Math.floor((lesson.id - 1) / 15) % 3;        // which of a sound's three warm-up sets: it changes every 15 lessons
 
 const STEPS = [
   { id: 'warm', name: 'Warm-up', min: 3 }, { id: 'repeat', name: 'Repeat after me', min: 5 }, { id: 'role', name: 'Role-play', min: 4 },
@@ -59,13 +61,36 @@ const sync = createSync({
   apply: changes => { Object.assign(state, changes); keep(); if (view === 'today' || view === 'lessons' || (view === 'vocab' && !quiz) || (view === 'listen' && !listening)) render(); },
   onStatus: () => { const old = $('sync'); if (old) old.replaceWith(syncSection()); },
 });
+const drive = createDriveSync({
+  getState: () => state,
+  apply: changes => { Object.assign(state, changes); keep(); if (view === 'today' || view === 'lessons' || (view === 'vocab' && !quiz) || (view === 'listen' && !listening)) render(); },
+  onStatus: () => { const old = $('google'); if (old) old.replaceWith(googleSection()); if (view === 'today' && Boolean($('gBanner')) !== askGoogle()) render(); },
+});
+if (drive.offered()) loadGoogle();
+const syncAll = () => Promise.all([sync.run(), drive.run()]);
+const anySync = () => sync.status().connected || drive.status().connected;
+const askGoogle = () => { const d = drive.status(); return d.connected && !d.busy && ['signin', 'allow'].includes(d.problem?.kind); };
 const NEW_CODE = `https://github.com/settings/personal-access-tokens/new?${new URLSearchParams({ name: 'Speaking trainer', description: 'Syncs speaking practice between my devices', expires_in: 366, gists: 'write' })}`;
 const ago = t => { const m = Math.round((Date.now() - t) / 60000); return m < 1 ? 'just now' : m < 60 ? `${plural(m, 'minute')} ago` : m < 1440 ? `${plural(Math.round(m / 60), 'hour')} ago` : `${plural(Math.round(m / 1440), 'day')} ago`; };
+
+// Signing in with Google: the progress goes to a hidden folder of the learner's own Drive.
+function googleSection() {
+  if (!drive.offered()) return null;
+  const s = drive.status(), signIn = label => h('button', { type: 'button', id: 'gSignIn', disabled: s.busy, onclick: () => drive.signIn() }, label);
+  return h('div.field', { id: 'google' }, h('h2', 'Use on several devices'),
+    h('p.note', s.connected ? `Signed in with Google as ${s.email}. Progress is kept in your own Google Drive, each time you open the app and after each session.` : 'Sign in with your Google account (Gmail) to keep your streak, scores and words in your own Google Drive, and use them on your PC and your phone.'),
+    !s.connected && h('div.row', signIn('Sign in with Google')),
+    !s.connected && h('p.note', 'The app can see only its own file, in a hidden folder of your Drive: not your email or your other files. Sign in with the same account on each device.'),
+    h('p', { role: 'status', className: s.problem && !s.busy ? 'sync-problem' : 'note' }, s.busy ? 'Syncing…' : s.problem ? s.problem.text : s.connected ? `Last synced: ${ago(s.last)}.` : ''),
+    s.connected && h('div.row', drive.needsSignIn() || s.problem?.kind === 'allow' ? signIn('Sign in with Google') : h('button', { type: 'button', id: 'gSyncNow', disabled: s.busy, onclick: () => drive.run() }, 'Sync now'),
+      h('button', { type: 'button', id: 'gSignOut', onclick: () => drive.signOut() }, 'Sign out on this device')));
+}
 
 function syncSection() {
   const s = sync.status(), typed = $('token')?.value ?? '', ask = !s.connected || s.problem?.kind === 'auth';
   const token = ask && h('input', { type: 'password', id: 'token', autocomplete: 'off', placeholder: 'github_pat_…', value: s.busy || s.problem ? typed : '' });
-  return h('div.field', { id: 'sync' }, h('h2', 'Use on several devices'),
+  const other = drive.offered(), heading = other ? h('summary', 'Another way: a secret gist in GitHub') : h('h2', 'Use on several devices');
+  return h(other ? 'details.field' : 'div.field', { id: 'sync', ...other && { open: s.connected || Boolean(s.problem) || $('sync')?.open === true } }, heading,
     h('p.note', s.connected ? 'Progress is shared through a secret gist in your GitHub account, each time you open the app and after each session.' : 'Share your streak, scores and words between your PC and your phone through your own GitHub account.'),
     ask && h('ol.howto', h('li', h('a', { href: NEW_CODE, target: '_blank', rel: 'noreferrer' }, 'Create a code on GitHub'), '. The page is filled in for you: check that Gists is set to “Read and write”, select Generate token, and copy the code.'), h('li', 'Paste it here and select Connect.'), h('li', 'Open this page on your other device and enter the same code.')),
     ask && h('form.row', { onsubmit: e => { e.preventDefault(); sync.connect(token.value); } }, h('label.visually-hidden', { htmlFor: 'token' }, 'GitHub code'), token, h('button', { id: 'connect', disabled: s.busy }, 'Connect')),
@@ -114,7 +139,7 @@ const model = (text, slow) => speak(text, { voice: voice(), rate: slow ? rate() 
 function go(next) { leaveItem(); quiz = null; listening = null; view = next; render(); window.scrollTo(0, 0); }
 function render() {
   const tab = (id, name) => h('button.tab', { type: 'button', onclick: () => go(id), 'aria-current': view === id ? 'page' : null }, name);
-  $('top').replaceChildren(h('span.brand', COURSE_INFO.name), h('nav', { 'aria-label': 'Main' }, tab('today', 'Today'), tab('vocab', 'Vocabulary'), COURSE_INFO.listening && tab('listen', 'Listening'), tab('sounds', 'Sounds'), tab('lessons', 'Lessons'), tab('settings', 'Settings')));
+  $('top').replaceChildren(h('span.brand', APP_NAME), h('nav', { 'aria-label': 'Main' }, tab('today', 'Today'), tab('vocab', 'Vocabulary'), COURSE_INFO.listening && tab('listen', 'Listening'), tab('sounds', 'Sounds'), tab('lessons', 'Lessons'), tab('settings', 'Settings')));
   $('top').hidden = view === 'practice' || Boolean(quiz && quiz.pos < quiz.items.length);
   $('main').className = view;
   $('main').replaceChildren(...[!saved && h('p.alert', 'Your progress could not be saved in this browser. Download a backup in Settings before you close the page.'), ...{ today: todayView, practice: practiceView, summary: summaryView, vocab: vocabView, listen: listenView, sounds: soundsView, lessons: lessonsView, settings: settingsView }[view]()].filter(Boolean));
@@ -130,7 +155,8 @@ function todayView() {
   const open = openSession(), doneToday = state.history.filter(x => x.date === today()), lesson = open ? lessonOf(open.lesson) : levelLesson(state, LESSONS, level()), n = streak(state.history, today());
   const due = dueWords(state, today()), detail = { warm: SOUNDS[lesson.sound].name, repeat: COURSE_INFO.lines, role: `With: ${lesson.role.who.toLowerCase()}`, say: 'From Vietnamese, without the text', talk: lesson.talk?.question, review: due.length ? `${plural(due.length, 'word')} from earlier days` : 'The words you miss today' };
   const label = open ? 'Continue' : doneToday.length ? 'Practise another lesson' : 'Start today’s practice';
-  return [sync.status().problem?.kind === 'auth' && sync.status().connected && h('p.alert', 'Syncing has stopped: GitHub no longer accepts your code. Enter a new one in Settings.'), h('div.board',
+  return [sync.status().problem?.kind === 'auth' && sync.status().connected && h('p.alert', 'Syncing has stopped: GitHub no longer accepts your code. Enter a new one in Settings.'),
+    askGoogle() && h('div.alert.google', { id: 'gBanner' }, h('span', drive.status().problem.kind === 'allow' ? drive.status().problem.text : 'Your progress is saved on this device. Sign in again to sync it with Google Drive.'), h('button', { type: 'button', id: 'gBannerSignIn', onclick: () => drive.signIn() }, 'Sign in with Google')), h('div.board',
     h('section.sign', { 'aria-label': 'Today’s practice' },
       h('div.plate', `Level ${lesson.level} · Lesson ${lesson.id}`),
       title(lesson.title),
@@ -166,7 +192,7 @@ function begin(id) {
   state.current = { date: today(), lesson: id, pos: 0, results: {}, wpm: null, secs: 0, review: null };
   keep(); go('practice');
 }
-const buildItems = () => { const s = session(), lesson = lessonOf(s.lesson); items = sessionItems(lesson, SOUNDS[lesson.sound], halfOf(lesson), s.review ?? []); };
+const buildItems = () => { const s = session(), lesson = lessonOf(s.lesson); items = sessionItems(lesson, SOUNDS[lesson.sound], setOf(lesson), s.review ?? []); };
 
 function leaveItem() {
   token++; hush();
@@ -183,7 +209,7 @@ function next() {
   if (s.pos >= items.length && !s.review) { s.review = reviewWords(state, s.date); buildItems(); }
   if (s.pos >= items.length) {
     const before = streak(state.history, today()), { date, lesson, wpm, secs } = s;
-    finished = { date, lesson, wpm, secs, ...finishSession(state), before }; keep(); go('summary'); sync.run(); return;
+    finished = { date, lesson, wpm, secs, ...finishSession(state), before }; keep(); go('summary'); syncAll(); return;
   }
   keep(); go('practice');
 }
@@ -429,7 +455,7 @@ async function playCall(slow) {
 }
 function checkCall() {
   const l = listening; leaveItem();
-  l.result = check(l.call, l.answers); recordListen(state, l.call.id, l.result.pct); keep(); sync.run(); render();
+  l.result = check(l.call, l.answers); recordListen(state, l.call.id, l.result.pct); keep(); syncAll(); render();
   say(`${l.result.fields.filter(f => f.ok).length} of ${l.result.fields.length} right.`);
 }
 
@@ -471,7 +497,7 @@ function vocabView() {
   const item = quiz.items[quiz.pos];
   if (!item) return vocabEnd();
   const p = picture(item.word);
-  return [h('div.bar', h('span.count', `${quiz.pos + 1} of ${quiz.items.length}`), h('button.quiet', { type: 'button', onclick: () => { go('vocab'); sync.run(); } }, 'Stop')),
+  return [h('div.bar', h('span.count', `${quiz.pos + 1} of ${quiz.items.length}`), h('button.quiet', { type: 'button', onclick: () => { go('vocab'); syncAll(); } }, 'Stop')),
     h('section.stage',
       h('p.cue', title('Say the English word')),
       h('div.ask', p && h('span.picture', { 'aria-hidden': 'true' }, p.svg ? drawing(p.svg) : p.emoji), h('p', { lang: 'vi' }, meaning(item.word))),
@@ -512,7 +538,7 @@ function nextWord(item, known) {
     if (known) quiz.known++; else { quiz.missed.push(item.word); quiz.items.push({ ...item, again: true }); }
   }
   quiz.pos++; render(); window.scrollTo(0, 0);
-  if (quiz.pos >= quiz.items.length) sync.run();
+  if (quiz.pos >= quiz.items.length) syncAll();
 }
 
 const facts = v => h('dl.facts', h('div', h('dt', 'To review today'), h('dd', v.due)), h('div', h('dt', 'Learning'), h('dd', v.learning)), h('div', h('dt', 'Known well'), h('dd', v.learned)));
@@ -574,6 +600,35 @@ function lessonsView() {
 /* ---------- settings ---------- */
 // Tells what the phone does with the voice and the microphone, and what to change if they don't work.
 const checked = {};            // results of the check, kept when Settings is drawn again
+/* ---------- who is learning ---------- */
+// Each name in the link keeps its own progress; the progress without a name stays where it always was.
+const UNNAMED = storageKey('speaking-trainer', COURSE, null);
+const unnamedSessions = () => { try { return parseBackup(localStorage.getItem(UNNAMED) ?? '').history.length; } catch { return 0; } };
+function personSection() {
+  if (PERSON) {
+    const link = personLink(PERSON, location.href), n = unnamedSessions(), canMove = !state.history.length && n > 0;
+    const move = () => {
+      if (!confirm(`Move the ${plural(n, 'session')} saved here without a name to ${PERSON}? Do it only if they are ${PERSON}’s: the page without a name will start again empty.`)) return;
+      leaveItem(); localStorage.setItem(storageKey('speaking-trainer'), localStorage.getItem(UNNAMED)); localStorage.removeItem(UNNAMED); state = load(); render(); syncAll();
+      $('personDone').textContent = `Moved ${plural(state.history.length, 'session')} to ${PERSON}.`;
+    };
+    return h('div.field', { id: 'person' }, h('h2', 'Who is learning'),
+      h('p.note', `This page keeps ${PERSON}’s progress, settings and syncing, apart from anyone else on this device. Always open it with this link, and add it to the Home Screen from here:`),
+      h('a', { href: link, id: 'myLink' }, link),
+      canMove && h('p.note', `This device also has ${plural(n, 'session')} saved without a name. If they are ${PERSON}’s, move them here.`),
+      canMove && h('button', { type: 'button', id: 'movePerson', onclick: move }, `Move them to ${PERSON}`),
+      h('p.note', { id: 'personDone', role: 'status' }));
+  }
+  const out = h('p.note', { id: 'personLink' }), name = h('input', { id: 'personName', maxLength: 20, autocomplete: 'off', placeholder: 'Name, such as Lan', oninput: () => {
+    const who = pickPerson('?who=' + encodeURIComponent(name.value)), link = who && personLink(who, location.href);
+    out.replaceChildren(link ? h('a', { href: link }, link) : name.value.trim() ? 'Use only letters and digits, up to 20.' : '');
+  } });
+  return h('div.field', { id: 'person' }, h('h2', 'Learn separately'),
+    h('p.note', 'Several people on this device? Give each one a link with their name. Each name keeps its own progress, settings and syncing.'),
+    h('label.visually-hidden', { htmlFor: 'personName' }, 'Name'), name, out,
+    h('p.note', 'The progress already on this page stays here, without a name. A person can move it to their link once, from their own page.'));
+}
+
 function checkSection() {
   const out = h('ul.advice', { id: 'checkOut', role: 'status' });
   const show = lines => out.replaceChildren(...lines.map(([en, vi]) => h('li', en, vi && COURSE_INFO.showVi ? h('small', vi) : '')));
@@ -601,7 +656,7 @@ function settingsView() {
   const file = h('input', { type: 'file', accept: '.json,application/json', id: 'file', onchange: async () => {
     try {
       const data = parseBackup(await file.files[0].text());
-      if (sync.status().connected) { state = merge(state, data); keep(); render(); $('status').textContent = `Added ${plural(data.history.length, 'session')} from the backup to your synced progress.`; sync.run(); return; }
+      if (anySync()) { state = merge(state, data); keep(); render(); $('status').textContent = `Added ${plural(data.history.length, 'session')} from the backup to your synced progress.`; syncAll(); return; }
       if (state.history.length && !confirm(`Replace your ${plural(state.history.length, 'session')} here with the ${data.history.length} in this backup?`)) return;
       state = data; keep(); render(); $('status').textContent = `Restored ${plural(data.history.length, 'session')}.`;
     } catch (e) { message.textContent = e.message; } finally { file.value = ''; }
@@ -615,6 +670,8 @@ function settingsView() {
       h('label.check', h('input', { type: 'checkbox', id: 'phon', checked: s.phon !== false, onchange: e => set('phon', e.target.checked) }), 'Show phonetic spelling under words, like /tekst/')),
     checkSection(),
     azureSection(),
+    personSection(),
+    googleSection(),
     syncSection(),
     h('div.field', h('h2', 'Backup'), h('p.note', 'Progress is kept in this browser on this device. Clearing browsing data deletes it, so download a backup now and then.'), h('div.row', h('button', { type: 'button', id: 'download', onclick: download }, 'Download backup'), h('label.button', { htmlFor: 'file' }, 'Restore backup'), file), message),
     h('div.field', h('h2', 'Your voice and picture'), h('p.note', { id: 'privacy' }, privacy()))];
@@ -628,12 +685,12 @@ document.addEventListener('keydown', e => {
 });
 addEventListener('pagehide', () => { mirror.stop(); if (session()) { leaveItem(); keep(); } });
 addEventListener('storage', e => { if (e.key !== null && e.key !== storageKey('speaking-trainer')) return; leaveItem(); state = load(); quiz = null; if (view === 'practice' || view === 'summary') view = 'today'; render(); });      // another tab saved newer progress
-document.title = COURSE_INFO.name;
-document.head.append(h('meta', { name: 'apple-mobile-web-app-title', content: COURSE_INFO.name }));
+document.title = APP_NAME;
+document.head.append(h('meta', { name: 'apple-mobile-web-app-title', content: APP_NAME }));
 onVoices(() => { if (view === 'settings' && !$('token')?.value && !$('azureKey')?.value) render(); });
 render();
 
 // Fetch what the other devices did: on opening, when the connection is back, and on returning after a while.
-sync.run().then(() => { if (view === 'today' && sync.status().problem) render(); });
-addEventListener('online', () => sync.run());
-document.addEventListener('visibilitychange', () => { const s = sync.status(); if (!document.hidden && s.connected && Date.now() - s.last > 300000) sync.run(); });
+syncAll().then(() => { if (view === 'today' && (sync.status().problem || askGoogle())) render(); });
+addEventListener('online', () => syncAll());
+document.addEventListener('visibilitychange', () => { if (document.hidden) return; for (const x of [sync, drive]) { const s = x.status(); if (s.connected && Date.now() - s.last > 300000) x.run(); } });
