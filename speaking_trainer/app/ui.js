@@ -1,6 +1,6 @@
 // Screens: today, practice, summary, lessons, settings.
 import { LESSONS, LEVELS, SOUNDS } from './lessons.js';
-import { COURSE_INFO, storageKey } from './course.js';
+import { COURSE, COURSE_INFO, PERSON, personLink, pickPerson, storageKey } from './course.js';
 import { createMirror } from './mirror.js';
 import { SHAPES, frontView, shapesFor, sideView } from './mouth.js';
 import { transcribe } from './ipa.js';
@@ -22,6 +22,7 @@ import { advice, heardResult, iosVersion, voiceResult } from './check.js';
 import { iconFor } from './icons.js';
 
 const $ = id => document.getElementById(id);
+const APP_NAME = COURSE_INFO.name + (PERSON ? ` · ${PERSON}` : '');
 // h('p.note', {onclick}, 'text', child): strings always become text nodes, never markup.
 function h(tag, props, ...children) {
   if (props instanceof Node || typeof props !== 'object' || Array.isArray(props) || props === null) { children.unshift(props); props = {}; }
@@ -138,7 +139,7 @@ const model = (text, slow) => speak(text, { voice: voice(), rate: slow ? rate() 
 function go(next) { leaveItem(); quiz = null; listening = null; view = next; render(); window.scrollTo(0, 0); }
 function render() {
   const tab = (id, name) => h('button.tab', { type: 'button', onclick: () => go(id), 'aria-current': view === id ? 'page' : null }, name);
-  $('top').replaceChildren(h('span.brand', COURSE_INFO.name), h('nav', { 'aria-label': 'Main' }, tab('today', 'Today'), tab('vocab', 'Vocabulary'), COURSE_INFO.listening && tab('listen', 'Listening'), tab('sounds', 'Sounds'), tab('lessons', 'Lessons'), tab('settings', 'Settings')));
+  $('top').replaceChildren(h('span.brand', APP_NAME), h('nav', { 'aria-label': 'Main' }, tab('today', 'Today'), tab('vocab', 'Vocabulary'), COURSE_INFO.listening && tab('listen', 'Listening'), tab('sounds', 'Sounds'), tab('lessons', 'Lessons'), tab('settings', 'Settings')));
   $('top').hidden = view === 'practice' || Boolean(quiz && quiz.pos < quiz.items.length);
   $('main').className = view;
   $('main').replaceChildren(...[!saved && h('p.alert', 'Your progress could not be saved in this browser. Download a backup in Settings before you close the page.'), ...{ today: todayView, practice: practiceView, summary: summaryView, vocab: vocabView, listen: listenView, sounds: soundsView, lessons: lessonsView, settings: settingsView }[view]()].filter(Boolean));
@@ -599,6 +600,35 @@ function lessonsView() {
 /* ---------- settings ---------- */
 // Tells what the phone does with the voice and the microphone, and what to change if they don't work.
 const checked = {};            // results of the check, kept when Settings is drawn again
+/* ---------- who is learning ---------- */
+// Each name in the link keeps its own progress; the progress without a name stays where it always was.
+const UNNAMED = storageKey('speaking-trainer', COURSE, null);
+const unnamedSessions = () => { try { return parseBackup(localStorage.getItem(UNNAMED) ?? '').history.length; } catch { return 0; } };
+function personSection() {
+  if (PERSON) {
+    const link = personLink(PERSON, location.href), n = unnamedSessions(), canMove = !state.history.length && n > 0;
+    const move = () => {
+      if (!confirm(`Move the ${plural(n, 'session')} saved here without a name to ${PERSON}? Do it only if they are ${PERSON}’s: the page without a name will start again empty.`)) return;
+      leaveItem(); localStorage.setItem(storageKey('speaking-trainer'), localStorage.getItem(UNNAMED)); localStorage.removeItem(UNNAMED); state = load(); render(); syncAll();
+      $('personDone').textContent = `Moved ${plural(state.history.length, 'session')} to ${PERSON}.`;
+    };
+    return h('div.field', { id: 'person' }, h('h2', 'Who is learning'),
+      h('p.note', `This page keeps ${PERSON}’s progress, settings and syncing, apart from anyone else on this device. Always open it with this link, and add it to the Home Screen from here:`),
+      h('a', { href: link, id: 'myLink' }, link),
+      canMove && h('p.note', `This device also has ${plural(n, 'session')} saved without a name. If they are ${PERSON}’s, move them here.`),
+      canMove && h('button', { type: 'button', id: 'movePerson', onclick: move }, `Move them to ${PERSON}`),
+      h('p.note', { id: 'personDone', role: 'status' }));
+  }
+  const out = h('p.note', { id: 'personLink' }), name = h('input', { id: 'personName', maxLength: 20, autocomplete: 'off', placeholder: 'Name, such as Lan', oninput: () => {
+    const who = pickPerson('?who=' + encodeURIComponent(name.value)), link = who && personLink(who, location.href);
+    out.replaceChildren(link ? h('a', { href: link }, link) : name.value.trim() ? 'Use only letters and digits, up to 20.' : '');
+  } });
+  return h('div.field', { id: 'person' }, h('h2', 'Learn separately'),
+    h('p.note', 'Several people on this device? Give each one a link with their name. Each name keeps its own progress, settings and syncing.'),
+    h('label.visually-hidden', { htmlFor: 'personName' }, 'Name'), name, out,
+    h('p.note', 'The progress already on this page stays here, without a name. A person can move it to their link once, from their own page.'));
+}
+
 function checkSection() {
   const out = h('ul.advice', { id: 'checkOut', role: 'status' });
   const show = lines => out.replaceChildren(...lines.map(([en, vi]) => h('li', en, vi && COURSE_INFO.showVi ? h('small', vi) : '')));
@@ -640,6 +670,7 @@ function settingsView() {
       h('label.check', h('input', { type: 'checkbox', id: 'phon', checked: s.phon !== false, onchange: e => set('phon', e.target.checked) }), 'Show phonetic spelling under words, like /tekst/')),
     checkSection(),
     azureSection(),
+    personSection(),
     googleSection(),
     syncSection(),
     h('div.field', h('h2', 'Backup'), h('p.note', 'Progress is kept in this browser on this device. Clearing browsing data deletes it, so download a backup now and then.'), h('div.row', h('button', { type: 'button', id: 'download', onclick: download }, 'Download backup'), h('label.button', { htmlFor: 'file' }, 'Restore backup'), file), message),
@@ -654,8 +685,8 @@ document.addEventListener('keydown', e => {
 });
 addEventListener('pagehide', () => { mirror.stop(); if (session()) { leaveItem(); keep(); } });
 addEventListener('storage', e => { if (e.key !== null && e.key !== storageKey('speaking-trainer')) return; leaveItem(); state = load(); quiz = null; if (view === 'practice' || view === 'summary') view = 'today'; render(); });      // another tab saved newer progress
-document.title = COURSE_INFO.name;
-document.head.append(h('meta', { name: 'apple-mobile-web-app-title', content: COURSE_INFO.name }));
+document.title = APP_NAME;
+document.head.append(h('meta', { name: 'apple-mobile-web-app-title', content: APP_NAME }));
 onVoices(() => { if (view === 'settings' && !$('token')?.value && !$('azureKey')?.value) render(); });
 render();
 

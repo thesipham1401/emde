@@ -14,6 +14,12 @@ Open <https://thesipham1401.github.io/emde/> in Chrome (Android) or Safari (iPho
 - Free talk shows the transcript, but can't play your answer.
 - If you add the page to the home screen of an iPhone, switch off "Open as Web App": speech recognition may be missing there.
 
+## Several people, each on their own
+
+Add `?who=` and a name to the address, such as `…/emde/?who=Lan` or `…/emde/?course=dental&who=Vợ`. Each name keeps its own progress, settings, course choice and syncing, even on a shared device; the name shows next to the app's name. Save each person's link as a bookmark or on the Home Screen. Settings, **Learn separately**, makes the link for a name.
+
+The address without a name keeps the progress it always had. On a person's page, if their progress is still empty, Settings offers to move the progress saved here without a name to them, once. Google or GitHub syncing is set up again on the person's page; each person syncs to a file of their own.
+
 ## One progress on all devices
 
 In Settings, **Use on several devices** shares your sessions, streak and weak words between devices.

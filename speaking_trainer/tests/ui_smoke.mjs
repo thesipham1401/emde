@@ -343,6 +343,16 @@ try {
   check('dental: remembered when opened without the link', await text('.brand') === 'Dental English', await text('.brand'));
   await call('Page.navigate', { url: URL_ + '?course=work' }); await sleep(400); await until(`!!document.querySelector('#start')`, 'back to work');
   check('dental: ?course=work goes back', await text('.brand') === 'Speaking trainer' && /Introducing yourself/.test(await text('.sign')), await text('.sign'));
+  // several people on one device: a name in the link keeps its own progress; the progress without a name can be moved to it once
+  await js(`localStorage.setItem('speaking-trainer', JSON.stringify({ v: 1, history: [{ date: '2026-12-01', lesson: 1, score: 80, wpm: 100, secs: 600 }], weak: {}, mastered: [], gone: {}, vocab: {}, listen: {}, current: null, settings: {} }))`);
+  await call('Page.navigate', { url: URL_ + '?who=Lan' }); await sleep(400); await until(`!!document.querySelector('#start')`, 'Lan opens');
+  check('person: the name is in the header, the progress starts empty', await text('.brand') === 'Speaking trainer · Lan' && await js(`document.title`) === 'Speaking trainer · Lan' && /Introducing yourself/.test(await text('.sign')), await text('.brand'));
+  await tab('Settings'); check('person: the page shows its own link', /\?who=Lan$/.test(await js(`document.querySelector('#myLink').href`)), await text('#person')); await shot('40-person');
+  await click('#movePerson'); const lan = () => js(`JSON.parse(localStorage.getItem('speaking-trainer-p-lan') ?? 'null')`);
+  check('person: the progress without a name moves to Lan once', (await lan())?.history.length === 1 && await js(`localStorage.getItem('speaking-trainer')`) === null && !await js(`!!document.querySelector('#movePerson')`) && /Moved 1 session/.test(await text('#person')), await text('#person'));
+  await call('Page.navigate', { url: URL_ }); await sleep(400); await until(`!!document.querySelector('#start')`, 'no name opens'); await tab('Settings');
+  await js(`(() => { const i = document.querySelector('#personName'); i.value = 'Minh'; i.dispatchEvent(new Event('input')); })()`);
+  check('person: a link is made for a new name; the page without a name is apart', /\?who=Minh$/.test(await js(`document.querySelector('#personLink a')?.href ?? ''`)) && await text('.brand') === 'Speaking trainer' && (await lan()).history.length === 1, await text('#person'));
   check('listening: not in the work course', !/Listening/.test(await text('nav')), await text('nav'));
   check('no script errors', !problems.length, problems);
 } catch (e) { console.error(e); failed++; }
