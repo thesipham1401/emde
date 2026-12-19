@@ -1,6 +1,7 @@
 // Content. A sound serves a lesson every 15: pairs 1-4 and phrase 1 first, then pairs 5-8 and phrase 2, then pairs 9-12 and phrase 3, then again from the start.
 // shapes: the mouth drawings (mouth.js) for each pair, '-' for none, '+' between sounds said one after the other.
 import { COURSE } from './course.js';
+import { WORK_GRAMMAR } from './work-grammar.js';
 import { DENTAL_LESSONS, DENTAL_LEVELS, DENTAL_PAIRS, DENTAL_PHRASES } from './dental-lessons.js';
 
 const pairs = s => s.trim().split(/\s+/).map(p => p.split('/'));
@@ -285,7 +286,7 @@ const WORK = [
     repeat: ['Compared with a year ago, I speak up far more often.', 'I’ve come a long way, but there’s still plenty of room for improvement.', 'What I’m proudest of is that I didn’t give up.', 'From now on, I’ll pick one habit at a time and stick to it.', 'The best part has been talking to people I’d never have met otherwise.', 'If I could begin again, I’d be less afraid of making mistakes.'],
     role: role('Mentor', 'You look back on your progress with your mentor.', ['How does it feel to have come this far?', 'Pretty good, although I can now hear mistakes that I never used to notice.'], ['That’s a sign of progress, believe me. What was the turning point?', 'Probably the day I stopped preparing every sentence in my head.'], ['And what has been the biggest benefit at work?', 'People ask for my opinion now, because I finally put it into words.'], ['So, what’s your next step?', 'I’d like to give a talk in English before the end of the year.']),
     talk: talk('What advice would you give to someone who has just started to learn English?', ['what worked for you', 'what was a waste of time', 'how to keep going'], 'I’d tell them to speak from the very first day, even if it feels uncomfortable. For years I only did exercises in a book, and I still couldn’t order a coffee without panicking. What finally worked was speaking for fifteen minutes every day, out loud, and listening to myself. It’s better to practise a little every day than to study for hours once a week. And I’d remind them that people care about what you say, not about your perfect grammar.') },
-].map((l, i) => ({ id: i + 1, level: LEVEL_1.has(i + 1) ? 1 : i < 45 ? 2 : 3, ...l }));
+].map((l, i) => ({ id: i + 1, level: LEVEL_1.has(i + 1) ? 1 : i < 45 ? 2 : 3, ...l, grammar: WORK_GRAMMAR[i] }));
 
 // Both courses, by name; the rest of the app uses the one this page shows.
 // The clinic course: the same sounds and tips, with its own word pairs and phrases.

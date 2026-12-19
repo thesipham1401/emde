@@ -1305,6 +1305,7 @@ accepted: đã chấp nhận
 accepts: chấp nhận, chịu được
 access: quyền truy cập, quyền dùng
 accident: tai nạn
+according: theo (according to: theo như)
 achieved: đã đạt được
 actual: thật sự, thực tế
 actually: thực ra
@@ -1328,8 +1329,10 @@ agenda: chương trình họp
 ago: trước đây
 agree: đồng ý, thống nhất
 agreed: đã đồng ý
+agreeing: thống nhất, đồng ý
 ahead: phía trước; (go ahead) cứ tiếp tục
 aim: mục tiêu
+air: không khí (over the air: qua mạng không dây)
 airport: sân bay
 alive: còn sống, còn hoạt động
 all: tất cả
@@ -1384,10 +1387,12 @@ august: tháng Tám
 automate: tự động hóa
 automated: đã tự động hóa
 automotive: thuộc ngành ô tô
+autosar: AUTOSAR (kiến trúc phần mềm ô tô)
 avoid: tránh
 avoiding: đang tránh
 awake: thức, tỉnh
 away: đi xa, rời khỏi
+b: B (chữ cái, phương án B)
 back: trở lại, phía sau
 background: nền; kiến thức nền
 backup: bản sao lưu
@@ -1407,6 +1412,8 @@ bear: con gấu
 beat: đánh, đánh bại
 because: bởi vì
 become: trở nên
+becomes: trở nên
+becoming: đang trở thành, đang chuyển sang
 bed: cái giường
 beef: thịt bò
 been: đã là, đã ở (dạng của be)
@@ -1450,6 +1457,7 @@ boat: con thuyền
 book: quyển sách
 board boards: bo mạch
 boot: khởi động (máy); giày ống
+bootloader: bootloader (chương trình khởi động, nạp phần mềm)
 borrowed: đã mượn
 boss: sếp
 both: cả hai
@@ -1457,6 +1465,7 @@ bothered: đã làm khó chịu
 bothers: làm khó chịu
 bottom: dưới cùng, đáy
 bowl: cái bát
+brake: phanh
 brakes: phanh
 branch: nhánh; cành cây
 branches: các nhánh; cành cây
@@ -1485,6 +1494,7 @@ bus: bus truyền dữ liệu; xe buýt
 busy: bận
 but: nhưng
 button: nút bấm
+buttons button: nút bấm
 buy: mua
 buzz: tiếng vo ve
 by: bằng, bởi; trước (thời hạn)
@@ -1501,13 +1511,17 @@ camera: máy quay, máy ảnh
 can: có thể; lon
 can't: không thể
 cannot: không thể
+canteen: căng tin
 cap: nắp; mũ lưỡi trai
+capacitors capacitor: tụ điện
 car cars: xe ô tô
 card: cái thẻ
 care: sự chăm lo; quan tâm
 careful: cẩn thận
 carefully: một cách cẩn thận
+carries: mang, chở
 case: trường hợp
+cases case: trường hợp
 cash: tiền mặt
 cat: con mèo
 catch: bắt, nghe kịp
@@ -1516,13 +1530,16 @@ caused: đã gây ra
 causes: các nguyên nhân; gây ra
 celebrated: đã ăn mừng
 celebrates: ăn mừng
+central: trung tâm
 certainly: chắc chắn
+certificate: chứng chỉ
 chair: cái ghế
 chances: khả năng, cơ hội
 change changes: thay đổi
 changed: đã thay đổi
 changing: đang thay đổi
 channel: kênh
+channels channel: kênh
 charge: phụ trách (in charge); tính phí
 chart: biểu đồ
 chat: trò chuyện
@@ -1557,6 +1574,7 @@ close: đóng; gần
 closed: đã đóng cửa
 closer: gần hơn
 closes: đóng
+cloud: đám mây (điện toán)
 code: mã nguồn
 coffee: cà phê
 cold: lạnh, nguội
@@ -1571,6 +1589,7 @@ comfortable: thoải mái, yên tâm
 coming: đang đến
 comment: góp ý, chú thích
 comments: góp ý, chú thích
+commit: commit (một lần lưu thay đổi code)
 commits: các lần lưu code (commit)
 common: phổ biến, thường gặp
 communication: giao tiếp, truyền thông
@@ -1585,10 +1604,12 @@ compromise: sự dung hòa, thỏa hiệp
 computer computers: máy tính
 concern: mối lo ngại
 concerns: những mối lo ngại
+condition: điều kiện (race condition: lỗi tranh chấp dữ liệu)
 conference: hội nghị
 confident: tự tin, chắc chắn
 configuration: cấu hình
 configure: thiết lập cấu hình
+confirm: xác nhận
 conflict conflicts: xung đột
 confused: bối rối, thấy khó hiểu
 confusing: gây rối, khó hiểu
@@ -1597,6 +1618,7 @@ connect: kết nối
 connected: đã kết nối
 connection: kết nối
 connector: đầu nối
+connectors connector: đầu nối
 conscious: ý thức được, để ý đến
 considered: đã xem xét
 contain: chứa, bao gồm
@@ -1604,6 +1626,7 @@ contents: mục lục, nội dung
 contradict: mâu thuẫn với
 control controls: điều khiển
 controller: bộ điều khiển
+controlling: điều khiển
 conversation: cuộc nói chuyện
 convince: thuyết phục
 convinced: đã thuyết phục
@@ -1632,6 +1655,7 @@ cup: cái cốc, cái tách
 current: dòng điện; hiện tại
 customer: khách hàng
 customer's: của khách hàng
+customers: khách hàng
 cut: cắt giảm
 cycles: chu kỳ
 daily: hằng ngày
@@ -1655,7 +1679,9 @@ deep: sâu
 defensive: phòng thủ
 definitely: chắc chắn, dứt khoát
 definition: định nghĩa
+degrees degree: độ
 delay: sự chậm trễ
+delayed: bị chậm, bị hoãn
 delays: những lần chậm trễ
 delicious: ngon
 deliver: bàn giao
@@ -1673,6 +1699,7 @@ detail: chi tiết
 details: chi tiết
 develop: phát triển
 developed: đã phát triển
+developer: lập trình viên
 device: thiết bị
 devices: các thiết bị
 diagnostic: thuộc chẩn đoán
@@ -1705,6 +1732,7 @@ doesn't don't: không
 doing: đang làm
 done: xong
 door: cánh cửa
+doubled: tăng gấp đôi
 doubt: nghi ngờ
 doubts: những nghi ngờ
 dough: bột nhào
@@ -1714,6 +1742,7 @@ doze: ngủ gật
 draw: vẽ
 drive: lái xe
 driver drivers: trình điều khiển (driver); người lái xe
+driving: đang lái xe
 drop: bỏ bớt; làm rơi
 dropped: đã tụt xuống, đã rơi
 drops: giảm xuống, rơi
@@ -1724,9 +1753,12 @@ early: sớm
 easier: dễ hơn
 easy: dễ
 eat: ăn
+eating: ăn
+edge: cạnh, biên (edge case: trường hợp biên)
 edit: chỉnh sửa
 effort: công sức
 eight: tám
+electric: chạy điện
 eleven: mười một
 else: khác, nữa
 email: thư điện tử
@@ -1780,6 +1812,7 @@ failed: đã thất bại, bị lỗi
 failure: sự thất bại, hỏng hóc
 failures: các lỗi, hỏng hóc
 fair: công bằng, hợp lý
+fairly: công bằng
 faith: niềm tin
 falls: giảm, rơi
 family: gia đình
@@ -1791,11 +1824,13 @@ fault: lỗi, sự cố
 faults: các lỗi, sự cố
 feature: tính năng
 features: các tính năng
+fed: được cho ăn, được làm mới (dạng thứ ba của feed)
 fee: phí
 feedback: góp ý, phản hồi
 feel feels: cảm thấy
 feelings: cảm xúc
 feet: bàn chân (số nhiều); feet (đơn vị đo)
+fell: giảm, rơi (quá khứ của fall)
 few: một vài
 fewer: ít hơn
 field: trường dữ liệu; cánh đồng
@@ -1823,7 +1858,9 @@ fix fixes: sửa; bản sửa
 fixed: đã sửa
 flag: cờ (biến báo trạng thái); lá cờ
 flash: bộ nhớ flash; lóe sáng
+flashing: đang nạp chương trình
 flight: chuyến bay
+fluent: trôi chảy
 focused: tập trung
 folder: thư mục
 follow: đi theo, hiểu theo
@@ -1837,10 +1874,12 @@ forward: về phía trước; (look forward to) mong chờ
 found: đã tìm thấy
 four: bốn
 fourth: thứ tư (số thứ tự)
+frame: khung (dữ liệu)
 free: rảnh; miễn phí
 freed: đã giải phóng
 fresh: tươi
 friday: thứ Sáu
+fridays friday: thứ Sáu
 friends: bạn bè
 fright: sự hoảng sợ
 from: từ
@@ -1848,6 +1887,7 @@ front: phía trước
 frustrated: bực bội
 full: đầy, đầy đủ
 function functions: hàm, chức năng
+functional: chức năng (functional safety: an toàn chức năng)
 funny: buồn cười
 fuse: cầu chì
 future: tương lai
@@ -1858,6 +1898,7 @@ gave: đã đưa; (gave up) đã từ bỏ
 general: chung chung
 generate: sinh ra, tạo ra
 generated: được sinh ra
+germany: nước Đức
 get: nhận được, lấy
 gets: nhận được, trở nên
 getting: đang trở nên, đang nhận được
@@ -1867,6 +1908,7 @@ gives giving: đưa, cho
 glad: vui mừng
 glass: thủy tinh, cái ly
 glasses: kính đeo mắt
+global: toàn cục
 go: đi
 goal: mục tiêu
 goals: các mục tiêu
@@ -1896,6 +1938,7 @@ hand: bàn tay; (on the other hand) mặt khác
 handed: đã trao, đã đưa
 handle: xử lý; tay cầm
 handled: đã xử lý, đã điều hành
+handling: xử lý
 happen: xảy ra
 happened: đã xảy ra
 happening: đang xảy ra
@@ -1924,6 +1967,7 @@ herbs: rau thơm
 here: ở đây
 hi hello hey: chào, xin chào
 hides: che giấu
+high: cao
 highest: cao nhất
 him: anh ấy (tân ngữ)
 his: của anh ấy
@@ -1942,6 +1986,7 @@ how: như thế nào
 however: tuy nhiên; dù thế nào
 hurry: sự vội vàng
 hurt: làm bị thương, đau
+hurts: làm tổn hại, ảnh hưởng xấu
 i: tôi
 i'd: tôi muốn, tôi sẽ (I would)
 i'll: tôi sẽ
@@ -1962,6 +2007,7 @@ improvement: sự cải thiện
 in: trong, ở trong
 inbox: hộp thư đến
 include: bao gồm
+inform: thông báo
 information: thông tin
 input: đầu vào
 install: cài đặt
@@ -1981,12 +2027,14 @@ invest: đầu tư
 invitation: lời mời
 invite: mời
 involve: cho tham gia
+iron: mỏ hàn (soldering iron); bàn là
 isn't: không phải là
 issues: các vấn đề
 it: nó
 it's: nó là, nó đang
 its: của nó
 itself: chính nó
+japan: Nhật Bản
 job: công việc
 join: tham gia
 joined: đã tham gia
@@ -2035,6 +2083,8 @@ learning: đang học
 least: ít nhất
 leave: rời đi, để lại
 leaves: rời đi, khởi hành
+led: đã dẫn dắt (quá khứ của lead)
+leds: đèn LED
 left: bên trái
 lend: cho mượn
 less: ít hơn
@@ -2064,6 +2114,7 @@ load: tải; nạp
 local: địa phương
 lock: khóa
 log logs: nhật ký (log)
+logging: ghi log
 logic: logic, phần xử lý
 long: dài, lâu
 longer: dài hơn, lâu hơn
@@ -2083,10 +2134,13 @@ loud: to (âm thanh)
 lovely: đáng yêu, tuyệt vời
 low: thấp
 low-level: cấp thấp (gần phần cứng)
+lower: thấp hơn, dưới
+lowers: làm giảm
 lowest: thấp nhất
 luck: may mắn
 lucky: may mắn
 lunch: bữa trưa
+lunchtime: giờ ăn trưa
 machine machines: máy móc
 made: đã làm, đã tạo ra
 main: chính
@@ -2133,14 +2187,18 @@ messages: các tin nhắn, bản tin
 met: đã gặp
 methods: các phương pháp
 microcontroller microcontrollers: vi điều khiển
+microphone: micro
 microseconds: micro giây
 middle: ở giữa
+might: có thể (không chắc)
 mill: cối xay, nhà máy xay
 mind: tâm trí
 mine: của tôi
+minus: âm, trừ
 minute minutes: phút
 misbehaves: hoạt động sai, trục trặc
 misread: hiểu sai, đọc nhầm
+miss: lỡ, trễ (miss the deadline: trễ hạn)
 missed: đã bỏ lỡ, trễ
 missing: bị thiếu
 mistake: sai lầm
@@ -2159,6 +2217,7 @@ more: nhiều hơn, thêm
 morning: buổi sáng
 most: hầu hết, nhất
 motor: động cơ
+motors motor: động cơ
 motorway: đường cao tốc
 mouse: con chuột
 mouth: cái miệng
@@ -2180,6 +2239,7 @@ need needs: cần
 needed: cần, được cần đến
 negotiate: thương lượng
 nervous: hồi hộp, lo lắng
+network: mạng
 never: không bao giờ
 new: mới
 news: tin tức
@@ -2237,6 +2297,7 @@ option options: lựa chọn
 or: hoặc
 order: gọi món, đặt hàng; thứ tự
 orders: mệnh lệnh; đơn hàng
+oscilloscope: máy hiện sóng
 other: khác
 others: những cái khác, người khác
 otherwise: nếu không thì
@@ -2246,8 +2307,11 @@ outside: bên ngoài
 over: qua, trên
 overall: nhìn chung
 overestimate: đánh giá quá cao
+overflow: tràn (stack overflow: tràn ngăn xếp)
+overflowed: bị tràn
 own: của riêng mình
 pack: đóng gói
+packed: được đóng gói
 page: trang
 paint: sơn
 pair: một cặp, một đôi
@@ -2289,10 +2353,12 @@ pig: con lợn
 pill: viên thuốc
 pin pins: chân (linh kiện); cái ghim
 pit: cái hố
+pizza: bánh pizza
 place: nơi, chỗ
 plan: kế hoạch
 planned: đã lên kế hoạch
 planning: đang lên kế hoạch
+plant: nhà máy
 plants: cây cối
 plate: cái đĩa; (on my plate) việc phải làm
 play plays: chơi
@@ -2347,12 +2413,14 @@ promise: hứa
 promised: đã hứa
 proper: đúng đắn, đàng hoàng
 protect: bảo vệ
+protected: được bảo vệ
 proud: tự hào
 proudest: tự hào nhất
 prove: chứng minh
 provided: miễn là; được cung cấp
 publish: phát hành, công bố
 pull: kéo
+pull-up: điện trở kéo lên
 pulled: đã kéo, đã rút
 pulse: xung
 push: đẩy
@@ -2372,7 +2440,9 @@ rain: mưa
 rained: đã mưa
 raise: nâng lên, tăng
 raises: nâng lên; phát sinh (lỗi)
+ram: RAM (bộ nhớ)
 ran: đã chạy
+rang: reo (quá khứ của ring)
 range: khoảng, phạm vi
 rare: hiếm
 rarely: hiếm khi
@@ -2407,11 +2477,13 @@ regretted: đã hối tiếc
 related: có liên quan
 release: bản phát hành; phát hành
 released: đã phát hành
+reliable: đáng tin cậy
 relief: sự nhẹ nhõm
 reload: nạp lại
 remember: nhớ
 remind: nhắc nhở
 reminds: làm nhớ ra
+remotely: từ xa
 removed: đã gỡ bỏ
 removing: gỡ bỏ, loại bỏ
 repeat: lặp lại
@@ -2429,6 +2501,7 @@ reserve: đặt trước
 reset: đặt lại, khởi động lại
 resetting: đang bị khởi động lại
 resistance: điện trở
+resolved: đã giải quyết
 resource: tài nguyên
 respect: tôn trọng
 responding: đang phản hồi
@@ -2444,6 +2517,7 @@ result results: kết quả
 retire: nghỉ hưu
 review: xem xét, đánh giá
 reviewed: đã xem xét, đã review
+reviewing: xem lại
 reviews: các lần review; xem xét
 revisit: xem lại
 rewrite: viết lại
@@ -2458,6 +2532,7 @@ river: con sông
 road: con đường
 rock: hòn đá
 role: vai trò
+roll: lăn (roll back: quay lại bản trước)
 room: căn phòng; chỗ trống
 root: gốc, gốc rễ
 roughly: khoảng chừng
@@ -2481,6 +2556,7 @@ saturday: thứ Bảy
 save: tiết kiệm, lưu
 saved: đã tiết kiệm, đã lưu
 saves: tiết kiệm, lưu
+saving: lưu
 saw: đã nhìn thấy
 say: nói
 says: nói
@@ -2500,6 +2576,7 @@ seat: chỗ ngồi
 second: giây; thứ hai
 seconds: giây
 section: mục, phần
+security: an ninh (cửa kiểm tra an ninh)
 see: nhìn thấy, hiểu
 seem seems: có vẻ
 seemed: đã có vẻ
@@ -2523,6 +2600,7 @@ service: dịch vụ
 services: các dịch vụ
 session: buổi, phiên
 set: đặt, thiết lập
+sets: đặt, ghi
 setting settings: cài đặt
 setup: việc thiết lập
 seven: bảy
@@ -2533,6 +2611,7 @@ shame: sự xấu hổ; điều đáng tiếc
 share: chia sẻ
 shared: dùng chung, được chia sẻ
 sharp: sắc, nhọn
+sharply: mạnh, đột ngột
 shave: cạo (râu)
 she: cô ấy, chị ấy
 sheep: con cừu
@@ -2548,6 +2627,7 @@ shoe: chiếc giày
 shoes: đôi giày
 shop: cửa hàng
 short: ngắn
+shorter: ngắn hơn
 should: nên
 should've: đáng lẽ nên
 shouldn't: không nên
@@ -2582,6 +2662,8 @@ skill: kỹ năng
 skip: bỏ qua
 sleep: ngủ
 slide: trang trình chiếu
+slides slide: slide trình chiếu
+slightly: hơi, một chút
 slow: chậm
 slower: chậm hơn
 slowly: một cách chậm rãi
@@ -2624,6 +2706,7 @@ split: chia tách
 spoken: đã nói; bằng lời nói
 spring: mùa xuân
 sprint: đợt làm việc ngắn (sprint)
+sprints sprint: sprint (một vòng làm việc ngắn)
 stable: ổn định
 stack: ngăn xếp; chồng
 stand-up: họp đứng ngắn hằng ngày
@@ -2631,7 +2714,10 @@ standing: đang đứng
 start: bắt đầu
 started: đã bắt đầu
 starting: đang bắt đầu
+starts: bắt đầu
 state: trạng thái
+station: nhà ga
+status: trạng thái
 stay: ở lại, giữ nguyên
 stayed: đã ở lại
 staying: việc giữ, ở lại
@@ -2644,6 +2730,7 @@ still: vẫn
 stood: đã đứng, đã nằm ở
 stop stops: dừng lại
 stopped: đã dừng
+store: lưu trữ
 story: câu chuyện
 straight: thẳng; ngay lập tức
 strange: kỳ lạ
@@ -2655,6 +2742,7 @@ strength: điểm mạnh
 stress: sự căng thẳng; chịu tải
 stressful: căng thẳng
 strict: nghiêm ngặt
+strike: cuộc đình công
 strings: các chuỗi ký tự
 strong: mạnh
 strongest: mạnh nhất
@@ -2687,6 +2775,8 @@ symptom: triệu chứng
 system systems: hệ thống
 table: bảng; cái bàn
 tables: các bảng; các bàn
+tag: gắn tag, nhãn
+tagged: đã gắn tag
 take: lấy, nhận, mất (thời gian)
 takes: chiếm, mất (thời gian)
 taking: việc dành, việc lấy
@@ -2701,6 +2791,7 @@ task tasks: công việc, tác vụ
 taught: đã dạy
 taxi: xe taxi
 team: đội, nhóm
+teams: các nhóm
 technical: thuộc kỹ thuật
 technology: công nghệ
 tell: nói cho biết
@@ -2717,8 +2808,10 @@ tester: người kiểm thử
 testers: người kiểm thử
 testing: việc kiểm thử
 text: văn bản, chữ
+thai: Thái Lan (món Thái)
 than: hơn (so sánh)
 thank: cảm ơn
+thanking: cảm ơn
 thanks: cảm ơn
 that: cái đó; rằng
 that's: đó là
@@ -2854,12 +2947,15 @@ voltage: điện áp
 volts: vôn
 wait: chờ
 waiting: đang chờ
+wake: thức dậy (wake up: đánh thức)
+wakes: thức dậy
 walk: đi bộ; (walk through) giải thích từng bước
 walked: đã đi bộ
 want: muốn
 wanted: đã muốn
 wants: muốn
 warning: cảnh báo
+warns: cảnh báo
 was were: đã là, đã ở
 wash: rửa, giặt
 waste: lãng phí
@@ -2873,6 +2969,7 @@ we'll: chúng tôi sẽ
 we're: chúng tôi đang, chúng tôi là
 we've: chúng tôi đã
 weakness: điểm yếu
+weaknesses weakness: điểm yếu
 wear: đeo, mặc
 weather: thời tiết
 wednesday: thứ Tư

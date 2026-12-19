@@ -2,8 +2,7 @@
 // A frame has one slot ___; the model and each drill fill it with a cue. The sentence is frame with the cue in the slot.
 // Each cue comes with the Vietnamese of the whole sentence. No contractions, like the rest of the course.
 
-const g = (name, vi, frame, model, ...drills) => ({ name, vi, frame, model: fill(frame, model), drills: drills.map(d => fill(frame, d)) });
-const fill = (frame, [cue, vi]) => ({ cue, text: frame.replace('___', cue), vi });
+import { g } from './grammar.js';
 
 export const DENTAL_GRAMMAR = [
   // level 1: front desk

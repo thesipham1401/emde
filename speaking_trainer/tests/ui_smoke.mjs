@@ -94,7 +94,7 @@ try {
   await size(1280, 900); await scheme('light');
   await call('Page.navigate', { url: URL_ }); await sleep(500); await until(`!!document.querySelector('#start')`, 'page opens');
 
-  check('today: first lesson and five steps', /Introducing yourself/.test(await text('.sign')) && await js(`document.querySelectorAll('.route li').length`) === 5, await text('.sign'));
+  check('today: first lesson and six steps, grammar among them', /Introducing yourself/.test(await text('.sign')) && /Grammar/.test(await text('.route')) && await js(`document.querySelectorAll('.route li').length`) === 6, await text('.sign'));
   await shot('1-today');
   await click('#start'); await sleep(80);
   check('warm-up: the voice says the word first', (await js(`__spoken`)).at(-1)?.[1] === 'card', await js(`__spoken`));
@@ -148,6 +148,8 @@ try {
   await click('#start');
   const l = LESSONS[0];
   for (const s of l.repeat) { await take(s); check(`clear: ${s}`, /Every word was clear/.test(await text('#feedback')), await text('#feedback')); await click('#next'); }
+  check('work grammar: the pattern and a cue, the sentence hidden', (await text('.pattern')).includes(l.grammar.name) && (await text('.prompt')).includes(l.grammar.drills[0].cue) && await text('#line') === '', await text('#main'));
+  for (const d of l.grammar.drills) { await take(d.text); await click('#next'); }
   await sleep(60); check('role-play: the other person speaks with another voice', (await js(`__spoken`)).at(-1)[0] !== (await js(`__spoken`))[0][0] && (await js(`__spoken`)).at(-1)[1] === l.role.turns[0].them, (await js(`__spoken`)).at(-1));
   check('role-play: phonetic spelling under the other person’s words', await js(`[...document.querySelectorAll('.them rt')].slice(0, 4).map(x => x.textContent).join(' ')`) === '/haɪ/ /aɪ/ /doʊnt/ /θɪŋk/', await text('.them'));
   await js(`document.querySelectorAll('.them .tap')[4].click()`); check('word: also in what the other person says', /^we've .*chúng tôi đã/.test(await card()) && await js(`!!document.querySelector('.them #word')`), await card()); check('meaning: role-play starts hidden', !(await shown()).length, await shown()); await click('#reveal'); check('meaning: role-play situation, other person and answer', (await shown()).join('|') === 'Bạn gặp một đồng nghiệp trong ngày đầu đi làm.|Chào! Hình như chúng ta chưa gặp nhau. Bạn là người mới à?|Vâng, tôi bắt đầu ở đội firmware tuần này.', await shown()); await shot('4-role');

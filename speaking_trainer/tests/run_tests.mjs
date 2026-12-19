@@ -13,6 +13,7 @@ import './test_drive.mjs';
 import './test_rewards.mjs';
 import './test_vi.mjs';
 import './test_dental.mjs';
+import './test_grammar.mjs';
 import './test_listen.mjs';
 import './test_check.mjs';
 import './test_vocab.mjs';
