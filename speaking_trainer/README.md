@@ -14,6 +14,15 @@ Open <https://thesipham1401.github.io/emde/> in Chrome (Android) or Safari (iPho
 - Free talk shows the transcript, but can't play your answer.
 - If you add the page to the home screen of an iPhone, switch off "Open as Web App": speech recognition may be missing there.
 
+## Rewards
+
+- **Streak freezes**: every 7 days you practise earn a freeze, up to 2. A missed day uses one by itself, so the streak goes on; the calendar shows that day striped.
+- **XP and ranks**: a session gives 10 XP, a tenth of its score, and 5 more for the first session of the day. Rank 2 needs 100 XP, each further rank 50 more than the last.
+- **Badges**: streaks of 3 to 100 days, 1, 10 and 50 sessions, a session at 90%, each level complete, 25 and 100 words mastered. The **Rewards** tab shows them all, with the date earned or what is left.
+- **Weekly goal**: days practised this week against a goal of 3 to 7 days (Settings, 5 by default).
+
+After a session the summary shows the XP earned and anything new, with confetti for a new badge, rank or weekly goal (none when the device asks for reduced motion). All of it is worked out from your progress, so it syncs with it and counts your earlier sessions too.
+
 ## Several people, each on their own
 
 Add `?who=` and a name to the address, such as `…/emde/?who=Lan` or `…/emde/?course=dental&who=Vợ`. Each name keeps its own progress, settings, course choice and syncing, even on a shared device; the name shows next to the app's name. Save each person's link as a bookmark or on the Home Screen. Settings, **Learn separately**, makes the link for a name.

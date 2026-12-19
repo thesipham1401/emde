@@ -152,6 +152,7 @@ try {
   check('review: today’s missed words', words.length === 2 && words.includes('card') && words.includes('firmware'), words);
   check('summary: streak of one and words for tomorrow', /1 day in a row/.test(await text('#main')) && /firmware/.test(await text('.words')), await text('#main'));
   await shot('6-summary');
+  check('rewards: the first session gives XP, the first badge and confetti', /^\+\d+ XP$/.test(await text('.gain')) && /First session/.test(await text('#reward')) && /3 days in a row/.test(await text('#reward')) === false && await js(`!!document.querySelector('.confetti')`), await text('#main'));
   const s = await stored(); check('session is stored', s.history.length === 1 && s.history[0].lesson === 1 && s.history[0].score > 80 && s.current === null, s);
 
   await click('.words button'); check('word: also in the word lists', await pictured('#word') || (await card()).length > 5, await card()); await click('.go'); check('today: next lesson, streak kept', /The daily stand-up/.test(await text('.sign')) && /Done for today/.test(await text('aside')), await text('#main'));
@@ -218,6 +219,9 @@ try {
   await click('#reveal'); await js(`document.querySelector('#line .word').click()`); check('no sideways scrolling: practice at 390', await js(`document.documentElement.scrollWidth <= innerWidth`), ''); await shot('12-sentence-narrow');
   for (let i = 0; i < 25 && !await js(`!!document.querySelector('.question')`); i++) await click('#next');
   await click('#reveal'); check('no sideways scrolling: free talk at 390', await js(`!!document.querySelector('.question') && document.documentElement.scrollWidth <= innerWidth`), ''); await shot('18-question-narrow');
+  await tab('Rewards'); check('rewards: rank, streak, week and the badges, earned or with what is left', /Rank 1/.test(await text('#main')) && /1\/5/.test(await text('.ring')) && await js(`document.querySelectorAll('#badges .badge').length`) === 15 && await js(`document.querySelectorAll('#badges .got').length`) >= 1 && /2 more days in a row/.test(await text('#badges')), await text('#main')); await shot('41-rewards');
+  await tab('Settings'); await js(`(() => { const s = document.querySelector('#weekGoal'); s.value = '3'; s.dispatchEvent(new Event('change')); })()`); await tab('Today'); check('rewards: Today shows the weekly goal set in Settings, and the rank', /1\/3/.test(await text('.ring')) && /Rank 1/.test(await text('.board aside')), await text('.board aside'));
+  await tab('Settings'); await js(`(() => { const s = document.querySelector('#weekGoal'); s.value = '5'; s.dispatchEvent(new Event('change')); })()`); await tab('Today');
   // two devices: this browser is first one, then, after losing its progress, the other
   const code = v => js(`(() => { document.querySelector('#token').value = ${JSON.stringify(v)}; document.querySelector('#connect').click(); })()`), idle = `!/Syncing/.test(document.querySelector('#sync').innerText)`, gist = () => js(`JSON.parse(Object.values(__gh.gists)[0].files['speaking-trainer.json'].content)`);
   await js(`document.querySelector('.bar .quiet')?.click()`); await size(1280, 1000); check('sync: GitHub isn’t called before it is set up', await js(`__gh.log.length`) === 0, await js(`__gh.log`));
