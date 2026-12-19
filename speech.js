@@ -15,8 +15,8 @@ export function note(what) { events.push(`${((performance.now() - t0) / 1000).to
 let current = 0;
 export function hush() { current++; speechSynthesis.cancel(); player?.pause(); }
 
-// Resolves when the voice has finished, or was interrupted.
-export function speak(text, { voice, rate = 1 } = {}) {
+// Resolves when the voice has finished, or was interrupted. onStart, onWord(charIndex) and onEnd follow the voice (for the moving face).
+export function speak(text, { voice, rate = 1, onStart, onWord, onEnd } = {}) {
   hush(); const mine = current;
   return new Promise(resolve => {
     const u = new SpeechSynthesisUtterance(text);
@@ -24,8 +24,9 @@ export function speak(text, { voice, rate = 1 } = {}) {
     u.lang = langTag(voice);
     u.rate = rate;
     const timer = setTimeout(finish, 6000 + text.length * 150 / rate);      // some voices never report the end
-    function finish() { clearTimeout(timer); resolve(mine === current); }
-    u.onstart = () => note('voice: start');
+    function finish() { clearTimeout(timer); onEnd?.(); resolve(mine === current); }
+    u.onstart = () => { note('voice: start'); onStart?.(); };
+    u.onboundary = e => { if (e.name === 'word') onWord?.(e.charIndex); };
     u.onend = () => { note('voice: end'); finish(); };
     u.onerror = e => { note(`voice: error ${e.error}`); finish(); };
     note(`voice: speak "${text.slice(0, 24)}"`);
