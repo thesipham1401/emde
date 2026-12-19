@@ -5,6 +5,7 @@ import './test_schedule.mjs';
 import './test_store.mjs';
 import './test_lessons.mjs';
 import './test_mouth.mjs';
+import './test_face.mjs';
 import './test_ipa.mjs';
 import './test_voices.mjs';
 import './test_sync.mjs';

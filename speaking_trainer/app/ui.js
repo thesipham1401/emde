@@ -3,6 +3,7 @@ import { LESSONS, LEVELS, SOUNDS } from './lessons.js';
 import { COURSE, COURSE_INFO, PERSON, personLink, pickPerson, storageKey } from './course.js';
 import { createMirror } from './mirror.js';
 import { SHAPES, frontView, shapesFor, sideView } from './mouth.js';
+import { animate, faceSvg } from './face.js';
 import { transcribe } from './ipa.js';
 import { score, pairResult, fluency, isFunctionWord, cleanWord } from './score.js';
 import { addDays, dateKey, dueWords, finishSession, levelLesson, newState, recordWord, reviewWords, sessionItems } from './schedule.js';
@@ -128,14 +129,18 @@ function wordInfo(word) {
   return [p && h('span.picture', { 'aria-hidden': 'true' }, p.svg ? drawing(p.svg) : p.emoji), h('span.about', h('b', written(word)), ' ', phonetic(word), m && h('span', { lang: 'vi' }, m))];
 }
 function explain(target, word, slow = true) {
-  model(word, slow);
+  model(word, slow, '#word');
   $('word')?.remove();
   if ([...document.querySelectorAll('.meaning[data-word]')].some(x => !x.hidden && x.getAttribute('data-word') === word)) return;      // already shown
-  const card = h('div.card', { id: 'word', role: 'status' }, wordInfo(word), h('button.quiet', { type: 'button', 'aria-label': 'Close', onclick: () => card.remove() }, '×'));
+  const say = h('div.wordface', faceOn() && h('div.mini', drawing(faceSvg()), h('span.face-now')), h('div.again', h('button.quiet', { type: 'button', title: 'Hear it again', onclick: () => model(word, false, '#word') }, '▶ Again'), h('button.quiet', { type: 'button', title: 'Hear it slowly', onclick: () => model(word, true, '#word') }, 'Slowly')));
+  const card = h('div.card', { id: 'word', role: 'status' }, say, wordInfo(word), h('button.quiet', { type: 'button', 'aria-label': 'Close', onclick: () => card.remove() }, '×'));
   target.closest('#line, .hints, .words, p').after(card);
 }
 const tap = (word, ...shown) => h('span.tap', { title: 'Hear this word and see its meaning', onclick: e => explain(e.currentTarget, cleanWord(word)) }, shown);
-const model = (text, slow) => speak(text, { voice: voice(), rate: slow ? rate() * 0.65 : rate() });
+// The model voice; the face beside the item moves with it, or the one in the word card for a single word there.
+const model = (text, slow, scope = '.facebox') => { const r = slow ? rate() * 0.65 : rate(), f = state.settings.face === false ? null : animate(text, r, scope); return speak(text, { voice: voice(), rate: r, onStart: f?.start, onWord: f?.word, onEnd: f?.end }); };
+const faceOn = () => state.settings.face !== false;
+const faceBox = () => faceOn() && h('figure.facebox', { 'aria-hidden': 'true' }, drawing(faceSvg()), h('figcaption.face-now'));
 
 /* ---------- frame ---------- */
 function go(next) { leaveItem(); quiz = null; listening = null; view = next; render(); window.scrollTo(0, 0); }
@@ -256,6 +261,7 @@ function practiceView() {
       h('button.quiet', { type: 'button', onclick: () => go('today') }, 'Save and exit')),
     h('section.stage',
       h('p.cue', title(INTRO[item.step]), inStep.length > 1 && h('span', `${at + 1} of ${inStep.length}`)),
+      item.kind !== 'talk' && faceBox(),
       item.step === 'role' && at === 0 && h('p.setup', lesson.role.setup, vi(lesson.role.setup)),
       item.step === 'grammar' && pattern(lesson.grammar),
       item.them && h('div.them', h('span', lesson.role.who), h('p', annotated(item.them)), vi(item.them), h('button.quiet', { type: 'button', onclick: () => speak(item.them, { voice: partner(), rate: rate() }) }, 'Hear again')),
@@ -717,7 +723,8 @@ function settingsView() {
     h('div.field', h('label', { htmlFor: 'voice' }, 'Voice'), h('select', { id: 'voice', onchange: e => { set('voice', e.target.value); model('This is how I sound.'); } }, voices.length ? voices.map(v => h('option', { value: v.voiceURI, selected: v === voice() }, v.name.replace(/^Microsoft /, ''))) : h('option', 'No English voice found')), h('p.note', 'Voices marked Natural sound best. They need internet.')),
     h('div.field', h('label', { htmlFor: 'rate' }, 'Speed'), h('select', { id: 'rate', onchange: e => { set('rate', Number(e.target.value)); model('This is how fast I speak.'); } }, [[0.75, 'Slow'], [0.9, 'A little slower'], [1, 'Normal'], [1.15, 'Fast']].map(([v, name]) => h('option', { value: v, selected: v === rate() }, name)))),
     h('div.field', h('label.check', h('input', { type: 'checkbox', id: 'vi', checked: s.vi !== false, onchange: e => set('vi', e.target.checked) }), 'Show pronunciation tips in Vietnamese too'),
-      h('label.check', h('input', { type: 'checkbox', id: 'phon', checked: s.phon !== false, onchange: e => set('phon', e.target.checked) }), 'Show phonetic spelling under words, like /tekst/')),
+      h('label.check', h('input', { type: 'checkbox', id: 'phon', checked: s.phon !== false, onchange: e => set('phon', e.target.checked) }), 'Show phonetic spelling under words, like /tekst/'),
+      h('label.check', h('input', { type: 'checkbox', id: 'face', checked: s.face !== false, onchange: e => set('face', e.target.checked) }), 'Show a face that moves its mouth with the voice')),
     h('div.field', h('label', { htmlFor: 'weekGoal' }, 'Weekly goal'), h('select', { id: 'weekGoal', onchange: e => set('weekGoal', Number(e.target.value)) }, [3, 4, 5, 6, 7].map(n => h('option', { value: n, selected: n === weekGoal() }, `${n} days a week`)))),
     checkSection(),
     azureSection(),

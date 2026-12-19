@@ -115,6 +115,9 @@ Each word has its American pronunciation under it, like /tekst/. `ˈ` stands bef
 
 ## Mouth shapes
 
+A face beside each item moves its lips, teeth and tongue with the voice when you select **Listen** or **Slowly** (slower too), and shows the sound it is making, like /eɪ/. Select a word and its card has a small face of its own, with **▶ Again** and **Slowly**. The face is drawn from the phonetic spelling, about 19 mouth shapes; its timing follows the words the voice reports and is close, not exact. **Settings → Show a face that moves its mouth with the voice** turns it off.
+
+
 The warm-up shows how to place tongue, teeth and lips for each word, next to the sound it is often confused with. **Sounds** lists all 18 shapes, each with an example to hear. 
 
 **Turn on mirror** (key M) shows your webcam next to the model shape, so you can copy it. The camera is only on while you see the picture, and nothing is recorded or sent.

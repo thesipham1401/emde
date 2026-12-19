@@ -38,7 +38,7 @@ const FAKES = `(() => {
   window.__spoken = []; window.__say = ''; window.__fail = '';
   const voices = [{ name: 'Microsoft Ava Online (Natural) - English (United States)', lang: 'en-US', voiceURI: 'ava' }, { name: 'Microsoft Andrew Online (Natural) - English (United States)', lang: 'en-US', voiceURI: 'andrew' }];
   Object.defineProperty(window, 'SpeechSynthesisUtterance', { value: class { constructor(t) { this.text = t; } } });
-  Object.defineProperty(window, 'speechSynthesis', { value: { getVoices: () => voices, addEventListener() {}, cancel() {}, speak(u) { __spoken.push([u.voice?.voiceURI, u.text, u.rate]); setTimeout(() => { u.onstart?.(); u.onend?.(); }, 5); } } });
+  Object.defineProperty(window, 'speechSynthesis', { value: { getVoices: () => voices, addEventListener() {}, cancel() {}, speak(u) { __spoken.push([u.voice?.voiceURI, u.text, u.rate]); setTimeout(() => { u.onstart?.(); if (window.__speakMs) { u.onboundary?.({ name: 'word', charIndex: 0 }); setTimeout(() => u.onend?.(), __speakMs); } else u.onend?.(); }, 5); } } });
   navigator.mediaDevices.getUserMedia = async want => {
     if (want.video) {           // a real video stream, drawn on a canvas. __asked: what was requested; __cams: every camera track handed out
       (window.__asked ??= []).push(want); if (window.__noCam) throw new DOMException('no', __noCam); await new Promise(r => setTimeout(r, window.__slowCam ?? 0));
@@ -102,11 +102,22 @@ try {
   check('mouth: card shows how to make d', (await figures()).length === 1 && /\/d\//.test((await figures())[0]) && /Voice on/.test((await figures())[0]) && await js(`document.querySelectorAll('.mouth svg').length`) === 2, await figures());
   check('phonetic spelling under both words of a pair', await text('.pair') === 'card\n/kɑːrd/\nnot car /kɑːr/', await text('.pair'));
   const shown = () => js(`[...document.querySelectorAll('.meaning')].filter(x => x.offsetParent).map(x => x.innerText.replace(/\\s+/g, ' ').trim())`);
-  const card = async () => (await text('#word')).replace(/\s+/g, ' ').trim(), pictured = sel => js(`(() => { const p = document.querySelector('${sel} .picture'); return !!p && (!!p.querySelector('svg') || !!p.textContent); })()`);
+  const card = async () => (await js(`(() => { const c = document.querySelector('#word'), f = c?.querySelector('.wordface'); if (f) f.hidden = true; const t = c?.innerText ?? ''; if (f) f.hidden = false; return t; })()`)).replace(/\s+/g, ' ').trim(), pictured = sel => js(`(() => { const p = document.querySelector('${sel} .picture'); return !!p && (!!p.querySelector('svg') || !!p.textContent); })()`);
   check('meaning: hidden at first', await js(`document.querySelectorAll('.meaning').length`) === 2 && !(await shown()).length && /Reveal meaning/.test(await text('#reveal')), await text('#main'));
   const quiet = (await js(`__spoken`)).length; await click('#reveal'); check('meaning: both words of a pair, without repeating the voice', (await shown()).join('|') === '💳 card /kɑːrd/ cái thẻ|🚗 car /kɑːr/ xe ô tô' && await pictured('.meanings') && /Hide meaning/.test(await text('#reveal')) && (await js(`__spoken`)).length === quiet, await shown());
   await shot('25-meaning-pair'); await key('v'); check('meaning: V hides it again', !(await shown()).length && /Reveal meaning/.test(await text('#reveal')), await shown()); 
   await click('.versus button'); check('word: the other word of the pair is explained', await card() === '🚗 car /kɑːr/ xe ô tô ×' && await pictured('#word') && (await js(`__spoken`)).at(-1)[1] === 'car', await card());
+  check('face: beside the item and in the word card', await js(`!!document.querySelector('.facebox svg.face') && !!document.querySelector('#word .wordface svg.face') && /Again/.test(document.querySelector('#word .wordface').innerText)`), '');
+  {
+    const lips = () => js(`document.querySelector('.facebox .o').getAttribute('d')`), still = await lips();
+    await js('window.__speakMs = 900'); await click('#listen'); await sleep(300);
+    check('face: the mouth moves with the voice and names the sound', await lips() !== still && /^\/.+\/$/.test(await text('.facebox .face-now')) && await text('#word .face-now') === '', await text('.facebox .face-now'));
+    await click('#word .again button'); await sleep(300); check('face: Again in the card moves only the card face', /^\/.+\/$/.test(await text('#word .face-now')) && await text('.facebox .face-now') === '', await text('#word .face-now')); await sleep(1100);
+    await click('#listen'); await sleep(300);
+    await shot('27-face'); await sleep(1100);
+    check('face: back at rest when the voice ends', await lips() === still && await text('.facebox .face-now') === '', await lips());
+    await js('window.__speakMs = 0');
+  }
   await key('v'); check('word: no double card when the meaning is revealed', await js(`!document.querySelector('#word')`), await card());
   await take('car|card'); check('meaning: a try leaves it open', (await shown()).length === 2, await shown()); check('pair: hearing the other word', /sounded like “car”/.test(await text('#feedback')), await text('#feedback'));
   await shot('2-pair');
@@ -129,7 +140,7 @@ try {
   await click('#reveal'); check('meaning: sentence', (await shown()).join() === 'Chào, tôi vừa vào đội firmware.', await shown()); await shot('3-sentence');
   await js(`[...document.querySelectorAll('#line .word')].find(x => x.innerText === 'firmware').click()`); check('word: selecting one in a sentence shows its meaning and picture', /^firmware .*phần mềm nhúng/.test(await card()) && await pictured('#word'), await card()); await shot('26-word');
   await js(`document.querySelector('#line .word.light').click()`); check('word: small words are explained too, one card at a time', /^I .*tôi/.test(await card()) && await js(`document.querySelectorAll('.card').length`) === 1, await card());
-  await click('#word button'); check('word: the card can be closed', await js(`!document.querySelector('#word')`), ''); await js(`document.querySelector('#line .word').click()`);
+  await click('#word button[aria-label=Close]'); check('word: the card can be closed', await js(`!document.querySelector('#word')`), ''); await js(`document.querySelector('#line .word').click()`);
   await click('#back'); await click('#next'); check('word: gone on the next item', await js(`!document.querySelector('#word')`), ''); check('back and forward', /1 of 6/.test(await text('.cue')), await text('.cue'));
 
   await call('Page.reload'); await sleep(400); await until(`!!document.querySelector('#start')`, 'reload');
