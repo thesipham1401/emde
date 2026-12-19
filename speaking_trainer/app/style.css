@@ -90,7 +90,7 @@ main { max-width: 1120px; margin: auto; padding: .5rem 1.5rem 4rem; }
 /* practice */
 .practice { max-width: 900px; }
 .bar { display: flex; align-items: center; gap: 1.5rem; padding: .9rem 0 0; }
-.steps { display: grid; grid-template-columns: repeat(5, 1fr); gap: .6rem; flex: 1; font: 400 .88rem var(--din); color: var(--soft); }
+.steps { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: .6rem; flex: 1; font: 400 .88rem var(--din); color: var(--soft); }
 .steps [aria-current] { color: var(--ink); font-weight: 600; }
 .steps li { display: flex; flex-direction: column; justify-content: flex-end; }
 .steps i { display: block; height: 5px; border-radius: 3px; margin-top: .3rem; background: linear-gradient(to right, var(--link) calc(var(--done) * 100%), var(--edge) 0); }
@@ -329,3 +329,25 @@ ul.advice small, #soundCheck .note small { display: block; color: var(--soft); }
 #events { margin-top: .8rem; }
 #events summary { cursor: pointer; }
 ol.events { font: .85rem/1.4 ui-monospace, monospace; padding-left: 1.6rem; overflow-wrap: anywhere; }
+
+/* the moving face */
+svg.face { display: block; width: 100%; height: auto; }
+svg.face .nose { fill: none; stroke: #9a6a4c; stroke-width: 1.5; stroke-linecap: round; }
+svg.face .seam { fill: none; stroke: #7d3940; stroke-width: 1; }
+svg.face .flesh { stroke-width: 1; }
+.facebox { float: right; width: 150px; margin: 0 0 .6rem 1.2rem; text-align: center; }
+.facebox svg.face, .wordface svg.face { border-radius: 14px; background: #e9c3a6; }
+.face-now { display: block; min-height: 1.5em; font: 600 1.05rem var(--din); color: var(--link); }
+.wordface { display: flex; flex-direction: column; align-items: center; gap: .2rem; }
+.wordface .mini { width: 92px; text-align: center; }
+.wordface .again { display: flex; gap: .3rem; }
+@media (max-width: 600px) { .facebox { width: 84px; margin-left: .6rem; } .face-now { font-size: .95rem; } }
+
+/* grammar step: the pattern above the cue */
+.pattern { display: grid; gap: .3rem; margin: .4rem 0 1rem; padding: .8rem 1rem; border-left: 3px solid var(--edge); }
+.pattern > b { font-family: var(--din); }
+.pattern [lang=vi] { color: var(--soft); }
+.pattern .frame { font-size: 1.25rem; }
+.pattern .frame .gap { display: inline-block; min-width: 3em; border-bottom: 2px solid currentColor; text-align: center; }
+.pattern .example span { color: var(--soft); }
+.prompt.use span { color: var(--soft); font-size: 1rem; }

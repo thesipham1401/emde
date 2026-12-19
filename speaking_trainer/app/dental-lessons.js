@@ -3,6 +3,7 @@
 // Level 1 (1-15): the front desk, short phrases, with recall (Say it in English) in place of free talk. Level 2 (16-30): treatments and aftercare.
 // Level 3 (31-37): consulting on implants and crowns, starting with questions about the teeth; recall or a free talk.
 // The numbers never change: stored progress refers to them.
+import { DENTAL_GRAMMAR } from './dental-grammar.js';
 const talk = (question, hints, sample) => ({ question, hints, sample });
 const role = (who, setup, ...lines) => ({ who, setup, turns: lines.map(([them, you]) => ({ them, you })) });
 
@@ -197,4 +198,4 @@ const LESSONS = [
     role: role('Patient', 'A patient likes the plan but is not sure yet.', ['It is a lot of money for me.', 'I understand. We can split it into monthly payments.'], ['I am also afraid of the pain.', 'You will be numb, and most patients feel very little.'], ['Let me talk to my husband first.', 'Of course. Here is the plan to show him.'], ['Can you keep this price for me?', 'Yes, I can keep it until Friday.']),
     talk: talk('Answer a patient who says the treatment is too expensive.', ['show that you understand', 'the payment plan', 'what is included'], 'I understand, it is a big decision. You can pay in monthly payments with no interest. The price includes the crown, all check-ups and a long warranty. If you like, I can hold this price until Friday.') },
 ];
-export const DENTAL_LESSONS = LESSONS.map((l, i) => ({ id: i + 1, level: i < 15 ? 1 : i < 30 ? 2 : 3, ...l }));
+export const DENTAL_LESSONS = LESSONS.map((l, i) => ({ id: i + 1, level: i < 15 ? 1 : i < 30 ? 2 : 3, ...l, grammar: DENTAL_GRAMMAR[i] }));

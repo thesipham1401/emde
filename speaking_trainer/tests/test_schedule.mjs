@@ -56,3 +56,10 @@ test('session: a lesson with recall has Say-it steps instead of the talk', () =>
   eq(it.filter(x => x.step === 'say').map(x => [x.text, x.hide]), [['a b c', true], ['g h i', true]]); eq(it.some(x => x.step === 'talk'), false);
   ok(sessionItems(lessons[0], sound, 0, []).some(x => x.step === 'talk') && !sessionItems(lessons[0], sound, 0, []).some(x => x.step === 'say'));
 });
+test('session: a grammar step after Repeat, its sentences hidden behind a cue; none for a session begun without it', () => {
+  const sound = { pairs: ['a b', 'c d', 'e f', 'g h'].map(x => x.split(' ')), phrases: ['one'] };
+  const grammar = { drills: [{ cue: 'x', text: 'Say x.' }, { cue: 'y', text: 'Say y.' }] }, l = { ...lessons[0], grammar }, it = sessionItems(l, sound, 0, []);
+  eq(it.filter(x => x.step === 'grammar').map(x => [x.text, x.cue, x.hide]), [['Say x.', 'x', true], ['Say y.', 'y', true]]);
+  eq([...new Set(it.map(x => x.step))].slice(0, 4), ['warm', 'repeat', 'grammar', 'role']);
+  eq(sessionItems(l, sound, 0, [], false).some(x => x.step === 'grammar'), false); eq(sessionItems(lessons[0], sound, 0, []).some(x => x.step === 'grammar'), false);
+});

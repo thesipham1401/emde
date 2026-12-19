@@ -38,7 +38,7 @@ const FAKES = `(() => {
   window.__spoken = []; window.__say = ''; window.__fail = '';
   const voices = [{ name: 'Microsoft Ava Online (Natural) - English (United States)', lang: 'en-US', voiceURI: 'ava' }, { name: 'Microsoft Andrew Online (Natural) - English (United States)', lang: 'en-US', voiceURI: 'andrew' }];
   Object.defineProperty(window, 'SpeechSynthesisUtterance', { value: class { constructor(t) { this.text = t; } } });
-  Object.defineProperty(window, 'speechSynthesis', { value: { getVoices: () => voices, addEventListener() {}, cancel() {}, speak(u) { __spoken.push([u.voice?.voiceURI, u.text, u.rate]); setTimeout(() => { u.onstart?.(); u.onend?.(); }, 5); } } });
+  Object.defineProperty(window, 'speechSynthesis', { value: { getVoices: () => voices, addEventListener() {}, cancel() {}, speak(u) { __spoken.push([u.voice?.voiceURI, u.text, u.rate]); setTimeout(() => { u.onstart?.(); if (window.__speakMs) { u.onboundary?.({ name: 'word', charIndex: 0 }); setTimeout(() => u.onend?.(), __speakMs); } else u.onend?.(); }, 5); } } });
   navigator.mediaDevices.getUserMedia = async want => {
     if (want.video) {           // a real video stream, drawn on a canvas. __asked: what was requested; __cams: every camera track handed out
       (window.__asked ??= []).push(want); if (window.__noCam) throw new DOMException('no', __noCam); await new Promise(r => setTimeout(r, window.__slowCam ?? 0));
@@ -102,11 +102,22 @@ try {
   check('mouth: card shows how to make d', (await figures()).length === 1 && /\/d\//.test((await figures())[0]) && /Voice on/.test((await figures())[0]) && await js(`document.querySelectorAll('.mouth svg').length`) === 2, await figures());
   check('phonetic spelling under both words of a pair', await text('.pair') === 'card\n/kɑːrd/\nnot car /kɑːr/', await text('.pair'));
   const shown = () => js(`[...document.querySelectorAll('.meaning')].filter(x => x.offsetParent).map(x => x.innerText.replace(/\\s+/g, ' ').trim())`);
-  const card = async () => (await text('#word')).replace(/\s+/g, ' ').trim(), pictured = sel => js(`(() => { const p = document.querySelector('${sel} .picture'); return !!p && (!!p.querySelector('svg') || !!p.textContent); })()`);
+  const card = async () => (await js(`(() => { const c = document.querySelector('#word'), f = c?.querySelector('.wordface'); if (f) f.hidden = true; const t = c?.innerText ?? ''; if (f) f.hidden = false; return t; })()`)).replace(/\s+/g, ' ').trim(), pictured = sel => js(`(() => { const p = document.querySelector('${sel} .picture'); return !!p && (!!p.querySelector('svg') || !!p.textContent); })()`);
   check('meaning: hidden at first', await js(`document.querySelectorAll('.meaning').length`) === 2 && !(await shown()).length && /Reveal meaning/.test(await text('#reveal')), await text('#main'));
   const quiet = (await js(`__spoken`)).length; await click('#reveal'); check('meaning: both words of a pair, without repeating the voice', (await shown()).join('|') === '💳 card /kɑːrd/ cái thẻ|🚗 car /kɑːr/ xe ô tô' && await pictured('.meanings') && /Hide meaning/.test(await text('#reveal')) && (await js(`__spoken`)).length === quiet, await shown());
   await shot('25-meaning-pair'); await key('v'); check('meaning: V hides it again', !(await shown()).length && /Reveal meaning/.test(await text('#reveal')), await shown()); 
   await click('.versus button'); check('word: the other word of the pair is explained', await card() === '🚗 car /kɑːr/ xe ô tô ×' && await pictured('#word') && (await js(`__spoken`)).at(-1)[1] === 'car', await card());
+  check('face: beside the item and in the word card', await js(`!!document.querySelector('.facebox svg.face') && !!document.querySelector('#word .wordface svg.face') && /Again/.test(document.querySelector('#word .wordface').innerText)`), '');
+  {
+    const lips = () => js(`document.querySelector('.facebox .o').getAttribute('d')`), still = await lips();
+    await js('window.__speakMs = 900'); await click('#listen'); await sleep(300);
+    check('face: the mouth moves with the voice and names the sound', await lips() !== still && /^\/.+\/$/.test(await text('.facebox .face-now')) && await text('#word .face-now') === '', await text('.facebox .face-now'));
+    await click('#word .again button'); await sleep(300); check('face: Again in the card moves only the card face', /^\/.+\/$/.test(await text('#word .face-now')) && await text('.facebox .face-now') === '', await text('#word .face-now')); await sleep(1100);
+    await click('#listen'); await sleep(300);
+    await shot('27-face'); await sleep(1100);
+    check('face: back at rest when the voice ends', await lips() === still && await text('.facebox .face-now') === '', await lips());
+    await js('window.__speakMs = 0');
+  }
   await key('v'); check('word: no double card when the meaning is revealed', await js(`!document.querySelector('#word')`), await card());
   await take('car|card'); check('meaning: a try leaves it open', (await shown()).length === 2, await shown()); check('pair: hearing the other word', /sounded like “car”/.test(await text('#feedback')), await text('#feedback'));
   await shot('2-pair');
@@ -129,7 +140,7 @@ try {
   await click('#reveal'); check('meaning: sentence', (await shown()).join() === 'Chào, tôi vừa vào đội firmware.', await shown()); await shot('3-sentence');
   await js(`[...document.querySelectorAll('#line .word')].find(x => x.innerText === 'firmware').click()`); check('word: selecting one in a sentence shows its meaning and picture', /^firmware .*phần mềm nhúng/.test(await card()) && await pictured('#word'), await card()); await shot('26-word');
   await js(`document.querySelector('#line .word.light').click()`); check('word: small words are explained too, one card at a time', /^I .*tôi/.test(await card()) && await js(`document.querySelectorAll('.card').length`) === 1, await card());
-  await click('#word button'); check('word: the card can be closed', await js(`!document.querySelector('#word')`), ''); await js(`document.querySelector('#line .word').click()`);
+  await click('#word button[aria-label=Close]'); check('word: the card can be closed', await js(`!document.querySelector('#word')`), ''); await js(`document.querySelector('#line .word').click()`);
   await click('#back'); await click('#next'); check('word: gone on the next item', await js(`!document.querySelector('#word')`), ''); check('back and forward', /1 of 6/.test(await text('.cue')), await text('.cue'));
 
   await call('Page.reload'); await sleep(400); await until(`!!document.querySelector('#start')`, 'reload');
@@ -299,13 +310,20 @@ try {
   await call('Emulation.setUserAgentOverride', { userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1' });
   await call('Page.navigate', { url: 'about:blank' }); await sleep(200); await call('Storage.clearDataForOrigin', { origin: new URL(URL_).origin, storageTypes: 'local_storage' });
   await call('Page.navigate', { url: URL_ + '?course=dental' }); await sleep(400); await until(`!!document.querySelector('#start')`, 'dental opens');
-  check('dental: own name, first lesson, Say it instead of free talk', await text('.brand') === 'Dental English' && await js('document.title') === 'Dental English' && await js(`document.querySelector('meta[name="apple-mobile-web-app-title"]').content`) === 'Dental English' && /Welcome to the clinic/.test(await text('.sign')) && /Say it in English/.test(await text('.route')) && !/Free talk/.test(await text('.route')), await text('.sign'));
+  check('dental: own name, first lesson, Say it instead of free talk', await text('.brand') === 'Dental English' && await js('document.title') === 'Dental English' && await js(`document.querySelector('meta[name="apple-mobile-web-app-title"]').content`) === 'Dental English' && /Welcome to the clinic/.test(await text('.sign')) && /Say it in English/.test(await text('.route')) && !/Free talk/.test(await text('.route')) && /Grammar/.test(await text('.route')), await text('.sign'));
   await shot('50-dental-today');
   await tab('Lessons'); check('dental: its own levels', /Front desk/.test(await text('.levels')) && !/Advanced/.test(await text('.levels')), await text('.levels')); await tab('Today');
   await js('window.__endsItself = true'); await click('#start'); await sleep(50);
   check('dental: progress kept apart from the work course', await js(`localStorage.getItem('speaking-trainer')`) === null && JSON.parse(await js(`localStorage.getItem('speaking-trainer-dental')`)).current.lesson === 1, '');
   for (let i = 0; i < 30 && await cue() !== 'Listen, then say it'; i++) await click('#next');
   check('dental: the meaning is shown without asking', (await text('#main')).includes(VI.dental.meaning(d1.repeat[0])) && /Hide meaning/.test(await text('#reveal')), await text('#main'));
+  const g1 = d1.grammar, g0 = g1.drills[0];
+  for (let i = 0; i < 30 && await cue() !== 'Say it with the pattern'; i++) await click('#next');
+  check('dental grammar: the pattern, the cue and the Vietnamese, not the English', (await text('.pattern')).includes(g1.name) && (await text('.pattern')).includes(g1.model.vi) && (await text('.prompt')).includes(g0.cue) && (await text('#main')).includes(g0.vi) && await text('#line') === '' && !!await js(`document.querySelector('#answer')`), await text('#main'));
+  await shot('51a-dental-grammar'); check('no sideways scrolling: grammar at 390', await js(`document.documentElement.scrollWidth <= innerWidth`), ''); await size(1280, 900); await shot('51b-dental-grammar-wide'); await size(390, 850);
+  await js(`window.__say = ${JSON.stringify(g0.text)}`); await click('#record'); await until(`/clear/.test(document.querySelector('#feedback').innerText)`, 'dental grammar: judged');
+  check('dental grammar: after the try the sentence shows, marked', await js(`document.querySelectorAll('#line .word.ok').length`) === g0.text.split(' ').length, await text('#line'));
+  await js("window.__say = ''");
   for (let i = 0; i < 30 && await cue() !== 'Say it in English'; i++) await click('#next');
   check('dental: Say it shows the Vietnamese, not the English', await text('.prompt') === VI.dental.meaning(d1.repeat[d1.recall[0]]) && await text('#line') === '' && !!await js(`document.querySelector('#answer')`), await text('#main'));
   await shot('51-dental-say');

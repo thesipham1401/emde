@@ -91,6 +91,7 @@ No voice, or the app doesn't hear her? **Settings → Sound and microphone check
 - 37 lessons. Level 1, *Front desk* (1–15): greeting, booking, times, prices, paying, the phone. Level 2, *Consulting and aftercare* (16–30): cleaning, fillings, crowns, implants, braces, whitening, veneers, root canals, packages, aftercare, follow-up calls, complaints. Level 3, *Implants and crowns* (31–37): asking about the teeth and the patient's health, explaining a scan, choosing an implant, choosing porcelain crowns, implant or bridge, and answering a patient who is not sure. The prices in the lessons are examples.
 - In every role-play the other person is a patient, and you answer as the clinic staff.
 - Level 1 has **Say it in English** instead of a free talk: you see the Vietnamese, say the English from memory, and then see the sentence with each word marked. **Show English** (key A) shows it at once.
+- **Grammar**, after Repeat after me: one pattern a lesson that fits its topic (*Please* + verb, *at / on / in*, *Does it hurt when you …?*, *should*, *Have you ever …?* …). You see the pattern with a short explanation in Vietnamese and an example, then four times a cue such as *drink something cold*: say the whole sentence with the pattern. The sentence shows, marked, after your try; **Show English** (key A) shows it at once. A lesson begun before this step came keeps its old steps.
 - **Listening** tab: 12 phone calls to the clinic in 3 levels. Listen to the call (key P, or Slowly with S) without seeing the text, fill in the booking form (name, day, time, problem, and the phone number in level 3), then select **Check** (key K) to see what was right and read the call with its Vietnamese. It also has 8 **implant consultations** (13–20): a patient asks about an implant, and you fill in a consultation note with the tooth, the worry, the choice, the price, the time needed and the next step. The best score of each call is kept and synced.
 - The Vietnamese meaning is shown from the start. **Hide meaning** (key V) hides it.
 - Progress, streak, words and syncing are kept apart from the work course: a separate gist file, `speaking-trainer-dental.json`. The Azure key is shared by both courses on a device.
@@ -113,6 +114,9 @@ A round has up to 10 words: first the ones that are due, then new ones from the 
 Each word has its American pronunciation under it, like /tekst/. `ˈ` stands before the stressed part. Inside a sentence, small words show their light form: *to* is /tə/, *for* is /fər/. You can hide it in Settings.
 
 ## Mouth shapes
+
+A face beside each item moves its lips, teeth and tongue with the voice when you select **Listen** or **Slowly** (slower too), and shows the sound it is making, like /eɪ/. Select a word and its card has a small face of its own, with **▶ Again** and **Slowly**. The face is drawn from the phonetic spelling, about 19 mouth shapes; its timing follows the words the voice reports and is close, not exact. **Settings → Show a face that moves its mouth with the voice** turns it off.
+
 
 The warm-up shows how to place tongue, teeth and lips for each word, next to the sound it is often confused with. **Sounds** lists all 18 shapes, each with an example to hear. 
 
