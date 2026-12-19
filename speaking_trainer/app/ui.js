@@ -5,7 +5,7 @@ import { createMirror } from './mirror.js';
 import { SHAPES, frontView, shapesFor, sideView } from './mouth.js';
 import { transcribe } from './ipa.js';
 import { score, pairResult, fluency, isFunctionWord, cleanWord } from './score.js';
-import { addDays, dateKey, dueWords, finishSession, levelLesson, newState, recordWord, reviewWords, sessionItems, streak } from './schedule.js';
+import { addDays, dateKey, dueWords, finishSession, levelLesson, newState, recordWord, reviewWords, sessionItems } from './schedule.js';
 import { load, parseBackup, save } from './store.js';
 import { meaning } from './vi.js';
 import { picture } from './pictures.js';
@@ -20,6 +20,7 @@ import { isBrave, isPhone, langTag } from './device.js';
 import { canRecognise, englishVoices, hush, onVoices, playTake, speak, startRecording, startTake, testHearing, testVoice, events } from './speech.js';
 import { advice, heardResult, iosVersion, voiceResult } from './check.js';
 import { iconFor } from './icons.js';
+import { badges, rankOf, streakInfo, totalXp, weekProgress } from './rewards.js';
 
 const $ = id => document.getElementById(id);
 const APP_NAME = COURSE_INFO.name + (PERSON ? ` · ${PERSON}` : '');
@@ -139,10 +140,12 @@ const model = (text, slow) => speak(text, { voice: voice(), rate: slow ? rate() 
 function go(next) { leaveItem(); quiz = null; listening = null; view = next; render(); window.scrollTo(0, 0); }
 function render() {
   const tab = (id, name) => h('button.tab', { type: 'button', onclick: () => go(id), 'aria-current': view === id ? 'page' : null }, name);
-  $('top').replaceChildren(h('span.brand', APP_NAME), h('nav', { 'aria-label': 'Main' }, tab('today', 'Today'), tab('vocab', 'Vocabulary'), COURSE_INFO.listening && tab('listen', 'Listening'), tab('sounds', 'Sounds'), tab('lessons', 'Lessons'), tab('settings', 'Settings')));
+  $('top').replaceChildren(h('span.brand', APP_NAME), h('nav', { 'aria-label': 'Main' }, tab('today', 'Today'), tab('vocab', 'Vocabulary'), COURSE_INFO.listening && tab('listen', 'Listening'), tab('sounds', 'Sounds'), tab('lessons', 'Lessons'), tab('rewards', 'Rewards'), tab('settings', 'Settings')));
   $('top').hidden = view === 'practice' || Boolean(quiz && quiz.pos < quiz.items.length);
+  const nav = $('top').querySelector('nav'), here = nav.querySelector('[aria-current]');            // a narrow menu scrolls sideways: show the open tab, never move the page
+  if (here && nav.scrollWidth > nav.clientWidth) nav.scrollLeft += here.getBoundingClientRect().left - nav.getBoundingClientRect().left - 16;
   $('main').className = view;
-  $('main').replaceChildren(...[!saved && h('p.alert', 'Your progress could not be saved in this browser. Download a backup in Settings before you close the page.'), ...{ today: todayView, practice: practiceView, summary: summaryView, vocab: vocabView, listen: listenView, sounds: soundsView, lessons: lessonsView, settings: settingsView }[view]()].filter(Boolean));
+  $('main').replaceChildren(...[!saved && h('p.alert', 'Your progress could not be saved in this browser. Download a backup in Settings before you close the page.'), ...{ today: todayView, practice: practiceView, summary: summaryView, vocab: vocabView, listen: listenView, sounds: soundsView, lessons: lessonsView, rewards: rewardsView, settings: settingsView }[view]()].filter(Boolean));
   mirror.settle();
   $('main').querySelector('h1')?.focus({ preventScroll: true });
 }
@@ -152,7 +155,7 @@ const title = (...c) => h('h1', { tabIndex: -1 }, ...c);
 const openSession = () => state.current?.date === today() ? state.current : null;
 
 function todayView() {
-  const open = openSession(), doneToday = state.history.filter(x => x.date === today()), lesson = open ? lessonOf(open.lesson) : levelLesson(state, LESSONS, level()), n = streak(state.history, today());
+  const open = openSession(), doneToday = state.history.filter(x => x.date === today()), lesson = open ? lessonOf(open.lesson) : levelLesson(state, LESSONS, level()), r = rewardsNow(), n = r.streak.days;
   const due = dueWords(state, today()), detail = { warm: SOUNDS[lesson.sound].name, repeat: COURSE_INFO.lines, role: `With: ${lesson.role.who.toLowerCase()}`, say: 'From Vietnamese, without the text', talk: lesson.talk?.question, review: due.length ? `${plural(due.length, 'word')} from earlier days` : 'The words you miss today' };
   const label = open ? 'Continue' : doneToday.length ? 'Practise another lesson' : 'Start today’s practice';
   return [sync.status().problem?.kind === 'auth' && sync.status().connected && h('p.alert', 'Syncing has stopped: GitHub no longer accepts your code. Enter a new one in Settings.'),
@@ -165,15 +168,17 @@ function todayView() {
     h('aside',
       h('section', h('h2', 'Streak'),
         h('p.streak', h('b', n), n === 1 ? ' day' : ' days'),
-        h('p.note', doneToday.length ? 'Done for today.' : n ? 'Practise today to keep it.' : 'Finish one session to start it.'), calendar()),
+        h('p.note', { id: 'streakNote' }, doneToday.length ? 'Done for today.' : n ? 'Practise today to keep it.' : 'Finish one session to start it.', r.streak.freezes ? ` ${plural(r.streak.freezes, 'freeze')} ready: a missed day won’t break it.` : ''), calendar(r.streak.frozen)),
+      h('section', h('h2', 'This week'), h('div.row.goal', ring(r.week), h('p.note', r.week.reached ? 'Weekly goal reached. Well done!' : `${plural(r.week.goal - r.week.done, 'more day')} to reach your goal.`))),
+      h('section', h('h2', 'Rank'), rankLine(r.xp), h('button', { type: 'button', id: 'toRewards', onclick: () => go('rewards') }, `Badges: ${r.badges.filter(b => b.got).length} of ${r.badges.length}`)),
       h('section', h('h2', 'Words to practise'), weakList()),
       vocabStats(state, today()).due > 0 && h('section', h('h2', 'Vocabulary'), h('p', { id: 'vocabDue' }, `${plural(vocabStats(state, today()).due, 'word')} to review.`), h('button', { type: 'button', onclick: () => go('vocab') }, 'Review vocabulary'))))].filter(Boolean);
 }
 
-function calendar() {
+function calendar(frozen = new Set()) {
   const t = today(), [y, m, d] = t.split('-').map(Number), weekday = (new Date(y, m - 1, d).getDay() + 6) % 7, first = addDays(t, -weekday - 28), done = new Set(state.history.map(x => x.date));
   return h('ol.cal', { 'aria-label': 'Last five weeks' }, ['M', 'T', 'W', 'T', 'F', 'S', 'S'].map(x => h('li.dow', { 'aria-hidden': 'true' }, x)),
-    Array.from({ length: 35 }, (_, i) => addDays(first, i)).map(k => h(`li${done.has(k) ? '.done' : ''}${k === t ? '.now' : ''}${k > t ? '.later' : ''}`, { title: `${k}${done.has(k) ? ': practised' : ''}`, 'aria-label': `${k}${done.has(k) ? ', practised' : ''}` }, Number(k.slice(8)))));
+    Array.from({ length: 35 }, (_, i) => addDays(first, i)).map(k => h(`li${done.has(k) ? '.done' : frozen.has(k) ? '.frozen' : ''}${k === t ? '.now' : ''}${k > t ? '.later' : ''}`, { title: `${k}${done.has(k) ? ': practised' : frozen.has(k) ? ': kept by a freeze' : ''}`, 'aria-label': `${k}${done.has(k) ? ', practised' : frozen.has(k) ? ', kept by a freeze' : ''}` }, Number(k.slice(8)))));
 }
 
 function weakList() {
@@ -208,8 +213,10 @@ function next() {
   const s = session(); s.pos++;
   if (s.pos >= items.length && !s.review) { s.review = reviewWords(state, s.date); buildItems(); }
   if (s.pos >= items.length) {
-    const before = streak(state.history, today()), { date, lesson, wpm, secs } = s;
-    finished = { date, lesson, wpm, secs, ...finishSession(state), before }; keep(); go('summary'); syncAll(); return;
+    const before = rewardsNow(), { date, lesson, wpm, secs } = s;
+    finished = { date, lesson, wpm, secs, ...finishSession(state), before };
+    if (finished.counted) { finished.reward = rewardOf(before, rewardsNow()); if (finished.reward.cheer) queueMicrotask(confetti); }
+    keep(); go('summary'); syncAll(); return;
   }
   keep(); go('practice');
 }
@@ -578,11 +585,47 @@ function soundsView() {
 }
 
 /* ---------- summary ---------- */
+/* ---------- rewards ---------- */
+// Worked out from the progress (rewards.js): nothing extra is stored but the weekly goal.
+const weekGoal = () => [3, 4, 5, 6, 7].includes(state.settings.weekGoal) ? state.settings.weekGoal : 5;
+const rewardsNow = () => { const t = today(); return { streak: streakInfo(state.history, t), xp: totalXp(state.history), week: weekProgress(state.history, t, weekGoal()), badges: badges(state, LESSONS, t) }; };
+function rewardOf(before, after) {
+  const had = new Set(before.badges.filter(b => b.got).map(b => b.id)), fresh = after.badges.filter(b => b.got && !had.has(b.id));
+  const rank = rankOf(after.xp), rankUp = rank.rank > rankOf(before.xp).rank, goalNow = after.week.reached && !before.week.reached;
+  return { gained: after.xp - before.xp, xp: after.xp, rank, rankUp, fresh, goalNow, week: after.week, newFreeze: after.streak.freezes > before.streak.freezes, cheer: fresh.length > 0 || rankUp || goalNow };
+}
+const bar = (into, need, label) => h('div.xpbar', { role: 'progressbar', 'aria-label': label, 'aria-valuemin': 0, 'aria-valuemax': need, 'aria-valuenow': into }, h('span', { style: `width: ${Math.round(100 * into / need)}%` }));
+const rankLine = xp => { const r = rankOf(xp); return h('div.rankline', h('p.rank', h('b', `Rank ${r.rank}`), ` · ${r.into} of ${r.need} XP to rank ${r.rank + 1}`), bar(r.into, r.need, `XP to rank ${r.rank + 1}`)); };
+const ring = w => h('div.ring', { style: `--p: ${Math.min(100, Math.round(100 * w.done / w.goal))}%`, role: 'img', 'aria-label': `${w.done} of ${w.goal} days this week` }, h('b', `${w.done}/${w.goal}`));
+const medal = b => b.kind === 'clear' ? '90%' : b.kind === 'level' ? `L${b.id.slice(5)}` : b.id.replace(/\D/g, '');
+const badgeCard = b => h(`li.badge${b.got ? '.got' : ''}`, h('span.medal', { 'aria-hidden': 'true' }, medal(b)), h('b', b.name), COURSE_INFO.showVi && h('span.vi', b.vi), h('small', b.got ? `Earned ${b.got}` : b.left));
+function confetti() {
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  const colours = ['#ffc800', '#0b4da2', '#14713f', '#b3261e', '#8dbcff'];
+  const box = h('div.confetti', { 'aria-hidden': 'true' }, Array.from({ length: 70 }, (_, i) => h('i', { style: `left: ${Math.random() * 100}%; background: ${colours[i % 5]}; animation-delay: ${(Math.random() * 0.7).toFixed(2)}s; animation-duration: ${(2 + Math.random()).toFixed(2)}s` })));
+  document.body.append(box); setTimeout(() => box.remove(), 3800);
+}
+function rewardsView() {
+  const r = rewardsNow(), got = r.badges.filter(b => b.got).length;
+  return [title('Rewards'),
+    h('div.rewards',
+      h('section', h('h2', 'Rank'), rankLine(r.xp), h('p.note', `${r.xp} XP in all. Each session gives 10 XP, a tenth of your score, and 5 more for the first session of the day.`)),
+      h('section', h('h2', 'Streak'), h('p.streak', h('b', r.streak.days), r.streak.days === 1 ? ' day' : ' days'),
+        h('p.note', { id: 'freezes' }, `Best: ${plural(r.streak.best, 'day')}. ${r.streak.freezes ? `${plural(r.streak.freezes, 'freeze')} ready.` : 'No freeze yet.'} Every 7 days you practise earn a freeze, up to 2; a missed day uses one by itself.`)),
+      h('section', h('h2', 'This week'), h('div.row.goal', ring(r.week), h('p.note', `Goal: ${plural(r.week.goal, 'day')} a week. Change it in Settings.`)))),
+    h('h2.badgehead', `Badges: ${got} of ${r.badges.length}`),
+    h('ul.badges', { id: 'badges' }, r.badges.map(badgeCard))];
+}
+
 function summaryView() {
-  const f = finished, lesson = lessonOf(f.lesson), n = streak(state.history, today()), tomorrow = dueWords(state, addDays(f.date, 1));
+  const f = finished, lesson = lessonOf(f.lesson), n = streakInfo(state.history, today()).days, w = f.reward, tomorrow = dueWords(state, addDays(f.date, 1));
   if (!f.counted) return [h('section.finish', title('Session ended'), h('p', 'You tried fewer than five items, so this one doesn’t count for your streak.'), h('button.go', { type: 'button', onclick: () => begin(f.lesson) }, 'Start the lesson again'))];
-  return [h('section.finish', h('p.plate', `Lesson ${lesson.id}: ${lesson.title}`), title(n > f.before ? `${plural(n, 'day')} in a row` : 'Session complete'),
+  return [h('section.finish', h('p.plate', `Lesson ${lesson.id}: ${lesson.title}`), title(n > f.before.streak.days ? `${plural(n, 'day')} in a row` : 'Session complete'),
     h('dl.facts', f.score !== null && h('div', h('dt', 'Words clear'), h('dd', `${f.score}%`)), f.wpm && h('div', h('dt', 'Words per minute'), h('dd', f.wpm)), h('div', h('dt', 'Minutes'), h('dd', Math.max(1, Math.round(f.secs / 60))))),
+    w && h('div.reward', { id: 'reward' }, h('p.gain', `+${w.gained} XP`), w.rankUp && h('p.alert', `New rank: Rank ${w.rank.rank}!`), rankLine(w.xp),
+      w.fresh.length > 0 && [h('h2', w.fresh.length === 1 ? 'New badge' : 'New badges'), h('ul.badges', w.fresh.map(badgeCard))],
+      w.newFreeze && h('p', '❄ You earned a streak freeze: a missed day won’t break your streak.'),
+      w.goalNow && h('p', `Weekly goal reached: ${plural(w.week.goal, 'day')} this week.`)),
     tomorrow.length > 0 && h('div', h('h2', 'Coming back tomorrow'), h('ul.words', tomorrow.slice(0, 12).map(w => h('li', h('button', { type: 'button', onclick: e => explain(e.currentTarget, w, false) }, w))))),
     h('button.go', { type: 'button', onclick: () => go('today') }, 'Back to Today'))];
 }
@@ -668,6 +711,7 @@ function settingsView() {
     h('div.field', h('label', { htmlFor: 'rate' }, 'Speed'), h('select', { id: 'rate', onchange: e => { set('rate', Number(e.target.value)); model('This is how fast I speak.'); } }, [[0.75, 'Slow'], [0.9, 'A little slower'], [1, 'Normal'], [1.15, 'Fast']].map(([v, name]) => h('option', { value: v, selected: v === rate() }, name)))),
     h('div.field', h('label.check', h('input', { type: 'checkbox', id: 'vi', checked: s.vi !== false, onchange: e => set('vi', e.target.checked) }), 'Show pronunciation tips in Vietnamese too'),
       h('label.check', h('input', { type: 'checkbox', id: 'phon', checked: s.phon !== false, onchange: e => set('phon', e.target.checked) }), 'Show phonetic spelling under words, like /tekst/')),
+    h('div.field', h('label', { htmlFor: 'weekGoal' }, 'Weekly goal'), h('select', { id: 'weekGoal', onchange: e => set('weekGoal', Number(e.target.value)) }, [3, 4, 5, 6, 7].map(n => h('option', { value: n, selected: n === weekGoal() }, `${n} days a week`)))),
     checkSection(),
     azureSection(),
     personSection(),
