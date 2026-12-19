@@ -2,6 +2,7 @@ import { test, eq, ok } from './harness.mjs';
 import { PACKS } from '../app/lessons.js';
 import { VI } from '../app/vi.js';
 import { score, cleanWord } from '../app/score.js';
+import { shapesFor, SHAPES } from '../app/mouth.js';
 const { lessons: LESSONS, sounds: SOUNDS, levels: LEVELS } = PACKS.dental, V = VI.dental;
 const COUNT = 37;
 const levelOf = id => id <= 15 ? 1 : id <= 30 ? 2 : 3;
@@ -29,7 +30,7 @@ test('dental: lines are short and speakable, never twice', () => {
 });
 test('dental: lesson n works on the sound of work lesson n, with clinic phrases', () => {
   for (const l of LESSONS) eq(l.sound, PACKS.work.lessons[l.id - 1].sound, l.id);
-  for (const [id, s] of Object.entries(SOUNDS)) { eq(s.phrases.length, 3, id); eq(s.pairs, PACKS.work.sounds[id].pairs); ok(!PACKS.work.sounds[id].phrases.includes(s.phrases[0]), id); }
+  for (const [id, s] of Object.entries(SOUNDS)) { eq(s.phrases.length, 3, id); eq(s.tip, PACKS.work.sounds[id].tip); ok(!PACKS.work.sounds[id].phrases.includes(s.phrases[0]), id); }
 });
 test('dental meaning: every text of every lesson, lines in step', () => {
   eq(V.lessons.length, LESSONS.length); eq(V.setups.length, LESSONS.length);
@@ -47,3 +48,16 @@ export const dentalWords = () => {
 };
 test('dental meaning: every single word in the lessons', () => eq([...dentalWords()].filter(w => !V.words.get(w)), []));
 test('dental meaning: work words keep their meaning unless the course has its own', () => { eq(V.words.get('board'), VI.work.words.get('board')); eq(VI.work.words.get('anna'), undefined); });
+
+test('dental: word pairs of its own, 12 for each sound, told apart, with mouth shapes', () => {
+  const work = new Set(Object.values(PACKS.work.sounds).flatMap(s => s.pairs.map(p => p.join('/'))));
+  for (const [id, s] of Object.entries(SOUNDS)) {
+    eq(s.pairs.length, 12, id); const words = s.pairs.flatMap(p => s.stress ? [p[0]] : p); eq(new Set(words).size, words.length, id);
+    for (const [a, b] of s.pairs) ok(s.stress || score(a, b).pct === 0, `${id}: ${a}/${b}`);
+    if (s.stress) { ok(s.pairs.every(([w, m]) => m.replace(/·/g, '').toLowerCase() === w), id); continue; }
+    eq(s.shapes.length, 12, id); for (const w of words) { const r = shapesFor(s, w); ok(r && r.say.length + r.not.length > 0 && [...r.say, ...r.not].every(k => SHAPES[k]), `${id}: ${w}`); }
+  }
+  const all = Object.values(SOUNDS).flatMap(s => s.pairs.map(p => p.join('/'))), shared = all.filter(p => work.has(p));
+  ok(shared.length < all.length / 3, `${shared.length} of ${all.length} pairs are the work course's`);
+  for (const w of ['tests', 'boards', 'bugs', 'signals', 'interrupt', 'register']) ok(!Object.values(SOUNDS).some(s => s.pairs.flat().includes(w)), w);
+});

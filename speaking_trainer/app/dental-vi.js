@@ -720,44 +720,196 @@ export const PHRASES = {
 
 // Words of this course, as they are used here. Several forms of a word can share a line.
 export const WORDS = `
+anesthetic: thuốc gây tê, thuốc mê
 anna: Anna (tên riêng)
 appointment appointments: lịch hẹn
+bake: nướng (bánh)
+ban: cấm
+bark: sủa; vỏ cây
+base: nền, đế
+bash: đập mạnh
+bat: con dơi; gậy (bóng chày)
+bathe: tắm
+bay: vịnh
+bayed: đã tru lên (chó)
+bays: những vịnh
+bead: hạt (cườm)
+bean: hạt đậu
+bee: con ong
+belly: bụng
+berry: quả mọng
 black: màu đen
+blush: đỏ mặt
+bond: mối liên kết
 booked book booking: đặt lịch, đặt chỗ
 brush brushing brushed: chải răng; bàn chải
+bump: chỗ sưng, cục u
+bush: bụi cây
+cattle: gia súc
+cease: ngừng
 check-up check-ups: khám định kỳ
+cheek: má
+cheer: cổ vũ, reo hò
+chick: gà con
 child: trẻ em
+chore: việc vặt
 cleans clean cleaning cleaned: làm sạch; sạch
 clinic clinics: phòng khám
+cloud: đám mây
+clue: manh mối
+cream: kem
+crew: đội, phi hành đoàn
+crowd: đám đông
 crown crowns: mão răng, răng sứ bọc
+crush: nghiền nát
+crutch: cái nạng
+cups: những cái cốc
+dad: bố
+dead: chết
 deeply: sâu (thở sâu)
 dental: nha khoa, thuộc về răng
 dentist dentists: nha sĩ
+ditch: con mương
+emergency: cấp cứu, khẩn cấp
+feed: cho ăn
 filled: đã trám (răng)
 filling fillings: chỗ trám răng, trám răng
+fit: vừa vặn; khỏe mạnh
+flesh: thịt, da thịt
 floss flossing: dùng chỉ nha khoa; chỉ nha khoa
 foreign: nước ngoài
+fry: chiên, rán
+fuss: sự rối rít, làm ầm
+fuzz: lông tơ
+gem: đá quý
+glove: chiếc găng tay
 gloves: găng tay
+goat: con dê
+grace: sự duyên dáng
+graze: gặm cỏ; trầy xước
 gums gum: nướu, lợi
+hash: món băm; dấu thăng (#)
+hatch: nở (trứng); cửa sập
+heel: gót chân
+height: chiều cao
+hill: ngọn đồi
 hurts hurt hurting: đau, làm đau
+hygiene: vệ sinh
 implants implant: trụ cấy ghép implant
 insurance: bảo hiểm
+jam: mứt; kẹt
+kettle: ấm đun nước
+kin: họ hàng
+knees: đầu gối (số nhiều)
+knit: đan (len)
+lag: chậm, trễ
+lamp: cái đèn
+lash: lông mi; quất
+latch: cái chốt cửa
+law: luật
+lease: hợp đồng thuê
+leash: dây dắt chó
+leech: con đỉa
+leg: chân
+lice: chấy, rận
+lid: cái nắp
 lie: nằm
+lies: lời nói dối; nằm
 lips: môi
+lit: đã thắp, đã bật (đèn)
+liver: gan
+loathe: ghét cay ghét đắng
+mace: cái chùy
+maze: mê cung
 meal meals: bữa ăn
+mile: dặm
+mush: hỗn hợp nhão
+neat: gọn gàng
+neck: cổ
+net: lưới
+niece: cháu gái
+noose: cái thòng lọng
 nurse nurses: y tá
+pace: nhịp độ
 pad: miếng gạc, miếng đệm
 paid pay paying: trả tiền, thanh toán
 pain: cơn đau, sự đau
 patient patients: bệnh nhân
+peck: mổ (chim)
+peel: bóc vỏ
+pest: sâu bọ, loài gây hại
+phase: giai đoạn
+pie: bánh nướng nhân
+pills: những viên thuốc
+pipe: ống
+plus: cộng, thêm
+plush: êm, sang trọng
 polished: đã đánh bóng
+pond: cái ao
+pray: cầu nguyện
+procedure: thủ thuật, quy trình
+pump: cái bơm
+rack: giá, kệ
+rake: cái cào
+ramp: đường dốc
+raw: sống (chưa nấu)
+ream: ram giấy
 reasons reason: lý do
+receptionist: lễ tân
 relax relaxed: thư giãn
+rid: thoát khỏi (get rid of)
 rinse rinsing: súc miệng
+rinsed: đã súc (miệng), đã tráng
+rip: xé rách
+rot: thối, mục
+rush: vội vàng
+sack: cái bao tải
+sake: vì lợi ích của (for the sake of)
+sand: cát
+sap: nhựa cây
+seed: hạt giống
+seek: tìm kiếm
+seep: rỉ, thấm
+seethe: sôi sục (vì giận)
+seize: nắm lấy, chộp lấy
+shack: túp lều
+shake: lắc
+shed: nhà kho nhỏ
+sheer: hoàn toàn; mỏng tang
+shift: ca làm việc; dịch chuyển
+shoot: bắn
+shore: bờ biển
+shot: phát bắn; mũi tiêm
+shun: xa lánh
+shy: nhút nhát
+sift: rây, sàng
+sing: hát
+sleet: mưa tuyết
+slip: trượt chân
+smiled: đã mỉm cười
+soap: xà phòng
+sore: đau, nhức
 special: đặc biệt
+spit: nhổ (nước bọt)
 spot: vết, đốm
+suit: bộ com-lê
+sun: mặt trời
+teas: các loại trà
+teed: đã đặt bóng (golf)
+teen: thiếu niên
 teeth: răng (số nhiều)
+teethe: mọc răng (em bé)
+tent: cái lều
+thaw: tan băng, rã đông
+theme: chủ đề
+thorn: cái gai
+tick: dấu tích; tiếng tích tắc
 tooth: răng, chiếc răng
+torn: bị rách
+tread: giẫm, bước
+treated: đã điều trị
+truce: sự đình chiến
+washed: đã rửa
 water: nước
 abroad: ở nước ngoài
 april: tháng Tư
@@ -1061,6 +1213,9 @@ wifi: wifi
 wine: rượu vang
 worried: lo lắng
 wound: vết thương
+wreck: xác tàu; phá hỏng
 z: chữ Z
+zap: chích, diệt nhanh
+zinc: kẽm
 zirconia: sứ zirconia
 `;

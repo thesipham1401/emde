@@ -2,7 +2,7 @@
 // Run it again after changing the lessons:  node tools/make_ipa.mjs path/to/cmudict.dict   (github.com/cmusphinx/cmudict)
 import fs from 'node:fs';
 import { pathToFileURL } from 'node:url';
-import { LESSONS, SOUNDS } from '../app/lessons.js';
+import { LESSONS, SOUNDS, PACKS } from '../app/lessons.js';
 import { SHAPES } from '../app/mouth.js';
 import { cleanWord } from '../app/score.js';
 
@@ -24,7 +24,7 @@ const OWN = {
   received: 'R IH0 S IY1 V D', replace: 'R IH0 P L EY1 S', estimate: 'EH1 S T IH0 M EY2 T', updates: 'AH1 P D EY2 T S', sometimes: 'S AH1 M T AY2 M Z', emails: 'IY1 M EY2 L Z', enjoy: 'IH0 N JH OY1',
   outside: '/ˌaʊtˈsaɪd', overall: '/ˌoʊvərˈɔːl', online: '/ˌɑːnˈlaɪn', fifteen: '/ˌfɪfˈtiːn',
   enjoyed: 'IH0 N JH OY1 D', strength: 'S T R EH1 NG TH', usually: 'Y UW1 ZH UW0 AH0 L IY0', really: 'R IY1 L IY0', prefer: 'P R IH0 F ER1', report: 'R IH0 P AO1 R T', without: 'W IH0 DH AW1 T', update: 'AH2 P D EY1 T', updated: 'AH2 P D EY1 T IH0 D',
-  udder: 'AH1 D ER0', monday: 'M AH1 N D EY0', wednesday: 'W EH1 N Z D EY0', friday: 'F R AY1 D EY0', saturday: 'S AE1 T ER0 D EY0', nobody: 'N OW1 B AH0 D IY0', disadvantage: 'D IH2 S AH0 D V AE1 N T IH0 JH',
+  udder: 'AH1 D ER0', rinsed: 'R IH1 N S T', monday: 'M AH1 N D EY0', wednesday: 'W EH1 N Z D EY0', friday: 'F R AY1 D EY0', saturday: 'S AE1 T ER0 D EY0', nobody: 'N OW1 B AH0 D IY0', disadvantage: 'D IH2 S AH0 D V AE1 N T IH0 JH',
 };
 const VOWELS = { AA: 'ɑː', AE: 'æ', AO: 'ɔː', AW: 'aʊ', AY: 'aɪ', EH: 'e', EY: 'eɪ', IH: 'ɪ', IY: 'iː', OW: 'oʊ', OY: 'ɔɪ', UH: 'ʊ', UW: 'uː', AH: 'ʌ', ER: 'ɜːr' };
 const CONSONANTS = { B: 'b', CH: 'tʃ', D: 'd', DH: 'ð', F: 'f', G: 'ɡ', HH: 'h', JH: 'dʒ', K: 'k', L: 'l', M: 'm', N: 'n', NG: 'ŋ', P: 'p', R: 'r', S: 's', SH: 'ʃ', T: 't', TH: 'θ', V: 'v', W: 'w', Y: 'j', Z: 'z', ZH: 'ʒ' };
@@ -52,7 +52,7 @@ export function arpaToIpa(arpa) {
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const dict = new Map();
   for (const line of fs.readFileSync(process.argv[2], 'utf8').split(/\r?\n/)) { const m = line.replace(/ #.*/, '').match(/^([^\s(]+) (.+)$/); if (m) dict.set(m[1], m[2]); }
-  const lines = [...LESSONS.flatMap(l => [...l.repeat, ...l.role.turns.flatMap(t => [t.you, t.them]), l.talk.sample, l.talk.question, ...l.talk.hints]), ...Object.values(SOUNDS).flatMap(s => [...s.phrases, ...s.pairs.flatMap(p => s.stress ? [p[0]] : p)]), ...Object.values(SHAPES).map(s => s.word)];
+  const lines = [...LESSONS.flatMap(l => [...l.repeat, ...l.role.turns.flatMap(t => [t.you, t.them]), l.talk.sample, l.talk.question, ...l.talk.hints]), ...[SOUNDS, PACKS.dental.sounds].flatMap(x => Object.values(x)).flatMap(s => [...s.phrases, ...s.pairs.flatMap(p => s.stress ? [p[0]] : p)]), ...Object.values(SHAPES).map(s => s.word)];
   const words = [...new Set(lines.flatMap(l => l.split(/\s+/)).flatMap(w => cleanWord(w).split('-')).filter(Boolean))].sort(), missing = [];
   const rows = words.map(w => {
     let arpa = Object.hasOwn(OWN, w) ? OWN[w] : dict.get(w);
