@@ -13,6 +13,7 @@ test('meaning: questions stay questions, so the lines are in step', () => {
 test('meaning: all three phrases of every sound', () => { for (const id of Object.keys(SOUNDS)) { eq(VI_PHRASES[id]?.length, 3, id); for (const s of VI_PHRASES[id]) ok(marks(s), s); } });
 export const lessonWords = () => {
   const texts = [...LESSONS.flatMap(l => [...l.repeat, l.role.setup, ...l.role.turns.flatMap(t => [t.them, t.you]), l.talk.question, ...l.talk.hints, l.talk.sample]), ...Object.values(SOUNDS).flatMap(s => [...s.phrases, ...s.pairs.flatMap(p => s.stress ? [p[0]] : p)])];
+  texts.push(...LESSONS.flatMap(l => [l.grammar.model, ...l.grammar.drills].map(d => d.text)));
   return new Set(texts.flatMap(t => t.split(/\s+/)).map(cleanWord).filter(Boolean));
 };
 test('meaning: every single word in the lessons', () => eq([...lessonWords()].filter(w => !VI_WORDS.get(w)), []));
