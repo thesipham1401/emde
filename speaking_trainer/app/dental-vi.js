@@ -720,8 +720,10 @@ export const PHRASES = {
 
 // Words of this course, as they are used here. Several forms of a word can share a line.
 export const WORDS = `
+allergies allergy: dị ứng
 anesthetic: thuốc gây tê, thuốc mê
 anna: Anna (tên riêng)
+antibiotics antibiotic: thuốc kháng sinh
 appointment appointments: lịch hẹn
 bake: nướng (bánh)
 ban: cấm
@@ -742,6 +744,7 @@ black: màu đen
 blush: đỏ mặt
 bond: mối liên kết
 booked book booking: đặt lịch, đặt chỗ
+brighter: sáng hơn
 brush brushing brushed: chải răng; bàn chải
 bump: chỗ sưng, cục u
 bush: bụi cây
@@ -757,6 +760,7 @@ cleans clean cleaning cleaned: làm sạch; sạch
 clinic clinics: phòng khám
 cloud: đám mây
 clue: manh mối
+confidence: sự tự tin
 cream: kem
 crew: đội, phi hành đoàn
 crowd: đám đông
@@ -765,15 +769,19 @@ crush: nghiền nát
 crutch: cái nạng
 cups: những cái cốc
 dad: bố
+darker: tối hơn, đậm hơn
 dead: chết
 deeply: sâu (thở sâu)
 dental: nha khoa, thuộc về răng
 dentist dentists: nha sĩ
 ditch: con mương
+easily: dễ dàng
 emergency: cấp cứu, khẩn cấp
+fastest: nhanh nhất
 feed: cho ăn
 filled: đã trám (răng)
 filling fillings: chỗ trám răng, trám răng
+finishing: đang làm xong, đang hoàn tất
 fit: vừa vặn; khỏe mạnh
 flesh: thịt, da thịt
 floss flossing: dùng chỉ nha khoa; chỉ nha khoa
@@ -788,6 +796,7 @@ goat: con dê
 grace: sự duyên dáng
 graze: gặm cỏ; trầy xước
 gums gum: nướu, lợi
+hands hand: bàn tay
 hash: món băm; dấu thăng (#)
 hatch: nở (trứng); cửa sập
 heel: gót chân
@@ -820,6 +829,7 @@ lit: đã thắp, đã bật (đèn)
 liver: gan
 loathe: ghét cay ghét đắng
 mace: cái chùy
+market: chợ
 maze: mê cung
 meal meals: bữa ăn
 mile: dặm
@@ -830,6 +840,7 @@ net: lưới
 niece: cháu gái
 noose: cái thòng lọng
 nurse nurses: y tá
+opposite: đối diện
 pace: nhịp độ
 pad: miếng gạc, miếng đệm
 paid pay paying: trả tiền, thanh toán
@@ -846,6 +857,7 @@ plus: cộng, thêm
 plush: êm, sang trọng
 polished: đã đánh bóng
 pond: cái ao
+popular: phổ biến, được nhiều người chọn
 pray: cầu nguyện
 procedure: thủ thuật, quy trình
 pump: cái bơm
@@ -868,6 +880,7 @@ sake: vì lợi ích của (for the sake of)
 sand: cát
 sap: nhựa cây
 seed: hạt giống
+seeing: đang gặp, đang khám (cho)
 seek: tìm kiếm
 seep: rỉ, thấm
 seethe: sôi sục (vì giận)
@@ -883,6 +896,7 @@ shot: phát bắn; mũi tiêm
 shun: xa lánh
 shy: nhút nhát
 sift: rây, sàng
+sign: ký tên
 sing: hát
 sleet: mưa tuyết
 slip: trượt chân
@@ -891,6 +905,7 @@ soap: xà phòng
 sore: đau, nhức
 special: đặc biệt
 spit: nhổ (nước bọt)
+sports sport: thể thao
 spot: vết, đốm
 suit: bộ com-lê
 sun: mặt trời
@@ -906,10 +921,14 @@ thorn: cái gai
 tick: dấu tích; tiếng tích tắc
 tooth: răng, chiếc răng
 torn: bị rách
+transfer: chuyển (tiền); bank transfer: chuyển khoản
 tread: giẫm, bước
 treated: đã điều trị
+treatments: các ca điều trị
 truce: sự đình chiến
+vitamins vitamin: vitamin
 washed: đã rửa
+washing: đang rửa
 water: nước
 abroad: ở nước ngoài
 april: tháng Tư
@@ -1211,9 +1230,11 @@ white: trắng
 whiter whitening: trắng hơn; tẩy trắng
 wifi: wifi
 wine: rượu vang
+worn: đã đeo, đã mang (dạng thứ ba của wear)
 worried: lo lắng
 wound: vết thương
 wreck: xác tàu; phá hỏng
+x-ray: (phim) chụp X-quang
 z: chữ Z
 zap: chích, diệt nhanh
 zinc: kẽm

@@ -50,13 +50,15 @@ export function levelLesson(state, lessons, level = 1) {
   return next ?? pickLesson(state, lessons.filter(l => l.level === level));
 }
 
-export function sessionItems(lesson, sound, set, review) {
+// grammar: false for a session begun before lessons had a grammar step, so its saved place still fits.
+export function sessionItems(lesson, sound, set, review, grammar = true) {
   const pairs = sound.pairs.slice(set * 4, set * 4 + 4);
   return [
     ...pairs.flatMap(([a, b]) => sound.stress ? [{ step: 'warm', kind: 'word', text: a, mark: b }]
       : [{ step: 'warm', kind: 'pair', text: a, not: b }, { step: 'warm', kind: 'pair', text: b, not: a }]),
     { step: 'warm', kind: 'line', text: sound.phrases[set] },
     ...lesson.repeat.map(text => ({ step: 'repeat', kind: 'line', text })),
+    ...(grammar && lesson.grammar ? lesson.grammar.drills.map(d => ({ step: 'grammar', kind: 'line', text: d.text, cue: d.cue, hide: true })) : []),
     ...lesson.role.turns.map(t => ({ step: 'role', kind: 'line', text: t.you, them: t.them })),
     ...(lesson.recall ?? []).map(i => ({ step: 'say', kind: 'line', text: lesson.repeat[i], hide: true })),
     ...(lesson.talk ? [{ step: 'talk', kind: 'talk' }] : []),

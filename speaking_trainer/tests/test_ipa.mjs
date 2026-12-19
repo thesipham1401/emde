@@ -10,7 +10,7 @@ test('ipa: conversion and stress marks', () => {
   eq(arpaToIpa('IH0 K S P L EY1 N'), 'ɪkˈspleɪn'); eq(arpaToIpa('B AE1 K AH2 P'), 'ˈbækʌp'); eq(arpaToIpa('W ER1 K T'), 'wɜːrkt'); eq(arpaToIpa('S EH1 N S ER0'), 'ˈsensər'); eq(arpaToIpa('HH AE1 P IY0'), 'ˈhæpi');
 });
 test('ipa: every word the learner sees has one', () => {
-  const lines = [...LESSONS.flatMap(l => [...l.repeat, ...l.role.turns.flatMap(t => [t.you, t.them]), l.talk.sample, l.talk.question, ...l.talk.hints]), ...[SOUNDS, PACKS.dental.sounds].flatMap(x => Object.values(x)).flatMap(s => [...s.phrases, ...s.pairs.flatMap(p => s.stress ? [p[0]] : p)]), ...Object.values(SHAPES).map(s => s.word)];
+  const lines = [...LESSONS.flatMap(l => [...l.repeat, ...l.role.turns.flatMap(t => [t.you, t.them]), l.talk.sample, l.talk.question, ...l.talk.hints]), ...[SOUNDS, PACKS.dental.sounds].flatMap(x => Object.values(x)).flatMap(s => [...s.phrases, ...s.pairs.flatMap(p => s.stress ? [p[0]] : p)]), ...Object.values(SHAPES).map(s => s.word), ...PACKS.dental.lessons.flatMap(l => [l.grammar.model, ...l.grammar.drills].map(d => d.text))];
   for (const l of lines) { const r = transcribe(l); eq(r.length, l.split(/\s+/).length, l); r.forEach((x, i) => ok(x, `${l}: ${l.split(/\s+/)[i]}`)); }
 });
 test('ipa: the dictionary agrees with the mouth drawings', () => { for (const [k, s] of Object.entries(SHAPES)) ok(say(s.word).includes(s.ipa), `${k}: ${s.word} ${say(s.word)} has no ${s.ipa}`); });

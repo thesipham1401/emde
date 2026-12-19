@@ -2956,6 +2956,7 @@ export function textsFor(lessons, sounds, viLessons, setups, phrases) {
     const v = viLessons[i];
     l.repeat.forEach((s, n) => add(s, v.repeat[n])); l.role.turns.forEach((t, n) => { add(t.them, v.turns[n].them); add(t.you, v.turns[n].you); }); add(l.role.setup, setups[i]);
     if (l.talk) { add(l.talk.question, v.question); l.talk.hints.forEach((s, n) => add(s, v.hints[n])); add(l.talk.sample, v.sample); }
+    if (l.grammar) for (const d of [l.grammar.model, ...l.grammar.drills]) add(d.text, d.vi);
   });
   for (const [id, s] of Object.entries(sounds)) s.phrases.forEach((x, n) => add(x, phrases[id][n]));
   return texts;
