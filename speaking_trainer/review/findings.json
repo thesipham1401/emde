@@ -2,6 +2,26 @@
   "v": 1,
   "checked": {
     "dental": {
+      "1": {
+        "date": "2026-12-20",
+        "content": "05ae784de6d3"
+      },
+      "2": {
+        "date": "2026-12-20",
+        "content": "52727a4f8228"
+      },
+      "3": {
+        "date": "2026-12-20",
+        "content": "ec8867e43066"
+      },
+      "4": {
+        "date": "2026-12-20",
+        "content": "ffff2be28e56"
+      },
+      "5": {
+        "date": "2026-12-20",
+        "content": "00cc94a4d347"
+      },
       "6": {
         "date": "2026-12-20",
         "content": "781582d12baf"
@@ -131,6 +151,149 @@
       "proof": "Repeat step: 'The bathroom is on the right.' Role-play, about the bathroom: 'Go down the hall, on the left.'",
       "problem": "One lesson gives two different places for the same bathroom.",
       "fix": "Go down the hall, on the right. (vi: bên phải)",
+      "status": "fixed",
+      "found": "2026-12-20"
+    },
+    {
+      "id": 9,
+      "course": "dental",
+      "lesson": 3,
+      "item": "We have a free time on Monday.",
+      "kind": "english",
+      "severity": "high",
+      "proof": "dental-lessons.js: 'We have a free time on Monday.'",
+      "problem": "'a free time' is wrong English, and the learner repeats it until it scores 100.",
+      "fix": "We have a free slot on Monday.",
+      "status": "fixed",
+      "found": "2026-12-20"
+    },
+    {
+      "id": 10,
+      "course": "dental",
+      "lesson": 5,
+      "item": "whole lesson",
+      "kind": "english",
+      "severity": "medium",
+      "proof": "Warm-up words: seethe (sôi sục), teethe, teed (đã đặt bóng, golf), loathe, bathe, bayed (đã tru lên, chó).",
+      "problem": "The first words for the sound in 'this' are very rare, so a beginner spends time on words nobody uses at a clinic.",
+      "fix": "Lesson 5 practises breathe/breed, there/dare, this/dish, other/udder. Lesson 20: they/day, then/den, those/doze, though/dough. Lesson 35: than/Dan, worthy/wordy, bathe/bayed, teethe/teed. None is in the work lesson of the same number.",
+      "status": "fixed",
+      "found": "2026-12-20"
+    },
+    {
+      "id": 11,
+      "course": "dental",
+      "lesson": 2,
+      "item": "Final s and z",
+      "kind": "english",
+      "severity": "medium",
+      "proof": "Tip: 'Let the air hiss after the final consonant.' Same screen, for gums: '/z/ Voice on … Your throat buzzes.' All four plurals of the lesson end in z.",
+      "problem": "The tip says to hiss, but the mouth picture below says to buzz. The work course uses the same tip.",
+      "fix": "The last s carries meaning: one test, two tests. After p, t, k or f it hisses: /s/. After other sounds it buzzes: /z/, as in gums. Add the same to the Vietnamese tip.",
+      "status": "fixed",
+      "found": "2026-12-20"
+    },
+    {
+      "id": 12,
+      "course": "dental",
+      "lesson": 5,
+      "item": "friday",
+      "kind": "screen",
+      "severity": "low",
+      "proof": "Review shows 'friday'; lesson 3 shows 'monday' under Coming back tomorrow.",
+      "problem": "Days are written with a small letter in the review and in the word lists, which teaches a wrong spelling.",
+      "fix": "Use the app's own capital-letter rule there too: Friday, Monday.",
+      "status": "fixed",
+      "found": "2026-12-20"
+    },
+    {
+      "id": 13,
+      "course": "dental",
+      "lesson": 2,
+      "item": "Great, I have saved it.",
+      "kind": "english",
+      "severity": "low",
+      "proof": "They say: 'Here is my card with my number.' You say: 'Great, I have saved it.'",
+      "problem": "The patient has only just handed over the card, so the number can't be saved yet.",
+      "fix": "Thank you, I will save it now. (vi: Cảm ơn chị, tôi sẽ lưu lại ngay.)",
+      "status": "fixed",
+      "found": "2026-12-20"
+    },
+    {
+      "id": 14,
+      "course": "dental",
+      "lesson": 3,
+      "item": "Would you like to book a check-up?",
+      "kind": "vietnamese",
+      "severity": "low",
+      "proof": "'Anh/chị có muốn đặt lịch khám tổng quát không?'; the role-play of the lesson says khám định kỳ.",
+      "problem": "Check-up still has the old translation here. It is the last place.",
+      "fix": "Anh/chị có muốn đặt lịch khám định kỳ không?",
+      "status": "fixed",
+      "found": "2026-12-20"
+    },
+    {
+      "id": 15,
+      "course": "dental",
+      "lesson": 1,
+      "item": "The dentist will see you soon.",
+      "kind": "vietnamese",
+      "severity": "low",
+      "proof": "'Nha sĩ sẽ khám cho anh/chị ngay.'",
+      "problem": "ngay means right now, but soon means in a little while.",
+      "fix": "Nha sĩ sẽ khám cho anh/chị trong ít phút nữa.",
+      "status": "fixed",
+      "found": "2026-12-20"
+    },
+    {
+      "id": 16,
+      "course": "dental",
+      "lesson": 1,
+      "item": "Yes, it is. Welcome!",
+      "kind": "vietnamese",
+      "severity": "low",
+      "proof": "'Vâng, đúng rồi. Xin chào mừng!'",
+      "problem": "Xin chào mừng without a person after it sounds unnatural.",
+      "fix": "Vâng, đúng rồi. Chào mừng anh/chị!",
+      "status": "fixed",
+      "found": "2026-12-20"
+    },
+    {
+      "id": 17,
+      "course": "dental",
+      "lesson": 2,
+      "item": "gums",
+      "kind": "vietnamese",
+      "severity": "low",
+      "proof": "gums and gum both show 'nướu, lợi'; fillings/filling and crowns/crown are the same too. pills/pill shows 'những viên thuốc' / 'viên thuốc'.",
+      "problem": "The lesson says the last s changes the meaning, but the Vietnamese shows no difference.",
+      "fix": "Mark the plural, as pills does: các mão răng / mão răng, các chỗ trám răng / chỗ trám răng, (cả hàm) nướu, lợi / nướu, lợi.",
+      "status": "fixed",
+      "found": "2026-12-20"
+    },
+    {
+      "id": 18,
+      "course": "dental",
+      "lesson": 5,
+      "item": "Which day is better for you?",
+      "kind": "vietnamese",
+      "severity": "low",
+      "proof": "'Ngày nào tốt hơn cho anh/chị?'",
+      "problem": "This is a word-for-word translation; staff would ask which day is convenient.",
+      "fix": "Ngày nào tiện hơn cho anh/chị?",
+      "status": "fixed",
+      "found": "2026-12-20"
+    },
+    {
+      "id": 19,
+      "course": "dental",
+      "lesson": 3,
+      "item": "Perfect. You are booked.",
+      "kind": "vietnamese",
+      "severity": "low",
+      "proof": "'Tuyệt. Anh/chị đã được đặt lịch.'",
+      "problem": "The passive đã được đặt lịch sounds translated.",
+      "fix": "Tuyệt. Tôi đã đặt lịch cho anh/chị rồi.",
       "status": "fixed",
       "found": "2026-12-20"
     }

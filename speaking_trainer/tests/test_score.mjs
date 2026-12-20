@@ -1,5 +1,5 @@
 import { test, eq, ok } from './harness.mjs';
-import { score, fluency, pairResult, isFunctionWord, cleanWord } from '../app/score.js';
+import { score, fluency, pairResult, isFunctionWord, cleanWord, written } from '../app/score.js';
 const st = (t, h) => score(t, h).words.map(w => w.status).join(' ');
 
 test('score: perfect sentence', () => { const r = score('The build is green.', 'the build is green'); eq(r.pct, 100); eq(r.words.map(w => w.text), ['The', 'build', 'is', 'green.']); });
@@ -27,6 +27,7 @@ test('pair: target, partner, close, other, nothing', () => {
 test('pair: a repeated word still counts', () => eq(pairResult('ship', 'sheep', ['ship ship']).status, 'ok'));
 test('fluency: pace and fillers', () => { const f = fluency('um I think you know the test failed uh twice', 6); eq(f.words, 10); eq(f.wpm, 100); eq(f.fillers, 3); });
 test('fluency: too short to measure pace', () => eq(fluency('', 0).wpm, 0));
+test('words: days, countries and languages get their capital letter, other words don’t', () => { for (const w of ['Friday', 'Monday', 'Vietnamese', 'Korean', 'Switzerland', 'I']) eq(written(w.toLowerCase()), w); for (const w of ['today', 'yesterday', 'day', 'birthday', 'seat']) eq(written(w), w); });
 test('words: function words and cleaning', () => { ok(isFunctionWord('The')); ok(!isFunctionWord('sensor')); eq(cleanWord('“Sensor,”'), 'sensor'); eq(cleanWord("don't."), "don't"); });
 test('score: prices in millions and clock times, as a recogniser writes them', () => {
   eq(score('It costs twenty million dong.', 'it costs 20,000,000 dong').pct, 100); eq(score('one million five hundred thousand', '1,500,000').pct, 100);

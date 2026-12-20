@@ -7,10 +7,10 @@ Chào buổi sáng, chào mừng anh/chị đến phòng khám của chúng tôi
 Anh/chị có lịch hẹn trước không?
 Cho tôi xin tên của anh/chị được không?
 Mời anh/chị ngồi.
-Nha sĩ sẽ khám cho anh/chị ngay.
+Nha sĩ sẽ khám cho anh/chị trong ít phút nữa.
 Anh/chị có muốn uống chút nước không?
 Xin chào, đây có phải phòng khám nha khoa không?
-Vâng, đúng rồi. Xin chào mừng!
+Vâng, đúng rồi. Chào mừng anh/chị!
 Tôi có lịch hẹn lúc mười giờ.
 Tốt quá. Anh/chị tên là gì?
 Tôi tên là Anna.
@@ -31,7 +31,7 @@ Họ của chị đánh vần thế nào?
 Lopez, có chữ Z ở cuối.
 Cảm ơn chị. Còn số điện thoại của chị?
 Đây là danh thiếp có số của tôi.
-Tốt quá, tôi đã lưu lại rồi.
+Cảm ơn chị, tôi sẽ lưu lại ngay.
 
 Anh/chị muốn đến khi nào?
 Chúng tôi có giờ trống vào thứ Hai.
@@ -44,7 +44,7 @@ Dạ được. Ngày nào thuận tiện cho anh/chị?
 Tuần này còn lịch trống nào không?
 Chúng tôi có thứ Năm lúc hai giờ.
 Thứ Năm lúc hai giờ được.
-Tuyệt. Anh/chị đã được đặt lịch.
+Tuyệt. Tôi đã đặt lịch cho anh/chị rồi.
 Tôi có thể đi cùng con trai không?
 Dạ được ạ. Chúng tôi cũng khám cho trẻ em.
 
@@ -64,7 +64,7 @@ Vậy tôi sẽ đến vào thứ Bảy.
 Cảm ơn anh/chị. Hẹn gặp vào thứ Bảy.
 
 Anh/chị có cần đổi lịch hẹn không?
-Ngày nào tốt hơn cho anh/chị?
+Ngày nào tiện hơn cho anh/chị?
 Tôi có thể dời sang thứ Sáu.
 Ngày đó không còn chỗ trống.
 Giờ hẹn mới của anh/chị là mười giờ ba mươi.
@@ -764,7 +764,8 @@ confidence: sự tự tin
 cream: kem
 crew: đội, phi hành đoàn
 crowd: đám đông
-crown crowns: mão răng, răng sứ bọc
+crown: mão răng, răng sứ bọc
+crowns: các mão răng, răng sứ bọc
 crush: nghiền nát
 crutch: cái nạng
 cups: những cái cốc
@@ -780,7 +781,8 @@ emergency: cấp cứu, khẩn cấp
 fastest: nhanh nhất
 feed: cho ăn
 filled: đã trám (răng)
-filling fillings: chỗ trám răng, trám răng
+filling: chỗ trám răng, trám răng
+fillings: các chỗ trám răng
 finishing: đang làm xong, đang hoàn tất
 fit: vừa vặn; khỏe mạnh
 flesh: thịt, da thịt
@@ -795,7 +797,8 @@ gloves: găng tay
 goat: con dê
 grace: sự duyên dáng
 graze: gặm cỏ; trầy xước
-gums gum: nướu, lợi
+gum: nướu, lợi
+gums: (cả hàm) nướu, lợi
 hands hand: bàn tay
 hash: món băm; dấu thăng (#)
 hatch: nở (trứng); cửa sập
@@ -804,7 +807,8 @@ height: chiều cao
 hill: ngọn đồi
 hurts hurt hurting: đau, làm đau
 hygiene: vệ sinh
-implants implant: trụ cấy ghép implant
+implant: trụ cấy ghép implant
+implants: các trụ cấy ghép implant
 insurance: bảo hiểm
 jam: mứt; kẹt
 kettle: ấm đun nước
@@ -827,7 +831,6 @@ lies: lời nói dối; nằm
 lips: môi
 lit: đã thắp, đã bật (đèn)
 liver: gan
-loathe: ghét cay ghét đắng
 mace: cái chùy
 market: chợ
 maze: mê cung
@@ -883,7 +886,6 @@ seed: hạt giống
 seeing: đang gặp, đang khám (cho)
 seek: tìm kiếm
 seep: rỉ, thấm
-seethe: sôi sục (vì giận)
 seize: nắm lấy, chộp lấy
 shack: túp lều
 shake: lắc
@@ -1190,6 +1192,7 @@ skin: làn da
 smile: nụ cười; mỉm cười
 smoke: hút thuốc
 sofa: ghế sofa
+slot: khung giờ trống
 soft: mềm
 son: con trai
 spell: đánh vần

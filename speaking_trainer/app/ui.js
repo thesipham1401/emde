@@ -5,7 +5,7 @@ import { createMirror } from './mirror.js';
 import { SHAPES, frontView, shapesFor, sideView } from './mouth.js';
 import { animate, faceSvg } from './face.js';
 import { transcribe } from './ipa.js';
-import { score, pairResult, fluency, isFunctionWord, cleanWord } from './score.js';
+import { score, pairResult, fluency, isFunctionWord, cleanWord, written } from './score.js';
 import { addDays, dateKey, dueWords, finishSession, levelLesson, newState, recordWord, reviewWords, sessionItems, warmSet } from './schedule.js';
 import { load, parseBackup, save } from './store.js';
 import { meaning } from './vi.js';
@@ -122,7 +122,6 @@ const voice = () => { const v = englishVoices(); return v.find(x => x.voiceURI =
 const partner = () => { const mine = voice(); return englishVoices().find(v => v !== mine && v.lang === mine.lang) ?? mine; };
 // A word the learner selects is said slowly and explained below the text it stands in.
 const drawing = svg => { const t = document.createElement('template'); t.innerHTML = svg; return t.content; };      // drawings come from mouth.js and pictures.js only
-const CAPITAL = /^(i|i'.+|c|dan|english|python|.+day)$/, SMALL_DAY = /^(to|yester)?day$/, written = w => CAPITAL.test(w) && !SMALL_DAY.test(w) ? w[0].toUpperCase() + w.slice(1) : w;
 function wordInfo(word) {
   const p = picture(word), m = meaning(word);
   return [p && h('span.picture', { 'aria-hidden': 'true' }, p.svg ? drawing(p.svg) : p.emoji), h('span.about', h('b', written(word)), ' ', phonetic(word), m && h('span', { lang: 'vi' }, m))];
@@ -189,7 +188,7 @@ function calendar(frozen = new Set()) {
 function weakList() {
   const words = Object.entries(state.weak).sort((a, b) => a[1].due < b[1].due ? -1 : a[1].due > b[1].due ? 1 : b[1].misses - a[1].misses);
   if (!words.length) return h('p.note', state.mastered.length ? `None left. You have mastered ${plural(state.mastered.length, 'word')}.` : 'Words you miss appear here and come back on later days until you say them well.');
-  return [h('ul.words', words.slice(0, 16).map(([w, x]) => h('li', h('button', { type: 'button', title: `Missed ${plural(x.misses, 'time')}. Select to hear it and see its meaning.`, onclick: e => explain(e.currentTarget, w, false) }, w)))),
+  return [h('ul.words', words.slice(0, 16).map(([w, x]) => h('li', h('button', { type: 'button', title: `Missed ${plural(x.misses, 'time')}. Select to hear it and see its meaning.`, onclick: e => explain(e.currentTarget, w, false) }, written(w))))),
     h('p.note', [words.length > 16 && `And ${words.length - 16} more. `, state.mastered.length > 0 && `${plural(state.mastered.length, 'word')} mastered.`])];
 }
 
@@ -288,7 +287,7 @@ function sentence(item, result) {
   if (item.kind === 'pair') return h('p.pair', h('span.target', tap(item.text, item.text), phonetic(item.text)), h('span.versus', 'not ', h('button', { type: 'button', onclick: e => explain(e.currentTarget, item.not, false), title: 'Hear this word and see its meaning' }, item.not), ' ', phonetic(item.not)));
   const phon = phonetic(item.text);
   const words = result ?? item.text.split(/\s+/).map(text => ({ text }));
-  const shown = w => item.mark ? item.mark.split('·').flatMap((x, i) => [i ? '·' : '', x === x.toUpperCase() ? h('b', x.toLowerCase()) : x]) : w.text;
+  const shown = w => item.mark ? item.mark.split('·').flatMap((x, i) => [i ? '·' : '', x === x.toUpperCase() ? h('b', x.toLowerCase()) : x]) : item.kind === 'word' ? written(w.text) : w.text;
   return h(`p.line${item.kind === 'word' ? '.single' : ''}`, words.map((w, i) => h('span.slot', h(`button.word${isFunctionWord(w.text) ? '.light' : ''}${w.status ? '.' + w.status : ''}`, { type: 'button', onclick: e => explain(e.currentTarget, cleanWord(w.text)), title: 'Hear this word and see its meaning' }, shown(w)), phon[i],
     w.status === 'wrong' && h('small', w.heard ? `heard “${w.heard}”` : 'not clear'), w.status === 'missed' && h('small', 'not heard'))));
 }
@@ -569,7 +568,7 @@ function vocabHome() {
 function vocabEnd() {
   const { known, missed } = quiz, total = known + missed.length, v = vocabStats(state, today()), n = round(state, today()).length;
   return [h('section.finish', title(`${known} of ${plural(total, 'word')} known`),
-    missed.length > 0 && h('div', h('h2', 'Coming back tomorrow'), h('ul.words', missed.map(w => h('li', h('button', { type: 'button', onclick: e => explain(e.currentTarget, w, false) }, w))))), facts(v),
+    missed.length > 0 && h('div', h('h2', 'Coming back tomorrow'), h('ul.words', missed.map(w => h('li', h('button', { type: 'button', onclick: e => explain(e.currentTarget, w, false) }, written(w)))))), facts(v),
     h('div.row', h('button.go', { type: 'button', onclick: () => go('today') }, 'Back to Today'), n > 0 && h('button', { type: 'button', id: 'quiz', onclick: startQuiz }, v.due ? `Review ${n} more` : `Learn ${plural(n, 'more word')}`)))];
 }
 
@@ -638,7 +637,7 @@ function summaryView() {
       w.fresh.length > 0 && [h('h2', w.fresh.length === 1 ? 'New badge' : 'New badges'), h('ul.badges', w.fresh.map(badgeCard))],
       w.newFreeze && h('p', '❄ You earned a streak freeze: a missed day won’t break your streak.'),
       w.goalNow && h('p', `Weekly goal reached: ${plural(w.week.goal, 'day')} this week.`)),
-    tomorrow.length > 0 && h('div', h('h2', 'Coming back tomorrow'), h('ul.words', tomorrow.slice(0, 12).map(w => h('li', h('button', { type: 'button', onclick: e => explain(e.currentTarget, w, false) }, w))))),
+    tomorrow.length > 0 && h('div', h('h2', 'Coming back tomorrow'), h('ul.words', tomorrow.slice(0, 12).map(w => h('li', h('button', { type: 'button', onclick: e => explain(e.currentTarget, w, false) }, written(w)))))),
     h('button.go', { type: 'button', onclick: () => go('today') }, 'Back to Today'))];
 }
 

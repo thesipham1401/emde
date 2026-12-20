@@ -105,3 +105,6 @@ export function fluency(text, seconds) {
 
 export const cleanWord = w => String(w).toLowerCase().replace(/[’‘]/g, "'").replace(/^[^a-z0-9]+|[^a-z0-9]+$/g, '');
 export const isFunctionWord = w => FUNCTION_WORDS.has(cleanWord(w));
+// A cleaned word as it is written: days, countries, languages and names of things with their capital letter.
+const CAPITAL = /^(i|i'.+|c|dan|english|python|vietnam|vietnamese|korean?|swiss|switzerland|america|australia|.+day)$/, SMALL_DAY = /^(to|yester|birth)?day$/;
+export const written = w => CAPITAL.test(w) && !SMALL_DAY.test(w) ? w[0].toUpperCase() + w.slice(1) : w;
