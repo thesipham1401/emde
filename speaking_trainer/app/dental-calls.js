@@ -180,7 +180,7 @@ const CONSULTS = [
   ], { tooth: ['Upper front tooth', 'Lower front tooth', 'Upper back tooth', 'Lower back tooth'], worry: ['Smoking and diabetes', 'Pain', 'The price', 'Time off work'], next: ['Bring the blood test', 'Book the surgery today', 'Stop the medicine', 'Take a scan'] }),
   consult(3, 'Bridge or implant?', [
     ['p', 'My friend has a bridge. Why not a bridge for me too?', 'Bạn tôi làm cầu răng. Sao tôi không làm cầu răng luôn?'],
-    ['c', 'A bridge is possible, but we must grind the two teeth next to the gap.', 'Làm cầu răng cũng được, nhưng chúng tôi phải mài hai răng bên cạnh chỗ trống.'],
+    ['c', 'A bridge is possible, but we must file down the two teeth next to the gap.', 'Làm cầu răng cũng được, nhưng chúng tôi phải mài hai răng bên cạnh chỗ trống.'],
     ['p', 'But those teeth are healthy.', 'Nhưng mấy răng đó còn khỏe mà.'],
     ['c', 'Exactly. An implant does not touch them, and it protects the bone.', 'Đúng vậy. Implant không ảnh hưởng đến chúng, và còn bảo vệ xương.'],
     ['p', 'Is a bridge cheaper?', 'Cầu răng có rẻ hơn không?'],

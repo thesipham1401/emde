@@ -25,7 +25,7 @@ const OWN = {
   received: 'R IH0 S IY1 V D', replace: 'R IH0 P L EY1 S', estimate: 'EH1 S T IH0 M EY2 T', updates: 'AH1 P D EY2 T S', sometimes: 'S AH1 M T AY2 M Z', emails: 'IY1 M EY2 L Z', enjoy: 'IH0 N JH OY1',
   outside: '/ˌaʊtˈsaɪd', overall: '/ˌoʊvərˈɔːl', online: '/ˌɑːnˈlaɪn', fifteen: '/ˌfɪfˈtiːn',
   enjoyed: 'IH0 N JH OY1 D', strength: 'S T R EH1 NG TH', usually: 'Y UW1 ZH UW0 AH0 L IY0', really: 'R IY1 L IY0', prefer: 'P R IH0 F ER1', report: 'R IH0 P AO1 R T', without: 'W IH0 DH AW1 T', update: 'AH2 P D EY1 T', updated: 'AH2 P D EY1 T IH0 D',
-  abutment: 'AH0 B AH1 T M AH0 N T', emax: 'IY1 M AE2 K S', zirconia: 'Z ER0 K OW1 N IY0 AH0',
+  flossing: 'F L AO1 S IH0 NG', abutment: 'AH0 B AH1 T M AH0 N T', emax: 'IY1 M AE2 K S', zirconia: 'Z ER0 K OW1 N IY0 AH0',
   credit: '/ˈkredɪt', dentists: '/ˈdentɪsts', deposit: '/dɪˈpɑːzɪt', medicines: '/ˈmedɪsənz', honestly: '/ˈɑːnɪstli', tourist: '/ˈtʊrɪst', families: '/ˈfæmliz', discount: '/ˈdɪskaʊnt', america: '/əˈmerɪkə', toothbrush: '/ˈtuːθbrʌʃ', porridge: '/ˈpɔːrɪdʒ', reminder: '/rɪˈmaɪndər', remove: '/rɪˈmuːv', removes: '/rɪˈmuːvz', reviewed: '/rɪˈvjuːd', hygienist: '/haɪˈdʒiːnɪst', excuse: '/ɪkˈskjuːs', wound: '/wuːnd', vietnamese: '/viˌetnəˈmiːz', korea: '/kəˈriːə', korean: '/kəˈriːən',
   udder: 'AH1 D ER0', rinsed: 'R IH1 N S T', autosar: 'AO1 T OW0 S AA2 R', bootloader: 'B UW1 T L OW2 D ER0', leds: 'EH2 L IY2 D IY1 Z', aligners: 'AH0 L AY1 N ER0 Z', thinners: 'TH IH1 N ER0 Z', toothache: 'T UW1 TH EY2 K', monday: 'M AH1 N D EY0', wednesday: 'W EH1 N Z D EY0', friday: 'F R AY1 D EY0', saturday: 'S AE1 T ER0 D EY0', nobody: 'N OW1 B AH0 D IY0', disadvantage: 'D IH2 S AH0 D V AE1 N T IH0 JH',
 };

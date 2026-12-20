@@ -348,6 +348,7 @@ svg.face .flesh { stroke-width: 1; }
 .pattern > b { font-family: var(--din); }
 .pattern [lang=vi] { color: var(--soft); }
 .pattern .frame { font-size: 1.25rem; }
+.pattern .frame .hold { white-space: nowrap; }
 .pattern .frame .gap { display: inline-block; min-width: 3em; border-bottom: 2px solid currentColor; text-align: center; }
 .pattern .example span { color: var(--soft); }
 .prompt.use span { color: var(--soft); font-size: 1rem; }

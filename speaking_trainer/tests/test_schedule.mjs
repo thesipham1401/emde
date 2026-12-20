@@ -7,6 +7,10 @@ test('dates: local day and month ends', () => { eq(dateKey(new Date(2026, 11, 3,
 test('weak: a miss is due tomorrow, not today', () => { const s = newState(); recordWord(s, 'sensor', false, D); eq(dueWords(s, D), []); eq(dueWords(s, addDays(D, 1)), ['sensor']); });
 test('weak: a good word is never added', () => { const s = newState(); recordWord(s, 'sensor', true, D); eq(s.weak, {}); });
 test('weak: function words are never added', () => { const s = newState(); recordWord(s, 'the', false, D); eq(s.weak, {}); });
+test('weak: a small word that was drilled on its own comes back, and can be mastered', () => {
+  const s = newState(), drilled = (ok, d) => recordWord(s, 'they', ok, d, 1, true); let d = D; drilled(false, d); eq(dueWords(s, addDays(d, 1)), ['they']); recordWord(s, 'they', false, addDays(d, 1)); eq(s.weak.they.misses, 1, 'in a sentence it doesn’t count');
+  for (const n of [1, 2, 5]) { d = addDays(d, n); drilled(true, d); } eq(s.weak, {}); eq(s.mastered, ['they']);
+});
 test('weak: a retry on the same day does not clear it', () => { const s = newState(); recordWord(s, 'sensor', false, D); recordWord(s, 'sensor', true, D); eq(dueWords(s, addDays(D, 1)), ['sensor']); });
 test('weak: returns after 2, then 5 days, then is mastered', () => {
   const s = newState(); let d = D; recordWord(s, 'sensor', false, d);

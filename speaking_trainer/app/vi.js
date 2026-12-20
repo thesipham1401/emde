@@ -1455,7 +1455,8 @@ blocks: các khối
 blue: màu xanh dương
 boat: con thuyền
 book: quyển sách
-board boards: bo mạch
+board: bo mạch
+boards: các bo mạch
 boot: khởi động (máy); giày ống
 bootloader: bootloader (chương trình khởi động, nạp phần mềm)
 borrowed: đã mượn
@@ -1485,7 +1486,8 @@ broken: bị hỏng
 brought: đã mang đến
 buffer: bộ đệm
 buffers: các bộ đệm
-bug bugs: lỗi phần mềm
+bug: lỗi phần mềm
+bugs: các lỗi phần mềm
 build: xây dựng; bản build
 building builds: xây dựng, tạo bản build
 built: đã xây dựng, được làm sẵn
@@ -1741,7 +1743,8 @@ download: tải xuống, nạp chương trình
 doze: ngủ gật
 draw: vẽ
 drive: lái xe
-driver drivers: trình điều khiển (driver); người lái xe
+driver: trình điều khiển (driver); người lái xe
+drivers: các trình điều khiển (driver); những người lái xe
 driving: đang lái xe
 drop: bỏ bớt; làm rơi
 dropped: đã tụt xuống, đã rơi
@@ -1840,7 +1843,8 @@ fight: cãi nhau, đánh nhau
 fighting: đang tranh giành, đánh nhau
 figure: con số, số liệu
 figures: các con số, số liệu
-file files: tệp
+file: tệp
+files: các tệp
 fill: làm đầy, điền
 filter: bộ lọc
 finally: cuối cùng
@@ -2320,7 +2324,8 @@ pan: cái chảo
 panicking: hoảng loạn
 parallel: song song
 park: tạm gác lại; đỗ xe
-part parts: phần, bộ phận
+part: phần, bộ phận
+parts: các phần, các bộ phận
 pass: qua, đạt; chuyển
 passed: đã qua, đã đạt
 passport: hộ chiếu
@@ -2351,7 +2356,8 @@ pictures: các hình ảnh
 piece: mảnh, miếng
 pig: con lợn
 pill: viên thuốc
-pin pins: chân (linh kiện); cái ghim
+pin: chân (linh kiện); cái ghim
+pins: các chân (linh kiện); những cái ghim
 pit: cái hố
 pizza: bánh pizza
 place: nơi, chỗ
@@ -2393,7 +2399,8 @@ pretty: khá; xinh đẹp
 previous: trước đó
 price: giá tiền
 pride: niềm tự hào
-print printed: in, đã in
+print: in
+printed: đã in, được in
 priority: sự ưu tiên
 private: riêng tư
 prize: giải thưởng
@@ -2640,7 +2647,8 @@ side: bên, phía
 sides: các bên
 sigh: thở dài
 sign: biển báo, ký tên
-signal signals: tín hiệu
+signal: tín hiệu
+signals: các tín hiệu
 silent: im lặng
 similar: giống nhau, tương tự
 simple: đơn giản
@@ -2802,7 +2810,8 @@ tenth: một phần mười, thứ mười
 term: thuật ngữ
 terms: cách diễn đạt, thuật ngữ
 terrible: kinh khủng
-test tests: bài kiểm thử, kiểm thử
+test: bài kiểm thử, kiểm thử
+tests: các bài kiểm thử
 tested: đã kiểm thử
 tester: người kiểm thử
 testers: người kiểm thử
@@ -2867,7 +2876,8 @@ tomorrow: ngày mai
 tonight: tối nay
 too: quá, cũng
 took: đã mất (thời gian), đã lấy
-tool tools: công cụ
+tool: công cụ
+tools: các công cụ
 top: hàng đầu, đỉnh
 topic: chủ đề
 topics: các chủ đề
@@ -3007,7 +3017,8 @@ word: từ
 wording: cách diễn đạt
 words: từ ngữ
 wordy: dài dòng
-work works: làm việc, hoạt động
+work: làm việc, hoạt động
+works: (nó, anh ấy, cô ấy) làm việc, hoạt động
 worked: đã làm việc, đã chạy được
 working: làm việc, đang hoạt động
 worries: làm lo lắng

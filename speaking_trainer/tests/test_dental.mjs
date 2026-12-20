@@ -59,6 +59,8 @@ test('dental: word pairs of its own, 12 for each sound, told apart, with mouth s
     eq(s.shapes.length, 12, id); for (const w of words) { const r = shapesFor(s, w); ok(r && r.say.length + r.not.length > 0 && [...r.say, ...r.not].every(k => SHAPES[k]), `${id}: ${w}`); }
   }
   const all = Object.values(SOUNDS).flatMap(s => s.pairs.map(p => p.join('/'))), shared = all.filter(p => work.has(p));
+  for (const [id, s] of Object.entries(SOUNDS)) for (const set of [0, 1, 2]) if (id === 'this') eq(s.pairs.slice(set * 4, set * 4 + 4).filter(p => PACKS.work.sounds[id].pairs.slice(set * 4, set * 4 + 4).some(q => q.join() === p.join())), [], `lesson pairs shared with the work lesson of the same number: ${id}`);
+  eq(SOUNDS.this.pairs.slice(0, 4).map(p => p[0]), ['breathe', 'there', 'this', 'other'], 'everyday words first');
   ok(shared.length < all.length / 3, `${shared.length} of ${all.length} pairs are the work course's`);
   for (const w of ['tests', 'boards', 'bugs', 'signals', 'interrupt', 'register']) ok(!Object.values(SOUNDS).some(s => s.pairs.flat().includes(w)), w);
 });
