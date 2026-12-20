@@ -155,6 +155,14 @@ The app checks which words Edge's speech recogniser understood. Without the opti
     node tests/ui_smoke.mjs         # a whole session in headless Edge, with fake speech
     node tools/publish.mjs          # put the current version on the web (gh-pages branch)
 
+### Finding and fixing weak spots: /improve-trainer
+
+In Claude Code, opened in a checkout with these files, type `/improve-trainer`, or for example `/improve-trainer dental 1-10`. It plays the lessons like a learner (`tools/walk.mjs`), has a read-only tester agent read the result, and shows a ranked list of problems. It fixes only the ones you choose, and merges and publishes only after a yes. What was checked, found, fixed and rejected is kept in `review/findings.json`:
+
+    node tools/findings.mjs list    # problems still open
+
+The speech is fake, so it can't judge voices, sound scores or a real iPhone. Confirm its Vietnamese suggestions yourself.
+
 After changing lessons, update the meanings in `app/vi.js` (the tests report what is missing), add pictures in `app/pictures.js` and run `node tools/make_ipa.mjs path/to/cmudict.dict` to update the phonetic spelling (from [CMUdict](https://github.com/cmusphinx/cmudict), licence in `licenses/`).
 
 Lessons are in `app/lessons.js`; the design is in `docs/`.

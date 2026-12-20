@@ -50,6 +50,9 @@ export function levelLesson(state, lessons, level = 1) {
   return next ?? pickLesson(state, lessons.filter(l => l.level === level));
 }
 
+// Which of a sound’s three warm-up sets a lesson uses: it changes every 15 lessons.
+export const warmSet = lesson => Math.floor((lesson.id - 1) / 15) % 3;
+
 // grammar: false for a session begun before lessons had a grammar step, so its saved place still fits.
 export function sessionItems(lesson, sound, set, review, grammar = true) {
   const pairs = sound.pairs.slice(set * 4, set * 4 + 4);
