@@ -45,6 +45,110 @@
       "11": {
         "date": "2026-12-20",
         "content": "8da81912c4cc"
+      },
+      "12": {
+        "date": "2026-12-20",
+        "content": "92ec5423fbf1"
+      },
+      "13": {
+        "date": "2026-12-20",
+        "content": "c219496381d8"
+      },
+      "14": {
+        "date": "2026-12-20",
+        "content": "65433d138472"
+      },
+      "15": {
+        "date": "2026-12-20",
+        "content": "22d637acaef0"
+      },
+      "16": {
+        "date": "2026-12-20",
+        "content": "eb58f270a9aa"
+      },
+      "17": {
+        "date": "2026-12-20",
+        "content": "ef86e4e76acf"
+      },
+      "18": {
+        "date": "2026-12-20",
+        "content": "b44e0200eeaf"
+      },
+      "19": {
+        "date": "2026-12-20",
+        "content": "a3d4178904db"
+      },
+      "20": {
+        "date": "2026-12-20",
+        "content": "a8c9e08adad6"
+      },
+      "21": {
+        "date": "2026-12-20",
+        "content": "d50c9de092a6"
+      },
+      "22": {
+        "date": "2026-12-20",
+        "content": "98487c817c63"
+      },
+      "23": {
+        "date": "2026-12-20",
+        "content": "7132149dbf29"
+      },
+      "24": {
+        "date": "2026-12-20",
+        "content": "8d4241671202"
+      },
+      "25": {
+        "date": "2026-12-20",
+        "content": "8400cf54054d"
+      },
+      "26": {
+        "date": "2026-12-20",
+        "content": "9ec5ea88bc96"
+      },
+      "27": {
+        "date": "2026-12-20",
+        "content": "daa22afeb449"
+      },
+      "28": {
+        "date": "2026-12-20",
+        "content": "f2dc3f42673b"
+      },
+      "29": {
+        "date": "2026-12-20",
+        "content": "a65e28252c7a"
+      },
+      "30": {
+        "date": "2026-12-20",
+        "content": "b5ba03b4d6b5"
+      },
+      "31": {
+        "date": "2026-12-20",
+        "content": "c4fb4f42af44"
+      },
+      "32": {
+        "date": "2026-12-20",
+        "content": "0034a315a114"
+      },
+      "33": {
+        "date": "2026-12-20",
+        "content": "7f39d086dd5e"
+      },
+      "34": {
+        "date": "2026-12-20",
+        "content": "5f867706b648"
+      },
+      "35": {
+        "date": "2026-12-20",
+        "content": "395e9140cb2b"
+      },
+      "36": {
+        "date": "2026-12-20",
+        "content": "b0eefabfbd5e"
+      },
+      "37": {
+        "date": "2026-12-20",
+        "content": "7f2d8abfab5e"
       }
     },
     "work": {}
@@ -295,6 +399,266 @@
       "problem": "The passive đã được đặt lịch sounds translated.",
       "fix": "Tuyệt. Tôi đã đặt lịch cho anh/chị rồi.",
       "status": "fixed",
+      "found": "2026-12-20"
+    },
+    {
+      "id": 20,
+      "course": "dental",
+      "lesson": 35,
+      "item": "Do you need to grind my teeth?",
+      "kind": "english",
+      "severity": "high",
+      "proof": "The word card says 'grind: nghiến (răng)'; the sentence means mài răng. Also 'we must grind two healthy teeth' in lesson 36, and a listening call: 'we must grind the two teeth'.",
+      "problem": "To grind your teeth means nghiến răng, as lesson 28 uses it. For shaping a tooth for a crown this is confusing, and the word card shows the wrong meaning.",
+      "fix": "Use 'file down': 'Do you need to file down my teeth?', 'we must file down two healthy teeth', 'we file them down a little'. Keep 'grind' for the night guard.",
+      "status": "open",
+      "found": "2026-12-20"
+    },
+    {
+      "id": 21,
+      "course": "dental",
+      "lesson": 20,
+      "item": "they (not day)",
+      "kind": "feedback",
+      "severity": "medium",
+      "proof": "schedule.js: 'if (!w || isFunctionWord(w)) return;'. Never saved: they, then, those, than, this, there, why, may, had and in the work course also no, we, so, she, can.",
+      "problem": "When the learner misses a word such as 'they' in the warm-up, it is never saved for review. The wrong partner, such as 'day', is.",
+      "fix": "Save a missed warm-up word even when it is a small word, in both courses, and let it leave the list again once it is said well.",
+      "status": "open",
+      "found": "2026-12-20"
+    },
+    {
+      "id": 22,
+      "course": "dental",
+      "lesson": 20,
+      "item": "th in this",
+      "kind": "vietnamese",
+      "severity": "medium",
+      "proof": "'không đọc thành “d” hay “z”'. The drill is they/day.",
+      "problem": "Vietnamese d already sounds like z, so the tip never names the real mistake, đ ('đây' for 'they'). Both courses.",
+      "fix": "không đọc thành “đ” (như “đây”), cũng không thành “d”/“gi” tiếng Việt.",
+      "status": "open",
+      "found": "2026-12-20"
+    },
+    {
+      "id": 23,
+      "course": "dental",
+      "lesson": 13,
+      "item": "cleaned (not clean)",
+      "kind": "vietnamese",
+      "severity": "medium",
+      "proof": "Same Vietnamese on both cards: paid/pay, days/day, cleaned/clean, booked/book, brushed/brush; in the work course tests/test, boards/board, tools/tool, bugs/bug, pins/pin, files/file, works/work, signals/signal, parts/part, drivers/driver, printed/print. drop/drops and visit/visits differ by accident.",
+      "problem": "The drill teaches that the last sound changes the meaning, but the cards show no difference.",
+      "fix": "Give each its own meaning: đã làm sạch, đã trả tiền, nhiều ngày, các bo mạch … and a test that both cards of a pair differ.",
+      "status": "open",
+      "found": "2026-12-20"
+    },
+    {
+      "id": 24,
+      "course": "dental",
+      "lesson": 34,
+      "item": "thread (not tread)",
+      "kind": "vietnamese",
+      "severity": "medium",
+      "proof": "thread: 'luồng (chương trình); sợi chỉ'; park: 'tạm gác lại; đỗ xe'; flash: 'bộ nhớ flash; lóe sáng'; driver: 'trình điều khiển (driver); người lái xe'; building: 'xây dựng, tạo bản build'; also path, track, fill, lean.",
+      "problem": "The dental course borrows these meanings from the work course, so a clinic beginner sees computer or office meanings first.",
+      "fix": "Give them everyday meanings in the dental course: sợi chỉ; đỗ xe, công viên; lóe sáng; tài xế; tòa nhà; lối đi; trám (răng), làm đầy; nghiêng, dựa vào.",
+      "status": "open",
+      "found": "2026-12-20"
+    },
+    {
+      "id": 25,
+      "course": "dental",
+      "lesson": 27,
+      "item": "Brush your teeth for two minutes.",
+      "kind": "english",
+      "severity": "medium",
+      "proof": "Pattern 'How often: twice a day', with the cues 'for two minutes' and 'gently'.",
+      "problem": "'For two minutes' says how long and 'gently' says how, not how often.",
+      "fix": "Use the cues 'once a day' and 'every night before bed'.",
+      "status": "open",
+      "found": "2026-12-20"
+    },
+    {
+      "id": 26,
+      "course": "dental",
+      "lesson": 35,
+      "item": "It has metal inside, so it can look grey.",
+      "kind": "english",
+      "severity": "medium",
+      "proof": "They say: 'Why is metal ceramic cheaper?'",
+      "problem": "The answer doesn't say why it is cheaper.",
+      "fix": "'The metal base costs less, but it can look grey.' (vi: Phần khung kim loại rẻ hơn, nhưng có thể bị xám.)",
+      "status": "open",
+      "found": "2026-12-20"
+    },
+    {
+      "id": 27,
+      "course": "dental",
+      "lesson": 29,
+      "item": "Do not worry, I will numb the area first.",
+      "kind": "english",
+      "severity": "medium",
+      "proof": "The other cues: 'go slowly', 'be very gentle', 'stop if it hurts'. In the same lesson: 'The dentist will explain each step first.'",
+      "problem": "The learner receives and advises patients, and can't promise to do the treatment.",
+      "fix": "Use the cues 'explain each step', 'stay with you', 'tell the dentist', 'call the nurse'.",
+      "status": "open",
+      "found": "2026-12-20"
+    },
+    {
+      "id": 28,
+      "course": "dental",
+      "lesson": 16,
+      "item": "gums",
+      "kind": "vietnamese",
+      "severity": "low",
+      "proof": "'gums: (cả hàm) nướu, lợi', but 'teeth: răng (số nhiều)'.",
+      "problem": "Added by the last fix. Cả hàm means the whole jaw.",
+      "fix": "nướu, lợi (số nhiều)",
+      "status": "open",
+      "found": "2026-12-20"
+    },
+    {
+      "id": 29,
+      "course": "dental",
+      "lesson": 16,
+      "item": "Most people feel only a little pressure.",
+      "kind": "vietnamese",
+      "severity": "low",
+      "proof": "'Hầu hết mọi người chỉ thấy hơi ê một chút.'",
+      "problem": "Ê is a dull ache, not pressure.",
+      "fix": "Hầu hết mọi người chỉ thấy hơi bị ép nhẹ một chút.",
+      "status": "open",
+      "found": "2026-12-20"
+    },
+    {
+      "id": 30,
+      "course": "dental",
+      "lesson": 16,
+      "item": "A patient comes for a check-up and cleaning.",
+      "kind": "vietnamese",
+      "severity": "low",
+      "proof": "'làm sạch răng' here; 'cạo vôi răng' in lessons 10 and 15 and in the calls.",
+      "problem": "The treatment 'cleaning' has two Vietnamese names.",
+      "fix": "Use cạo vôi răng wherever 'cleaning' is the treatment.",
+      "status": "open",
+      "found": "2026-12-20"
+    },
+    {
+      "id": 31,
+      "course": "dental",
+      "lesson": 22,
+      "item": "Each veneer is made by hand in our lab.",
+      "kind": "vietnamese",
+      "severity": "low",
+      "proof": "'tại xưởng của chúng tôi'; lesson 26 too.",
+      "problem": "Xưởng is a factory workshop; dental clinics say labo.",
+      "fix": "tại labo của chúng tôi",
+      "status": "open",
+      "found": "2026-12-20"
+    },
+    {
+      "id": 32,
+      "course": "dental",
+      "lesson": 18,
+      "item": "why the tooth needs it",
+      "kind": "vietnamese",
+      "severity": "low",
+      "proof": "'vì sao chiếc răng cần điều trị'",
+      "problem": "'It' is the crown.",
+      "fix": "vì sao chiếc răng cần bọc mão",
+      "status": "open",
+      "found": "2026-12-20"
+    },
+    {
+      "id": 33,
+      "course": "dental",
+      "lesson": 12,
+      "item": "Consonant groups",
+      "kind": "english",
+      "severity": "low",
+      "proof": "English: 'str, not “sơ-tr”'; Vietnamese: 'không đọc “sờ-tep”'.",
+      "problem": "The two lines use different examples. Both courses.",
+      "fix": "Use step in both: 'step, not “sơ-tep”'.",
+      "status": "open",
+      "found": "2026-12-20"
+    },
+    {
+      "id": 34,
+      "course": "dental",
+      "lesson": 30,
+      "item": "I waited a long time last visit.",
+      "kind": "english",
+      "severity": "low",
+      "proof": "Answer: 'You are right. It will not happen again.'",
+      "problem": "'at my' is missing, and in a lesson about saying sorry the answer doesn't say sorry.",
+      "fix": "'I waited a long time at my last visit.' / 'I am sorry you had to wait. We will do better.'",
+      "status": "open",
+      "found": "2026-12-20"
+    },
+    {
+      "id": 35,
+      "course": "dental",
+      "lesson": 23,
+      "item": "Okay, let us do it.",
+      "kind": "english",
+      "severity": "low",
+      "proof": "They say: 'Okay, let us do it.'",
+      "problem": "The full form sounds stiff; people say let's.",
+      "fix": "'Okay, please go ahead.' The dental course uses no short forms.",
+      "status": "open",
+      "found": "2026-12-20"
+    },
+    {
+      "id": 36,
+      "course": "dental",
+      "lesson": 21,
+      "item": "Do not eat dark food for two days.",
+      "kind": "english",
+      "severity": "low",
+      "proof": "Cue: 'eat dark food'",
+      "problem": "'Dark food' is unclear.",
+      "fix": "Cue 'eat dark-colored food'.",
+      "status": "open",
+      "found": "2026-12-20"
+    },
+    {
+      "id": 37,
+      "course": "dental",
+      "lesson": 20,
+      "item": "A parent asks about braces for a daughter.",
+      "kind": "english",
+      "severity": "low",
+      "proof": "Role-play situation.",
+      "problem": "'for a daughter' is unnatural.",
+      "fix": "A mother asks about braces for her daughter.",
+      "status": "open",
+      "found": "2026-12-20"
+    },
+    {
+      "id": 38,
+      "course": "dental",
+      "lesson": 27,
+      "item": "brushing and floss",
+      "kind": "english",
+      "severity": "low",
+      "proof": "Free talk hint.",
+      "problem": "An activity and a thing don't match.",
+      "fix": "brushing and flossing",
+      "status": "open",
+      "found": "2026-12-20"
+    },
+    {
+      "id": 39,
+      "course": "dental",
+      "lesson": 32,
+      "item": "Are you taking any …?",
+      "kind": "screen",
+      "severity": "low",
+      "proof": "dental-32-grammar.png: the question mark stands alone on the next line.",
+      "problem": "On a phone the pattern looks broken.",
+      "fix": "Keep the gap and the mark after it on one line.",
+      "status": "open",
       "found": "2026-12-20"
     }
   ]
