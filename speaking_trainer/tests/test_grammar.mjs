@@ -2,9 +2,15 @@ import { test, eq, ok } from './harness.mjs';
 import { PACKS } from '../app/lessons.js';
 import { VI } from '../app/vi.js';
 import { score } from '../app/score.js';
+import { sessionItems } from '../app/schedule.js';
 const marks = s => /[àáảãạăằắẳẵặâầấẩẫậđèéẻẽẹêềếểễệìíỉĩịòóỏõọôồốổỗộơờớởỡợùúủũụưừứửữựỳýỷỹỵ]/i.test(s);
 const said = l => [l.grammar.model, ...l.grammar.drills];
 const lines = l => [...l.repeat, ...l.role.turns.map(t => t.you)];
+
+test('grammar: where the pattern is a small word, the cue doesn’t give it away', () => {
+  const shown = n => sessionItems(PACKS.dental.lessons[n - 1], PACKS.dental.sounds.ae, 0, []).filter(x => x.step === 'grammar').map(x => x.cue);
+  eq(shown(10), ['X-ray', 'filling', 'implant', 'check-up']); eq(shown(11), ['cash', 'bank transfer', 'the front desk', 'after the treatment']); eq(shown(1)[0], PACKS.dental.lessons[0].grammar.drills[0].cue);
+});
 
 for (const course of ['work', 'dental']) {
   const { lessons: LESSONS } = PACKS[course], V = VI[course];

@@ -1,8 +1,9 @@
 import { test, eq, ok } from './harness.mjs';
 import { transcribe } from '../app/ipa.js';
-import { arpaToIpa } from '../tools/make_ipa.mjs';
-import { LESSONS, SOUNDS, PACKS } from '../app/lessons.js';
+import { arpaToIpa, learnerTexts } from '../tools/make_ipa.mjs';
+import { PACKS } from '../app/lessons.js';
 import { SHAPES } from '../app/mouth.js';
+import { CALLS } from '../app/dental-calls.js';
 const say = t => transcribe(t).join(' ');
 
 test('ipa: conversion and stress marks', () => {
@@ -10,7 +11,7 @@ test('ipa: conversion and stress marks', () => {
   eq(arpaToIpa('IH0 K S P L EY1 N'), 'ɪkˈspleɪn'); eq(arpaToIpa('B AE1 K AH2 P'), 'ˈbækʌp'); eq(arpaToIpa('W ER1 K T'), 'wɜːrkt'); eq(arpaToIpa('S EH1 N S ER0'), 'ˈsensər'); eq(arpaToIpa('HH AE1 P IY0'), 'ˈhæpi');
 });
 test('ipa: every word the learner sees has one', () => {
-  const lines = [...LESSONS.flatMap(l => [...l.repeat, ...l.role.turns.flatMap(t => [t.you, t.them]), l.talk.sample, l.talk.question, ...l.talk.hints]), ...[SOUNDS, PACKS.dental.sounds].flatMap(x => Object.values(x)).flatMap(s => [...s.phrases, ...s.pairs.flatMap(p => s.stress ? [p[0]] : p)]), ...Object.values(SHAPES).map(s => s.word), ...[...PACKS.work.lessons, ...PACKS.dental.lessons].flatMap(l => [l.grammar.model, ...l.grammar.drills].map(d => d.text))];
+  const lines = learnerTexts(); ok(lines.includes(PACKS.dental.lessons[9].repeat[0]) && lines.includes(PACKS.work.lessons[9].talk.sample) && lines.includes(CALLS[0].lines[0][1]), 'both courses and the calls');
   for (const l of lines) { const r = transcribe(l); eq(r.length, l.split(/\s+/).length, l); r.forEach((x, i) => ok(x, `${l}: ${l.split(/\s+/)[i]}`)); }
 });
 test('ipa: the dictionary agrees with the mouth drawings', () => { for (const [k, s] of Object.entries(SHAPES)) ok(say(s.word).includes(s.ipa), `${k}: ${s.word} ${say(s.word)} has no ${s.ipa}`); });
@@ -24,4 +25,5 @@ test('ipa: words with two readings', () => {
 });
 test('ipa: -ed and -es endings', () => { eq(say('tested'), 'ˈtestɪd'); eq(say('worked'), 'wɜːrkt'); eq(say('closes'), 'ˈkloʊzɪz'); });
 test('ipa: as in a learner’s dictionary', () => { for (const [w, p] of Object.entries({ misread: 'ˌmɪsˈred', engineers: 'ˌendʒɪˈnɪrz', conflicts: 'ˈkɑːnflɪkts', record: 'rɪˈkɔːrd', separate: 'ˈseprət', latest: 'ˈleɪtɪst', tuesday: 'ˈtuːzdeɪ', datasheet: 'ˈdeɪtəʃiːt', correct: 'kəˈrekt', arrive: 'əˈraɪv', interrupt: 'ˌɪntəˈrʌpt', configuration: 'kənˌfɪɡjəˈreɪʃən', perfect: 'ˈpɜːrfɪkt', important: 'ɪmˈpɔːrtənt', review: 'rɪˈvjuː', library: 'ˈlaɪbreri', thirty: 'ˈθɜːrti', probably: 'ˈprɑːbəbli', noticed: 'ˈnoʊtɪst', biggest: 'ˈbɪɡɪst', email: 'ˈiːmeɪl', until: 'ʌnˈtɪl', underestimated: 'ˌʌndərˈestɪmeɪtɪd', update: 'ʌpˈdeɪt', understand: 'ˌʌndərˈstænd', engineer: 'ˌendʒɪˈnɪr', present: 'prɪˈzent', reduce: 'rɪˈduːs', unhappy: 'ʌnˈhæpi', unknowns: 'ʌnˈnoʊnz', languages: 'ˈlæŋɡwɪdʒɪz', sometimes: 'ˈsʌmtaɪmz', outside: 'ˌaʊtˈsaɪd', updates: 'ˈʌpdeɪts', estimate: 'ˈestɪmeɪt', disagree: 'ˌdɪsəˈɡriː', debugger: 'diːˈbʌɡər', 'don’t': 'doʊnt', hear: 'hɪr', here: 'hɪr' })) eq(say(w), p); });
+test('ipa: clinic words, not the dictionary’s other reading', () => { eq(say('wound'), 'wuːnd'); eq(say('hygienist'), 'haɪˈdʒiːnɪst'); eq(say('hundred thousand'), 'ˈhʌndrəd ˈθaʊzənd'); });
 test('ipa: unknown words give nothing, not a guess', () => eq(transcribe('xyzzy'), [null]));

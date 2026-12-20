@@ -1,1 +1,138 @@
-{ "v": 1, "checked": { "dental": {}, "work": {} }, "findings": [] }
+{
+  "v": 1,
+  "checked": {
+    "dental": {
+      "6": {
+        "date": "2026-12-20",
+        "content": "781582d12baf"
+      },
+      "7": {
+        "date": "2026-12-20",
+        "content": "e95fbc9e1ea8"
+      },
+      "8": {
+        "date": "2026-12-20",
+        "content": "a33f6284820a"
+      },
+      "9": {
+        "date": "2026-12-20",
+        "content": "d0d9cc621157"
+      },
+      "10": {
+        "date": "2026-12-20",
+        "content": "ea627d708f5e"
+      },
+      "11": {
+        "date": "2026-12-20",
+        "content": "8da81912c4cc"
+      }
+    },
+    "work": {}
+  },
+  "findings": [
+    {
+      "id": 1,
+      "course": "dental",
+      "lesson": 10,
+      "item": "A check-up costs three hundred thousand dong.",
+      "kind": "screen",
+      "severity": "medium",
+      "proof": "dental-10-repeat.png: nothing under hundred, thousand and dong. 188 words of the dental course and 17 of the work course have no entry in app/ipa-data.js, among them dental, warranty, veneers, patients, health and total.",
+      "problem": "Many words show no phonetic spelling. tools/make_ipa.mjs reads the work lessons but not the sentences of the dental lessons, nor the role-play situations.",
+      "fix": "Include all texts of both courses in tools/make_ipa.mjs, make the spelling data again, and add a test that every lesson word has one.",
+      "status": "fixed",
+      "found": "2026-12-20"
+    },
+    {
+      "id": 2,
+      "course": "dental",
+      "lesson": 10,
+      "item": "Can you pay by cash or card?",
+      "kind": "english",
+      "severity": "medium",
+      "proof": "dental-lessons.js: 'Can you pay by cash or card?'. Lesson 11 grammar: 'Riêng tiền mặt nói in cash.'",
+      "problem": "The next lesson teaches in cash, so the two lessons disagree. It also asks whether the patient is able to pay.",
+      "fix": "You can pay in cash or by card. (vi: Anh/chị có thể trả bằng tiền mặt hoặc bằng thẻ.)",
+      "status": "fixed",
+      "found": "2026-12-20"
+    },
+    {
+      "id": 3,
+      "course": "dental",
+      "lesson": 10,
+      "item": "How much is an X-ray?",
+      "kind": "english",
+      "severity": "medium",
+      "proof": "Grammar frame 'How much is ___?'; in the role-play the patient asks 'How much is a cleaning?'",
+      "problem": "The learner works at the clinic, but this drill makes the learner ask the patient's question.",
+      "fix": "Use the frame 'You need ___.' with an X-ray, a filling, an implant and a check-up, and change the Vietnamese with it.",
+      "status": "fixed",
+      "found": "2026-12-20"
+    },
+    {
+      "id": 4,
+      "course": "dental",
+      "lesson": 10,
+      "item": "a or an",
+      "kind": "feedback",
+      "severity": "medium",
+      "proof": "Grammar 'a or an' shows 'Use an X-ray'; lesson 11 'by card, in cash' shows 'Use in cash'.",
+      "problem": "The cue already gives the small word that the lesson teaches, so the learner never has to choose it. The same in lesson 11.",
+      "fix": "Show only X-ray, filling, implant, check-up; in lesson 11 card, cash, bank transfer, the front desk. The app needs a small change so that the cue can differ from the words in the sentence.",
+      "status": "fixed",
+      "found": "2026-12-20"
+    },
+    {
+      "id": 5,
+      "course": "dental",
+      "lesson": 6,
+      "item": "sore",
+      "kind": "feedback",
+      "severity": "medium",
+      "proof": "said 'shore' → 'The app heard “shore”.' but marked 'sore [wrong: heard “sure”]'. Lesson 10: said 'check-up' → marked 'dong [wrong: heard “up”]'.",
+      "problem": "The message and the label under the word name different heard words. app/score.js shows its simplified words (shore becomes sure, check-up is split) instead of what was heard.",
+      "fix": "Show the words as they were really heard in the label. The scoring stays the same.",
+      "status": "fixed",
+      "found": "2026-12-20"
+    },
+    {
+      "id": 6,
+      "course": "dental",
+      "lesson": 10,
+      "item": "How much is a check-up?",
+      "kind": "vietnamese",
+      "severity": "low",
+      "proof": "'Khám tổng quát giá bao nhiêu?', but 'Một lần khám định kỳ giá ba trăm nghìn đồng.' and everywhere else khám định kỳ.",
+      "problem": "Check-up has two Vietnamese translations in one lesson. Khám tổng quát means a general health check.",
+      "fix": "Use khám định kỳ here too.",
+      "status": "fixed",
+      "found": "2026-12-20"
+    },
+    {
+      "id": 7,
+      "course": "dental",
+      "lesson": 11,
+      "item": "like",
+      "kind": "vietnamese",
+      "severity": "low",
+      "proof": "Review shows 'thích; giống như'; the lesson says 'How would you like to pay?' = 'Anh/chị muốn thanh toán bằng cách nào?'",
+      "problem": "In this lesson would like means muốn, which the meaning of like doesn't show.",
+      "fix": "thích; giống như; would like: muốn",
+      "status": "fixed",
+      "found": "2026-12-20"
+    },
+    {
+      "id": 8,
+      "course": "dental",
+      "lesson": 6,
+      "item": "Go down the hall, on the left.",
+      "kind": "english",
+      "severity": "low",
+      "proof": "Repeat step: 'The bathroom is on the right.' Role-play, about the bathroom: 'Go down the hall, on the left.'",
+      "problem": "One lesson gives two different places for the same bathroom.",
+      "fix": "Go down the hall, on the right. (vi: bên phải)",
+      "status": "fixed",
+      "found": "2026-12-20"
+    }
+  ]
+}

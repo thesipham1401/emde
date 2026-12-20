@@ -61,7 +61,7 @@ export function sessionItems(lesson, sound, set, review, grammar = true) {
       : [{ step: 'warm', kind: 'pair', text: a, not: b }, { step: 'warm', kind: 'pair', text: b, not: a }]),
     { step: 'warm', kind: 'line', text: sound.phrases[set] },
     ...lesson.repeat.map(text => ({ step: 'repeat', kind: 'line', text })),
-    ...(grammar && lesson.grammar ? lesson.grammar.drills.map(d => ({ step: 'grammar', kind: 'line', text: d.text, cue: d.cue, hide: true })) : []),
+    ...(grammar && lesson.grammar ? lesson.grammar.drills.map(d => ({ step: 'grammar', kind: 'line', text: d.text, cue: d.show ?? d.cue, hide: true })) : []),
     ...lesson.role.turns.map(t => ({ step: 'role', kind: 'line', text: t.you, them: t.them })),
     ...(lesson.recall ?? []).map(i => ({ step: 'say', kind: 'line', text: lesson.repeat[i], hide: true })),
     ...(lesson.talk ? [{ step: 'talk', kind: 'talk' }] : []),
