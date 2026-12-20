@@ -4,6 +4,10 @@ const st = (t, h) => score(t, h).words.map(w => w.status).join(' ');
 
 test('score: perfect sentence', () => { const r = score('The build is green.', 'the build is green'); eq(r.pct, 100); eq(r.words.map(w => w.text), ['The', 'build', 'is', 'green.']); });
 test('score: a misheard word shows what was heard', () => { const r = score('I fixed the sensor', 'I fixed the center'); eq(r.words[3], { text: 'sensor', status: 'wrong', heard: 'center' }); eq(r.pct, 75); });
+test('score: the misheard word is shown as it was heard, not simplified', () => {
+  const heard = (t, h) => score(t, h).words.find(w => w.status === 'wrong')?.heard;
+  eq(heard('sore', 'shore'), 'shore'); eq(heard('dong', 'check-up'), 'check-up'); eq(heard('the green one', 'the 20 one'), '20'); eq(heard('We go', "Don't, go!"), "Don't"); eq(heard('It is firmware', 'it is film.'), 'film');
+});
 test('score: a missing word does not shift the rest', () => eq(st('We need to test the new board', 'we need test the new board'), 'ok ok missed ok ok ok ok'));
 test('score: extra words are reported but cost nothing', () => { const r = score('It works now', 'well it works right now'); eq(r.pct, 100); eq(r.extra, ['well', 'right']); });
 test('score: a dropped ending counts as wrong', () => eq(st('The test works', 'the test work'), 'ok ok wrong'));
