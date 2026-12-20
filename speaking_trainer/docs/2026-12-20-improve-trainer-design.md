@@ -48,8 +48,10 @@ The mistake is worked out the same way each time:
 
 Output, in a temporary folder and never committed:
 
-- `walk.json`: for each item its step, target, cue and Vietnamese, then for each answer what was said, the feedback shown and the score; also page errors.
+- One text file a lesson, such as `dental-1.txt`: for each item its step, target, cue and Vietnamese, then for each answer what was said, the feedback shown and the score; also page errors. `walk-dental.json` has the same as data.
 - A screenshot of the first item of each step, after the mistake, and of the summary page.
+
+Up to three browsers play lessons at the same time, each with its own storage.
 
 A lesson that gets stuck is recorded with its error, and the walker goes on with the next one. It exits with 1 only if no lesson could be played.
 
