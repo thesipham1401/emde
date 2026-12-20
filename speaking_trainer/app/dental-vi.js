@@ -230,18 +230,18 @@ Tạm biệt, chúc anh/chị chuyến đi vui vẻ.
 
 Đầu tiên, nha sĩ sẽ kiểm tra răng và nướu của anh/chị.
 Sau đó chuyên viên vệ sinh răng sẽ làm sạch và đánh bóng răng.
-Việc làm sạch mất khoảng bốn mươi phút và không đau.
+Việc cạo vôi răng mất khoảng bốn mươi phút và không đau.
 Anh/chị có một ít vôi răng ở hàm dưới.
-Chúng tôi khuyên nên làm sạch răng sáu tháng một lần.
+Chúng tôi khuyên nên cạo vôi răng sáu tháng một lần.
 Nướu của anh/chị hơi chảy máu, nên hãy chải nhẹ nhàng hơn.
 Làm sạch răng có đau không?
-Hầu hết mọi người chỉ thấy hơi ê một chút.
+Hầu hết mọi người chỉ thấy hơi bị ép nhẹ một chút.
 Nướu tôi rất nhạy cảm.
 Anh/chị cứ báo, chúng tôi sẽ làm chậm hơn.
 Bạn có cần chụp hình răng của tôi không?
 Có ạ, chúng tôi chụp phim nhanh để kiểm tra các vấn đề.
 Tất cả những việc này giá bao nhiêu?
-Khám và làm sạch răng tổng cộng là sáu trăm nghìn.
+Khám và cạo vôi răng tổng cộng là sáu trăm nghìn.
 Hãy giải thích cho bệnh nhân chuyện gì diễn ra trong buổi khám định kỳ.
 nha sĩ kiểm tra những gì
 mất bao lâu
@@ -352,7 +352,7 @@ Mặt dán sứ là những lớp vỏ mỏng dán lên mặt trước của ră
 Chúng có thể thay đổi hình dáng và màu sắc nụ cười của anh/chị.
 Chúng tôi cần mài đi một lớp men răng rất mỏng.
 Anh/chị có thể chọn màu cùng với nha sĩ.
-Mỗi mặt dán được làm thủ công tại xưởng của chúng tôi.
+Mỗi mặt dán được làm thủ công tại labo của chúng tôi.
 Mặt dán sứ thường dùng được mười đến mười lăm năm.
 Tôi thấy mặt dán sứ trên mạng.
 Nhiều bệnh nhân đến chỗ chúng tôi để làm mặt dán sứ.
@@ -380,10 +380,10 @@ Bạn nhổ luôn chiếc răng được không?
 Được ạ, nhưng tốt hơn là giữ lại nó.
 Tôi có hết đau không?
 Có ạ, đa số bệnh nhân thấy đỡ hơn vào ngày hôm sau.
-Được rồi, làm đi.
+Được rồi, cứ làm đi.
 Tốt ạ. Tôi sẽ đặt lịch lần đầu cho anh/chị ngay.
 Hãy trấn an một bệnh nhân đang lo lắng vì cần điều trị tủy.
-vì sao chiếc răng cần điều trị
+vì sao chiếc răng cần bọc mão
 cảm giác thế nào
 sau đó sẽ thế nào
 Dây thần kinh bên trong răng của anh/chị bị nhiễm trùng, vì thế nó mới đau. Điều trị tủy giúp chúng tôi giữ lại chiếc răng. Anh/chị sẽ được gây tê, nên cảm giác giống như trám răng bình thường. Sau đó, chúng tôi sẽ bọc mão cho chiếc răng.
@@ -410,7 +410,7 @@ Gói này bao gồm trụ implant, mão răng và tất cả các lần tái kh�
 
 Anh/chị cần quay lại ba lần.
 Lần hẹn đầu tiên mất khoảng hai tiếng.
-Giữa các lần hẹn, chúng tôi làm mão răng tại xưởng.
+Giữa các lần hẹn, chúng tôi làm mão răng tại labo.
 Anh/chị ở lại Việt Nam bao lâu?
 Chúng tôi có thể sắp xếp mọi thứ theo chuyến bay của anh/chị.
 Lần hẹn cuối là một buổi kiểm tra ngắn.
@@ -426,7 +426,7 @@ Hãy giải thích kế hoạch điều trị cho một bệnh nhân ở đây h
 số lần hẹn
 chuyện gì diễn ra giữa các lần hẹn
 khi nào quay lại
-Anh/chị cần đến ba lần trong hai tuần này. Giữa các lần hẹn, chúng tôi làm mão răng tại xưởng. Lần hẹn cuối là buổi kiểm tra ngắn trước chuyến bay của anh/chị. Sau sáu tháng, vui lòng quay lại để khám định kỳ.
+Anh/chị cần đến ba lần trong hai tuần này. Giữa các lần hẹn, chúng tôi làm mão răng tại labo. Lần hẹn cuối là buổi kiểm tra ngắn trước chuyến bay của anh/chị. Sau sáu tháng, vui lòng quay lại để khám định kỳ.
 
 Hãy cắn miếng gạc này trong ba mươi phút.
 Hôm nay đừng súc miệng.
@@ -521,7 +521,7 @@ Cảm ơn anh/chị. Sáng nay nha sĩ có thể gắn lại.
 Tôi có phải trả tiền lại không?
 Không ạ, nó nằm trong bảo hành của chúng tôi.
 Lần trước tôi đã phải chờ rất lâu.
-Anh/chị nói đúng. Chuyện đó sẽ không xảy ra nữa.
+Tôi xin lỗi vì anh/chị đã phải chờ. Chúng tôi sẽ làm tốt hơn.
 Hãy trả lời một bệnh nhân phàn nàn rằng mão răng bị rơi ra.
 nói lời xin lỗi
 bạn sẽ làm gì
@@ -607,7 +607,7 @@ Răng sứ zirconia được bảo hành mười năm.
 Loại răng sứ nào trông tự nhiên nhất?
 Emax và zirconia trông tự nhiên nhất.
 Sao sứ kim loại lại rẻ hơn?
-Bên trong có kim loại, nên có thể bị xám.
+Phần khung kim loại rẻ hơn, nhưng có thể bị xám.
 Bạn có cần mài răng của tôi không?
 Có ạ, mài một chút để mão răng vừa khít.
 Tôi có thể chọn màu trắng hơn không?
@@ -676,11 +676,11 @@ Một bệnh nhân gọi điện đến phòng khám.
 Một bệnh nhân bị lạc đường.
 Một bệnh nhân cần giấy tờ cho bảo hiểm.
 Một bệnh nhân đang rời phòng khám.
-Một bệnh nhân đến khám và làm sạch răng.
+Một bệnh nhân đến khám và cạo vôi răng.
 Nha sĩ đã phát hiện một lỗ sâu răng.
 Một bệnh nhân hỏi về mão răng.
 Một bệnh nhân đang cân nhắc cấy ghép implant.
-Một phụ huynh hỏi về niềng răng cho con gái.
+Một người mẹ hỏi về niềng răng cho con gái.
 Một bệnh nhân muốn răng trắng hơn.
 Một bệnh nhân muốn có nụ cười mới.
 Một bệnh nhân sợ điều trị tủy.
@@ -743,9 +743,11 @@ berry: quả mọng
 black: màu đen
 blush: đỏ mặt
 bond: mối liên kết
-booked book booking: đặt lịch, đặt chỗ
+book booking: đặt lịch, đặt chỗ
+booked: đã đặt lịch
 brighter: sáng hơn
-brush brushing brushed: chải răng; bàn chải
+brush brushing: chải răng; bàn chải
+brushed: đã chải (răng)
 bump: chỗ sưng, cục u
 bush: bụi cây
 cattle: gia súc
@@ -756,7 +758,10 @@ cheer: cổ vũ, reo hò
 chick: gà con
 child: trẻ em
 chore: việc vặt
-cleans clean cleaning cleaned: làm sạch; sạch
+clean: làm sạch; sạch
+cleaned: đã làm sạch
+cleaning: cạo vôi răng; làm sạch
+cleans: làm sạch
 clinic clinics: phòng khám
 cloud: đám mây
 clue: manh mối
@@ -798,7 +803,7 @@ goat: con dê
 grace: sự duyên dáng
 graze: gặm cỏ; trầy xước
 gum: nướu, lợi
-gums: (cả hàm) nướu, lợi
+gums: nướu, lợi (số nhiều)
 hands hand: bàn tay
 hash: món băm; dấu thăng (#)
 hatch: nở (trứng); cửa sập
@@ -846,7 +851,8 @@ nurse nurses: y tá
 opposite: đối diện
 pace: nhịp độ
 pad: miếng gạc, miếng đệm
-paid pay paying: trả tiền, thanh toán
+paid: đã trả tiền, đã thanh toán
+pay paying: trả tiền, thanh toán
 pain: cơn đau, sự đau
 patient patients: bệnh nhân
 peck: mổ (chim)
@@ -1042,7 +1048,7 @@ cover covered: bao gồm (trong bảo hành); che phủ
 document: tài liệu, giấy tờ
 fix fixed: gắn, cố định; sửa
 hard: cứng; khó
-lab: xưởng (labo) nha khoa
+lab: labo nha khoa
 root: chân răng; gốc
 scan: chụp phim, quét
 top: phía trên, hàm trên
@@ -1112,6 +1118,22 @@ gel: gel, thuốc bôi
 gentle gently: nhẹ nhàng
 goodbye: tạm biệt
 grind: nghiến (răng)
+day: ngày
+days: nhiều ngày
+drop: giọt; làm rơi
+drops: các giọt; làm rơi
+thread: sợi chỉ
+mother: người mẹ
+dark-colored: có màu đậm
+park: đỗ xe; công viên
+flash: lóe sáng
+driver: tài xế
+building: tòa nhà
+path: lối đi, con đường
+track: đường ray, đường đi
+fill: trám (răng); làm đầy
+file: (file down) mài bớt; hồ sơ
+lean: nghiêng, dựa vào
 guard: máng bảo vệ
 hall: hành lang
 heal: lành lại
@@ -1225,7 +1247,8 @@ vietnam: Việt Nam
 vietnamese: thuộc Việt Nam; tiếng Việt
 visa: thẻ Visa
 visitors: du khách
-visits: lần hẹn, lần đến
+visit: lần đến khám; đến thăm
+visits: các lần đến khám
 waited: đã chờ
 warranty: bảo hành
 weak: yếu

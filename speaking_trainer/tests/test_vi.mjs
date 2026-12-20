@@ -1,6 +1,6 @@
 import { test, eq, ok } from './harness.mjs';
-import { meaning, VI_LESSONS, VI_PHRASES, VI_WORDS } from '../app/vi.js';
-import { LESSONS, SOUNDS } from '../app/lessons.js';
+import { meaning, VI, VI_LESSONS, VI_PHRASES, VI_WORDS } from '../app/vi.js';
+import { LESSONS, PACKS, SOUNDS } from '../app/lessons.js';
 import { cleanWord } from '../app/score.js';
 const marks = s => /[àáảãạăằắẳẵặâầấẩẫậđèéẻẽẹêềếểễệìíỉĩịòóỏõọôồốổỗộơờớởỡợùúủũụưừứửữựỳýỷỹỵ]/i.test(s);
 
@@ -16,6 +16,10 @@ export const lessonWords = () => {
   texts.push(...LESSONS.flatMap(l => [l.grammar.model, ...l.grammar.drills].map(d => d.text)));
   return new Set(texts.flatMap(t => t.split(/\s+/)).map(cleanWord).filter(Boolean));
 };
+test('meaning: the two words of a pair never look the same, in both courses', () => {
+  for (const [course, { sounds }] of Object.entries(PACKS)) for (const s of Object.values(sounds)) if (!s.stress) for (const [a, b] of s.pairs) ok(VI[course].meaning(a) !== VI[course].meaning(b), `${course}: ${a} / ${b}: ${VI[course].meaning(a)}`);
+});
+test('meaning: no computer words in the clinic course', () => { for (const w of ['thread', 'park', 'flash', 'driver', 'building', 'path', 'track', 'fill', 'lean', 'file']) ok(VI.dental.words.get(w) !== VI.work.words.get(w), w); });
 test('meaning: every single word in the lessons', () => eq([...lessonWords()].filter(w => !VI_WORDS.get(w)), []));
 test('meaning: found by the English text', () => {
   for (const l of LESSONS) for (const s of [...l.repeat, l.role.setup, ...l.role.turns.flatMap(t => [t.them, t.you]), l.talk.question, ...l.talk.hints, l.talk.sample]) ok(marks(meaning(s) ?? ''), s);

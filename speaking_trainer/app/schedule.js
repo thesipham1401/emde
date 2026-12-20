@@ -9,9 +9,10 @@ export const dateKey = d => [d.getFullYear(), String(d.getMonth() + 1).padStart(
 export const addDays = (key, n) => { const [y, m, d] = key.split('-').map(Number); return dateKey(new Date(y, m - 1, d + n)); };
 
 // at, and gone for mastered words: the moment of the latest change, so that two devices can be merged (sync.js).
-export function recordWord(state, word, ok, today, at = Date.now()) {
+// drilled: the word was practised on its own. Small words (they, then) count only then: in a sentence they are said lightly.
+export function recordWord(state, word, ok, today, at = Date.now(), drilled = false) {
   const w = cleanWord(word), known = Object.hasOwn(state.weak, w) ? state.weak[w] : null;
-  if (!w || isFunctionWord(w)) return;
+  if (!w || (isFunctionWord(w) && !drilled)) return;
   if (!ok) {
     state.weak[w] = { box: 0, due: addDays(today, 1), misses: (known?.misses ?? 0) + 1, last: today, at };
     delete state.gone[w];

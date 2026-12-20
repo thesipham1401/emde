@@ -271,7 +271,7 @@ function practiceView() {
 }
 
 // The pattern of a grammar step: its name, what it means in Vietnamese, the frame with a gap and one sentence made with it.
-const framed = (frame, cue) => frame.split('___').flatMap((x, i) => i ? [cue ? h('b', cue) : h('span.gap', '…'), x] : [x]);
+const framed = (frame, cue) => { const [before, after] = frame.split('___'), end = after.match(/^[^\s]*/)[0]; return cue ? [before, h('b', cue), after] : [before, h('span.hold', h('span.gap', '…'), end), after.slice(end.length)]; };      // the mark after the gap stays on its line
 const pattern = g => h('aside.pattern', h('b', g.name), h('p', { lang: 'vi' }, g.vi), h('p.frame', framed(g.frame)),
   h('p.example', h('span', 'Example: '), framed(g.frame, g.model.cue), ' ', h('button.quiet', { type: 'button', onclick: () => model(g.model.text) }, 'Hear it')), vi(g.model.text));
 
@@ -377,7 +377,7 @@ function trouble(item, result) {
   return feedback('mid', 'No words came through.', h('p.note', 'Speak a little louder or closer to the microphone, then try again. This try doesn’t count.'));
 }
 function rate_(item) {
-  const done = good => () => { if (item.kind !== 'line' && item.kind !== 'talk') { recordWord(state, item.text, good, session().date); } attempted(null); feedback(good ? 'good' : 'mid', good ? 'Good. Go on to the next one.' : 'Listen once more, then try again.', document.querySelector('.sounds')); };
+  const done = good => () => { if (item.kind !== 'line' && item.kind !== 'talk') { recordWord(state, item.text, good, session().date, undefined, true); } attempted(null); feedback(good ? 'good' : 'mid', good ? 'Good. Go on to the next one.' : 'Listen once more, then try again.', document.querySelector('.sounds')); };
   return h('div.rate', h('span', 'How was it?'), h('button', { type: 'button', onclick: done(true) }, 'Good'), h('button', { type: 'button', onclick: done(false) }, 'Needs work'));
 }
 
@@ -415,7 +415,7 @@ function judge(item, result) {
   const day = session().date;
   if (item.kind === 'pair') {
     const { status, heard } = pairResult(item.text, item.not, result.guesses);
-    if (status === 'ok' || status === 'partner') recordWord(state, item.text, status === 'ok', day);
+    if (status === 'ok' || status === 'partner') recordWord(state, item.text, status === 'ok', day, undefined, true);
     attempted({ ok: 100, close: 50, partner: 0 }[status] ?? null);
     if (status === 'ok') return feedback('good', `Clear: “${item.text}”.`);
     if (status === 'partner') return feedback('bad', `That sounded like “${heard}”.`, h('p.note', 'Select Compare and listen for the difference.'));
@@ -425,7 +425,7 @@ function judge(item, result) {
 }
 function judgeWords(item, r, heard) {
   $('line').replaceChildren(sentence(item, r.words));
-  for (const w of r.words) recordWord(state, w.text, w.status === 'ok', session().date);
+  for (const w of r.words) recordWord(state, w.text, w.status === 'ok', session().date, undefined, item.kind === 'word');
   attempted(r.pct);
   const missed = r.words.filter(w => w.status !== 'ok').length;
   if (!missed) return feedback('good', item.mark ? 'Understood. Now compare the stress.' : item.kind === 'word' ? 'Clear.' : 'Every word was clear.');
@@ -442,7 +442,7 @@ async function judgeBySounds(item, result) {
   if (r.problem) trouble(item, result);
   else if (item.kind === 'pair') {
     const good = wordsFrom(item.text, r).pct === 100;
-    recordWord(state, item.text, good, session().date); attempted(good ? 100 : 0);
+    recordWord(state, item.text, good, session().date, undefined, true); attempted(good ? 100 : 0);
     feedback(good ? 'good' : 'bad', good ? `Clear: “${item.text}”.` : `Not clear yet: “${item.text}”.`);
   } else judgeWords(item, wordsFrom(item.text, r));
   if (!r.problem) $('feedback').append(h('p.note', 'Azure checked the words, because this browser’s speech recognition isn’t available.'));
