@@ -6,7 +6,7 @@ import { SHAPES, frontView, shapesFor, sideView } from './mouth.js';
 import { animate, faceSvg } from './face.js';
 import { transcribe } from './ipa.js';
 import { score, pairResult, fluency, isFunctionWord, cleanWord } from './score.js';
-import { addDays, dateKey, dueWords, finishSession, levelLesson, newState, recordWord, reviewWords, sessionItems } from './schedule.js';
+import { addDays, dateKey, dueWords, finishSession, levelLesson, newState, recordWord, reviewWords, sessionItems, warmSet } from './schedule.js';
 import { load, parseBackup, save } from './store.js';
 import { meaning } from './vi.js';
 import { picture } from './pictures.js';
@@ -48,7 +48,6 @@ const today = () => dateKey(new Date());
 const keep = () => { saved = save(state); };
 const lessonOf = id => LESSONS[id - 1];
 const level = () => LEVELS.some(([n]) => n === state.settings.level) ? state.settings.level : 1;
-const setOf = lesson => Math.floor((lesson.id - 1) / 15) % 3;        // which of a sound's three warm-up sets: it changes every 15 lessons
 
 const STEPS = [
   { id: 'warm', name: 'Warm-up', min: 3 }, { id: 'repeat', name: 'Repeat after me', min: 5 }, { id: 'grammar', name: 'Grammar', min: 2 }, { id: 'role', name: 'Role-play', min: 4 },
@@ -203,7 +202,7 @@ function begin(id) {
   state.current = { date: today(), lesson: id, pos: 0, results: {}, wpm: null, secs: 0, review: null, grammar: true };
   keep(); go('practice');
 }
-const buildItems = () => { const s = session(), lesson = lessonOf(s.lesson); items = sessionItems(lesson, SOUNDS[lesson.sound], setOf(lesson), s.review ?? [], !!s.grammar); };
+const buildItems = () => { const s = session(), lesson = lessonOf(s.lesson); items = sessionItems(lesson, SOUNDS[lesson.sound], warmSet(lesson), s.review ?? [], !!s.grammar); };
 
 function leaveItem() {
   token++; hush();

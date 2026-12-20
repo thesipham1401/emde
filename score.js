@@ -76,15 +76,15 @@ const withoutHundredAnd = list => list.filter((x, i) => !(x.t === 'and' && list[
 export function score(target, heard) {
   const words = String(target).split(/\s+/).filter(w => /[a-z0-9]/i.test(w)).map(text => ({ text, parts: [], heard: [] }));
   const t = withoutHundredAnd(words.flatMap((w, i) => tokens(w.text).map(tok => ({ t: tok, i }))));
-  const h = withoutHundredAnd(tokens(heard).map(tok => ({ t: tok }))).map(x => x.t);
+  const said = String(heard).split(/\s+/), from = withoutHundredAnd(said.flatMap((w, i) => tokens(w).map(tok => ({ t: tok, i })))), h = from.map(x => x.t);
   const extra = [];
   for (const [t0, t1, h0, h1, match] of align(t.map(x => x.t), h)) {
     if (t0 === t1) { extra.push(...h.slice(h0, h1)); continue; }
-    for (const x of t.slice(t0, t1)) { words[x.i].parts.push(match); words[x.i].heard.push(...h.slice(h0, h1)); }
+    for (const x of t.slice(t0, t1)) { words[x.i].parts.push(match); words[x.i].heard.push(...from.slice(h0, h1).map(y => y.i)); }
   }
   const result = words.map(w => {
     if (w.parts.every(Boolean)) return { text: w.text, status: 'ok' };
-    return w.heard.length ? { text: w.text, status: 'wrong', heard: w.heard.join(' ') } : { text: w.text, status: 'missed' };
+    return w.heard.length ? { text: w.text, status: 'wrong', heard: [...new Set(w.heard)].map(i => said[i].replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}%]+$/gu, '')).join(' ') } : { text: w.text, status: 'missed' };
   });
   return { words: result, extra, pct: result.length ? Math.round(100 * result.filter(w => w.status === 'ok').length / result.length) : 0 };
 }

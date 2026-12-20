@@ -87,7 +87,7 @@ Mời anh/chị theo tôi đến phòng số hai.
 Xin lỗi, còn phải chờ bao lâu nữa?
 Khoảng mười phút nữa, tôi xin lỗi.
 Nhà vệ sinh ở đâu?
-Đi dọc hành lang, ở bên trái.
+Đi dọc hành lang, ở bên phải.
 Tôi có thể sạc điện thoại không?
 Được ạ, có ổ cắm cạnh ghế sofa.
 Cảm ơn. Có cà phê không?
@@ -710,7 +710,7 @@ export const PHRASES = {
   ch: ['Mời anh/chị chọn một chiếc ghế và ngồi xuống.', 'Chúng tôi kiểm tra từng chiếc răng và từng chỗ trám.', 'Mỗi trẻ em được khám định kỳ miễn phí.'],
   z: ['Mời anh/chị nhắm mắt và thư giãn.', 'Đây là những lý do khiến nó bị đau.', 'Anh/chị hãy dùng loại kem đánh răng này cho răng nhạy cảm.'],
   ee: ['Hãy giữ răng của anh/chị sạch sẽ.', 'Chúng tôi sẽ gặp lại anh/chị sau ba tuần.', 'Anh/chị hãy hít thở sâu và giữ yên.'],
-  ae: ['Anh/chị có thể trả bằng tiền mặt hay thẻ?', 'Cảm ơn, mời anh/chị quay lại sau bữa trưa.', 'Răng hàm của anh/chị có một đốm đen.'],
+  ae: ['Anh/chị có thể trả bằng tiền mặt hoặc bằng thẻ.', 'Cảm ơn, mời anh/chị quay lại sau bữa trưa.', 'Răng hàm của anh/chị có một đốm đen.'],
   lr: ['Mời anh/chị súc miệng và nghỉ một lát.', 'Chỗ trám của anh/chị trông rất tốt.', 'Mời anh/chị nằm ngả ra sau và thả lỏng môi.'],
   clusters: ['Hãy chải răng và dùng chỉ nha khoa mỗi tối.', 'Mão răng của anh/chị chắc và trông rất đẹp.', 'Anh/chị giữ yên nhé, chụp phim nhanh thôi.'],
   ed: ['Chúng tôi đã làm sạch và kiểm tra răng của anh/chị.', 'Anh/chị đã đặt lịch và thanh toán hôm qua.', 'Chúng tôi đã trám và đánh bóng răng cho anh/chị.'],
@@ -1015,6 +1015,7 @@ interest: lãi suất
 jaw: hàm
 korean: thuộc Hàn Quốc
 lift: nâng lên
+like: thích; giống như; would like = muốn
 likes: thích
 mainly: chủ yếu
 medicines: các loại thuốc
