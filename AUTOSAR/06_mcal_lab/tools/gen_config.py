@@ -32,7 +32,13 @@ TOLERANCE = 0.005   # PLL target frequency must be reached within +/- 0.5 %
 SPI_IB_POOL = 64    # IB buffer elements in the driver (SPI_LAB_IB_POOL in Spi.h)
 SPI_LAB_DMA_MAX_FRAMES = 64   # frames one job may have in DMA mode (the staging tables of Mcal_Hw.h SPI_LAB_DMA_MAX_FRAMES)
 SPI_MAX_TABLE = 16  # SpiChannel / SpiJob / SpiSequence containers the driver's tables hold (SPI_LAB_MAX_* in reference/Spi.c)
-SPC58_NO_SPI = "SPC58 has no SPI steps"   # the generator refuses a Spi module in an SPC58 configuration
+SPC58_NO_SPI = "SPC58 has no SPI steps"
+SPC58_NO_OS = "SPC58 has no OS: the integration lab (steps 19 and up) is AURIX only"
+# the interrupt sources of the AURIX model, by their lab names (OsIsrLabSource): the order of Irq_SourceType in vmcu/aurix/regs.h
+IRQ_NAMES = (["STM%d_SR%d" % (i // 2, i % 2) for i in range(4)] +
+             ["QSPI%d_%s" % (m, k) for m in range(4) for k in ("TX", "RX", "PT", "ERR")] + ["DMA_CH%d" % n for n in range(16)])
+OS_MAX = {"OsTask": 32, "OsAlarm": 32, "OsIsr": 32}
+C_IDENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")   # the generator refuses a Spi module in an SPC58 configuration
 
 
 def pin_name(flavor, pin):
@@ -623,6 +629,7 @@ class Gen:
             if ok:
                 chans.append({"name": c.name, "path": c.path, "id": cid, "hw": GPT_HW[self.flavor].index(hw), "hwname": hw,
                               "mode": mode, "freq": freq, "max": vmax, "notif": notif})
+        self.gpt_hws = {ch["hwname"]: ch["path"] for ch in chans}
         chans.sort(key=lambda ch: ch["id"])
         for i, ch in enumerate(chans):
             if ch["id"] != i:
@@ -644,6 +651,143 @@ class Gen:
         c += "};\n\nconst Gpt_ConfigType Gpt_Config = { Gpt_Channels, %du };\n" % len(chans)
         self.files["Gpt_Cfg.h"] = h
         self.files["Gpt_PBcfg.c"] = c
+
+    # ---------------------------------------------------------------- Os (integration lab, I1: docs/2026-12-22-integration-lab-design.md §7)
+    def int_range(self, c, param, lo, hi, what=""):
+        v = self.need_int(c, param)
+        if v is not None and not lo <= v <= hi:
+            self.error(c.path + "/" + param, "%d is outside %d..%d%s" % (v, lo, hi, what))
+            return None
+        return v
+
+    def gen_os(self, mod):
+        counters, tasks, alarms, isrs = (walk(mod, d) for d in ("OsCounter", "OsTask", "OsAlarm", "OsIsr"))
+        for d, items in (("OsTask", tasks), ("OsAlarm", alarms), ("OsIsr", isrs)):
+            if len(items) > OS_MAX[d]:
+                self.error(mod.path, "%d %s containers, the OS has room for %d" % (len(items), d, OS_MAX[d]))
+            for c in items:
+                if not C_IDENT.match(c.name):
+                    self.error(c.path, "%s is not a C identifier: the generated ID is named after the SHORT-NAME" % c.name)
+        if len(counters) != 1:
+            self.error(mod.path, "%d OsCounter containers: the lab OS has exactly one, the hardware counter" % len(counters))
+            return
+        cnt = counters[0]
+        ctype = self.need_choice(cnt, "OsCounterType", ("HARDWARE",))
+        spt = self.need_float(cnt, "OsSecondsPerTick")
+        vmax = self.int_range(cnt, "OsCounterMaxAllowedValue", 1, 0xFFFFFFFF)
+        tpb = self.int_range(cnt, "OsCounterTicksPerBase", 1, 0xFFFFFFFF)
+        mincyc = self.int_range(cnt, "OsCounterMinCycle", 1, vmax if vmax is not None else 0xFFFFFFFF, " (1..OsCounterMaxAllowedValue)")
+        hw = self.need_choice(cnt, "OsCounterLabHwChannel", tuple(GPT_HW["aurix"]))
+        cprio = self.int_range(cnt, "OsCounterLabIsrPriority", 1, 255)
+        stm_per_tick = tick_ns = None
+        timer_hz = self.mcu[0]["timer"] if self.mcu else None
+        if spt is not None:
+            if not 1e-4 <= spt <= 1e-2:
+                self.error(cnt.path + "/OsSecondsPerTick", "%g s is outside 0.0001..0.01 (the lab OS ticks every 0.1 ms to 10 ms)" % spt)
+            elif timer_hz is not None:
+                exact = timer_hz * spt
+                stm_per_tick = int(round(exact))
+                tick_ns = int(round(spt * 1e9))
+                if abs(exact - stm_per_tick) > 1e-6 * exact:
+                    self.error(cnt.path + "/OsSecondsPerTick", "%g s is %.3f STM ticks at %d Hz (Mcu clock setting %s): it must be a whole number"
+                               % (spt, exact, timer_hz, self.mcu[0]["name"]))
+                    stm_per_tick = None
+        if hw is not None and hw in getattr(self, "gpt_hws", {}):
+            self.error(cnt.path + "/OsCounterLabHwChannel", "%s is also GptHwChannel of %s: the OS counter needs a compare channel of its own"
+                       % (hw, self.gpt_hws[hw]))
+            hw = None
+        task_ids = {t.name: i for i, t in enumerate(tasks)}
+        trows = []
+        for t in tasks:
+            prio = self.int_range(t, "OsTaskPriority", 0, 255)
+            sched = self.need_choice(t, "OsTaskSchedule", ("FULL", "NON"))
+            act = self.int_range(t, "OsTaskActivation", 1, 8, " (the lab OS queues up to 8 activations)")
+            trows.append((t.name, prio, sched, act))
+        arows = []
+        for a in alarms:
+            cref = self.need_refs(a, "OsAlarmCounterRef", {cnt.name: 0}, "OsCounter")
+            acts = a.children("OsAlarmAction")
+            task = None
+            if len(acts) != 1:
+                self.error(a.path, "needs one OsAlarmAction container, found %d" % len(acts))
+            else:
+                kinds = [k.definition for k in acts[0].subs]
+                if kinds != ["OsAlarmActivateTask"]:
+                    self.error(acts[0].path, "the lab OS has one alarm action, OsAlarmActivateTask (found %s)" % (", ".join(kinds) or "none"))
+                else:
+                    r = self.need_refs(acts[0].subs[0], "OsAlarmActivateTaskRef", task_ids, "OsTask")
+                    task = r[0] if r else None
+            auto = a.children("OsAlarmAutostart")
+            at = cyc = 0
+            if len(auto) > 1:
+                self.error(a.path, "more than one OsAlarmAutostart")
+            elif auto:
+                au = auto[0]
+                self.need_choice(au, "OsAlarmAutostartType", ("RELATIVE",))
+                at = self.int_range(au, "OsAlarmAlarmTime", 1, vmax if vmax is not None else 0xFFFFFFFF, " (a relative alarm expires at least 1 tick after StartOS)")
+                cyc = self.need_int(au, "OsAlarmCycleTime")
+                if cyc is not None and cyc != 0 and mincyc is not None and vmax is not None and not mincyc <= cyc <= vmax:
+                    self.error(au.path + "/OsAlarmCycleTime", "%d is neither 0 (a single alarm) nor in OsCounterMinCycle..OsCounterMaxAllowedValue (%d..%d)"
+                               % (cyc, mincyc, vmax))
+            arows.append((a.name, cref, task, bool(auto), at, cyc))
+        srcs = {}
+        counter_src = None if hw is None else IRQ_NAMES[GPT_HW["aurix"].index(hw)]
+        irows = []
+        for i in isrs:
+            cat = self.need(i, "OsIsrCategory")
+            if cat is not None and cat != "CATEGORY_2":
+                self.error(i.path + "/OsIsrCategory", "%s: the lab OS frames category 2 ISRs only in I1 (CATEGORY_2)" % cat)
+            src = self.need_choice(i, "OsIsrLabSource", tuple(IRQ_NAMES))
+            prio = self.int_range(i, "OsIsrLabPriority", 1, 255)
+            if src is not None:
+                if src == counter_src:
+                    self.error(i.path + "/OsIsrLabSource", "%s is the OS counter's own interrupt (OsCounterLabHwChannel %s)" % (src, hw))
+                elif src in srcs:
+                    self.error(i.path + "/OsIsrLabSource", "%s is also the source of %s" % (src, srcs[src]))
+                srcs.setdefault(src, i.path)
+            irows.append((i.name, src, prio))
+        if self.errors:
+            return
+        cname = cnt.name
+        h = self.header("Os_Cfg.h") + "#ifndef OS_CFG_H\n#define OS_CFG_H\n\n#include \"Os.h\"\n\n"
+        h += "/* the counter */\n#define %s ((CounterType)0u)\n" % cname
+        h += "#define OSMAXALLOWEDVALUE_%s %du\n#define OSTICKSPERBASE_%s %du\n#define OSMINCYCLE_%s %du\n" % (cname, vmax, cname, tpb, cname, mincyc)
+        h += "#define OSTICKDURATION_%s %du   /* ns */\n#define OS_TICKS2NS_%s(ticks) ((uint64)(ticks) * %du)\n\n" % (cname, tick_ns, cname, tick_ns)
+        h += "/* tasks: higher priority = more urgent */\n#define OS_TASK_COUNT %du\n" % len(trows)
+        for k, (n, prio, sched, act) in enumerate(trows):
+            h += "#define %s ((TaskType)%du)   /* priority %d, %s, %d activation%s */\n" % (n, k, prio, sched, act, "" if act == 1 else "s")
+        h += "".join("DeclareTask(%s);\n" % r[0] for r in trows)
+        h += "\n#define OS_ALARM_COUNT %du\n" % len(arows)
+        for k, r in enumerate(arows):
+            h += "#define %s ((AlarmType)%du)\n" % (r[0], k)
+        h += "\n#define OS_ISR_COUNT %du\n" % len(irows)
+        for k, r in enumerate(irows):
+            h += "#define %s ((ISRType)%du)   /* %s, priority %d */\n" % (r[0], k, r[1], r[2])
+        h += "\nextern const Os_ConfigType Os_Config;\n\n#endif\n"
+        c = self.header("Os_Cfg.c") + "#include \"Os_Cfg.h\"\n\n"
+        if trows:
+            c += "/* Name, Entry, Priority, Preemptive, MaxActivations */\nstatic const Os_TaskConfigType Os_Tasks[] = {\n"
+            c += "".join("    { \"%s\", OsTask_%s, %du, %s, %du },\n" % (n, n, prio, "TRUE" if sched == "FULL" else "FALSE", act)
+                         for n, prio, sched, act in trows)
+            c += "};\n\n"
+        c += ("/* Name, HwChannel, MaxAllowedValue, TicksPerBase, MinCycle, TickNs, TimerHz (Mcu clock setting %s), StmPerTick, IsrPriority */\n"
+              % self.mcu[0]["name"])
+        c += "static const Os_CounterConfigType Os_Counter = { \"%s\", %du, %du, %du, %du, %du, %du, %du, %du };   /* %s */\n\n" % (
+            cname, GPT_HW["aurix"].index(hw), vmax, tpb, mincyc, tick_ns, timer_hz, stm_per_tick, cprio, hw)
+        if arows:
+            c += "/* Name, Counter, Task, Autostart, AlarmTime, CycleTime */\nstatic const Os_AlarmConfigType Os_Alarms[] = {\n"
+            c += "".join("    { \"%s\", 0u, %du, %s, %du, %du },   /* activates %s */\n" % (n, task, "TRUE" if auto else "FALSE", at, cyc, trows[task][0])
+                         for n, _c, task, auto, at, cyc in arows)
+            c += "};\n\n"
+        if irows:
+            c += "/* Name, Source, Category, Priority */\nstatic const Os_IsrConfigType Os_Isrs[] = {\n"
+            c += "".join("    { \"%s\", IRQ_%s, OS_ISR_CATEGORY_2, %du },\n" % (n, src, prio) for n, src, prio in irows)
+            c += "};\n\n"
+        c += "const Os_ConfigType Os_Config = { %s, %du, &Os_Counter, %s, %du, %s, %du };\n" % (
+            "Os_Tasks" if trows else "NULL_PTR", len(trows), "Os_Alarms" if arows else "NULL_PTR", len(arows),
+            "Os_Isrs" if irows else "NULL_PTR", len(irows))
+        self.files["os/Os_Cfg.h"] = h
+        self.files["os/Os_Cfg.c"] = c
 
     # ---------------------------------------------------------------- Spi
     def need_float(self, c, param):
@@ -1028,6 +1172,11 @@ class Gen:
         self.gen_port(modules["Port"])
         self.gen_dio(modules["Dio"])
         self.gen_gpt(modules["Gpt"])
+        if "Os" in modules:
+            if spi:
+                self.gen_os(modules["Os"])
+            else:
+                self.error(modules["Os"].path, SPC58_NO_OS)
         if spi:
             self.gen_spi(modules["Spi"])
         self.gen_board()
@@ -1154,6 +1303,7 @@ def main(argv=None):
         return 1
     os.makedirs(args.out, exist_ok=True)
     for name, text in g.files.items():
+        os.makedirs(os.path.dirname(os.path.join(args.out, name)), exist_ok=True)   # os/Os_Cfg.c: the OS build's own folder
         with open(os.path.join(args.out, name), "w", encoding="utf-8", newline="\n") as f:
             f.write(text)
     print("generated %d files in %s" % (len(g.files), args.out))

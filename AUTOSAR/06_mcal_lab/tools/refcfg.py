@@ -240,6 +240,23 @@ def app_arxml(vs):
     return with_comms_notifications(fixture_arxml(vs))
 
 
+OS_APP_GPT_KEEP = "Task10ms"   # the fixture's other Gpt channels are the tests' (Test_* notifications), and STM1_CMP0 is the OS counter's
+
+
+def os_app_arxml(vs, spec=None):
+    """ARXML text of the configuration the reference application on the OS runs on (integration lab, I1: build.py --os --ref, steps 19
+    and 20 --ref): the reference application's configuration without the tests' Gpt channels, plus the Os module of spec (default:
+    tools/oscfg.py REFERENCE)."""
+    from oscfg import reference_spec, with_os
+    ET.register_namespace("", NS)
+    root = ET.fromstring(app_arxml(vs))
+    gpt = _module(root, "Gpt")
+    for c in [c for c in gpt.iter("{%s}ECUC-CONTAINER-VALUE" % NS) if _get(c, "GptChannelId") is not None]:
+        if _short_name(c) != OS_APP_GPT_KEEP:
+            _remove(gpt, _short_name(c))
+    return with_os(_xml(root), spec or reference_spec())
+
+
 def reference_arxml(vs):
     """ARXML text of the reference configuration of variant set vs (from variants.load_set)."""
     ET.register_namespace("", NS)

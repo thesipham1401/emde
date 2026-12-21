@@ -1,0 +1,25 @@
+/* reference/Tasks.c - the reference task bodies (integration lab, step 19), for the reference Os configuration of
+ * tools/oscfg.py (REFERENCE): one task per period, rate-monotonic priorities (the shorter the period, the more urgent),
+ * all fully preemptive, so the long Diag job never holds up Ctrl or Comms. */
+#include "Os.h"
+#include "Os_Cfg.h"
+#include "Runnables.h"
+
+TASK(Task_5ms)
+{
+    RE_Ctrl_5ms();
+    TerminateTask();
+}
+
+TASK(Task_10ms)
+{
+    RE_Comms_10ms();      /* first: its SPI items have 1 ms deadlines of their own (§4) */
+    RE_DoorLock_10ms();
+    TerminateTask();
+}
+
+TASK(Task_100ms)
+{
+    RE_Diag_100ms();
+    TerminateTask();
+}

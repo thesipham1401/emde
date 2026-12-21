@@ -9,6 +9,8 @@
     python tools/build.py image [--ref] [--test-mcu M] [--out DIR]       configuration image (AURIX): build/aurix/image/config.elf|hex|map
     python tools/build.py snapshot [--ref] [--test-mcu M] [--out FILE]   register snapshot of the SPI unit (AURIX): build/aurix/snapshot.json
     python tools/build.py seeds [--count N] [--start S]          the reference suite on seed boards S..S+N-1 (default 20 from 0)
+    python tools/build.py app --os [--ref]                       the application on the OS (integration lab, AURIX): build/aurix/os_app.exe
+    python tools/build.py timing [--ref] [--ms N]                build and run it, print the timing report against Requirements §5
 
 --ref links mcal/reference instead of your drivers in mcal/src.
 --step N runs only the tests of exercise steps 0..N.
@@ -36,9 +38,10 @@ import xml.etree.ElementTree as ET
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import datasheet  # noqa: E402
+import timing  # noqa: E402
 import traffic  # noqa: E402
 from gen_config import read_arxml, spi_wiring_problems  # noqa: E402
-from refcfg import app_arxml, fixture_arxml, solve  # noqa: E402
+from refcfg import app_arxml, fixture_arxml, os_app_arxml, solve  # noqa: E402
 from variants import VariantError, default_set, load_set  # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -166,6 +169,110 @@ def build_app(flavor, ref, variant, outdir=None, arxml=None, quiet=False):
     if not quiet:
         print("built %s (variant set %s)" % (rel(out), variant or "none: SPC58 has no SPI board"))
     return out
+
+
+# ----------------------------------------------------------------------------- the application on the OS (integration lab, I1)
+OS_STEP_DIR = os.path.join(ROOT, "build", "aurix", "os_steps")
+
+
+def os_app_arxml_path(vset, outdir):
+    """The configuration the reference application on the OS runs on (tools/refcfg.py os_app_arxml)."""
+    path = os.path.join(outdir, "Mcal_os.arxml")
+    os.makedirs(outdir, exist_ok=True)
+    with open(path, "w", encoding="utf-8", newline="\n") as f:
+        f.write(os_app_arxml(load_set(vset)))
+    return path
+
+
+def build_os_app(ref, variant, outdir=None, arxml=None, quiet=False):
+    """build/aurix/os_app.exe (or outdir/os_app.exe): the drivers, the OS (os/), the generated Os_Cfg.c and app/os. --ref: the
+    reference drivers and app/os/reference/Tasks.c on tools/refcfg.py os_app_arxml; yours: your drivers and app/os/Tasks.c on
+    config/aurix/Mcal.arxml (arxml: another file in either role)."""
+    outdir = outdir or os.path.join(ROOT, "build", "aurix")
+    if ref:
+        gendir = gen("aurix", "test", variant, arxml or os_app_arxml_path(variant, outdir), os.path.join(outdir, "gen", "os_ref"))
+    else:
+        gendir = gen("aurix", "app", variant, arxml, os.path.join(outdir, "gen", "os_app"))
+    oscfg = os.path.join(gendir, "os", "Os_Cfg.c")
+    if not os.path.exists(oscfg):
+        sys.exit("no Os module in %s: step 19 adds it (tasks, alarms and OsIsrs; see the README, Integration lab)" % (
+            rel(arxml) if arxml else "config/aurix/Mcal.arxml"))
+    sources, includes = common("aurix", ref, gendir)
+    sources += os_sources() + [oscfg] + [os.path.join(ROOT, "app", f) for f in ("DoorLock.c", "Comms.c")]
+    sources += [os.path.join(ROOT, "app", "os", f) for f in ("main_os.c", "Runnables.c")]
+    sources.append(os.path.join(ROOT, "app", "os", "reference", "Tasks.c") if ref else os.path.join(ROOT, "app", "os", "Tasks.c"))
+    if ref:
+        sources.append(write_test_stubs(gendir, os.path.join(outdir, "os_app_stubs.c")))
+    includes += [os.path.join(ROOT, "os"), os.path.join(ROOT, "app", "os"), os.path.join(gendir, "os")]
+    out = os.path.join(outdir, "os_app" + EXE)
+    compile_exe("aurix", ref, sources, includes, out, "" if ref else
+                ": an undefined OsTask_<name> means app/os/Tasks.c has no TASK(<name>) for that OsTask", quiet)
+    if not quiet:
+        print("built %s (variant set %s)" % (rel(out), variant))
+    return out
+
+
+def run_os_app(exe, run_ms):
+    """Runs the OS application run_ms ms with events; returns (stdout lines, None) or (None, why it did not finish)."""
+    try:
+        r = subprocess.run([exe, "--events", "--max-ms", str(run_ms)], cwd=ROOT, capture_output=True, encoding="utf-8", errors="replace",
+                           timeout=TEST_TIMEOUT_S)
+    except subprocess.TimeoutExpired:
+        return None, "the application on the OS did not finish %d ms within %d s: a wait loop that never ends?" % (run_ms, TEST_TIMEOUT_S)
+    if r.returncode != 0:
+        return None, "the application on the OS stopped (exit code %d)%s" % (r.returncode, (": " + r.stderr.strip().splitlines()[-1]) if r.stderr.strip() else "")
+    return r.stdout.splitlines(), None
+
+
+_os_steps_cache = {}
+
+
+def os_steps(ref, variant, test_mcu):
+    """Steps 19 and 20 share one build and one run of timing.RUN_MS ms: returns {19: problems, 20: problems}."""
+    key = (ref, variant, test_mcu)
+    if key in _os_steps_cache:
+        return _os_steps_cache[key]
+    vset = test_mcu or variant
+    try:
+        exe = build_os_app(ref, vset, outdir=OS_STEP_DIR, quiet=True)
+    except SystemExit as e:
+        p = Problems(["cannot build the application on the OS: %s" % e])
+        return _os_steps_cache.setdefault(key, {19: p, 20: Problems(["step 19 first: the application on the OS does not build"])})
+    lines, why = run_os_app(exe, timing.RUN_MS)
+    if lines is None:
+        return _os_steps_cache.setdefault(key, {19: Problems([why]), 20: Problems([why])})
+    res = timing.analyze(lines, timing.RUN_MS)
+    hint = "full report: python tools/build.py timing%s" % (" --ref" if ref else "")
+    out = {}
+    for step in (19, 20):
+        p = timing.problems(res, step)
+        note = ""
+        if step == 20 and not p:   # the SPI items of §4 must still meet their deadlines with the OS's tasks and ISRs around them
+            jobs, loads, warns = comms_events("\n".join(lines))
+            if jobs:
+                p = ["SPI traffic (§4): " + x for x in comms_problems(jobs, loads, warns)]
+            else:
+                note = " (Comms is not up, step 18: the SPI items of §4 were not checked)"
+        out[step] = Problems(p + [hint]) if p else Problems()
+        out[step].note = note
+    return _os_steps_cache.setdefault(key, out)
+
+
+def cmd_timing(args):
+    exe = build_os_app(args.ref, args.variant)
+    lines, why = run_os_app(exe, args.ms)
+    if lines is None:
+        print("FAIL  " + why)
+        return 1
+    res = timing.analyze(lines, args.ms)
+    for w in res["warns"]:
+        print("warn  t=%.3f ms  %s" % (w["t"] / 1e6, w["text"]))
+    print("ran %d ms of virtual time on the OS (%s)" % (args.ms, "reference" if args.ref else "your Tasks.c and configuration"))
+    for line in timing.report(res):
+        print(line)
+    print("watch it: node tools/dashboard.mjs --os%s (Timeline tab)" % (" --ref" if args.ref else ""))
+    bad = timing.problems(res, 19) or timing.problems(res, 20)
+    return 1 if bad else 0
 
 
 def write_sheets(flavor, variant, out=None):
@@ -627,9 +734,13 @@ def run_checks(step, ref, flavor, variant, test_mcu=None):
         checks.append((15, "config_passes_the_checker", check_config_step(ref, variant, test_mcu)))
     if step >= 18 and flavor == "aurix":
         checks.append((18, "comms_meet_requirements", comms_step(ref, variant, test_mcu)))
+    if step >= 19 and flavor == "aurix":   # the integration lab (I1)
+        checks.append((19, "os_app_runs", os_steps(ref, variant, test_mcu)[19]))
+    if step >= 20 and flavor == "aurix":
+        checks.append((20, "os_timing_meets_requirements", os_steps(ref, variant, test_mcu)[20]))
     passed = 0
     for s, name, problems in checks:
-        kind = "App" if s == 18 else "Src"
+        kind = "App" if s == 18 else ("Os " if s >= 19 else "Src")
         if problems:
             print("FAIL  [%d] %s   %s%s: %s" % (s, kind, name, getattr(problems, "note", ""), problems[0]))
             for p in problems[1:]:
@@ -773,12 +884,13 @@ def main():
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8")   # the step summary uses a middle dot
     ap = argparse.ArgumentParser(description="MCAL lab build driver")
-    ap.add_argument("command", choices=["test", "run", "gen", "app", "sheets", "seeds", "snapshot", "image"])
+    ap.add_argument("command", choices=["test", "run", "gen", "app", "sheets", "seeds", "snapshot", "image", "timing"])
     ap.add_argument("--flavor", choices=["aurix", "spc58"])
     ap.add_argument("--variant", help="variant set (one MCU variant name) for the app build, e.g. aurix-2 or seed:7:aurix")
     ap.add_argument("--seed", type=int, help="random variant set seed:N:<flavor> instead of --variant")
     ap.add_argument("--out", help="'sheets': folder for the datasheets (default build/<flavor>/datasheet); 'snapshot': the JSON file (default build/<flavor>/snapshot.json); 'image': the folder (default build/aurix/image)")
     ap.add_argument("--ref", action="store_true", help="link mcal/reference instead of mcal/src")
+    ap.add_argument("--os", action="store_true", help="'app' and 'run': the application on the OS (integration lab, AURIX), build/aurix/os_app.exe")
     ap.add_argument("--step", type=int, default=99, help="run tests of exercise steps 0..N only")
     ap.add_argument("--ms", type=int, default=2000, help="virtual milliseconds for 'run'")
     ap.add_argument("--test-mcu", help="'test' only: run the tests on this MCU variant, e.g. aurix-fx-q2 or seed:6:aurix")
@@ -817,6 +929,17 @@ def main():
             sys.exit("ERROR --flavor %s disagrees with the MCU variant %s (%s): leave --flavor out" % (
                 args.flavor, vs["mcu"]["name"], vs["flavor"]))
         args.flavor = vs["flavor"]
+    if (args.os or args.command == "timing") and args.flavor != "aurix":
+        sys.exit("ERROR the application on the OS (integration lab) is AURIX only")
+    if args.os and args.command not in ("app", "run"):
+        sys.exit("ERROR --os belongs to the 'app' and 'run' commands ('timing' always runs the application on the OS)")
+    if args.command == "timing":
+        return cmd_timing(args)
+    if args.command == "app" and args.os:
+        build_os_app(args.ref, args.variant)
+        return 0
+    if args.command == "run" and args.os:
+        return cmd_timing(args)
     if args.command == "gen":
         gen(args.flavor, "app", args.variant)
         gen(args.flavor, "test", default_set(args.flavor))
