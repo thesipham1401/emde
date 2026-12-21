@@ -1,0 +1,212 @@
+# Integration lab: design (I1–I5) and I1 in detail
+
+Status 2026-12-22, branch `feat/integration-lab` (from `feat/mcal-lab` 34c1104). Decisions made with the user in brainstorming on
+2026-12-22; the user then asked for the rest to be done without check-ins, following the recommended options.
+
+## 1. Purpose
+
+The MCAL lab teaches driver writing. The integration lab teaches the **integrator's** work on the same virtual MCU and board:
+configure an AUTOSAR-style OS, map runnables to tasks, choose priorities and offsets, protect shared data, size stacks, order the
+start-up, and debug the faults that come from getting these wrong. The OS is provided, like a vendor OS: the learner reads it,
+configures it and integrates against it, but does not write it.
+
+User decisions (2026-12-22):
+
+| Question | Decision |
+|---|---|
+| Role | Integrator: the OS is given; the learner configures, maps, measures and debugs |
+| Topics | Tasks and timing; shared data; ISRs and stack; start-up (EcuM/BswM): all four |
+| How to observe | A Timeline tab on the dashboard (Gantt of tasks and ISRs) plus a timing report on the command line |
+| OS implementation | A lab mini OS inside the virtual MCU (approach A), single stack, basic tasks, virtual time |
+
+## 2. Milestones
+
+| # | Milestone | Learner steps |
+|---|---|---|
+| **I1** | OS core: counter and alarms on an STM compare, basic tasks with priorities, full and non preemption, multiple activation, ISR nesting by priority, every interrupt framed by the OS (OsIsr), OS errors as events. Os module in the ARXML, generator. Timeline tab and `build.py timing` | 19: run the application on the OS. 20: meet the timing requirements |
+| I2 | Shared data: `GetResource`/`ReleaseResource` (priority ceiling), `SuspendAll/OSInterrupts`, `DisableAllInterrupts`, lock-time measurement | find and protect the shared data of the application |
+| I3 | ISR category 1 and 2 rules, stack model per task and ISR with watermarks, stack overflow, ProtectionHook | classify the ISRs, size the stacks |
+| I4 | Start-up: EcuM (init lists from the configuration), StartOS, a reduced BswM | order the start-up |
+| I5 | Integration scenarios (planted faults, the M4 framework) | debugging |
+
+Each milestone has its own spec section or file and plan. This file holds the overall design and I1.
+
+## 3. I1: scope
+
+- **AURIX only**, as steps 8–18 (SPC58 has no SPI and no Comms).
+- **In I1**: basic tasks (priority, `OsTaskSchedule` FULL or NON, `OsTaskActivation`), one hardware counter on an STM compare
+  channel, cyclic or single alarms whose action is ActivateTask (autostart with an offset, or SetRelAlarm/SetAbsAlarm),
+  every CPU interrupt framed by the OS: an OsIsr per interrupt source (category 2), nesting by priority, task switch at the end of
+  the outermost ISR, OS errors reported as events, trace events and statistics, the Timeline tab and the timing report.
+- **Not in I1**: resources and interrupt locks (I2), category 1 ISRs and stacks (I3), EcuM and BswM (I4), scenarios (I5),
+  extended tasks and events, schedule tables, timing protection, OS-Applications, multicore, hooks written by the learner.
+
+## 4. I1: architecture
+
+```
+06_mcal_lab/
+├── os/                       the OS (provided: read it, do not change it)
+│   ├── Os.h                  the API (an OSEK/AUTOSAR OS subset) and the configuration types
+│   ├── Os.c                  kernel: ready queue, single-stack preemption, counter and alarms, ISR frame, errors
+│   └── Os_Trace.c            context switches -> events, execution and response times, CPU load, runnable statistics
+├── app/os/                   the application on the OS (the application in app/ stays as it is)
+│   ├── main_os.c             initialises the drivers, starts Comms, then StartOS (I4 replaces this with EcuM)
+│   ├── Runnables.c|h         the runnables RE_<Name>_<period> the learner maps to tasks, with their CPU cost and lab trace hooks
+│   ├── Tasks.c               LEARNER: the TASK() bodies that call the runnables
+│   └── reference/Tasks.c     the reference mapping
+├── config/aurix/Mcal.arxml   + module Os (the learner's: OsCounter given, tasks, alarms and OsIsrs to add)
+└── tools/                    gen_config.py writes gen/os/Os_Cfg.c|h; build.py --os, timing, steps 19 and 20;
+                              timing.py (requirements §5 and the report); timeline_view.mjs and the Timeline tab
+```
+
+Two builds side by side. `build.py run` / `app` / `test` and the dashboard without `--os` link `app/` exactly as before, so steps
+1–18 and the 14 scenarios do not change. `--os` links `os/` and `app/os/` (not `app/App.c` and `app/main.c`) into
+`build/aurix/os_app.exe`. Interrupt nesting is switched on by `StartOS` only; a reset of the virtual MCU switches it off again.
+
+The generated OS configuration goes to `gen/<kind>/os/` (not globbed by the other builds: `Os_Cfg.c` names the task functions,
+which only the OS build has). The C test program links `os/` too, for the kernel's own suite, but never `Os_Cfg.c`: the kernel
+tests build their configurations in C and hand them to the kernel with `Os_Lab_UseConfig`.
+
+## 5. I1: the virtual MCU changes
+
+1. **Interrupt nesting** (`Vmcu_SetIrqNesting(1)`). Off (default, and after every reset): unchanged, one ISR at a time. On: a
+   pending request is taken while it has a higher priority (SRPN) than the ISR that is running, so ISRs nest by priority; equal or
+   lower requests wait until the running one returns. A request is never taken by the ISR of the same priority level.
+2. **ISR gate** (`Vmcu_SetIsrGate(enter, leave)`): with a gate set, `enter(src, prio)` runs before an ISR and decides whether
+   the installed handler runs (0: the request is dropped, the OS reports it); `leave(src)` runs after the handler, after the
+   priority level is back to the interrupted one. The OS's leave hook switches tasks at the end of the outermost ISR. Without a
+   gate, unchanged.
+3. **CPU work** (`Vmcu_Compute(ns)`): the CPU executes ns of code. Unlike `Vmcu_RunFor`, which waits ns of wall time, time spent
+   in interrupts (and, with the OS, in preempting tasks) does not count, so a preempted runnable still takes its whole cost.
+4. **ISR time with nesting**: `vmcu/load.c` keeps a small stack of open ISRs, so nested ISRs are counted once.
+
+## 6. I1: the kernel
+
+**Tasks.** Basic tasks (BCC1 and BCC2): suspended, ready, running. `OsTaskPriority` 0..255, a higher number is more urgent;
+equal priorities run in activation order. `OsTaskActivation` 1..8 activations are queued; one more is `E_OS_LIMIT` and is lost.
+`OsTaskSchedule` FULL: preemptable; NON: preempted by ISRs only, rescheduling at TerminateTask, ChainTask and Schedule.
+
+**Single-stack preemption.** A task runs as a C call. When a higher-priority task becomes ready, the kernel calls it on top of the
+running one at the next preemption point: the end of the outermost ISR (the ISR gate's leave hook), ActivateTask or ChainTask
+called by a task, Schedule. The preempted task resumes when the call returns. Interrupts are taken only when virtual time moves
+(a register access, `Vmcu_RunFor`, `Vmcu_Compute`, idle), so every run is the same, preemption included.
+
+**TerminateTask and ChainTask** do not return: the kernel `longjmp`s back to the frame that started the task. A task function that
+returns without TerminateTask is terminated by the kernel and reported as `E_OS_MISSINGEND` (AUTOSAR behaviour).
+
+**Services** (OSEK names and return codes): `StartOS`, `ShutdownOS`, `ActivateTask`, `TerminateTask`, `ChainTask`, `Schedule`,
+`GetTaskID`, `GetTaskState`, `GetActiveApplicationMode`, `GetCounterValue`, `GetElapsedValue`, `SetRelAlarm`, `SetAbsAlarm`,
+`CancelAlarm`, `GetAlarm`, `GetAlarmBase`, `GetISRID`. Status codes `E_OS_ACCESS` 1 .. `E_OS_VALUE` 8 (OSEK), and the
+AUTOSAR `E_OS_MISSINGEND`. A failing service returns its code and emits an `oserr` event (the lab's stand-in for ErrorHook;
+learner hooks are not in I1). Task-only services called from an ISR return `E_OS_CALLEVEL`.
+
+**Counter.** One hardware counter, `OsCounterType` HARDWARE, driven by an STM compare channel (`OsCounterLabHwChannel`,
+STM0_CMP0..STM1_CMP1, which no Gpt channel may use). `OsSecondsPerTick` (1e-4..1e-2 s) sets the OS tick; the generator turns it into
+STM ticks from the Mcu clock setting, so an OS started before `Mcu_InitClock` ticks at the wrong rate: StartOS warns when the STM
+does not run at the configured frequency. The counter's own ISR is framed like any other, as `Os_SystemTimer` with priority
+`OsCounterLabIsrPriority`.
+
+**Alarms.** `OsAlarmAction` ActivateTask only (I1). `OsAlarmAutostart`: `OsAlarmAlarmTime` (the first expiry, relative to StartOS;
+at least 1 tick) and `OsAlarmCycleTime` (0 = single, else at least `OsCounterMinCycle`). Alarms that expire at the same tick act in
+alarm order.
+
+**ISRs.** Every CPU interrupt the drivers install is framed by the OS. `OsIsr` names the source (`OsIsrLabSource`, the lab
+interrupt name, for example `QSPI0_RX` or `DMA_CH5`), its category (`CATEGORY_2` only in I1) and `OsIsrLabPriority`, the priority
+the OS was told the ISR has. A request from a source with no OsIsr is dropped and reported (`oserr` "no OsIsr"): the driver's
+handler does not run, as with a vendor OS's default handler. When the source's SRC priority (set by the driver from its own
+configuration) is not the OsIsr priority, the OS warns once: the two configurations disagree (it matters for I2's
+SuspendOSInterrupts).
+
+**Lab deviations from AUTOSAR, written in the header:** StartOS returns when the simulation ends (it is the run's idle loop);
+the drivers' `Irq_Install` stands in for the vector table entries an OS generator writes, and the driver's handler stands in for the
+body of `ISR(name)`; errors are events, not ErrorHook calls.
+
+## 7. I1: configuration (Os module in the ARXML)
+
+```
+Os (ECUC-MODULE-CONFIGURATION-VALUES)
+├── OsCounter SystemTimer   OsCounterType HARDWARE, OsSecondsPerTick 0.001, OsCounterMaxAllowedValue, OsCounterMinCycle,
+│                           OsCounterTicksPerBase, /Lab: OsCounterLabHwChannel STM1_CMP0, OsCounterLabIsrPriority
+├── OsTask <name>           OsTaskPriority, OsTaskSchedule FULL|NON, OsTaskActivation
+├── OsAlarm <name>          OsAlarmCounterRef -> counter
+│   ├── OsAlarmAction/OsAlarmActivateTask    OsAlarmActivateTaskRef -> task
+│   └── OsAlarmAutostart    OsAlarmAlarmTime, OsAlarmCycleTime, OsAlarmAutostartType RELATIVE
+└── OsIsr <name>            OsIsrCategory CATEGORY_2, /Lab: OsIsrLabSource, OsIsrLabPriority
+```
+
+The generator checks every value and reference and names the parameter on error, as for the MCAL modules: duplicate names, a
+counter channel that a Gpt channel also uses, a source that is not an interrupt of the MCU or two OsIsrs on one source, a cycle
+below the minimum cycle. It writes `os/Os_Cfg.h` (task, alarm, ISR and counter IDs named by their SHORT-NAME, `DeclareTask`,
+the tick in ns) and `os/Os_Cfg.c` (`Os_Config`). An ARXML without an Os module generates no OS files; `--os` then stops with
+"no Os module in the configuration (step 19)".
+
+## 8. I1: the application on the OS
+
+`app/os/Runnables.c` defines the runnables, each a thin wrapper with a lab trace hook (begin, end) and a CPU cost:
+
+| Runnable | Period | CPU cost | Deadline (from the period's alarm) | Calls |
+|---|---|---|---|---|
+| `RE_Ctrl_5ms` | 5 ms | 400 µs | 1 ms | a control-loop stand-in |
+| `RE_Comms_10ms` | 10 ms | Comms_MainFunction | 1 ms | `Comms_MainFunction` (starts the due SPI items) |
+| `RE_DoorLock_10ms` | 10 ms | 50 µs + DoorLock | 5 ms | `DoorLock_MainFunction` |
+| `RE_Diag_100ms` | 100 ms | 4 ms | 50 ms | a diagnostic-job stand-in |
+
+The same table is §5 Timing of the Requirements page (`tools/timing.py`); a Python test checks that the C table and the page agree.
+A runnable must run once per period (no lost activations, no runs too many). The CPU load of every 10 ms window must stay at or
+below 60 %. The deadline runs from the activation of the task job that runs the runnable (for an alarm-activated task, the alarm
+expiry) to the runnable's end.
+
+`app/os/main_os.c`: the reboot loop of `app/main.c`, the same driver initialisation as `App_Init` minus the 10 ms Gpt channel,
+`Comms_Init`, `Os_Lab_DeclareRunnables`, `Os_Lab_UseConfig(&Os_Config)` and `StartOS(OSDEFAULTAPPMODE)`.
+
+`app/os/Tasks.c` (learner): `TASK(<name>) { RE_...(); ...; TerminateTask(); }` for every OsTask. The starter file explains the
+macro and has no task. The reference maps Ctrl to a 5 ms task (priority 30), Comms then DoorLock to a 10 ms task (priority 20),
+Diag to a 100 ms task (priority 10), all FULL, alarms 5/10/100 ms with offsets 1, 2 and 3 ticks.
+
+The reference OS application runs on `os_app_arxml` (tools/refcfg.py): the reference application's configuration (the fixture on
+the board, with the Comms notifications) minus the test-only Gpt channels, plus the reference Os module.
+
+## 9. I1: observation
+
+**Events** (JSON lines, `--events`):
+
+- `osMeta` once at StartOS: tasks (name, priority, schedule, activations), ISRs (name, source, priority; `Os_SystemTimer` first),
+  runnables (name, period, deadline), the tick, the load window.
+- `task` {t, id, ev}: `act`, `start`, `pre` (preempted), `res` (resumed), `end`, `lost`.
+- `isr` {t, id, ev}: `enter`, `leave`; a dropped request is an `oserr`.
+- `run` {t, id, ev, act}: runnable `begin` and `end`, act = the activation time of its job.
+- `oserr` {t, service, error, text}.
+- `osStats` every 100 ms and when StartOS returns: per task (activations, lost, exec max, response max, preemptions), per ISR
+  (count, exec max, total ns), per runnable (runs, response max, deadline misses), CPU load (max and average of the 10 ms windows),
+  error count.
+
+**Timing report** `python tools/build.py timing [--ref] [--ms N] [--variant ...]`: builds and runs the OS application, prints
+the tables of the last `osStats` against §5 Timing with a PASS/FAIL per requirement, and the OS errors.
+
+**Timeline tab** (dashboard `--os`): one row per ISR and per task (by priority) and an Idle row; bars for running, light bars for
+ready or preempted, an arrow for each activation, a red mark for a deadline miss or a lost activation; zoom, pan, follow, pause,
+two cursors with the time between them; the statistics tables of the last `osStats`. The logic (segments from the events,
+statistics, scales) is `tools/timeline_view.mjs`, tested by `tests/test_timeline_view.mjs`; `dashboard.html` draws.
+
+## 10. I1: learner steps and checks
+
+- **Step 19, run the application on the OS**: add the Os module (tasks, alarms, OsIsrs; the counter is given) to
+  `config/aurix/Mcal.arxml` and write `app/os/Tasks.c`. Check `os_app_runs` (kind Os): the OS application builds, runs 1000 ms
+  with no `oserr`, and every runnable ran once per period (±1 for the run's edges).
+- **Step 20, meet the timing requirements**: choose priorities, preemption and offsets. Check `os_timing_meets_requirements`:
+  every runnable within its deadline, no lost activation, CPU load at or below the budget, in a 1000 ms run.
+
+With `--ref` both checks run the reference Tasks.c on the reference configuration.
+
+## 11. I1: tests
+
+- `tests/test_os_aurix.c` (step 0, provided code): the kernel on configurations built in C: alarms and periods, preemption
+  order, FIFO at equal priority, non-preemptive tasks and Schedule, task-level ActivateTask, E_OS_LIMIT and multiple activation,
+  TerminateTask from a nested call, ChainTask, E_OS_MISSINGEND, E_OS_CALLEVEL, ISR nesting by priority, task switch only at the
+  outermost ISR's end, `Vmcu_Compute` with preemption, a source without OsIsr, a priority mismatch, SetRelAlarm/CancelAlarm/GetAlarm,
+  the timer-frequency warning, statistics.
+- vmcu: nesting off is unchanged (the whole existing suite), nested ISR load counted once.
+- `tests/test_gen.py`: the Os module (valid configuration, each error).
+- `tests/test_timing.py`: §5 table agrees with `Runnables.h`, report formatting, the requirement evaluation.
+- `tests/test_timeline_view.mjs`: segments, preemption, statistics, scales.
+- The reference passes steps 19 and 20; a configuration with Diag above Ctrl fails step 20 on Ctrl's deadline.
