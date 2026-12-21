@@ -125,7 +125,8 @@ class ValidConfigurations(unittest.TestCase):
                     self.assertEqual(rc, 0, "%s/%s: %s" % (base, flavor, out.getvalue()))
                     self.assertEqual(sorted(os.listdir(tmp)), sorted([
                         "Board_Cfg.c", "Board_Cfg.h", "Dio_Cfg.h", "Dio_Lcfg.c", "Gpt_Cfg.h", "Gpt_PBcfg.c",
-                        "Mcu_Cfg.h", "Mcu_PBcfg.c", "Port_Cfg.h", "Port_PBcfg.c"] + spi[flavor]))
+                        "Mcu_Cfg.h", "Mcu_PBcfg.c", "Port_Cfg.h", "Port_PBcfg.c"] + spi[flavor] +
+                        (["os"] if (flavor, base) == ("aurix", "config") else [])))   # the learner's starter Os module (integration lab)
 
     def test_pll_dividers_are_computed(self):
         self.assertEqual(gen_config.pll_aurix(300e6)[1], {"Ndiv": 29, "Pdiv": 0, "K2div": 1})

@@ -754,7 +754,7 @@ def run_checks(step, ref, flavor, variant, test_mcu=None):
 # Python test files: (exercise step, suite name, file)
 PY_TESTS = [(0, "Variants", "test_variants.py"), (0, "Pintable", "test_pintable.py"), (0, "Datasheet", "test_datasheet.py"),
             (0, "Chipspec", "test_chipspec.py"), (0, "Checker", "test_checker.py"), (0, "Traffic", "test_traffic.py"), (0, "Image", "test_image.py"),
-            (0, "Scenarios", "test_scenarios.py"), (7, "Gen", "test_gen.py")]
+            (0, "Scenarios", "test_scenarios.py"), (0, "OsGen", "test_os_gen.py"), (0, "Timing", "test_timing.py"), (7, "Gen", "test_gen.py")]
 
 
 def run_py_tests(step, name, script):

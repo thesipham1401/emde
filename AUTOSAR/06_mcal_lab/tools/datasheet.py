@@ -7,7 +7,7 @@
 Pages: mcu (clocks, SPI unit, pin mux), board (schematic and nets), requirements (what the TCAN2451 and the
 L9966 need from the MCU), plus index.html. An MCU variant is a real MCU whose pin
 options come from its data sheet (tools/pintable.py), on a board with the real chips' side nets (§4 of the board
-page) and their needs (the requirements page: §1 board chips, §2 the TCAN2451 watchdog service, §3 CAN wake, §4 SPI traffic). Section numbers
+page) and their needs (the requirements page: §1 board chips, §2 the TCAN2451 watchdog service, §3 CAN wake, §4 SPI traffic, §5 timing of the application on the OS). Section numbers
 are the same for every variant, so checker messages and hints can cite them ("Board §4"). SPC58 has no SPI board and no pages.
 Every value comes from the variant files (devices/mcu/<name>.json) through variants.load_set.
 Standard library only.
@@ -20,6 +20,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import chipspec  # noqa: E402
 import pintable  # noqa: E402
+import timing  # noqa: E402
 import traffic  # noqa: E402
 from variants import CS_ROLES, DEVICES, FIXTURE_DEVICES, L9966_NAMES, VariantError, chip_nets, load_set  # noqa: E402
 
@@ -616,6 +617,25 @@ def spi_traffic_section(vs):
         "the bus budget.</p>\n"))
 
 
+def timing_section(vs):
+    """§5: the timing requirements of the application on the OS (integration lab, steps 19 and 20; tools/timing.py)."""
+    rows = [["<code>%s</code>" % n, what, "%g ms" % (p / 1000.0), "%g ms" % (d / 1000.0), "%d µs" % c if c else "its driver calls"]
+            for n, p, d, c, what in timing.RUNNABLES]
+    return section(5, "Timing (integration lab)", (
+        "<p>The application on the OS (<code>app/os</code>, steps 19 and 20) is four runnables. The integrator maps them to tasks "
+        "(<code>app/os/Tasks.c</code>) and configures the tasks, their alarms and the OsIsrs (module Os of the configuration). Each "
+        "runnable must run once per period and end within its deadline; the CPU cost is what its own code takes on the CPU.</p>\n" +
+        table(["Runnable", "What it does", "Period", "Deadline", "CPU cost"], rows) +
+        "<p><b>Deadline.</b> From the activation of the task job that runs the runnable (for a task an alarm activates: the alarm's "
+        "expiry) to the runnable's end: the time the task waits for more urgent tasks and for ISRs counts, and so does the time of "
+        "the runnables before it in the same task.</p>\n"
+        "<p><b>CPU load.</b> The time the CPU spends in tasks and ISRs must stay at or below <b>%g %%</b> of every %d ms window. "
+        "The SPI items of §4 must still meet their own deadlines on the OS.</p>\n"
+        "<p><b>Measure, do not guess.</b> <code>python tools/build.py timing</code> prints every task's and runnable's worst "
+        "response time and the load; the dashboard's Timeline tab (<code>node tools/dashboard.mjs --os</code>) shows when each "
+        "task and ISR ran.</p>\n" % (timing.LOAD_BUDGET_PCT, timing.WINDOW_MS)))
+
+
 def requirements_page(vs):
     chips = chip_requirements(vs)
     sections = [
@@ -630,7 +650,8 @@ def requirements_page(vs):
             "<p>How the ECU is woken from Sleep over the CAN bus (Board §5): the wake-up pattern the TCAN2451 accepts and what the "
             "lab's partner node sends.</p>\n") +
             table(["Requirement", "Value", "Source"], [list(r) for r in can_wake_requirements(vs)])),
-        spi_traffic_section(vs)]
+        spi_traffic_section(vs),
+        timing_section(vs)]
     return page(vs, "requirements", "Lab requirements sheet", "Requirements", vs["name"], source_of(vs), sections,
                 "Every chip figure quotes the real TCAN2451 and L9966 data sheets; the lab facts (the board's lines and the "
                 "watchdog jumper) come from the board file.")

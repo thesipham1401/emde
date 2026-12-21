@@ -21,7 +21,7 @@ import variants  # noqa: E402
 SECTIONS = {
     "mcu": ["s1", "s1-1", "s2", "s2-1", "s2-2", "s2-3", "s2-4", "s2-5", "s3", "s3-1", "s3-2", "s4", "s4-1", "s4-2", "s4-3", "s4-4", "s4-5", "s4-6", "s5", "s5-1", "s5-2", "s5-3"],
     "board": ["s1", "s2", "s3", "s4", "s5"],   # §5 CAN bus
-    "requirements": ["s1", "s2", "s3", "s4"],   # §1 Board chips, §2 TCAN2451 watchdog service, §3 CAN wake, §4 SPI traffic
+    "requirements": ["s1", "s2", "s3", "s4", "s5"],   # §1 Board chips, §2 TCAN2451 watchdog service, §3 CAN wake, §4 SPI traffic, §5 Timing
     "index": ["s1"],
 }
 
