@@ -24,7 +24,12 @@
 typedef struct { const volatile void *addr; uint8_t write; uint32_t value; } RegLogEntry;
 
 static uint64_t     s_now;
-static int          s_inIsr;
+static int          s_inIsr;          /* ISRs running: 0 at task or idle level (nesting on: the depth) */
+#define VMCU_ISR_NEST_MAX 16
+static uint8_t      s_isrPrio[VMCU_ISR_NEST_MAX];   /* priority of each running ISR, innermost last */
+static int          s_nesting;        /* Vmcu_SetIrqNesting */
+static Vmcu_IsrEnterType s_gateEnter;
+static Vmcu_IsrLeaveType s_gateLeave;
 static uint8_t      s_pending[IRQ_COUNT];
 static Vmcu_IsrType s_isr[IRQ_COUNT];
 static uint8_t      s_switchClosed[VMCU_MAX_PIN];
@@ -218,22 +223,42 @@ static void dispatch(void)
 {
     int i, guard = 0;
     uint8_t prio;
-    if (s_inIsr) return;
+    if (s_inIsr && !s_nesting) return;
     while (guard++ < 1000 && (i = next_pending(&prio)) >= 0) {
+        int run = 1;
+        if (s_inIsr > 0 && prio <= s_isrPrio[s_inIsr - 1]) return;   /* nesting on: only a higher priority interrupts an ISR */
+        if (s_inIsr >= VMCU_ISR_NEST_MAX) return;
         s_pending[i] = 0u;
         VmcuF_IrqTaken((Irq_SourceType)i);
         Vmcu_Emitf("{\"type\":\"irq\",\"t\":%llu,\"source\":%d,\"prio\":%u}", (unsigned long long)s_now, i, (unsigned)prio);
-        if (s_isr[i] != NULL) {
-            s_inIsr = 1;
+        if (s_isr[i] == NULL) {
+            Vmcu_Warn("interrupt %d requested but no ISR installed (Irq_Install)", i);
+            continue;
+        }
+        s_isrPrio[s_inIsr] = prio;
+        s_inIsr++;
+        if (s_gateEnter != NULL) run = s_gateEnter((Irq_SourceType)i, prio);
+        if (run) {
             Vmcu_LoadIsrEnter(VmcuF_IrqIsSpi((Irq_SourceType)i), s_now);
             s_isr[i]();
             Vmcu_LoadIsrLeave(s_now);
-            s_inIsr = 0;
-        } else {
-            Vmcu_Warn("interrupt %d requested but no ISR installed (Irq_Install)", i);
         }
+        if (s_inIsr > 0) s_inIsr--;
+        if (s_gateLeave != NULL) s_gateLeave((Irq_SourceType)i);
     }
 }
+
+void Vmcu_SetIrqNesting(int on) { s_nesting = on ? 1 : 0; }
+
+void Vmcu_SetIsrGate(Vmcu_IsrEnterType enter, Vmcu_IsrLeaveType leave)
+{
+    s_gateEnter = enter;
+    s_gateLeave = leave;
+}
+
+int Vmcu_IsrDepth(void) { return s_inIsr; }
+
+uint8_t Vmcu_IrqSourcePriority(Irq_SourceType src) { return VmcuF_IrqPriority(src); }
 
 /* ---------------------------------------------------------------- register log */
 void RegLog_Clear(void) { s_logCount = 0u; }
@@ -481,6 +506,9 @@ uint32_t Vmcu_TimerClockHz(void) { return VmcuF_TimerClockHz(); }
 static void mcu_reset(void)
 {
     s_inIsr = 0;
+    s_nesting = 0;                                   /* a fresh MCU has no OS: one ISR at a time, no gate */
+    s_gateEnter = NULL;
+    s_gateLeave = NULL;
     memset(s_pending, 0, sizeof s_pending);
     memset(s_isr, 0, sizeof s_isr);
     memset(s_floatWarned, 0, sizeof s_floatWarned);
@@ -557,6 +585,25 @@ void Vmcu_PowerOn(const char *source, const char *text)
 }
 
 uint32_t Vmcu_BootCount(void) { return s_bootCount; }
+
+/* CPU time: only the time this code itself runs counts; interrupts (and tasks the OS runs from them) taken on the way do not */
+void Vmcu_Compute(uint64_t ns)
+{
+    uint64_t left = ns;
+    dispatch();
+    while (left > 0u) {
+        uint64_t next = next_event(), step = left;
+        if (next <= s_now) {   /* an event due now: process it and take its interrupt before running on */
+            advance_to(s_now);
+            dispatch();
+            continue;
+        }
+        if (next - s_now < step) step = next - s_now;
+        advance_to(s_now + step);
+        left -= step;
+        dispatch();   /* may run ISRs and tasks: s_now moves on, left does not */
+    }
+}
 
 void Vmcu_RunFor(uint64_t ns)
 {

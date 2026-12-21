@@ -1,0 +1,544 @@
+/* test_os_aurix.c - step 0 (provided code): the integration lab's OS kernel (os/Os.c, os/Os_Trace.c) and the virtual MCU's
+ * interrupt nesting, on configurations built here in C (the kernel never sees the generated Os_Cfg.c in the test program). */
+#include <string.h>
+#include "lab_test.h"
+#include "Os.h"
+
+#define MS 1000000ull
+#define US 1000ull
+
+enum { T_LOW, T_MID, T_MID2, T_HIGH, T_NON, T_COUNT };
+enum { A_LOW, A_HIGH, A_NON, A_SPARE, A_COUNT };
+#define SRC_A IRQ_QSPI1_TX   /* two interrupt sources the SPI bench never uses */
+#define SRC_B IRQ_QSPI2_TX
+
+/* ---------------------------------------------------------------- what the tasks and ISRs do (set per test) */
+static char     s_log[512];
+static uint64   s_lowCost, s_highCost, s_nonCost, s_aCost;
+static int      s_lowActivatesHigh, s_highActivates, s_lowChains, s_lowNested, s_noTerminate, s_nonSchedules;
+static int      s_afterTerminate, s_aRequestsB, s_bRequestsA, s_bActivatesHigh, s_aTerminates;
+static StatusType s_r1, s_r2, s_r3;
+static TaskType s_seenId;
+static ISRType  s_seenIsr;
+
+static void log_it(const char *s) { strncat(s_log, s, sizeof s_log - strlen(s_log) - 1u); }
+
+static void nested_terminate(void) { (void)TerminateTask(); s_afterTerminate = 1; }
+
+static TASK(Low)
+{
+    log_it("L+ ");
+    (void)GetTaskID(&s_seenId);
+    if (s_lowCost) Vmcu_Compute(s_lowCost / 2u);
+    if (s_lowActivatesHigh) (void)ActivateTask(T_HIGH);
+    if (s_lowCost) Vmcu_Compute(s_lowCost - s_lowCost / 2u);
+    if (s_lowNested) nested_terminate();
+    log_it("L- ");
+    if (s_lowChains) (void)ChainTask(T_MID);
+    if (s_noTerminate) return;
+    (void)TerminateTask();
+}
+
+static TASK(Mid)  { log_it("M+ M- "); (void)TerminateTask(); }
+static TASK(Mid2) { log_it("M2+ M2- "); (void)TerminateTask(); }
+
+static TASK(High)
+{
+    log_it("H+ ");
+    if (s_highCost) Vmcu_Compute(s_highCost);
+    if (s_highActivates == 1) { (void)ActivateTask(T_MID2); (void)ActivateTask(T_MID); }
+    if (s_highActivates == 2) { s_r1 = ActivateTask(T_LOW); s_r2 = ActivateTask(T_LOW); s_r3 = ActivateTask(T_LOW); }
+    log_it("H- ");
+    (void)TerminateTask();
+}
+
+static TASK(Non)
+{
+    log_it("N+ ");
+    Vmcu_Compute(s_nonCost);
+    if (s_nonSchedules) (void)Schedule();
+    log_it("N- ");
+    (void)TerminateTask();
+}
+
+static void isr_a(void)
+{
+    log_it("A+ ");
+    s_seenIsr = GetISRID();
+    if (s_aCost) Vmcu_Compute(s_aCost / 2u);
+    if (s_aRequestsB) Vmcu_RequestIrq(SRC_B);
+    if (s_aCost) Vmcu_Compute(s_aCost - s_aCost / 2u);
+    if (s_aTerminates) s_r1 = TerminateTask();
+    log_it("A- ");
+}
+
+static void isr_b(void)
+{
+    log_it("B+ ");
+    if (s_bRequestsA) Vmcu_RequestIrq(SRC_A);
+    if (s_bActivatesHigh) (void)ActivateTask(T_HIGH);
+    Vmcu_Compute(10u * US);
+    log_it("B- ");
+}
+
+/* ---------------------------------------------------------------- the configuration */
+static Os_TaskConfigType s_tasks[T_COUNT];
+static Os_CounterConfigType s_counter;
+static Os_AlarmConfigType s_alarms[A_COUNT];
+static Os_IsrConfigType s_isrs[2];
+static Os_ConfigType s_cfg;
+
+static void set_src(Irq_SourceType src, uint8 prio)
+{
+    if (src == SRC_A) Vmcu_AurixSrc.QSPISR[1][0] = SRC_SRE | prio;
+    else Vmcu_AurixSrc.QSPISR[2][0] = SRC_SRE | prio;
+}
+
+static void alarm(int a, int task, TickType at, TickType cycle)
+{
+    s_alarms[a].Task = (TaskType)task;
+    s_alarms[a].Autostart = TRUE;
+    s_alarms[a].AlarmTime = at;
+    s_alarms[a].CycleTime = cycle;
+}
+
+static void setup(void)
+{
+    static const char *const names[T_COUNT] = { "Low", "Mid", "Mid2", "High", "Non" };
+    static void (*const entries[T_COUNT])(void) = { OsTask_Low, OsTask_Mid, OsTask_Mid2, OsTask_High, OsTask_Non };
+    static const uint8 prios[T_COUNT] = { 1u, 5u, 5u, 9u, 3u };
+    static const char *const anames[A_COUNT] = { "AlarmLow", "AlarmHigh", "AlarmNon", "AlarmSpare" };
+    int i;
+    Lab_Fresh();
+    Os_Lab_Reset();
+    Vmcu_SetEventHook(NULL);
+    s_log[0] = '\0';
+    s_lowCost = s_highCost = s_nonCost = s_aCost = 0u;
+    s_lowActivatesHigh = s_highActivates = s_lowChains = s_lowNested = s_noTerminate = s_nonSchedules = 0;
+    s_afterTerminate = s_aRequestsB = s_bRequestsA = s_bActivatesHigh = s_aTerminates = 0;
+    s_r1 = s_r2 = s_r3 = 0xFFu;
+    s_seenId = 0xEEu;
+    s_seenIsr = 0xEEu;
+    for (i = 0; i < T_COUNT; i++) {
+        s_tasks[i].Name = names[i];
+        s_tasks[i].Entry = entries[i];
+        s_tasks[i].Priority = prios[i];
+        s_tasks[i].Preemptive = i == T_NON ? FALSE : TRUE;
+        s_tasks[i].MaxActivations = 1u;
+    }
+    s_counter.Name = "SystemTimer";
+    s_counter.HwChannel = 2u;   /* STM1_CMP0 */
+    s_counter.MaxAllowedValue = 0xFFFFu;
+    s_counter.TicksPerBase = 1u;
+    s_counter.MinCycle = 1u;
+    s_counter.TickNs = 1000000u;
+    s_counter.TimerHz = Vmcu_TimerClockHz();
+    s_counter.StmPerTick = Vmcu_TimerClockHz() / 1000u;
+    s_counter.IsrPriority = 50u;
+    for (i = 0; i < A_COUNT; i++) {
+        s_alarms[i].Name = anames[i];
+        s_alarms[i].Counter = 0u;
+        s_alarms[i].Task = T_LOW;
+        s_alarms[i].Autostart = FALSE;
+        s_alarms[i].AlarmTime = 1u;
+        s_alarms[i].CycleTime = 0u;
+    }
+    s_isrs[0].Name = "IsrA"; s_isrs[0].Source = SRC_A; s_isrs[0].Category = OS_ISR_CATEGORY_2; s_isrs[0].Priority = 10u;
+    s_isrs[1].Name = "IsrB"; s_isrs[1].Source = SRC_B; s_isrs[1].Category = OS_ISR_CATEGORY_2; s_isrs[1].Priority = 20u;
+    s_cfg.Tasks = s_tasks;
+    s_cfg.TaskCount = T_COUNT;
+    s_cfg.Counter = &s_counter;
+    s_cfg.Alarms = s_alarms;
+    s_cfg.AlarmCount = A_COUNT;
+    s_cfg.Isrs = s_isrs;
+    s_cfg.IsrCount = 2u;
+    Os_Lab_UseConfig(&s_cfg);
+    set_src(SRC_A, 10u);
+    set_src(SRC_B, 20u);
+    Irq_Install(SRC_A, isr_a);
+    Irq_Install(SRC_B, isr_b);
+}
+
+static Os_LabTaskStatsType task_stats(TaskType t)
+{
+    Os_LabTaskStatsType s;
+    Os_Lab_GetTaskStats(t, &s);
+    return s;
+}
+
+/* the OS ticks 1 ms after StartOS, which comes a few register accesses after time 0: read the counter just after a tick */
+static void run_past_ms(uint64_t ms)
+{
+    Lab_RunToMs(ms);
+    Vmcu_RunFor(50u * US);
+}
+
+static void expect_log(const char *want)
+{
+    if (strcmp(s_log, want) != 0) Tlib_Fail(__FILE__, __LINE__, "order of events: got \"%s\", expected \"%s\"", s_log, want);
+}
+
+/* ---------------------------------------------------------------- tests */
+static void cyclic_alarm_activates_its_task_every_cycle(void)
+{
+    alarm(A_LOW, T_LOW, 1u, 5u);
+    Os_Lab_Start(OSDEFAULTAPPMODE);
+    Lab_RunToMs(50u);   /* expiries at 1, 6, ..., 46 ms */
+    EXPECT_EQ(task_stats(T_LOW).activations, 10u);
+    EXPECT_EQ(task_stats(T_LOW).jobs, 10u);
+    EXPECT_EQ(Os_Lab_ErrorCount(), 0u);
+    EXPECT_EQ(Vmcu_WarnCount(), 0u);
+}
+
+static void more_urgent_task_preempts_at_the_end_of_the_isr(void)
+{
+    s_lowCost = 3u * MS;
+    s_highCost = 200u * US;
+    alarm(A_LOW, T_LOW, 1u, 0u);
+    alarm(A_HIGH, T_HIGH, 2u, 0u);
+    Os_Lab_Start(OSDEFAULTAPPMODE);
+    Lab_RunToMs(10u);
+    expect_log("L+ H+ H- L- ");
+    EXPECT_EQ(task_stats(T_LOW).preemptions, 1u);
+    EXPECT_NEAR(task_stats(T_LOW).execMaxNs, 3u * MS, 1000u);      /* the preemption does not count as Low's execution time */
+    EXPECT_NEAR(task_stats(T_LOW).respMaxNs, 3200u * US, 5000u);   /* but it does count in Low's response time */
+    EXPECT_NEAR(task_stats(T_HIGH).respMaxNs, 200u * US, 5000u);
+}
+
+static void equal_priorities_run_in_activation_order(void)
+{
+    s_highActivates = 1;   /* High activates Mid2 then Mid: both less urgent, they wait */
+    alarm(A_HIGH, T_HIGH, 1u, 0u);
+    Os_Lab_Start(OSDEFAULTAPPMODE);
+    Lab_RunToMs(3u);
+    expect_log("H+ H- M2+ M2- M+ M- ");
+}
+
+static void task_activating_a_more_urgent_task_is_preempted_at_once(void)
+{
+    s_lowCost = 1u * MS;
+    s_lowActivatesHigh = 1;
+    alarm(A_LOW, T_LOW, 1u, 0u);
+    Os_Lab_Start(OSDEFAULTAPPMODE);
+    Lab_RunToMs(5u);
+    expect_log("L+ H+ H- L- ");
+}
+
+static void non_preemptive_task_runs_to_its_end(void)
+{
+    s_nonCost = 2u * MS;
+    alarm(A_NON, T_NON, 1u, 0u);
+    alarm(A_HIGH, T_HIGH, 2u, 0u);
+    Os_Lab_Start(OSDEFAULTAPPMODE);
+    Lab_RunToMs(6u);
+    expect_log("N+ N- H+ H- ");
+    EXPECT_EQ(task_stats(T_NON).preemptions, 0u);
+}
+
+static void schedule_lets_the_more_urgent_task_run(void)
+{
+    s_nonCost = 2u * MS;
+    s_nonSchedules = 1;
+    alarm(A_NON, T_NON, 1u, 0u);
+    alarm(A_HIGH, T_HIGH, 2u, 0u);
+    Os_Lab_Start(OSDEFAULTAPPMODE);
+    Lab_RunToMs(6u);
+    expect_log("N+ H+ H- N- ");
+}
+
+static void activation_beyond_the_limit_is_lost(void)
+{
+    s_highActivates = 2;   /* High activates Low three times; Low has one activation */
+    alarm(A_HIGH, T_HIGH, 1u, 0u);
+    Os_Lab_Start(OSDEFAULTAPPMODE);
+    Lab_RunToMs(3u);
+    EXPECT_EQ(s_r1, E_OK);
+    EXPECT_EQ(s_r2, E_OS_LIMIT);
+    EXPECT_EQ(s_r3, E_OS_LIMIT);
+    EXPECT_EQ(task_stats(T_LOW).jobs, 1u);
+    EXPECT_EQ(task_stats(T_LOW).lost, 2u);
+    EXPECT_EQ(Os_Lab_LastError(), E_OS_LIMIT);
+}
+
+static void multiple_activations_are_queued(void)
+{
+    s_tasks[T_LOW].MaxActivations = 3u;
+    s_highActivates = 2;
+    alarm(A_HIGH, T_HIGH, 1u, 0u);
+    Os_Lab_Start(OSDEFAULTAPPMODE);
+    Lab_RunToMs(3u);
+    EXPECT_EQ(s_r3, E_OK);
+    EXPECT_EQ(task_stats(T_LOW).jobs, 3u);
+    expect_log("H+ H- L+ L- L+ L- L+ L- ");
+}
+
+static void terminate_task_does_not_return(void)
+{
+    s_lowNested = 1;
+    alarm(A_LOW, T_LOW, 1u, 0u);
+    Os_Lab_Start(OSDEFAULTAPPMODE);
+    Lab_RunToMs(3u);
+    expect_log("L+ ");
+    EXPECT_EQ(s_afterTerminate, 0);
+    EXPECT_EQ(task_stats(T_LOW).jobs, 1u);
+    EXPECT_EQ(Os_Lab_ErrorCount(), 0u);
+}
+
+static void chain_task_activates_the_successor_after_the_end(void)
+{
+    s_lowChains = 1;
+    alarm(A_LOW, T_LOW, 1u, 0u);
+    Os_Lab_Start(OSDEFAULTAPPMODE);
+    Lab_RunToMs(3u);
+    expect_log("L+ L- M+ M- ");
+}
+
+static void task_without_terminate_task_is_ended_and_reported(void)
+{
+    TaskStateType st = 0xEEu;
+    s_noTerminate = 1;
+    alarm(A_LOW, T_LOW, 1u, 0u);
+    Os_Lab_Start(OSDEFAULTAPPMODE);
+    Lab_RunToMs(3u);
+    EXPECT_EQ(Os_Lab_LastError(), E_OS_MISSINGEND);
+    EXPECT_EQ(GetTaskState(T_LOW, &st), E_OK);
+    EXPECT_EQ(st, SUSPENDED);
+    EXPECT_EQ(task_stats(T_LOW).jobs, 1u);
+}
+
+static void task_services_from_an_isr_are_callevel_errors(void)
+{
+    s_aTerminates = 1;
+    Os_Lab_Start(OSDEFAULTAPPMODE);
+    Vmcu_RequestIrq(SRC_A);
+    Lab_RunToMs(1u);
+    EXPECT_EQ(s_r1, E_OS_CALLEVEL);
+    expect_log("A+ A- ");
+    EXPECT_EQ(s_seenIsr, 0u);   /* GetISRID: IsrA */
+}
+
+static void isrs_nest_by_priority(void)
+{
+    s_aCost = 100u * US;
+    s_aRequestsB = 1;   /* the more urgent B interrupts A */
+    Os_Lab_Start(OSDEFAULTAPPMODE);
+    Vmcu_RequestIrq(SRC_A);
+    Lab_RunToMs(1u);
+    expect_log("A+ B+ B- A- ");
+}
+
+static void less_urgent_isr_waits_for_the_running_one(void)
+{
+    s_bRequestsA = 1;
+    Os_Lab_Start(OSDEFAULTAPPMODE);
+    Vmcu_RequestIrq(SRC_B);
+    Lab_RunToMs(1u);
+    expect_log("B+ B- A+ A- ");
+}
+
+static void tasks_switch_only_after_the_outermost_isr(void)
+{
+    s_aCost = 100u * US;
+    s_aRequestsB = 1;
+    s_bActivatesHigh = 1;
+    Os_Lab_Start(OSDEFAULTAPPMODE);
+    Vmcu_RequestIrq(SRC_A);
+    Lab_RunToMs(1u);
+    expect_log("A+ B+ B- A- H+ H- ");
+}
+
+static void interrupt_without_osisr_is_dropped(void)
+{
+    s_cfg.IsrCount = 1u;   /* IsrB is not configured */
+    Os_Lab_Start(OSDEFAULTAPPMODE);
+    Vmcu_RequestIrq(SRC_B);
+    Lab_RunToMs(1u);
+    expect_log("");
+    EXPECT_EQ(Os_Lab_ErrorCount(), 1u);
+    EXPECT_EQ(Os_Lab_LastError(), E_OS_ID);
+}
+
+static void osisr_priority_that_differs_from_the_src_warns_once(void)
+{
+    s_isrs[0].Priority = 7u;   /* the SRC says 10 */
+    Os_Lab_Start(OSDEFAULTAPPMODE);
+    Vmcu_RequestIrq(SRC_A);
+    Lab_RunToMs(1u);
+    Vmcu_RequestIrq(SRC_A);
+    Lab_RunToMs(2u);
+    EXPECT_EQ(Vmcu_WarnCount(), 1u);
+    EXPECT_TRUE(strstr(Vmcu_LastWarn(), "IsrA expects priority 7") != NULL);
+    expect_log("A+ A- A+ A- ");
+}
+
+static void relative_alarm_services(void)
+{
+    TickType left = 0u;
+    Os_Lab_Start(OSDEFAULTAPPMODE);
+    EXPECT_EQ(SetRelAlarm(A_SPARE, 0u, 0u), E_OS_VALUE);
+    EXPECT_EQ(SetRelAlarm(A_SPARE, 3u, 0u), E_OK);
+    EXPECT_EQ(SetRelAlarm(A_SPARE, 3u, 0u), E_OS_STATE);
+    EXPECT_EQ(GetAlarm(A_SPARE, &left), E_OK);
+    EXPECT_EQ(left, 3u);
+    Lab_RunToMs(5u);
+    EXPECT_EQ(task_stats(T_LOW).jobs, 1u);
+    EXPECT_EQ(GetAlarm(A_SPARE, &left), E_OS_NOFUNC);
+    EXPECT_EQ(CancelAlarm(A_SPARE), E_OS_NOFUNC);
+    EXPECT_EQ(SetRelAlarm(A_SPARE, 1u, 2u), E_OK);
+    EXPECT_EQ(CancelAlarm(A_SPARE), E_OK);
+    Lab_RunToMs(10u);
+    EXPECT_EQ(task_stats(T_LOW).jobs, 1u);
+    EXPECT_EQ(SetRelAlarm(A_COUNT, 1u, 0u), E_OS_ID);
+}
+
+static void counter_value_and_elapsed(void)
+{
+    TickType v = 0u, then, el = 0u;
+    Os_Lab_Start(OSDEFAULTAPPMODE);
+    run_past_ms(4u);
+    EXPECT_EQ(GetCounterValue(0u, &v), E_OK);
+    EXPECT_EQ(v, 4u);
+    then = v;
+    run_past_ms(9u);
+    EXPECT_EQ(GetElapsedValue(0u, &then, &el), E_OK);
+    EXPECT_EQ(el, 5u);
+    EXPECT_EQ(then, 9u);
+}
+
+static void counter_catches_up_after_a_late_tick(void)
+{
+    TickType v = 0u;
+    s_counter.IsrPriority = 5u;   /* below IsrA (10): IsrA holds the tick back */
+    s_aCost = 3500u * US;
+    Os_Lab_Start(OSDEFAULTAPPMODE);
+    Lab_RunToMs(1u);
+    Vmcu_RequestIrq(SRC_A);
+    run_past_ms(8u);
+    EXPECT_EQ(GetCounterValue(0u, &v), E_OK);
+    EXPECT_EQ(v, 8u);   /* no tick is lost, the late ones are counted when the ISR runs */
+}
+
+static void task_id_and_state_services(void)
+{
+    TaskType id = 0u;
+    TaskStateType st = 0xEEu;
+    alarm(A_LOW, T_LOW, 1u, 0u);
+    Os_Lab_Start(OSDEFAULTAPPMODE);
+    EXPECT_EQ(GetTaskID(&id), E_OK);
+    EXPECT_EQ(id, INVALID_TASK);
+    EXPECT_EQ(GetTaskState(T_LOW, &st), E_OK);
+    EXPECT_EQ(st, SUSPENDED);
+    Lab_RunToMs(3u);
+    EXPECT_EQ(s_seenId, T_LOW);
+    EXPECT_EQ(ActivateTask(T_COUNT), E_OS_ID);
+    EXPECT_EQ(TerminateTask(), E_OS_CALLEVEL);   /* from the test: not a task */
+    EXPECT_EQ(GetActiveApplicationMode(), OSDEFAULTAPPMODE);
+}
+
+static void wrong_timer_frequency_warns_at_start(void)
+{
+    s_counter.TimerHz = Vmcu_TimerClockHz() * 2u;
+    Os_Lab_Start(OSDEFAULTAPPMODE);
+    EXPECT_EQ(Vmcu_WarnCount(), 1u);
+    EXPECT_TRUE(strstr(Vmcu_LastWarn(), "Mcu_InitClock") != NULL);
+}
+
+static const Os_LabRunnableType s_runnables[1] = { { "RE_Low", 5000u, 500u } };
+
+static TASK(Measured)
+{
+    Os_Lab_RunnableBegin(0u);
+    Vmcu_Compute(1u * MS);
+    Os_Lab_RunnableEnd(0u);
+    (void)TerminateTask();
+}
+
+static void load_and_runnable_statistics(void)
+{
+    Os_LabLoadType load;
+    Os_LabRunnableStatsType rs;
+    s_tasks[T_LOW].Entry = OsTask_Measured;
+    alarm(A_LOW, T_LOW, 1u, 5u);
+    Os_Lab_DeclareRunnables(s_runnables, 1u);
+    Os_Lab_Start(OSDEFAULTAPPMODE);
+    Lab_RunToMs(100u);
+    Os_Lab_GetLoad(&load);
+    Os_Lab_GetRunnableStats(0u, &rs);
+    EXPECT_EQ(load.windows, 10u);
+    EXPECT_NEAR(load.maxPctX100, 2000u, 20u);   /* two 1 ms jobs in each 10 ms window, the ticks' ISRs a little more */
+    EXPECT_EQ(rs.runs, 20u);
+    EXPECT_EQ(rs.misses, 20u);                  /* 1 ms is over the 500 us deadline */
+    EXPECT_NEAR(rs.respMaxNs, 1u * MS, 5000u);
+}
+
+static int s_metaSeen;
+static void meta_hook(const char *line) { if (strstr(line, "\"type\":\"osMeta\"") != NULL) s_metaSeen = strstr(line, "\"name\":\"High\",\"prio\":9") != NULL ? 2 : 1; }
+
+static void start_emits_the_meta_event(void)
+{
+    s_metaSeen = 0;
+    Vmcu_SetEventHook(meta_hook);
+    Os_Lab_Start(OSDEFAULTAPPMODE);
+    Vmcu_SetEventHook(NULL);
+    EXPECT_EQ(s_metaSeen, 2);
+}
+
+static void reset_switches_nesting_off(void)
+{
+    Os_Lab_Start(OSDEFAULTAPPMODE);
+    Vmcu_Reset();   /* a fresh MCU: no OS, one ISR at a time */
+    Irq_Install(SRC_A, isr_a);
+    Irq_Install(SRC_B, isr_b);
+    set_src(SRC_A, 10u);
+    set_src(SRC_B, 20u);
+    s_aCost = 100u * US;
+    s_aRequestsB = 1;
+    Vmcu_RequestIrq(SRC_A);
+    Vmcu_RunFor(1u * MS);
+    expect_log("A+ A- B+ B- ");
+}
+
+static void nested_isr_time_is_counted_once(void)
+{
+    Vmcu_LoadStats ls;
+    Vmcu_SetIrqNesting(1);   /* the virtual MCU alone, no OS */
+    Vmcu_LoadReset();
+    s_aCost = 1u * MS;
+    s_aRequestsB = 1;        /* B (10 us) nests in the middle of A (1 ms) */
+    Vmcu_RequestIrq(SRC_A);
+    Vmcu_RunFor(15u * MS);
+    expect_log("A+ B+ B- A- ");
+    Vmcu_LoadGet(&ls);
+    EXPECT_NEAR(ls.isrPctMaxX100, 1010u, 2u);   /* 1.01 ms of a 10 ms window */
+}
+
+static const Tlib_Case cases[] = {
+    TLIB_CASE(0, cyclic_alarm_activates_its_task_every_cycle),
+    TLIB_CASE(0, more_urgent_task_preempts_at_the_end_of_the_isr),
+    TLIB_CASE(0, equal_priorities_run_in_activation_order),
+    TLIB_CASE(0, task_activating_a_more_urgent_task_is_preempted_at_once),
+    TLIB_CASE(0, non_preemptive_task_runs_to_its_end),
+    TLIB_CASE(0, schedule_lets_the_more_urgent_task_run),
+    TLIB_CASE(0, activation_beyond_the_limit_is_lost),
+    TLIB_CASE(0, multiple_activations_are_queued),
+    TLIB_CASE(0, terminate_task_does_not_return),
+    TLIB_CASE(0, chain_task_activates_the_successor_after_the_end),
+    TLIB_CASE(0, task_without_terminate_task_is_ended_and_reported),
+    TLIB_CASE(0, task_services_from_an_isr_are_callevel_errors),
+    TLIB_CASE(0, isrs_nest_by_priority),
+    TLIB_CASE(0, less_urgent_isr_waits_for_the_running_one),
+    TLIB_CASE(0, tasks_switch_only_after_the_outermost_isr),
+    TLIB_CASE(0, interrupt_without_osisr_is_dropped),
+    TLIB_CASE(0, osisr_priority_that_differs_from_the_src_warns_once),
+    TLIB_CASE(0, relative_alarm_services),
+    TLIB_CASE(0, counter_value_and_elapsed),
+    TLIB_CASE(0, counter_catches_up_after_a_late_tick),
+    TLIB_CASE(0, task_id_and_state_services),
+    TLIB_CASE(0, wrong_timer_frequency_warns_at_start),
+    TLIB_CASE(0, load_and_runnable_statistics),
+    TLIB_CASE(0, start_emits_the_meta_event),
+    TLIB_CASE(0, reset_switches_nesting_off),
+    TLIB_CASE(0, nested_isr_time_is_counted_once),
+};
+
+const Tlib_Suite Suite_Os = { "Os", setup, cases, TLIB_COUNT(cases) };

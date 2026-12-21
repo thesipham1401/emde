@@ -33,9 +33,25 @@ uint64_t Vmcu_Now(void);                 /* nanoseconds since reset */
 void     Vmcu_RunFor(uint64_t ns);       /* advance time by ns, dispatching interrupts on the way */
 void     Vmcu_WaitForInterrupt(void);    /* jump to the next event (paced in dashboard mode) */
 
+/* the CPU executes ns of code (integration lab, I1): unlike Vmcu_RunFor, which waits ns of wall time, the time spent in
+ * interrupts and in preempting tasks does not count, so a preempted piece of code still takes its whole cost */
+void     Vmcu_Compute(uint64_t ns);
+
 /* ---------- interrupts (stand-in for the OS vector table) ---------- */
 typedef void (*Vmcu_IsrType)(void);
 void Irq_Install(Irq_SourceType src, Vmcu_IsrType isr);
+
+/* Integration lab (I1), used by the OS (os/Os.c); a reset of the virtual MCU switches both off again.
+ * Nesting off (default): one ISR at a time, a request waits until the running ISR returns.
+ * Nesting on: a request is taken while its priority is above the running ISR's, so ISRs nest by priority.
+ * The gate: enter(src, prio) runs before the installed handler and returns 1 to run it, 0 to drop the request; leave(src)
+ * runs after the handler, once the CPU is back at the interrupted priority level (the OS switches tasks there). */
+typedef int  (*Vmcu_IsrEnterType)(Irq_SourceType src, uint8_t prio);
+typedef void (*Vmcu_IsrLeaveType)(Irq_SourceType src);
+void    Vmcu_SetIrqNesting(int on);
+void    Vmcu_SetIsrGate(Vmcu_IsrEnterType enter, Vmcu_IsrLeaveType leave);
+int     Vmcu_IsrDepth(void);              /* ISRs running (nested ones counted), 0 at task or idle level */
+uint8_t Vmcu_IrqSourcePriority(Irq_SourceType src);   /* the priority the source's request is dispatched with (AURIX: SRC SRPN) */
 
 /* ---------- board: LEDs and switches wired to pins (generated Board_Cfg.c) ---------- */
 #define VMCU_BOARD_LED    0u   /* arg = active level (1 = lights when pin drives high) */

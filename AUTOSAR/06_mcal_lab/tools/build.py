@@ -180,7 +180,7 @@ def write_sheets(flavor, variant, out=None):
     return index
 
 
-SUITE_ORDER = ["vmcu", "spi_wire", "can_bus", "dev_tcan2451", "dev_l9966", "qspi", "port", "dio", "mcu", "gpt", "app", "spi", "boardup", "wake", "spi_irq", "spi_dma", "comms"]   # exercise-step order; other files follow
+SUITE_ORDER = ["vmcu", "spi_wire", "can_bus", "dev_tcan2451", "dev_l9966", "qspi", "port", "dio", "mcu", "gpt", "app", "spi", "boardup", "wake", "spi_irq", "spi_dma", "comms", "os"]   # exercise-step order; other files follow
 
 
 def suite_rank(path):
@@ -204,6 +204,11 @@ def write_suites(flavor, test_files):
     return out
 
 
+def os_sources():
+    """The integration lab's OS (os/*.c): AURIX only."""
+    return sorted(glob.glob(os.path.join(ROOT, "os", "*.c")))
+
+
 def build_tests(flavor, ref, test_mcu=None):
     gendir = gen(flavor, "test", test_set(flavor, test_mcu), test_arxml(flavor, test_mcu))
     sources, includes = common(flavor, ref, gendir)
@@ -213,6 +218,9 @@ def build_tests(flavor, ref, test_mcu=None):
     sources += [os.path.join(ROOT, "app", "App.c"), os.path.join(ROOT, "app", "DoorLock.c"), os.path.join(ROOT, "app", "Comms.c"),
                 os.path.join(ROOT, "tests", "test_main.c")] + tests + [write_suites(flavor, tests)]
     includes.append(os.path.join(ROOT, "tests"))
+    if flavor == "aurix":   # the integration lab's OS (I1), for its own suite: never the generated Os_Cfg.c (the tests build their configurations)
+        sources += os_sources()
+        includes.append(os.path.join(ROOT, "os"))
     out = os.path.join(ROOT, "build", flavor, "tests" + EXE)
     compile_exe(flavor, ref, sources, includes, out)
     return out

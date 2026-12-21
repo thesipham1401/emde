@@ -20,7 +20,9 @@ static uint32_t       s_ivCount;
 static int            s_ivWarned;
 static uint64_t       s_winStart;
 static uint64_t       s_isrAll, s_isrSpi;       /* ISR ns in the open window */
-static int            s_isrOpen, s_isrIsSpi;
+static int            s_isrOpen, s_isrIsSpi;    /* s_isrOpen: ISRs open (nested ones counted) */
+#define LOAD_ISR_NEST 16
+static int            s_isrSpiStack[LOAD_ISR_NEST];   /* isSpi of the interrupted ISRs */
 static uint64_t       s_isrStart;
 static Vmcu_LoadStats s_stats;
 static uint64_t       s_busSumX100;
@@ -70,9 +72,15 @@ static void isr_account(uint64_t t)
     s_isrStart = t;
 }
 
+/* ISRs may nest (integration lab): the time up to now goes to the interrupted ISR, the nested one counts from now, and
+ * when it returns the interrupted one counts again; all ISR time is counted once */
 void Vmcu_LoadIsrEnter(int isSpi, uint64_t now)
 {
-    s_isrOpen = 1;
+    if (s_isrOpen > 0) {
+        isr_account(now);
+        if (s_isrOpen <= LOAD_ISR_NEST) s_isrSpiStack[s_isrOpen - 1] = s_isrIsSpi;
+    }
+    s_isrOpen++;
     s_isrIsSpi = isSpi;
     s_isrStart = now > s_winStart ? now : s_winStart;
 }
@@ -80,7 +88,11 @@ void Vmcu_LoadIsrEnter(int isSpi, uint64_t now)
 void Vmcu_LoadIsrLeave(uint64_t now)
 {
     isr_account(now);
-    s_isrOpen = 0;
+    if (s_isrOpen > 0) s_isrOpen--;
+    if (s_isrOpen > 0) {
+        if (s_isrOpen <= LOAD_ISR_NEST) s_isrIsSpi = s_isrSpiStack[s_isrOpen - 1];
+        s_isrStart = now > s_winStart ? now : s_winStart;
+    }
 }
 
 static uint32_t pct_x100(uint64_t ns)
