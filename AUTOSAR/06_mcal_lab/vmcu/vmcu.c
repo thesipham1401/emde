@@ -56,6 +56,10 @@ static int          s_paused;
 static const Vmcu_BoardItem *s_board;
 static const Vmcu_SpiBench *s_bench;
 static uint32_t     s_resetCount;
+static uint32_t     s_resetStatus = VMCU_RSTSTAT_PORST;
+static volatile unsigned char *s_noInit;       /* Vmcu_NoInitRam */
+static size_t       s_noInitSize;
+static uint32_t     s_noInitRng = 2463534242u; /* its own generator: the levels of floating pins (s_rng) stay the same with or without it */
 static uint32_t     s_powerOffCount;
 static uint32_t     s_bootCount;
 static uint16_t     s_boardCount;
@@ -555,10 +559,32 @@ static void mcu_reset(void)
     VmcuF_Reset();
 }
 
+/* the supply was gone: RAM that nobody clears holds random values */
+static void lose_ram(void)
+{
+    size_t i;
+    for (i = 0u; i < s_noInitSize; i++) {
+        s_noInitRng ^= s_noInitRng << 13;
+        s_noInitRng ^= s_noInitRng >> 17;
+        s_noInitRng ^= s_noInitRng << 5;
+        s_noInit[i] = (unsigned char)(s_noInitRng >> 24);
+    }
+}
+
+void Vmcu_NoInitRam(volatile void *start, size_t size)
+{
+    s_noInit = start;
+    s_noInitSize = (start != NULL) ? size : 0u;
+}
+
+uint32_t Vmcu_ResetStatus(void) { return s_resetStatus; }
+
 /* everything: time 0, counters, the MCU, the wire, the bus and the board */
 void Vmcu_Reset(void)
 {
     uint16_t i;
+    s_resetStatus = VMCU_RSTSTAT_PORST;
+    lose_ram();
     s_now = 0u;
     memset(s_switchClosed, 0, sizeof s_switchClosed);
     memset(s_pinShown, -2, sizeof s_pinShown);
@@ -593,6 +619,7 @@ const Vmcu_SpiBench *Vmcu_GetSpiBench(void) { return s_bench; }
 void Vmcu_ExternalReset(const char *source, const char *text)
 {
     s_resetCount++;
+    if (s_powered && !s_reboot) s_resetStatus = VMCU_RSTSTAT_ESR0;   /* a reset while the power-on boot still waits: still a power-on */
     s_reboot = 1;
     Vmcu_Warn("%s", text);
     Vmcu_Emitf("{\"type\":\"reset\",\"t\":%llu,\"source\":\"%s\",\"text\":\"%s\"}", (unsigned long long)s_now, source, text);
@@ -606,6 +633,8 @@ void Vmcu_PowerOff(const char *source, const char *text)
 {
     s_powerOffCount++;
     s_powered = 0;
+    s_resetStatus = VMCU_RSTSTAT_PORST;
+    lose_ram();
     Vmcu_Emitf("{\"type\":\"power\",\"t\":%llu,\"state\":\"off\",\"source\":\"%s\",\"text\":\"%s\"}",
                (unsigned long long)s_now, source, text);
     Vmcu_PinsChanged();

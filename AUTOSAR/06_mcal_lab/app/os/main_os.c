@@ -1,10 +1,11 @@
 /* main_os.c - the application on the OS (integration lab, I1–I4). Provided. EcuM_Init (ecum/EcuM.h) starts the drivers in the
  * order of the EcuM configuration's init lists (step 23), then StartOS runs the tasks of the Os configuration; the RTE start
  * (Rte_Start: the Gpt 10 ms channel starts sampling, its interrupt writes the shared Sample) belongs after StartOS.
- * Flags as app/main.c: --events, --pace <x>, --max-ms <n>. */
+ * Flags as app/main.c: --events, --pace <x>, --max-ms <n>, --detlog <file>. */
 #include "Board_Cfg.h"
 #include "Bench_Cfg.h"
 #include "vmcu.h"
+#include "DetLog_Lab.h"
 #include "Port.h"
 #include "Mcu.h"
 #include "Gpt.h"
@@ -42,8 +43,10 @@ int main(int argc, char **argv)
 {
     Vmcu_SetBoard(Board_Items, Board_Count);
     Vmcu_SetSpiBench(BENCH_CONFIG);
+    DetLog_Lab_Attach();
     Vmcu_Start(argc, argv);
     do {   /* a reset or a power cycle ends StartOS; Vmcu_Reboot() boots the MCU again (see app/main.c) */
+        DetLog_Lab_Boot();
         Port_Lab_Reset();
         Mcu_Lab_Reset();
         Gpt_Lab_Reset();
@@ -53,5 +56,6 @@ int main(int argc, char **argv)
         Modes_Init();
         EcuM_Init();   /* the init lists of the EcuM configuration, then StartOS; an item that fails gives a warning, the start goes on */
     } while (Vmcu_Reboot());
+    DetLog_Lab_Finish(argc, argv);
     return Vmcu_Finish();
 }

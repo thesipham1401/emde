@@ -213,7 +213,7 @@ def sources(out, gendir, main):
     its main.c, and main (app/main.c of the copy, or the snapshot's)."""
     drv = os.path.join(out, "drivers")
     src = sorted(glob.glob(os.path.join(ROOT, "vmcu", "*.c"))) + sorted(glob.glob(os.path.join(ROOT, "vmcu", "aurix", "*.c")))
-    src += [os.path.join(ROOT, "det", "Det.c")] + sorted(glob.glob(os.path.join(drv, "*.c"))) + sorted(glob.glob(os.path.join(drv, "aurix", "*.c")))
+    src += sorted(glob.glob(os.path.join(ROOT, "det", "*.c"))) + sorted(glob.glob(os.path.join(drv, "*.c"))) + sorted(glob.glob(os.path.join(drv, "aurix", "*.c")))
     src += sorted(glob.glob(os.path.join(gendir, "*.c")))
     src += [f for f in sorted(glob.glob(os.path.join(out, "app", "*.c"))) if os.path.basename(f) != "main.c"] + [main]
     src.append(build.write_test_stubs(gendir, os.path.join(out, "stubs.c")))

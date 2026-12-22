@@ -1,5 +1,6 @@
 /* Det.c - Default Error Tracer (lab version) */
 #include "Det.h"
+#include "DetLog.h"
 #include "vmcu.h"
 #include <stdio.h>
 
@@ -80,11 +81,13 @@ static Std_ReturnType report(uint16 ModuleId, uint8 InstanceId, uint8 ApiId, uin
 
 Std_ReturnType Det_ReportError(uint16 ModuleId, uint8 InstanceId, uint8 ApiId, uint8 ErrorId)
 {
+    (void)DetLog_ErrorHook(ModuleId, InstanceId, ApiId, ErrorId);          /* stands for the configuration DetErrorHook */
     return report(ModuleId, InstanceId, ApiId, ErrorId, "development");
 }
 
 Std_ReturnType Det_ReportRuntimeError(uint16 ModuleId, uint8 InstanceId, uint8 ApiId, uint8 ErrorId)
 {
+    (void)DetLog_RuntimeErrorHook(ModuleId, InstanceId, ApiId, ErrorId);   /* DetReportRuntimeErrorCallout */
     return report(ModuleId, InstanceId, ApiId, ErrorId, "runtime");
 }
 

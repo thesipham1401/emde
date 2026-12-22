@@ -4,6 +4,7 @@
 #ifndef VMCU_H
 #define VMCU_H
 
+#include <stddef.h>
 #include <stdint.h>
 
 #if defined(VMCU_AURIX)
@@ -190,6 +191,13 @@ void     Vmcu_PowerOn(const char *source, const char *text);
  * The MCAL drivers' static data is the learner's code: app/main.c calls the drivers' *_Lab_Reset hooks before each App_Init. */
 int      Vmcu_Reboot(void);
 uint32_t Vmcu_BootCount(void);            /* 1 after Vmcu_Reset; +1 for each boot */
+/* why this boot happened, with the bits of the AURIX SCU_RSTSTAT register */
+#define VMCU_RSTSTAT_ESR0  0x00000001u     /* an external chip pulled the reset pin; the RAM kept its content */
+#define VMCU_RSTSTAT_PORST 0x00010000u     /* power-on; the RAM content was lost */
+uint32_t Vmcu_ResetStatus(void);
+/* RAM that no start-up code clears: it keeps its content over a reset, and holds random values after a power-off and after
+ * Vmcu_Reset / Vmcu_Start (det/DetLog). One block; NULL removes it. Its content does not depend on the other random values. */
+void     Vmcu_NoInitRam(volatile void *start, size_t size);
 
 /* ---------- lifecycle ---------- */
 void Vmcu_Reset(void);                    /* everything: registers to reset values, time 0, counters, wire, bus and board; BootCount 1 */

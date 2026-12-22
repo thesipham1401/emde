@@ -45,7 +45,7 @@ RESULT (aurix): 30/31 passed
 │   ├── spc58/            regs.h, spc58.c, meta.c
 │   └── spi_wire.c, dev_tcan2451.c, dev_l9966.c, board.c   the SPI bus, the two real chips on it and the board around them
 ├── devices/              mcu/<flavour>-*.json: the variants (board wiring)
-├── det/                  Det_ReportError -> dashboard + test spy
+├── det/                  Det_ReportError -> dashboard + test spy; DetLog keeps the DET errors over a reset (portable, docs/det-log-guide.md)
 ├── mcal/
 │   ├── include/          Std_Types.h, Mcu.h, Port.h, Dio.h, Gpt.h, Spi.h, BoardUp.h, Mcal_Hw.h (provided)
 │   ├── src/              YOUR drivers: skeletons with TODO comments
@@ -56,7 +56,7 @@ RESULT (aurix): 30/31 passed
 ├── os/                   the lab mini OS (provided, like a vendor OS): Os.h (API), Os.c (kernel), Os_Trace.c (events, statistics), Os_Race.c (race detector)
 ├── scenarios/            NN_<name>.json: the fault scenarios (symptom, faults, hints, answers)
 ├── tests/                C test suites, test_gen.py, test_variants.py, test_datasheet.py, test_scenarios.py, test_scenario_runs.py, test_dashboard.mjs, test_spi_view.mjs, test_os_aurix.c, test_os_gen.py, test_timing.py, test_os_steps.py, test_timeline_view.mjs, fixture configs
-└── tools/                build.py, gen_config.py, variants.py, refcfg.py, datasheet.py, scenario.py, dashboard.mjs, dashboard.html, spi_view.mjs (SPI tab logic), oscfg.py (Os module), timing.py (timing report), timeline_view.mjs (Timeline tab logic)
+└── tools/                build.py, gen_config.py, variants.py, refcfg.py, datasheet.py, scenario.py, dashboard.mjs, dashboard.html, spi_view.mjs (SPI tab logic), oscfg.py (Os module), timing.py (timing report), timeline_view.mjs (Timeline tab logic), detlog.py (reads the DET log from a memory dump)
 ```
 
 Each driver has two parts, joined by `mcal/include/Mcal_Hw.h`:
@@ -320,6 +320,17 @@ The integrator chooses each area's mechanism in the **Rte** module of the config
 
 `python tools/build.py app --os [--ref]` builds `build/aurix/os_app.exe` only; `python tools/build.py run --os [--ref] [--ms N]` runs it without pacing. I5, the integration scenarios, are 15 to 24 under Scenarios.
 
+## DET log over a reset
+
+`det/DetLog.c` hooks into the DET and keeps its errors in RAM that the start-up code does not clear, so an error reported just before a reset can still be read. It is written to be copied into a real project; `docs/det-log-guide.md` (Vietnamese) says how, and what to check first. On the virtual MCU `Vmcu_NoInitRam` gives it such RAM: the content stays over a reset (ESR0) and is random after a power-off.
+
+```
+python tools/build.py app --flavor aurix --ref
+build\aurix\app.exe --max-ms 2000 --detlog build\detlog.bin
+python tools/detlog.py build\detlog.bin
+python tests/test_detlog_run.py          a watchdog that resets the ECU again and again, with a DET error in every cycle
+```
+
 ## Reading a checker report
 
 `python tools/check_config.py` compares the sources of the SPI unit against the data sheets of the chips on the board: the **ARXML** (what you configured), the **image** (the configuration as it would sit in flash: `Spi_Config` and its tables read from `config.elf`, from `build.py image`), the **snapshot** (the QSPI registers your `Spi` driver wrote, from `build.py snapshot`) and the **wire** (the frames the unit sent, measured in the snapshot run). Only errors and warnings are printed, one block per finding (device, area, rule and the data-sheet section, then one line per source):
@@ -364,6 +375,7 @@ Options: `--variant SET` (the board, e.g. `aurix-2` or `seed:7:aurix`; default `
 | `python tools/build.py gen --flavor F` | run the generator only (both configurations) |
 | `node tools/dashboard.mjs --flavor F [--variant S \| --seed N] [--ref]` | the live dashboard, with the datasheets at `/datasheet/` |
 | `python tools/scenario.py [--list \| N [--hint \| --answer T \| --give-up]]` | the fault scenarios (see Scenarios); `node tools/dashboard.mjs --scenario N` shows one live |
+| `python tools/detlog.py dump.bin` | the DET log of a memory dump: errors, boots and reset reasons. `app.exe --max-ms N --detlog dump.bin` writes one |
 | `node tests/test_dashboard.mjs --flavor F` | smoke test of the dashboard bridge (builds with `--ref`) |
 | `node tests/test_spi_view.mjs` | the SPI tab's windows, timing, decoders, triggers and statistics (`tools/spi_view.mjs`) |
 | `python tools/build.py timing [--ref] [--ms N]` | integration lab: build and run the application on the OS and print the timing report (steps 19–23) |
