@@ -3,7 +3,8 @@
 //   node tests/test_dashboard.mjs [--flavor aurix|spc58]
 // Builds the app with --ref, starts the bridge on a free port, and checks the page, the event
 // stream, a switch command, the chips panel data and the sensor command (aurix-1), an unknown command,
-// the datasheet pages and a restart; the SPI tab (M3d): /spi_view.mjs, the comms, spi, job and load events, the late-page memory.
+// the datasheet pages and a restart; the SPI tab (M3d): /spi_view.mjs, the comms, spi, job and load events, the late-page memory;
+// the Timeline tab (integration lab I1): /timeline_view.mjs, the page markup, the late-page memory of the OS events.
 import { spawn, spawnSync } from 'node:child_process';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -71,6 +72,25 @@ const check = (name, ok, detail = '') => {
   resetState();
 }
 
+// the Timeline tab's memory for a late page (integration lab I1): osMeta, the last osStats and the newest OS events, synthetic
+{
+  const find = (t) => snapshot().find((e) => e.type === t);
+  resetState();
+  check('snapshot: no OS items for an app without the OS', !find('osMeta') && !find('osHistory'));
+  const meta = { type: 'osMeta', t: 400, tickNs: 1000000, windowNs: 10000000, tasks: [{ name: 'T', prio: 1, sched: 'FULL', act: 1 }], isrs: [], runnables: [] };
+  remember(meta);
+  for (let i = 0; i < 7000; i++) remember({ type: 'task', t: 1000 + i, id: 0, ev: i % 2 ? 'end' : 'start' });
+  remember({ type: 'oserr', t: 9000, service: 'ActivateTask', error: 'E_OS_LIMIT', text: 'T' });
+  remember({ type: 'osStats', t: 9500, tasks: [], isrs: [], runs: [], load: { windows: 0, max: 0, avg: 0 }, errors: 1 });
+  const types = snapshot().map((e) => e.type), h = find('osHistory').events;
+  check('snapshot: osMeta, then osStats, then osHistory', types.indexOf('osMeta') < types.indexOf('osStats') && types.indexOf('osStats') < types.indexOf('osHistory'));
+  check('snapshot: osHistory keeps the newest 6000 OS events, oldest first', h.length === 6000 && h[h.length - 1].type === 'oserr' && h[0].t < h[1].t, String(h.length));
+  check('snapshot: an OS error is in the log history too', find('history').events.some((e) => e.type === 'oserr'));
+  remember({ ...meta, t: 20000 });
+  check('snapshot: a new osMeta (StartOS again) starts the OS history again', find('osHistory').events.length === 0 && !find('osStats'));
+  resetState();
+}
+
 const b = spawnSync(python, [join(ROOT, 'tools', 'build.py'), 'app', '--flavor', flavor, '--ref'], { cwd: ROOT, encoding: 'utf-8' });
 if (b.status !== 0) { console.log(b.stdout, b.stderr); process.exit(1); }
 
@@ -133,6 +153,12 @@ check('serves the SPI tab logic as JavaScript', lib.status === 200 && lib.header
 check('page has the SPI tab: tab button, analyzer, decode table, load charts, latency table, and imports /spi_view.mjs',
       ['id="tabSpi"', 'id="la"', 'id="winTable"', 'id="loadBus"', 'id="loadIsr"', 'id="latTable"', 'id="trigKind"', "from '/spi_view.mjs'"].every((k) => pageText.includes(k)) &&
       pageText.includes("$('tabSpi').hidden = ev.flavor !== 'aurix'"));
+const tlLib = await fetch(url + 'timeline_view.mjs');
+check('serves the Timeline tab logic as JavaScript', tlLib.status === 200 && tlLib.headers.get('content-type').startsWith('text/javascript') &&
+      (await tlLib.text()).includes('export class Timeline'));
+check('page has the Timeline tab: a hidden tab button shown at osMeta, the chart, the tables, and imports /timeline_view.mjs',
+      ['id="tabTl" hidden', 'id="tl"', 'id="tlTasks"', 'id="tlIsrs"', 'id="tlRuns"', 'id="tlErrs"', "from '/timeline_view.mjs'",
+       "case 'osMeta': $('tabTl').hidden = false"].every((k) => pageText.includes(k)));
 
 const meta = await waitFor((e) => e.type === 'meta');
 check('sends the register and pin metadata', meta && meta.flavor === flavor && meta.periphs.length > 0 && meta.pins.length > 0);

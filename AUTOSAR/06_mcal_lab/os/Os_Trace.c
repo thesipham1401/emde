@@ -14,6 +14,7 @@
 
 static const Os_LabRunnableType *s_runDecl;
 static uint8  s_runCount;
+static uint32 s_loadBudget;          /* 1/100 %; 0 = none declared */
 
 static int    s_on;
 static Os_LabTaskStatsType     s_task[OS_MAX_TASKS];
@@ -125,6 +126,7 @@ void Os_Trace_Reset(void)
 {
     s_runDecl = NULL_PTR;
     s_runCount = 0u;
+    s_loadBudget = 0u;
     s_on = 0;
 }
 
@@ -162,7 +164,9 @@ void Os_Trace_Start(void)
         put("%s{\"name\":\"%s\",\"periodUs\":%lu,\"deadlineUs\":%lu}", i ? "," : "", s_runDecl[i].Name, (unsigned long)s_runDecl[i].PeriodUs,
             (unsigned long)s_runDecl[i].DeadlineUs);
     }
-    put("]}");
+    put("]");
+    if (s_loadBudget != 0u) put(",\"loadBudget\":%lu", (unsigned long)s_loadBudget);
+    put("}");
     Vmcu_Emitf("%s", s_buf);
 }
 
@@ -254,6 +258,8 @@ void Os_Lab_DeclareRunnables(const Os_LabRunnableType *Runnables, uint8 Count)
     s_runDecl = Runnables;
     s_runCount = Count > OS_MAX_RUNNABLES ? (uint8)OS_MAX_RUNNABLES : Count;
 }
+
+void Os_Lab_DeclareLoadBudget(uint32 PctX100) { s_loadBudget = PctX100; }
 
 void Os_Lab_RunnableBegin(uint8 Id)
 {

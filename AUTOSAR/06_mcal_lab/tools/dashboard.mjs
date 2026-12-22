@@ -3,12 +3,14 @@
 //
 //   node tools/dashboard.mjs [--flavor aurix|spc58] [--variant MCU | --seed N] [--ref] [--port 8090] [--no-build] [--app]
 //   node tools/dashboard.mjs --scenario N [--port 8090] [--no-build] [--app]      a planted-fault scenario (M4, tools/scenario.py)
+//   node tools/dashboard.mjs --os [--variant MCU] [--ref] [--port 8090] [--no-build] [--app]   the app on the OS (integration lab, AURIX)
 //
 // Builds build/<flavor>/app.exe (python tools/build.py app), runs it with --events --pace 1,
 // serves tools/dashboard.html on 127.0.0.1 only, relays the program's JSON events to the page
 // with Server-Sent Events (GET /events) and the page's commands to the program's stdin (POST /cmd).
 // GET /datasheet/ serves the datasheets of the variant set that the build wrote to build/<flavor>/datasheet/ (AURIX only:
-// SPC58 has no SPI board, so no datasheets). GET /spi_view.mjs serves the SPI tab's logic (M3d). --app opens the page in an Edge or
+// SPC58 has no SPI board, so no datasheets). GET /spi_view.mjs serves the SPI tab's logic (M3d), GET /timeline_view.mjs the Timeline
+// tab's (integration lab I1: with --os the program is build/aurix/os_app.exe, `build.py app --os`). --app opens the page in an Edge or
 // Chrome app window, or the default browser when neither is there.
 // Node 22, no npm packages.
 import http from 'node:http';
@@ -42,10 +44,14 @@ if (variantFlavor && flavorArg && flavorArg !== variantFlavor) {
   console.error(`--flavor ${flavorArg} disagrees with the flavour of --variant (${variantFlavor}): leave --flavor out`); process.exit(2);
 }
 const flavor = scenarioArg !== null ? 'aurix' : flavorArg || variantFlavor || 'aurix';
+const osApp = args.includes('--os');
+if (osApp && (scenarioArg !== null || seed !== null || flavor !== 'aurix')) {
+  console.error('--os is the AURIX app on the OS: it takes --variant (an AURIX board), --ref, --port, --no-build and --app only'); process.exit(2);
+}
 const port = Number(opt('--port', '8090'));
 const ref = args.includes('--ref');
 const scenDir = scenarioArg === null ? null : join(ROOT, 'build', 'scenario', String(Number(scenarioArg)).padStart(2, '0'));
-const exe = join(scenDir || join(ROOT, 'build', flavor), process.platform === 'win32' ? 'app.exe' : 'app');
+const exe = join(scenDir || join(ROOT, 'build', flavor), (osApp ? 'os_app' : 'app') + (process.platform === 'win32' ? '.exe' : ''));
 const python = process.env.PYTHON || (process.platform === 'win32' ? 'python' : 'python3');
 
 if (!['aurix', 'spc58'].includes(flavor)) { console.error('--flavor must be aurix or spc58'); process.exit(2); }
@@ -55,7 +61,7 @@ if (scenarioArg !== null && !args.includes('--no-build')) {
   if (b.status !== 0) { console.error('scenario build failed'); process.exit(1); }
 } else if (!args.includes('--no-build')) {
   const set = variant ? ['--variant', variant] : seed ? ['--seed', seed, '--flavor', flavor] : ['--flavor', flavor];
-  const b = spawnSync(python, [join(ROOT, 'tools', 'build.py'), 'app', ...set, ...(ref ? ['--ref'] : [])],
+  const b = spawnSync(python, [join(ROOT, 'tools', 'build.py'), 'app', ...set, ...(ref ? ['--ref'] : []), ...(osApp ? ['--os'] : [])],
                       { cwd: ROOT, stdio: 'inherit' });
   if (b.status !== 0) { console.error('build failed'); process.exit(1); }
 }
@@ -173,9 +179,9 @@ const server = http.createServer((req, res) => {
   if (req.method === 'GET' && (req.url === '/' || req.url === '/index.html')) {
     res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' });
     res.end(page());
-  } else if (req.method === 'GET' && req.url === '/spi_view.mjs') {
+  } else if (req.method === 'GET' && (req.url === '/spi_view.mjs' || req.url === '/timeline_view.mjs')) {
     res.writeHead(200, { 'content-type': 'text/javascript; charset=utf-8', 'cache-control': 'no-store' });
-    res.end(readFileSync(join(ROOT, 'tools', 'spi_view.mjs')));
+    res.end(readFileSync(join(ROOT, 'tools', req.url.slice(1))));
   } else if (req.method === 'GET' && req.url.startsWith('/datasheet')) {
     datasheet(req, res);
   } else if (req.method === 'GET' && req.url === '/events') {
@@ -213,7 +219,7 @@ const server = http.createServer((req, res) => {
 start();
 server.listen(port, '127.0.0.1', () => {
   const url = `http://127.0.0.1:${server.address().port}/`;
-  console.log(`MCAL lab dashboard (${scenarioInfo ? `scenario ${scenarioInfo.id}: ${scenarioInfo.title}` : flavor + (ref ? ', reference drivers' : '')}): ${url}`);
+  console.log(`MCAL lab dashboard (${scenarioInfo ? `scenario ${scenarioInfo.id}: ${scenarioInfo.title}` : flavor + (osApp ? ', app on the OS' : '') + (ref ? ', reference drivers' : '')}): ${url}`);
   if (args.includes('--app')) openWindow(url);
 });
 

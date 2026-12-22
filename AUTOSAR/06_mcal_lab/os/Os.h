@@ -151,6 +151,7 @@ typedef struct {
     uint32      DeadlineUs;        /* from the activation of the task job that runs it to its end */
 } Os_LabRunnableType;
 void Os_Lab_DeclareRunnables(const Os_LabRunnableType *Runnables, uint8 Count);
+void Os_Lab_DeclareLoadBudget(uint32 PctX100);   /* the CPU load budget of a 10 ms window, for the osMeta event (the Timeline tab) */
 void Os_Lab_RunnableBegin(uint8 Id);
 void Os_Lab_RunnableEnd(uint8 Id);
 

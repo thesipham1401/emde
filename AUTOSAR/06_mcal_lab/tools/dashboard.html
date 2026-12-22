@@ -122,13 +122,22 @@
   #loadStats { font-family: ui-monospace, Consolas, monospace; font-size: 12px; margin-top: 8px; }
   .bar { display: inline-block; height: 8px; background: #22a553; border-radius: 2px; vertical-align: middle; }
   .bar.over { background: var(--bad); }
+  /* Timeline tab (integration lab I1) */
+  #tlTab .wide { grid-column: 1 / -1; }
+  #tl { width: 100%; height: 200px; display: block; background: #10141c; border-radius: 6px; cursor: crosshair; }
+  #tl.drag { cursor: grabbing; }
+  #tlInfo { font-family: ui-monospace, Consolas, monospace; font-size: 12px; color: var(--muted); margin-top: 6px; min-height: 2.8em; white-space: pre-wrap; }
+  #tlLive.on { background: #22a553; color: #fff; border-color: #22a553; }
+  #tlLoad.bad { color: var(--bad); font-weight: 600; }
+  .legend { display: inline-flex; gap: 12px; font-size: 12px; color: var(--muted); }
+  .legend i { display: inline-block; width: 18px; height: 9px; border-radius: 2px; vertical-align: middle; margin-right: 4px; }
   @media (max-width: 1100px) { main { grid-template-columns: 1fr; } }
 </style>
 </head>
 <body>
 <header>
   <h1>MCAL lab · <span id="flavor">…</span></h1>
-  <nav id="tabs"><button id="tabBoard" class="on">Board</button><button id="tabSpi" hidden>SPI</button></nav>
+  <nav id="tabs"><button id="tabBoard" class="on">Board</button><button id="tabSpi" hidden>SPI</button><button id="tabTl" hidden>Timeline</button></nav>
   <span id="time">t = 0.000 ms</span>
   <span id="status">connecting…</span>
   <span id="mcu" hidden>MCU off</span>
@@ -209,13 +218,42 @@
     </section>
   </div>
 </main>
+<main id="tlTab" hidden>
+  <section class="wide"><h2>Timeline</h2>
+    <div class="scope-bar">
+      <button id="tlLive" class="on" title="follow the newest event">Live</button>
+      <button id="tlOut" title="zoom out">−</button><button id="tlIn" title="zoom in">+</button>
+      <button id="tl10" title="show 10 ms (one load window)">10 ms</button><button id="tl100" title="show 100 ms (the slowest task's period)">100 ms</button>
+      <span class="legend"><span><i style="background:#4fd1e8"></i>running</span><span><i style="background:#4fd1e855"></i>ready (activated or preempted)</span><span><i style="background:#2f3746"></i>idle</span><span>▲ activation</span><span style="color:var(--bad)">▼ deadline miss · ✕ activation lost · ! OS error</span></span>
+    </div>
+    <canvas id="tl"></canvas>
+    <div id="tlInfo">Wheel zooms, drag pans · click sets cursor A, shift-click or right-click sets B</div>
+    <p class="note">Drawn from the OS's trace events (<code>task</code>, <code>isr</code>, <code>run</code>): one row per ISR and per task, the most urgent first, and Idle. A task's bar has a gap wherever an ISR or a more urgent task ran; the white line under it is the runnable (name inside when it fits). Times are virtual: the execution time of a runnable is its configured cost (<code>app/os/Runnables.h</code>).</p>
+  </section>
+  <section><h2>Tasks</h2>
+    <table class="tbl" id="tlTasks"><thead><tr><th>task</th><th>prio</th><th>sched</th><th>act</th><th>lost</th><th>preempted</th><th>exec max</th><th>resp max</th><th>CPU</th></tr></thead><tbody></tbody></table>
+    <h2 style="margin-top:14px">ISRs</h2>
+    <table class="tbl" id="tlIsrs"><thead><tr><th>ISR</th><th>source</th><th>prio</th><th>count</th><th>exec max</th><th>CPU</th></tr></thead><tbody></tbody></table>
+    <p id="tlLoad" class="note">waiting for the OS statistics (every 100 ms)…</p>
+  </section>
+  <div class="col">
+    <section><h2>Runnables</h2>
+      <table class="tbl" id="tlRuns"><thead><tr><th>runnable</th><th>period</th><th>deadline</th><th>runs</th><th>missed</th><th>resp max</th><th>max / deadline</th></tr></thead><tbody></tbody></table>
+      <p class="note">A runnable's response time runs from its task's activation to the runnable's end (Requirements §5). A row turns red when a deadline was missed or the count of runs is off by more than one.</p>
+    </section>
+    <section><h2>OS errors</h2><div id="tlErrs" class="note" style="margin:0">none</div></section>
+  </div>
+</main>
 <script>
 const $ = (id) => document.getElementById(id);
-const KINDS = ['gpt', 'irq', 'det', 'warn', 'switch', 'sensor', 'chip', 'reg', 'power', 'boot', 'partner', 'job', 'dma'];
+const KINDS = ['gpt', 'irq', 'det', 'warn', 'switch', 'sensor', 'chip', 'reg', 'power', 'boot', 'partner', 'job', 'dma', 'oserr'];
 // the SPI tab lives in the module script below; events that come before it has loaded wait here
 const spiPending = [];
 function spiEvent(ev) { if (window.spiView) window.spiView.handle(ev); else spiPending.push(ev); }
-const shown = new Set(['gpt', 'det', 'warn', 'switch', 'sensor', 'power', 'boot', 'partner']);
+// the same for the Timeline tab (integration lab I1)
+const tlPending = [];
+function tlEvent(ev) { if (window.tlView) window.tlView.handle(ev); else tlPending.push(ev); }
+const shown = new Set(['gpt', 'det', 'warn', 'switch', 'sensor', 'power', 'boot', 'partner', 'oserr']);
 let meta = null, regs = new Map(), pins = new Map(), switches = new Map(), paused = false, ended = false;
 
 const ms = (t) => (t / 1e6).toFixed(3);
@@ -449,6 +487,7 @@ function describe(ev) {
     case 'irq': return `interrupt ${meta ? meta.irqs[ev.source] : ev.source}`;
     case 'det': return `${ev.kind === 'runtime' ? 'runtime error, ' : ''}${ev.module} instance ${ev.instance}: ${ev.api} → ${ev.error}`;
     case 'warn': return ev.text;
+    case 'oserr': return `OS ${ev.service}: ${ev.error}, ${ev.text}`;
     case 'switch': return `${ev.pin} ${ev.closed ? 'closed' : 'opened'}`;
     case 'chip': if (typeof ev.idx === 'string') return `${ev.idx}: ${ev.mode}, nINT ${ev.nint}, nRST ${ev.nrst}`;
       return `${chipInfo && chipInfo.chips[ev.idx] ? chipInfo.chips[ev.idx].name : 'L9966 ' + ev.idx}: ${ev.mode}, RST ${ev.rst}, SYNC ${ev.sync}, INT ${ev.int}`;
@@ -505,6 +544,7 @@ function flush() {
   if (newLog.length) { logMany(newLog); newLog = []; }
   if (scope.dirty || (scope.running && simNow !== scope.drawnAt)) { scope.drawnAt = simNow; drawScope(); }
   if (window.spiView) window.spiView.frame();
+  if (window.tlView) window.tlView.frame();
   if (eventHistory.length > 2000) eventHistory.splice(0, eventHistory.length - 2000);
 }
 
@@ -554,6 +594,9 @@ function handle(ev) {
       spiEvent(ev);
       for (const h of ev.events) if (h.type === 'job' || h.type === 'dma') { eventHistory.push(h); log(h); }
       break;
+    case 'osMeta': $('tabTl').hidden = false; tlEvent(ev); break;
+    case 'osStats': case 'osHistory': case 'task': case 'isr': case 'run': tlEvent(ev); break;
+    case 'oserr': tlEvent(ev); eventHistory.push(ev); log(ev); break;
     case 'end': case 'exit': ended = true; setStatus(); break;
     case 'restart':
       meta = null; regs = new Map(); pins = new Map(); switches = new Map(); eventHistory.length = 0;
@@ -562,6 +605,7 @@ function handle(ev) {
       traces.clear(); simNow = 0; scope.frozenNow = 0; scope.lastTrig = null; scope.markT = null; scope.dirty = true;
       $('log').innerHTML = ''; ended = false; paused = false; $('speed').value = '1'; setStatus();
       spiPending.length = 0; if (window.spiView) window.spiView.reset();
+      tlPending.length = 0; if (window.tlView) window.tlView.reset();
       break;
     default: break;
   }
@@ -801,14 +845,18 @@ for (const k of KINDS) {
 }
 $('periph').onchange = drawRegs;
 function showTab(name) {
-  $('boardTab').hidden = name !== 'board'; $('spiTab').hidden = name !== 'spi';
-  $('tabBoard').classList.toggle('on', name === 'board'); $('tabSpi').classList.toggle('on', name === 'spi');
-  if (name === 'board') scope.dirty = true; else if (window.spiView) window.spiView.shown();
+  $('boardTab').hidden = name !== 'board'; $('spiTab').hidden = name !== 'spi'; $('tlTab').hidden = name !== 'timeline';
+  $('tabBoard').classList.toggle('on', name === 'board'); $('tabSpi').classList.toggle('on', name === 'spi'); $('tabTl').classList.toggle('on', name === 'timeline');
+  if (name === 'board') scope.dirty = true;
+  else if (name === 'spi') { if (window.spiView) window.spiView.shown(); }
+  else if (window.tlView) window.tlView.shown();
   if (!frame) frame = requestAnimationFrame(flush);
 }
 $('tabBoard').onclick = () => showTab('board');
 $('tabSpi').onclick = () => { showTab('spi'); history.replaceState(null, '', '#spi'); };
+$('tabTl').onclick = () => { showTab('timeline'); history.replaceState(null, '', '#timeline'); };
 $('tabBoard').addEventListener('click', () => history.replaceState(null, '', '#'));
+if (location.hash === '#timeline') showTab('timeline');   // the OS app (dashboard --os); the tab button shows at osMeta
 if (location.hash === '#spi') showTab('spi');   // a link straight to the SPI tab (AURIX; SPC58 falls back to the board at its meta)
 $('pause').onclick = () => { paused = !paused; post({ cmd: paused ? 'pause' : 'resume' }); setStatus(); };
 $('speed').onchange = (e) => post({ cmd: 'speed', x: Number(e.target.value) });
@@ -1260,6 +1308,218 @@ window.spiView = {
 };
 for (const ev of spiPending.splice(0)) handle(ev);
 fillSelects(); drawTrigState();
+</script>
+<script type="module">
+// ---------------------------------------------------------------- Timeline tab (integration lab I1): what ran on the CPU when
+// The logic (bars, marks, statistics, axis) is tools/timeline_view.mjs, tested by tests/test_timeline_view.mjs; this script draws.
+import { Timeline, statsTables, fmtNs, timeTicks } from '/timeline_view.mjs';
+
+const ROW_H = 30, LEFT = 170, TOP = 4, AXIS = 20, MIN_SPAN = 2000, MAX_SPAN = 2e9;
+const TASK_COLORS = ['#4fd1e8', '#f2c94c', '#6fe08a', '#ff9f5a', '#a98bff', '#5ab0ff', '#ff6f8f', '#e86fd1'];
+const ISR_COLOR = '#e86fd1', IDLE_COLOR = '#2f3746', BAD = '#ff5a52';
+const T = { tl: new Timeline(), live: true, view: { t0: 0, span: 20e6 }, curA: null, curB: null, hoverX: null, hoverY: null,
+            dirty: true, tablesDirty: true, tablesAt: -1e9, tablesTimer: 0, geom: null };
+const esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+const pct = (x100) => (x100 / 100).toFixed(2) + ' %';
+const colorOf = (row) => row === 'idle' ? IDLE_COLOR : row[0] === 'i' ? ISR_COLOR : TASK_COLORS[Number(row.slice(1)) % TASK_COLORS.length];
+
+// ---------------------------------------------------------------- events
+function handle(ev) {
+  switch (ev.type) {
+    case 'osMeta': T.tl.add(ev); T.live = true; T.curA = T.curB = null; drawLive(); T.dirty = T.tablesDirty = true; break;
+    case 'osHistory': T.tl.replay(ev.events); T.dirty = T.tablesDirty = true; break;   // a late page (tools/dashboard_state.mjs)
+    case 'osStats': case 'oserr': T.tl.add(ev); T.tablesDirty = T.dirty = true; break;
+    default: if (T.tl.add(ev)) T.dirty = true; break;
+  }
+}
+function reset() {
+  T.tl = new Timeline(); T.live = true; T.curA = T.curB = null; T.dirty = T.tablesDirty = true;
+  drawLive();
+}
+
+// ---------------------------------------------------------------- controls
+function drawLive() { $('tlLive').classList.toggle('on', T.live); }
+function zoom(f, at) {
+  const v = T.view, span = Math.min(MAX_SPAN, Math.max(MIN_SPAN, v.span * f));
+  const c = at ?? v.t0 + v.span / 2;
+  v.t0 = c - (c - v.t0) * span / v.span; v.span = span; T.dirty = true;
+}
+function setSpan(span) { T.view.span = span; T.live = true; drawLive(); T.dirty = true; }
+$('tlLive').onclick = () => { T.live = !T.live; drawLive(); T.dirty = true; };
+$('tlIn').onclick = () => zoom(0.5, T.live ? T.view.t0 + T.view.span : undefined);
+$('tlOut').onclick = () => zoom(2, T.live ? T.view.t0 + T.view.span : undefined);
+$('tl10').onclick = () => setSpan(10e6);
+$('tl100').onclick = () => setSpan(100e6);
+
+const cv = $('tl');
+let drag = null;
+const tOfX = (x) => { const g = T.geom; return g ? T.view.t0 + (x - LEFT) / g.plotW * T.view.span : null; };
+const xOfEv = (e) => e.clientX - cv.getBoundingClientRect().left;
+const yOfEv = (e) => e.clientY - cv.getBoundingClientRect().top;
+cv.addEventListener('wheel', (e) => { e.preventDefault(); T.live = false; drawLive(); zoom(e.deltaY > 0 ? 1.25 : 0.8, tOfX(xOfEv(e))); }, { passive: false });
+cv.onmousedown = (e) => { if (e.button === 0) drag = { x: xOfEv(e), t0: T.view.t0, moved: false }; };
+window.addEventListener('mouseup', (e) => {
+  if (!drag) return;
+  const d = drag; drag = null; cv.classList.remove('drag');
+  if (!d.moved && T.geom) { const t = tOfX(xOfEv(e)); if (e.shiftKey) T.curB = t; else T.curA = t; T.dirty = true; }
+});
+cv.onmousemove = (e) => {
+  const x = xOfEv(e);
+  T.hoverX = x; T.hoverY = yOfEv(e);
+  if (drag && Math.abs(x - drag.x) > 3) {
+    drag.moved = true; cv.classList.add('drag'); T.live = false; drawLive();
+    T.view.t0 = drag.t0 - (x - drag.x) / T.geom.plotW * T.view.span;
+  }
+  T.dirty = true;
+};
+cv.onmouseleave = () => { T.hoverX = T.hoverY = null; T.dirty = true; };
+cv.oncontextmenu = (e) => { e.preventDefault(); T.curB = tOfX(xOfEv(e)); T.dirty = true; };
+
+// ---------------------------------------------------------------- the chart
+function drawTimeline() {
+  const tl = T.tl, rows = tl.rows();
+  const H = TOP + Math.max(rows.length, 3) * ROW_H + AXIS;
+  if (cv.clientHeight !== H) cv.style.height = H + 'px';
+  const dpr = window.devicePixelRatio || 1, W = cv.clientWidth;
+  if (!W) return;
+  if (cv.width !== Math.round(W * dpr) || cv.height !== Math.round(H * dpr)) { cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); }
+  const g = cv.getContext('2d');
+  g.setTransform(dpr, 0, 0, dpr, 0, 0);
+  g.fillStyle = '#10141c'; g.fillRect(0, 0, W, H);
+  g.font = '11px ui-monospace, Consolas, monospace'; g.textBaseline = 'middle';
+  if (!rows.length) { g.fillStyle = '#8a93a6'; g.fillText('waiting for the OS: run the app on the OS (node tools/dashboard.mjs --os)', 12, H / 2); T.geom = null; return; }
+  const plotW = W - LEFT - 10, bottom = TOP + rows.length * ROW_H;
+  if (T.live) T.view.t0 = tl.now + T.view.span * 0.03 - T.view.span;
+  const v = T.view, t1 = v.t0 + v.span, xOf = (t) => LEFT + (t - v.t0) / v.span * plotW;
+  T.geom = { plotW, rows, bottom };
+  const yOf = new Map(rows.map((r, i) => [r.key, TOP + i * ROW_H]));
+  // grid and axis
+  const ticks = timeTicks(v.t0, v.span, Math.max(2, Math.floor(plotW / 110)));
+  g.textAlign = 'center';
+  for (const t of ticks.list) {
+    const x = Math.round(xOf(t)) + 0.5;
+    g.strokeStyle = '#1c2230'; g.beginPath(); g.moveTo(x, TOP); g.lineTo(x, bottom); g.stroke();
+    g.fillStyle = '#8a93a6'; g.fillText(ticks.label(t), x, bottom + AXIS / 2);
+  }
+  // row labels and lines
+  g.textAlign = 'left';
+  rows.forEach((r, i) => {
+    const y = TOP + i * ROW_H;
+    g.strokeStyle = '#252c3a'; g.beginPath(); g.moveTo(0, y + ROW_H + 0.5); g.lineTo(W, y + ROW_H + 0.5); g.stroke();
+    g.fillStyle = r.kind === 'idle' ? '#8a93a6' : colorOf(r.key); g.font = '12px ui-monospace, Consolas, monospace'; g.fillText(r.label, 8, y + 10);
+    g.fillStyle = '#6b7385'; g.font = '10px ui-monospace, Consolas, monospace'; g.fillText(r.sub, 8, y + 22);
+  });
+  g.save();
+  g.beginPath(); g.rect(LEFT, 0, plotW, bottom); g.clip();
+  // bars: running full height, ready thin and pale, idle grey
+  for (const s of tl.barsIn(v.t0, t1)) {
+    const y = yOf.get(s.row);
+    if (y === undefined) continue;
+    const x0 = Math.max(xOf(s.t0), LEFT - 2), x1 = Math.min(xOf(s.t1), LEFT + plotW + 2), w = Math.max(x1 - x0, 1);
+    if (s.kind === 'run') { g.fillStyle = colorOf(s.row); g.fillRect(x0, y + 4, w, ROW_H - 8); }
+    else if (s.kind === 'ready') { g.fillStyle = colorOf(s.row) + '55'; g.fillRect(x0, y + 9, w, ROW_H - 18); }
+    else { g.fillStyle = IDLE_COLOR; g.fillRect(x0, y + 9, w, ROW_H - 18); }
+  }
+  // runnables: a line under the task's bar, the name inside when it fits
+  g.font = '10px ui-monospace, Consolas, monospace';
+  for (const r of tl.runsIn(v.t0, t1)) {
+    const y = yOf.get(r.row);
+    if (y === undefined) continue;
+    const x0 = Math.max(xOf(r.t0), LEFT), x1 = Math.min(xOf(r.t1), LEFT + plotW), w = Math.max(x1 - x0, 1);
+    g.fillStyle = '#e8ecf3'; g.fillRect(x0, y + ROW_H - 5, w, 2);
+    if (w > g.measureText(r.name).width + 8) { g.fillStyle = '#10141c'; g.fillText(r.name, x0 + 4, y + ROW_H / 2 - 1); }
+  }
+  // marks
+  g.font = 'bold 11px ui-monospace, Consolas, monospace'; g.textAlign = 'center';
+  for (const m of tl.marksIn(v.t0, t1)) {
+    const y = yOf.get(m.row), x = xOf(m.t);
+    if (y === undefined) continue;
+    if (m.kind === 'act') { g.fillStyle = '#e8ecf3'; g.beginPath(); g.moveTo(x, y + ROW_H - 7); g.lineTo(x - 3, y + ROW_H - 1); g.lineTo(x + 3, y + ROW_H - 1); g.fill(); }
+    else if (m.kind === 'miss') { g.fillStyle = BAD; g.beginPath(); g.moveTo(x, y + 9); g.lineTo(x - 5, y + 1); g.lineTo(x + 5, y + 1); g.fill(); }
+    else if (m.kind === 'lost') { g.fillStyle = BAD; g.fillText('✕', x, y + ROW_H / 2); }
+    else { g.fillStyle = BAD; g.fillText('!', x, y + ROW_H / 2); }
+  }
+  // cursors and the hover line
+  const cur = (t, col, name) => {
+    if (t === null || t < v.t0 || t > t1) return;
+    const x = Math.round(xOf(t)) + 0.5;
+    g.strokeStyle = col; g.setLineDash([4, 3]); g.beginPath(); g.moveTo(x, TOP); g.lineTo(x, bottom); g.stroke(); g.setLineDash([]);
+    g.fillStyle = col; g.fillText(name, x, TOP + 6);
+  };
+  cur(T.curA, '#f2c94c', 'A'); cur(T.curB, '#4fd1e8', 'B');
+  if (T.hoverX !== null && T.hoverX >= LEFT) { g.strokeStyle = '#ffffff30'; g.beginPath(); g.moveTo(T.hoverX + 0.5, TOP); g.lineTo(T.hoverX + 0.5, bottom); g.stroke(); }
+  g.restore();
+  drawInfo();
+}
+
+function drawInfo() {
+  const tl = T.tl, lines = [];
+  const ab = [T.curA !== null ? `A ${(T.curA / 1e6).toFixed(4)} ms` : null, T.curB !== null ? `B ${(T.curB / 1e6).toFixed(4)} ms` : null,
+              T.curA !== null && T.curB !== null ? `B − A = ${fmtNs(T.curB - T.curA)}` : null].filter(Boolean);
+  lines.push(ab.length ? ab.join('   ') : 'Wheel zooms, drag pans · click sets cursor A, shift-click or right-click sets B');
+  if (T.geom && T.hoverX !== null && T.hoverX >= LEFT && T.hoverY !== null && T.hoverY < T.geom.bottom) {
+    const t = tOfX(T.hoverX), r = T.geom.rows[Math.floor((T.hoverY - TOP) / ROW_H)];
+    if (r) {
+      const s = tl.barAt(r.key, t);
+      const run = tl.runsIn(t, t).find((x) => x.row === r.key && t >= x.t0 && t <= x.t1);
+      const tol = T.view.span / T.geom.plotW * 4;
+      const marks = tl.marksIn(t - tol, t + tol).filter((m) => m.row === r.key && m.kind !== 'act');
+      let txt = `${(t / 1e6).toFixed(4)} ms  ${r.label}: `;
+      txt += s ? `${s.kind === 'run' ? 'running' : s.kind} for ${fmtNs(s.t1 - s.t0)}${s.open ? ' so far' : ''} (from ${(s.t0 / 1e6).toFixed(4)} ms)` : '—';
+      if (run) txt += `, runnable ${run.name} ${fmtNs(run.t1 - run.t0)}${run.open ? ' so far' : ''}`;
+      for (const m of marks) txt += `\n${m.text}`;
+      lines.push(txt);
+    }
+  }
+  $('tlInfo').textContent = lines.join('\n');
+}
+
+// ---------------------------------------------------------------- the tables (the last osStats; at most 4 times a second)
+function drawTables() {
+  const st = statsTables(T.tl.meta, T.tl.stats);
+  const errs = T.tl.errors;
+  $('tlErrs').innerHTML = errs.length
+    ? errs.slice(-20).reverse().map((e) => `<div style="color:var(--bad)">${(e.t / 1e6).toFixed(3)} ms · ${esc(e.service)}: ${esc(e.error)}, ${esc(e.text)}</div>`).join('')
+    : 'none';
+  if (!st) {
+    for (const id of ['tlTasks', 'tlIsrs', 'tlRuns']) $(id).tBodies[0].innerHTML = '';
+    $('tlLoad').textContent = 'waiting for the OS statistics (every 100 ms)…'; $('tlLoad').classList.remove('bad');
+    return;
+  }
+  $('tlTasks').tBodies[0].innerHTML = st.tasks.map((x) =>
+    `<tr class="${x.lost ? 'bad' : ''}"><td>${esc(x.name)}</td><td>${x.prio}</td><td>${x.sched}</td><td>${x.act}</td><td>${x.lost}</td><td>${x.pre}</td>` +
+    `<td>${fmtNs(x.execMax)}</td><td>${fmtNs(x.respMax)}</td><td>${x.cpu.toFixed(2)} %</td></tr>`).join('');
+  $('tlIsrs').tBodies[0].innerHTML = st.isrs.map((x) =>
+    `<tr><td>${esc(x.name)}</td><td>${esc(x.source)}</td><td>${x.prio}</td><td>${x.n}</td><td>${fmtNs(x.execMax)}</td><td>${x.cpu.toFixed(3)} %</td></tr>`).join('');
+  $('tlRuns').tBodies[0].innerHTML = st.runnables.map((x) =>
+    `<tr class="${x.ok ? '' : 'bad'}"><td>${esc(x.name)}</td><td>${fmtNs(x.periodUs * 1000)}</td><td>${fmtNs(x.deadlineUs * 1000)}</td>` +
+    `<td>${x.runs} (expected ${x.expected})</td><td>${x.miss}</td><td>${fmtNs(x.respMax)}</td>` +
+    `<td><span class="bar${x.frac > 1 ? ' over' : ''}" style="width:${Math.max(1, Math.min(x.frac, 1) * 80).toFixed(0)}px"></span> ${(x.frac * 100).toFixed(1)} %</td></tr>`).join('');
+  const l = st.load;
+  $('tlLoad').textContent = `CPU load over ${l.windows} windows of 10 ms: max ${pct(l.max)}, average ${pct(l.avg)}` +
+    (l.budget !== null ? ` · budget ${pct(l.budget)}${l.ok ? '' : ': OVER BUDGET'}` : '') + ` · OS errors ${st.errors}` +
+    (st.final ? ' · run ended' : ` · statistics at ${(T.tl.stats.t / 1e6).toFixed(0)} ms`);
+  $('tlLoad').classList.toggle('bad', !l.ok);
+}
+
+// ---------------------------------------------------------------- frame hook (called from the page's animation frame)
+function guarded(name, fn) {
+  try { fn(); } catch (err) { console.error(`Timeline tab ${name}:`, err); $('tlInfo').textContent = `Timeline tab ${name} failed: ${err && err.stack || err}`; }
+}
+const kick = () => { if (!frame) frame = requestAnimationFrame(flush); };
+function frameHook() {
+  if ($('tlTab').hidden) return;
+  if (T.dirty || T.live) { T.dirty = false; guarded('chart', drawTimeline); }
+  const now = performance.now();
+  if (T.tablesDirty && now - T.tablesAt > 250) { T.tablesDirty = false; T.tablesAt = now; guarded('tables', drawTables); }
+  else if (T.tablesDirty && !T.tablesTimer) T.tablesTimer = setTimeout(() => { T.tablesTimer = 0; kick(); }, 260);
+}
+window.addEventListener('resize', () => { T.dirty = true; });
+for (const type of ['mousemove', 'mouseout', 'wheel', 'click', 'contextmenu']) $('tlTab').addEventListener(type, kick);
+window.addEventListener('mouseup', kick);
+window.tlView = { handle, reset, frame: frameHook, shown() { T.dirty = T.tablesDirty = true; T.tablesAt = -1e9; } };
+for (const ev of tlPending.splice(0)) handle(ev);
+kick();
 </script>
 </body>
 </html>

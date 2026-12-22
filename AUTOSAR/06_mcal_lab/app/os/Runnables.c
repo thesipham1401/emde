@@ -15,7 +15,11 @@ static const Os_LabRunnableType s_table[OS_APP_RUNNABLE_COUNT] = { OS_APP_RUNNAB
 static const uint32 s_costUs[OS_APP_RUNNABLE_COUNT] = { OS_APP_RUNNABLES(OS_APP_RUNNABLE_COST) };
 #undef OS_APP_RUNNABLE_COST
 
-void Runnables_Declare(void) { Os_Lab_DeclareRunnables(s_table, (uint8)OS_APP_RUNNABLE_COUNT); }
+void Runnables_Declare(void)
+{
+    Os_Lab_DeclareRunnables(s_table, (uint8)OS_APP_RUNNABLE_COUNT);
+    Os_Lab_DeclareLoadBudget(OS_APP_LOAD_BUDGET_PCT_X100);
+}
 
 static void cost(uint8 id) { if (s_costUs[id] != 0u) Vmcu_Compute((uint64)s_costUs[id] * 1000u); }
 

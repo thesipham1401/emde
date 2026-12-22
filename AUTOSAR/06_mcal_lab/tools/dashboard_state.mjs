@@ -5,11 +5,14 @@ import { JobTable, LoadStats } from './spi_view.mjs';
 const RECENT = 500;
 // the SPI tab's history for a late page (M3d): the newest events of each kind, replayed in arrival order
 const BUS_KEEP = { spi: 4000, job: 400, load: 200, dma: 200 };
+// the Timeline tab's history for a late page (integration lab, I1): the newest OS events, about 2 s of the reference app
+const OS_KEEP = 6000;
 let state;
 export function resetState() {
   state = { scenario: null, meta: null, chips: null, clock: null, time: null, regs: new Map(), pins: new Map(), switches: new Map(),
             chipState: new Map(), sensors: new Map(), recent: [], power: null, ended: null,
-            comms: null, jobs: new JobTable(), load: new LoadStats(), bus: [], busCount: { spi: 0, job: 0, load: 0, dma: 0 }, busSeq: 0 };
+            comms: null, jobs: new JobTable(), load: new LoadStats(), bus: [], busCount: { spi: 0, job: 0, load: 0, dma: 0 }, busSeq: 0,
+            osMeta: null, osStats: null, os: [] };
 }
 
 export function remember(ev) {
@@ -29,6 +32,12 @@ export function remember(ev) {
     case 'comms': state.comms = ev; state.jobs.reset(ev.items); state.load.reset(); break;   // a new Comms_Init: new statistics
     case 'job': state.jobs.add(ev); break;
     case 'load': state.load.add(ev); break;
+    case 'osMeta': state.osMeta = ev; state.osStats = null; state.os = []; break;   // StartOS again: a new timeline
+    case 'osStats': state.osStats = ev; break;
+    case 'task': case 'isr': case 'run': case 'oserr':
+      state.os.push(ev);
+      if (state.os.length > 2 * OS_KEEP) state.os.splice(0, state.os.length - OS_KEEP);
+      break;
     default: break;
   }
   if (ev.type in BUS_KEEP) {
@@ -42,7 +51,7 @@ export function remember(ev) {
     }
   }
   if (ev.type === 'reg') state.regs.set(`${ev.periph}.${ev.reg}`, ev);
-  if (['reg', 'irq', 'gpt', 'det', 'warn', 'switch', 'chip', 'sensor', 'power', 'boot', 'partner'].includes(ev.type)) {
+  if (['reg', 'irq', 'gpt', 'det', 'warn', 'switch', 'chip', 'sensor', 'power', 'boot', 'partner', 'oserr'].includes(ev.type)) {
     state.recent.push(ev);
     if (state.recent.length > RECENT) state.recent.shift();
   }
@@ -67,6 +76,11 @@ export function snapshot() {
     const left = { ...BUS_KEEP }, keep = [];
     for (let i = state.bus.length - 1; i >= 0; i--) { const e = state.bus[i]; if (left[e.type]-- > 0) keep.push(e); }
     out.push({ type: 'busHistory', events: keep.reverse() });
+  }
+  if (state.osMeta) {
+    out.push(state.osMeta);
+    if (state.osStats) out.push(state.osStats);
+    out.push({ type: 'osHistory', events: state.os.slice(-OS_KEEP) });
   }
   if (state.time) out.push(state.time);
   if (state.ended) out.push(state.ended);
