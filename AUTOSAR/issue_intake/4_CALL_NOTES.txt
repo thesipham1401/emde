@@ -1,0 +1,49 @@
+For yourself, not for the customer. Copy before the call, fill in while
+you talk. Each block becomes one block of the mail in 5_CALL_SUMMARY.txt.
+
+
+BEFORE THE CALL (5 minutes)
+  Ticket:
+  Goal of this call (one sentence):
+  Checks to do together, most likely and easiest first:
+    1.
+    2.
+    3.
+  Data I still need from them:
+
+DURING THE CALL
+  Who is there:
+
+  Facts (seen or measured; by whom, on which board and build):
+
+  They say, not checked yet:
+
+  Ruled out, and by which test:
+
+  Ideas about the cause:
+
+  Decisions:
+
+  Actions (who / what / by when):
+
+LAST 5 MINUTES: read the facts and actions aloud, then ask "Is that
+correct?" No action without a name and a date.
+
+
+SENTENCES FOR THE CALL
+  Start      "The goal for today is to find out whether <X> or <Y>."
+  Unclear    "Sorry, could you say that again, a bit more slowly?"
+  Check      "Let me repeat to be sure: the pin is at 0 V when the
+              contact is open. Is that right?"
+  Fact?      "Did you measure that, or is it an assumption?"
+  One step   "Let's change only one thing at a time, so that we know
+              what made the difference."
+  Disagree   "I see it a bit differently. The trace shows <X>, which
+              does not fit with <Y>. Can we check that first?"
+  No answer  "I can't answer that now. I will check and write to you
+              by <day>."
+  Pressure   "I can't promise a date for the fix yet. I can promise an
+              update by <day>."
+  Off topic  "That is important too. Can we put it in a separate ticket?"
+  Close      "To sum up: you will <X> by <day>, and we will <Y> by <day>.
+              Is that correct? I will send a summary today."

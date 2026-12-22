@@ -1,0 +1,11 @@
+# Mail thật và câu trả lời của khách là dữ liệu mật: không commit.
+*
+!.gitignore
+!README.md
+!1_REQUEST.txt
+!2_MODULES.txt
+!3_FOLLOW_UP.txt
+!4_CALL_NOTES.txt
+!5_CALL_SUMMARY.txt
+!EXAMPLE_filled.txt
+!EXAMPLE_call_summary.txt

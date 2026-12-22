@@ -1,0 +1,78 @@
+Paste only the blocks that match the symptom: one, at most two.
+
+
+---------------------------------------------------------------- SPI
+S1  External device (exact part number):
+S2  Sequence or channel name in the configuration:
+S3  Baud rate now, and before the problem appeared:
+S4  Does it also fail at a lower baud rate, for example 1 MHz?
+S5  Result of Spi_GetSequenceResult or Spi_GetJobResult at the failure:
+S6  Logic analyzer or oscilloscope capture with CS, CLK, MOSI and MISO
+    on the same screen: one good transfer and one failed transfer.
+    Please zoom in so that the time from the CS edge to the first CLK
+    edge can be read.
+S7  SPI status and error registers (and DMA error registers, if DMA is
+    used), read directly after the failure and before any reset or
+    re-initialization (TRACE32 and AURIX TC3xx: the attached script
+    tc3xx_dump.cmm reads them all):
+
+
+---------------------------------------------------------- PORT / DIO
+P1  Pin (for example P02.1) and channel name in the configuration:
+P2  What is connected to this pin on the board? (switch to GND or to
+    supply, transistor, other device)
+P3  External pull-up or pull-down on the board (value, or "none"):
+    Is this the same as on the previous board revision?
+P4  Voltage measured at the pin, in each state of the input or output:
+P5  Port registers of this pin at that moment (AURIX: Pn_IN, Pn_OUT and
+    the Pn_IOCR register of the pin; with TRACE32 and a TC3xx: the
+    attached script tc3xx_dump.cmm):
+P6  Schematic extract that shows this pin:
+
+
+---------------------------------------------------------- CAN / COM
+C1  Frame ID and signal name:
+C2  Is the value already wrong on the bus, or only in the receiving
+    software?
+C3  Bus trace (.asc or .blf) with a failed frame. Time of the failure:
+C4  What does the wrong value look like? (always the same, 0, random,
+    mix of an old and a new value)
+C5  Error frames, error counters or bus-off at that time:
+C6  Which task writes the signal, and which task sends the frame?
+C7  Was one of these moved to another task, or was its cycle time
+    changed, in the last integration?
+
+
+---------------------------------------------- OS / TIMING / RESET
+T1  List of tasks and ISRs with priority and cycle time:
+T2  Which runnables were added or moved in the last integration?
+T3  Data shared between tasks or ISRs in this function, and how it is
+    protected (exclusive area, resource, interrupt lock, none):
+T4  Error code from ErrorHook, ProtectionHook or ShutdownHook:
+T5  Maximum stack usage and stack size of the tasks concerned:
+T6  CPU load (average and peak), if measured:
+T7  For a reset or trap: reset status register, read before it is
+    cleared (AURIX: SCU_RSTSTAT), trap class, TIN and return address
+    (TRACE32 and TC3xx: attach the output of tc3xx_dump.cmm as well):
+
+
+------------------------------------------------ INCA / MEASUREMENT
+M1  Are the A2L and the hex file from the same build? Please send the
+    build ID of both:
+M2  Calibration dataset in use, and any difference from the delivered
+    one:
+M3  Recording (.mf4 or .dat), and time of the failure in the recording:
+M4  Raster used for the variables concerned. (A fast error is not
+    visible in a 100 ms raster.)
+M5  For a rare failure: please record with a trigger on the symptom and
+    some seconds of pre-trigger.
+
+
+---------------------------------------- RARE FAILURE / TEST BENCH
+R1  Number of runs or hours, and number of failures:
+R2  Exact date and time of each failure:
+R3  Which bench and which board? Does it happen on other benches too?
+R4  Bench log around that time (power supply, temperature, restarts):
+R5  Do the error logs survive a reset? If not, please save them before
+    the bench resets the ECU.
+R6  Did the software recover by itself, for example after a retry?

@@ -1,0 +1,72 @@
+Subject: [<ticket>] Information needed: <symptom in a few words>
+
+Hi <name>,
+
+Thank you for the report. To start the analysis, we need the
+information below. Please reply inside this mail.
+
+- Short answers are fine. If you do not know something, please write
+  "unknown", so we know that it is not just missing.
+- Points marked with * are needed to start. Please send them first; the
+  rest can follow.
+- Please send files via <agreed exchange folder>.
+
+
+1*  WHAT HAPPENS
+    Actual result:
+    Expected result:
+    API, signal or pin concerned:
+
+2*  WHEN AND HOW OFTEN
+    Every time, or about 1 in ___ :
+    In which situation (after reset, after wake-up, after ___ minutes):
+    First seen on (date):
+
+3*  WHAT CHANGED BEFORE IT FIRST APPEARED
+    Last version or setup that worked:
+    Please mark everything that changed since then:
+      [ ] our software package        [ ] configuration
+      [ ] your software integration   [ ] board or sample
+          (tasks, runnables, ...)     [ ] external device or wiring
+      [ ] tools, compiler, test bench [ ] nothing that we know of
+    If you undo only one of these changes, is the problem gone?
+
+4*  VERSIONS
+    Our package:
+    Your software build:
+    MCU (type and design step):
+    Board or sample revision:
+    Compiler and version:
+
+5*  CONFIGURATION (as files, not as screenshots)
+    [ ] ECUC .arxml of the modules concerned
+    [ ] generated configuration files (*_Cfg.*, *_PBcfg.*)
+    [ ] .elf and .map file of exactly the build that fails, if possible
+
+6   HOW TO REPRODUCE
+    Shortest steps:
+    Number of boards that fail / boards tested:
+
+7   EVIDENCE FROM THE MOMENT OF THE FAILURE
+    DET error (module ID, API ID, error ID):
+    Reset reason or trap, if there was one:
+    Logs, traces or recordings (file names, time of the failure):
+
+8   WHAT YOU ALREADY TRIED
+    Test and result:
+
+9   IMPACT
+    What is blocked, and by when do you need a solution:
+    Is there a workaround that you can use for now:
+
+10  CONTACT
+    Who can measure on the board if we have questions:
+
+
+<paste the matching blocks from 2_MODULES.txt here, or delete this line>
+
+If the problem happens again before you reply, please save the logs and
+register values before you reset the ECU.
+
+Best regards,
+<your name>

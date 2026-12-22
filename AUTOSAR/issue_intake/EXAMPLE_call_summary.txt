@@ -1,0 +1,51 @@
+Fictional example. The cause is not proven yet at the time of this call.
+
+
+Subject: [T-1234] Summary of our call on 18 January: input always reads 0
+
+Hi all,
+
+Thank you for your time. This is what we found and agreed today.
+
+Status in one sentence: the driver reads the pin level correctly, and we
+will now check the circuit at the pin on the new board.
+
+FACTS CONFIRMED
+  - With your configuration on our TC375 board, Dio_ReadChannel returns
+    1 when the pin is connected to 3.3 V.
+  - On the same board, the pin reads 0 when nothing is connected.
+  - The internal pull resistor of this pin is set to NONE in the .arxml
+    file you sent on 15 January.
+
+REPORTED, NOT CHECKED YET
+  - The C-sample has no external pull-up at this pin. The B-sample had
+    10 kOhm. (reported by the customer's hardware team)
+
+RULED OUT
+  - A change in the Dio driver, because its source code is identical in
+    versions 2.3.0 and 2.4.0.
+
+CURRENT HYPOTHESIS (not confirmed)
+  - With the contact open, nothing pulls the pin high on the C-sample.
+    We will know after actions 1 and 2.
+
+NEXT ACTIONS
+  1. Anna (customer)   Measure the pin voltage on a C-sample with the
+                       contact open and closed
+                       by Tuesday, 19 January
+  2. Minh (supplier)   Send a test configuration with the internal
+                       pull-up switched on
+                       by Monday, 18 January, 17:00 CET
+
+OPEN POINTS
+  - Should the pull-up be on the board or inside the MCU? To be decided
+    by the customer's hardware team after the measurement.
+
+Next call: Wednesday, 20 January, 10:00 CET, if the measurement does not
+confirm the hypothesis.
+
+If something is missing or not correct, please reply to all by Tuesday,
+19 January, so that we all work with the same information.
+
+Best regards,
+Minh

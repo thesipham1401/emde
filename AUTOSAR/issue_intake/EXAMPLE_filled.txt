@@ -1,0 +1,67 @@
+Fictional example of a filled-in request. It can be sent to a customer
+to show how short the answers may be.
+
+
+1*  WHAT HAPPENS
+    Actual result: Dio_ReadChannel always returns 0
+    Expected result: 1 when the contact is open, 0 when it is closed
+    API, signal or pin concerned: DioConf_DioChannel_CONTACT_1
+
+2*  WHEN AND HOW OFTEN
+    Every time, or about 1 in ___ : every time
+    In which situation (after reset, after wake-up, after ___ minutes):
+      always
+    First seen on (date): 11 January
+
+3*  WHAT CHANGED BEFORE IT FIRST APPEARED
+    Last version or setup that worked: package 2.3.0 on B-sample
+    Please mark everything that changed since then:
+      [x] our software package        [ ] configuration
+      [ ] your software integration   [x] board or sample
+          (tasks, runnables, ...)     [ ] external device or wiring
+      [ ] tools, compiler, test bench [ ] nothing that we know of
+    If you undo only one of these changes, is the problem gone?
+      Package 2.4.0 on the old B-sample works.
+
+4*  VERSIONS
+    Our package: 2.4.0
+    Your software build: 0415
+    MCU (type and design step): TC375, step unknown
+    Board or sample revision: C-sample, rev. 1
+    Compiler and version: unknown, will follow
+
+5*  CONFIGURATION (as files, not as screenshots)
+    [x] ECUC .arxml of the modules concerned   (Port_Dio.arxml)
+    [x] generated configuration files (*_Cfg.*, *_PBcfg.*)
+    [ ] .elf and .map file of exactly the build that fails, if possible
+
+6   HOW TO REPRODUCE
+    Shortest steps: power on, open the contact, read the channel
+    Number of boards that fail / boards tested: 3 / 3
+
+7   EVIDENCE FROM THE MOMENT OF THE FAILURE
+    DET error (module ID, API ID, error ID): none
+    Reset reason or trap, if there was one: none
+    Logs, traces or recordings (file names, time of the failure): none
+
+8   WHAT YOU ALREADY TRIED
+    Test and result: closed and opened the contact, no change
+
+9   IMPACT
+    What is blocked, and by when do you need a solution:
+      function test of the C-sample, 25 January
+    Is there a workaround that you can use for now: no
+
+10  CONTACT
+    Who can measure on the board if we have questions: hardware lab
+
+P2  What is connected to this pin on the board?
+      switch to GND
+P3  External pull-up or pull-down on the board (value, or "none"):
+      none
+    Is this the same as on the previous board revision?
+      No, the B-sample had 10 kOhm to supply.
+
+
+What the example shows: point 3 and P3 are enough to find the cause.
+The new board has no pull-up, and the internal one is not configured.

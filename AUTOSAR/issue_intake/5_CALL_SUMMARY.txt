@@ -1,0 +1,54 @@
+Send within 30 minutes after the call. Delete blocks that are empty,
+but always keep FACTS and NEXT ACTIONS.
+
+
+======================================================== FULL VERSION
+
+Subject: [<ticket>] Summary of our call on <date>: <symptom>
+
+Hi all,
+
+Thank you for your time. This is what we found and agreed today.
+
+Status in one sentence: <where we stand, and what we do next>
+
+FACTS CONFIRMED
+  - <what was seen or measured, on which board and build>
+
+REPORTED, NOT CHECKED YET
+  - <statement> (reported by <company or role>)
+
+RULED OUT
+  - <possible cause>, because <test and result>
+
+CURRENT HYPOTHESIS (not confirmed)
+  - <possible cause>. We will know after action <number>.
+
+DECISIONS
+  - <what was decided, and by whom>
+
+NEXT ACTIONS
+  1. <name>  <action>  by <day, date>
+  2. <name>  <action>  by <day, date>
+
+OPEN POINTS
+  - <question without an answer, or a point where we see it differently>
+
+Next call: <day, date, time and time zone>, or as soon as action
+<number> is done.
+
+If something is missing or not correct, please reply to all by
+<day, date>, so that we all work with the same information.
+
+Best regards,
+<your name>
+
+
+======================================================= SHORT VERSION
+For a call of about 10 minutes, or as a comment in the ticket.
+
+Call on <date> with <participants or roles>:
+  Confirmed:  <fact>
+  Not proven: <hypothesis>
+  Next:       <name>: <action> by <date>
+              <name>: <action> by <date>

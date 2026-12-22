@@ -1,0 +1,58 @@
+Short replies for the usual situations. Copy one, fill in the <...>.
+
+
+A. SOMETHING IS STILL MISSING
+Hi <name>,
+Thank you, that already helps. To continue, we still need:
+  - point <3>: <what changed besides the package>
+  - point <5>: <the .arxml file of Port and Dio>
+We have already started with the information we have: <what you are
+doing now>.
+
+
+B. A SCREENSHOT INSTEAD OF THE FILE
+Hi <name>,
+Thank you for the screenshot. Unfortunately it does not show all the
+settings we need. Could you send the .arxml file itself? With the file
+we can load your configuration on our board and reproduce the behavior.
+
+
+C. "YOUR DRIVER IS BROKEN"
+Hi <name>,
+We understand that this is blocking you, and we are looking into it.
+We cannot confirm or rule out a driver issue yet. The fastest way to
+find out is points 3 and 5: what else changed at the same time, and
+the configuration files. Could you send these two today?
+
+
+D. SEVERAL THINGS CHANGED AT THE SAME TIME
+Hi <name>,
+You mentioned that <the package> and <the board> changed at the same
+time. Could you test one of them alone, for example <the new package on
+the old board>? This shows us which of the two to look at.
+
+
+E. NO ANSWER
+Hi <name>,
+A short reminder about ticket <ticket>: we are waiting for
+<points 3 and 5> and cannot continue without them. If it is easier, we
+can go through the list together in a 15-minute call. Would <day, time>
+work for you?
+
+
+F. THE CAUSE IS FOUND
+Hi <name>,
+We found the cause: <one sentence, facts only>.
+  Evidence:   <measurement or test that shows it>
+  Change:     <what to change, in which file or version>
+  Please check: <test that the customer should repeat>
+Once you confirm, we will close the ticket.
+
+
+G. NOT REPRODUCIBLE, CLOSING FOR NOW
+Hi <name>,
+We could not reproduce the problem after <what was tested, how long>,
+and the available data does not show the cause.
+From version <version> on, <what is recorded at the next failure>.
+We suggest closing the ticket for now. If it happens again, please do
+not reset the ECU before saving <data>, and we will reopen it.
