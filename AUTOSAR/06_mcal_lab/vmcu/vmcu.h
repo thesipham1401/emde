@@ -52,6 +52,12 @@ void    Vmcu_SetIrqNesting(int on);
 void    Vmcu_SetIsrGate(Vmcu_IsrEnterType enter, Vmcu_IsrLeaveType leave);
 int     Vmcu_IsrDepth(void);              /* ISRs running (nested ones counted), 0 at task or idle level */
 uint8_t Vmcu_IrqSourcePriority(Irq_SourceType src);   /* the priority the source's request is dispatched with (AURIX: SRC SRPN) */
+/* the CPU's interrupt mask (integration lab I2, the OS's interrupt locks and ISR resources): a request whose priority is below the
+ * level waits pending (0: nothing masked, VMCU_IRQ_MASK_ALL: everything). Lowering it takes the waiting requests at once.
+ * A fresh MCU has 0. */
+#define VMCU_IRQ_MASK_ALL 256u
+void     Vmcu_SetIrqMask(uint16_t level);
+uint16_t Vmcu_IrqMask(void);
 
 /* ---------- board: LEDs and switches wired to pins (generated Board_Cfg.c) ---------- */
 #define VMCU_BOARD_LED    0u   /* arg = active level (1 = lights when pin drives high) */

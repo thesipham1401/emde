@@ -1,8 +1,9 @@
-"""timing.py - the timing requirements of the application on the OS (integration lab, I1) and the report of a run.
+"""timing.py - the timing and shared-data requirements of the application on the OS (integration lab, I1, I2) and the report of
+a run.
 
 RUNNABLES is §5 Timing of the Requirements page; app/os/Runnables.h holds the same values as C (a Python test checks that the
 two agree). analyze() reads the JSON events of a run of the OS application (os_app.exe --events) and evaluates them;
-report() formats the result for 'build.py timing'; problems() gives the failures of steps 19 and 20. Standard library only.
+report() formats the result for 'build.py timing'; problems() gives the failures of steps 19, 20 and 21. Standard library only.
 """
 import json
 
@@ -16,12 +17,20 @@ RUNNABLES = [
 LOAD_BUDGET_PCT = 60.0   # CPU load (tasks and ISRs) in every 10 ms window
 WINDOW_MS = 10
 RUN_MS = 1000            # the steps' run
+# I2: the shared data and the lock budgets (app/os/Runnables.h OS_APP_DATA, OS_APP_INT_LOCK_BUDGET_US, OS_APP_RESOURCE_BUDGET_US)
+SHARED_DATA = [
+    # name,      writer,                        readers,       exclusive area
+    ("DiagData", "RE_Diag_100ms (8 words, 80 us)", "RE_Ctrl_5ms", "EA_DiagData"),
+    ("Sample",   "the Gpt 10 ms interrupt (4 words, 8 us)", "RE_Ctrl_5ms", "EA_Sample"),
+]
+INT_LOCK_BUDGET_US = 20
+RESOURCE_BUDGET_US = 200
 
 
 def analyze(lines, ms):
     """lines: the program's stdout lines; ms: the run's length. Returns a dict: meta, stats (the last osStats), oserrs, warns,
     runnables (per runnable: name, period, deadline, runs, expected, respMax, misses), tasks, isrs, load, ended."""
-    meta, stats, oserrs, warns, other = None, None, [], [], []
+    meta, stats, oserrs, warns, other, races = None, None, [], [], [], []
     for line in lines:
         try:
             ev = json.loads(line)
@@ -30,15 +39,17 @@ def analyze(lines, ms):
             continue
         t = ev.get("type")
         if t == "osMeta":
-            meta, stats = ev, None   # a new StartOS (a reboot): its statistics start again
+            meta, stats, races = ev, None, []   # a new StartOS (a reboot): its statistics start again
         elif t == "osStats":
             stats = ev
         elif t == "oserr":
             oserrs.append(ev)
+        elif t == "race":
+            races.append(ev)
         elif t == "warn":
             warns.append(ev)
     res = {"meta": meta, "stats": stats, "oserrs": oserrs, "warns": warns, "other": other, "ms": ms,
-           "runnables": [], "tasks": [], "isrs": [], "load": None}
+           "runnables": [], "tasks": [], "isrs": [], "load": None, "locks": [], "data": [], "races": races}
     if meta is None or stats is None:
         return res
     span_ms = (stats["t"] - meta["t"]) / 1e6
@@ -52,9 +63,19 @@ def analyze(lines, ms):
     for i, t in enumerate(meta["isrs"]):
         s = stats["isrs"][i]
         res["isrs"].append(dict(t, **s))
+    for i, lk in enumerate(meta.get("locks", [])):
+        s = stats.get("locks", [])[i] if i < len(stats.get("locks", [])) else {"n": 0, "holdMax": 0}
+        res["locks"].append(dict(lk, **s))
+    for i, name in enumerate(meta.get("data", [])):
+        s = stats.get("data", [])[i] if i < len(stats.get("data", [])) else {"acc": 0, "races": 0, "torn": 0}
+        res["data"].append(dict(s, name=name))
     res["load"] = stats["load"]
     res["span_ms"] = span_ms
     return res
+
+
+def lock_budget_us(lock):
+    return INT_LOCK_BUDGET_US if lock["kind"] == "int" else RESOURCE_BUDGET_US
 
 
 def run_count_ok(r):
@@ -63,7 +84,8 @@ def run_count_ok(r):
 
 
 def problems(res, step):
-    """The failures of step 19 (the application runs on the OS) or 20 (it meets §5 Timing)."""
+    """The failures of step 19 (the application runs on the OS), 20 (it meets §5 Timing) or 21 (its shared data is protected
+    within the lock budgets)."""
     out = []
     if res["meta"] is None:
         return ["the OS never started (no osMeta event): StartOS returned at once? Look at the warnings above"]
@@ -81,6 +103,24 @@ def problems(res, step):
             elif not run_count_ok(r):
                 out.append("%s ran %d times in %.0f ms, but it runs once per %g ms (%d times)" % (
                     r["name"], r["runs"], res["span_ms"], r["periodUs"] / 1000.0, r["expected"]))
+        return out
+    if step == 21:
+        firsts = {}
+        for r in res["races"]:
+            firsts.setdefault((r["data"], r["kind"]), r)
+        for d in res["data"]:
+            if d["races"] or d["torn"]:
+                out.append("%s: %d unprotected access(es)%s" % (d["name"], d["races"], ", %d torn" % d["torn"] if d["torn"] else ""))
+                for kind in ("possible", "torn"):
+                    ev = firsts.get((res["data"].index(d), kind))
+                    if ev:
+                        out.append("  first at %.3f ms: %s" % (ev["t"] / 1e6, ev["text"]))
+            elif d["acc"] == 0:
+                out.append("%s was never accessed: does the runnable that uses it run?" % d["name"])
+        for lk in res["locks"]:
+            if lk["n"] and lk["holdMax"] > lock_budget_us(lk) * 1000:
+                out.append("%s was held up to %.1f us, the budget of %s is %d us" % (
+                    lk["name"], lk["holdMax"] / 1e3, "an interrupt lock" if lk["kind"] == "int" else "a resource", lock_budget_us(lk)))
         return out
     for t in res["tasks"]:
         if t["lost"]:
@@ -125,6 +165,23 @@ def report(res):
     load = res["load"]
     out.append("CPU load per %d ms window: max %.1f %%, average %.1f %% (budget %g %%): %s" % (
         WINDOW_MS, load["max"] / 100.0, load["avg"] / 100.0, LOAD_BUDGET_PCT, "PASS" if load["max"] <= LOAD_BUDGET_PCT * 100 else "FAIL"))
+    if res["locks"]:
+        out.append("Locks (I2; times in us)")
+        out.append("  %-14s %-9s %6s %9s %7s  %s" % ("lock", "kind", "count", "hold max", "budget", "result"))
+        for lk in res["locks"]:
+            ok = lk["holdMax"] <= lock_budget_us(lk) * 1000
+            out.append("  %-14s %-9s %6d %9s %7d  %s" % (lk["name"], "interrupt" if lk["kind"] == "int" else "resource", lk["n"],
+                                                        us(lk["holdMax"]), lock_budget_us(lk), ("PASS" if ok else "FAIL") if lk["n"] else "-"))
+    if res["data"]:
+        out.append("Shared data (I2)")
+        out.append("  %-10s %8s %11s %5s  %s" % ("data", "accesses", "unprotected", "torn", "result"))
+        for d in res["data"]:
+            out.append("  %-10s %8d %11d %5d  %s" % (d["name"], d["acc"], d["races"], d["torn"], "PASS" if not d["races"] and not d["torn"] else "FAIL"))
+        shown = set()
+        for r in res["races"]:
+            if (r["data"], r["kind"]) not in shown and len(shown) < 6:
+                shown.add((r["data"], r["kind"]))
+                out.append("  %.3f ms  %s" % (r["t"] / 1e6, r["text"]))
     if res["oserrs"]:
         out.append("OS errors: %d" % len(res["oserrs"]))
         for e in res["oserrs"][:10]:

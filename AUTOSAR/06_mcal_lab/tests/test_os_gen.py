@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""test_os_gen.py - integration lab (I1): the generator's Os module. The reference OS configuration (tools/oscfg.py REFERENCE on
+"""test_os_gen.py - integration lab (I1, I2): the generator's Os and Rte modules. The reference OS configuration (tools/oscfg.py REFERENCE on
 tools/refcfg.py os_app_arxml) generates os/Os_Cfg.c|h; every invalid Os value is refused with `ERROR <ARXML path>: <message>`;
 the shipped learner configuration's Os module (the counter only) generates. Run:
     python tests/test_os_gen.py
@@ -46,10 +46,35 @@ class Reference(unittest.TestCase):
         self.assertIn("#define Task_5ms ((TaskType)0u)", h)
         self.assertIn("DeclareTask(Task_100ms);", h)
         self.assertIn("#define IsrSpiDmaRx ((ISRType)0u)", h)
-        self.assertIn('{ "Task_10ms", OsTask_Task_10ms, 20u, TRUE, 1u }', c)
+        self.assertIn('{ "Task_10ms", OsTask_Task_10ms, 20u, TRUE, 1u, 0x0u }', c)
+        self.assertIn('{ "Task_5ms", OsTask_Task_5ms, 30u, TRUE, 1u, 0x1u }', c)   # OsTaskResourceRef Res_DiagData
         self.assertIn('{ "Alarm_100ms", 0u, 2u, TRUE, 3u, 100u }', c)
-        self.assertIn('{ "IsrSpiDmaRx", IRQ_DMA_CH5, OS_ISR_CATEGORY_2, 10u }', c)
+        self.assertIn('{ "IsrSpiDmaRx", IRQ_DMA_CH5, OS_ISR_CATEGORY_2, 10u, 0x0u }', c)
+        self.assertIn('{ "IsrGpt10ms", IRQ_STM0_SR0, OS_ISR_CATEGORY_2, 0u, 0x0u }', c)   # the Gpt driver sets SRPN 0
+        self.assertIn('{ "Res_DiagData", 30u, 0u }', c)   # ceiling: Task_5ms; no ISR uses it
+        self.assertIn("#define Res_DiagData ((ResourceType)0u)", h)
         self.assertIn("1000000u, 100000000u, 100000u, 50u }", c)   # 1 ms tick: 100000 STM ticks at 100 MHz, ISR priority 50
+
+    def test_reference_exclusive_areas(self):
+        _, files = generate(oscfg.reference_spec())
+        h = files["os/Rte_Ea_Cfg.h"]
+        self.assertIn("#define RTE_EA_MECH_EA_DiagData RTE_EA_OS_RESOURCE\n#define RTE_EA_RES_EA_DiagData Res_DiagData", h)
+        self.assertIn("#define RTE_EA_MECH_EA_Sample RTE_EA_OS_INTERRUPT_BLOCKING", h)
+
+    def test_missing_exclusive_area_is_no_lock(self):
+        _, files = generate(spec_with(lambda s: s.pop("eas")))
+        self.assertIn("#define RTE_EA_MECH_EA_Sample RTE_EA_COOPERATIVE_RUNNABLE_PLACEMENT   /* no RteExclusiveAreaImplementation", files["os/Rte_Ea_Cfg.h"])
+
+    def test_isr_resource_masks_below_its_isr(self):
+        def change(s):
+            s["resources"].append({"name": "Res_Sample", "OsResourceProperty": "STANDARD"})
+            s["tasks"][0]["resources"].append("Res_Sample")
+            s["isrs"][1]["resources"] = ["Res_Sample"]
+            s["isrs"][0]["resources"] = ["Res_Sample"]
+        errors, files = generate(spec_with(change))
+        self.assertEqual(errors, [])
+        self.assertIn('{ "Res_Sample", 30u, 11u }', files["os/Os_Cfg.c"])   # IsrSpiDmaRx at 10 is the highest ISR: mask below 11
+        self.assertIn('{ "IsrGpt10ms", IRQ_STM0_SR0, OS_ISR_CATEGORY_2, 0u, 0x2u }', files["os/Os_Cfg.c"])
 
     def test_no_os_module_no_os_files(self):
         errors, files = generate(text=refcfg.app_arxml(VS))
@@ -59,7 +84,7 @@ class Reference(unittest.TestCase):
     def test_os_module_without_tasks_generates_null_tables(self):
         errors, files = generate({"counter": oscfg.COUNTER})
         self.assertEqual(errors, [])
-        self.assertIn("{ NULL_PTR, 0u, &Os_Counter, NULL_PTR, 0u, NULL_PTR, 0u }", files["os/Os_Cfg.c"])
+        self.assertIn("{ NULL_PTR, 0u, &Os_Counter, NULL_PTR, 0u, NULL_PTR, 0u, NULL_PTR, 0u }", files["os/Os_Cfg.c"])
 
     def test_shipped_learner_configuration_generates(self):
         g = gen_config.Gen("aurix", os.path.join(ROOT, "config", "aurix", "Mcal.arxml"), os.path.join(ROOT, "config", "aurix", "board.json"))
@@ -75,9 +100,9 @@ class Reference(unittest.TestCase):
 
 
 class Errors(unittest.TestCase):
-    def expect(self, spec, *parts):
+    def expect(self, spec, *parts, missing="os/Os_Cfg.c"):
         errors, files = generate(spec)
-        self.assertNotIn("os/Os_Cfg.c", files)
+        self.assertNotIn(missing, files)
         self.assertTrue(any(all(p in e for p in parts) for e in errors), "no error with %s in %s" % (parts, errors))
 
     def test_counter_channel_used_by_gpt(self):
@@ -131,8 +156,27 @@ class Errors(unittest.TestCase):
     def test_isr_on_the_counter_source(self):
         self.expect(spec_with(lambda s: s["isrs"][0].update(OsIsrLabSource="STM1_SR0")), "OsIsrLabSource", "the OS counter's own interrupt")
 
+    def test_resource_property(self):
+        self.expect(spec_with(lambda s: s["resources"][0].update(OsResourceProperty="LINKED")), "OsResourceProperty", "STANDARD")
+
+    def test_task_refers_to_an_unknown_resource(self):
+        self.expect(spec_with(lambda s: s["tasks"][1].update(resources=["Res_Nope"])), "OsTaskResourceRef", "not a OsResource")
+
+    def test_unknown_exclusive_area(self):
+        self.expect(spec_with(lambda s: s["eas"].append({"name": "EA_Other", "mechanism": "OS_RESOURCE", "resource": "Res_DiagData"})),
+                    "EA_Other", "has no exclusive area", missing="os/Rte_Ea_Cfg.h")
+
+    def test_exclusive_area_mechanism(self):
+        self.expect(spec_with(lambda s: s["eas"][1].update(mechanism="OS_SPINLOCK")), "RteExclusiveAreaImplMechanism", "must be", missing="os/Rte_Ea_Cfg.h")
+
+    def test_os_resource_area_needs_its_resource(self):
+        self.expect(spec_with(lambda s: s["eas"][0].pop("resource")), "RteExclusiveAreaOsResourceRef", "missing reference", missing="os/Rte_Ea_Cfg.h")
+
+    def test_resource_reference_only_for_os_resource(self):
+        self.expect(spec_with(lambda s: s["eas"][1].update(resource="Res_DiagData")), "RteExclusiveAreaOsResourceRef", "only an OS_RESOURCE", missing="os/Rte_Ea_Cfg.h")
+
     def test_isr_priority_range(self):
-        self.expect(spec_with(lambda s: s["isrs"][0].update(OsIsrLabPriority=0)), "OsIsrLabPriority", "outside 1..255")
+        self.expect(spec_with(lambda s: s["isrs"][0].update(OsIsrLabPriority=256)), "OsIsrLabPriority", "outside 0..255")
 
 
 if __name__ == "__main__":

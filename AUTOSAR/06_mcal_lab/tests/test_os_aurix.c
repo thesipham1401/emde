@@ -1,5 +1,5 @@
-/* test_os_aurix.c - step 0 (provided code): the integration lab's OS kernel (os/Os.c, os/Os_Trace.c) and the virtual MCU's
- * interrupt nesting, on configurations built here in C (the kernel never sees the generated Os_Cfg.c in the test program). */
+/* test_os_aurix.c - step 0 (provided code): the integration lab's OS kernel (os/Os.c, os/Os_Trace.c, os/Os_Race.c) and the
+ * virtual MCU's interrupt nesting and mask, on configurations built here in C (the kernel never sees the generated Os_Cfg.c in the test program). */
 #include <string.h>
 #include "lab_test.h"
 #include "Os.h"
@@ -17,6 +17,8 @@ static char     s_log[512];
 static uint64   s_lowCost, s_highCost, s_nonCost, s_aCost;
 static int      s_lowActivatesHigh, s_highActivates, s_lowChains, s_lowNested, s_noTerminate, s_nonSchedules;
 static int      s_afterTerminate, s_aRequestsB, s_bRequestsA, s_bActivatesHigh, s_aTerminates;
+/* I2: Low takes resource s_lowRes - 1 and/or an interrupt lock (1 SuspendAll, 2 SuspendOS, 3 DisableAll) around its work */
+static int      s_lowTwo, s_lowRes, s_lowLock, s_lowInLock, s_lowRequestsA, s_lowData, s_lowKeepsLock, s_highData, s_aData, s_aRes;
 static StatusType s_r1, s_r2, s_r3;
 static TaskType s_seenId;
 static ISRType  s_seenIsr;
@@ -29,9 +31,20 @@ static TASK(Low)
 {
     log_it("L+ ");
     (void)GetTaskID(&s_seenId);
+    if (s_lowTwo) { (void)GetResource(0u); (void)GetResource(1u); s_r1 = ReleaseResource(0u); s_r2 = ReleaseResource(1u); s_r3 = ReleaseResource(0u); }
+    if (s_lowRes) s_r2 = GetResource((ResourceType)(s_lowRes - 1));
+    if (s_lowLock == 1) SuspendAllInterrupts(); else if (s_lowLock == 2) SuspendOSInterrupts(); else if (s_lowLock == 3) DisableAllInterrupts();
+    if (s_lowInLock == 1) s_r1 = ActivateTask(T_HIGH); else if (s_lowInLock == 2) s_r1 = TerminateTask();
+    if (s_lowData) Os_Lab_DataBegin(0u, TRUE);
     if (s_lowCost) Vmcu_Compute(s_lowCost / 2u);
     if (s_lowActivatesHigh) (void)ActivateTask(T_HIGH);
+    if (s_lowRequestsA) Vmcu_RequestIrq(SRC_A);
     if (s_lowCost) Vmcu_Compute(s_lowCost - s_lowCost / 2u);
+    if (s_lowData) Os_Lab_DataEnd(0u);
+    if (s_lowKeepsLock) return;   /* ends without TerminateTask, still holding what it took */
+    if (s_lowLock || s_lowRes) log_it("r ");
+    if (s_lowLock == 1) ResumeAllInterrupts(); else if (s_lowLock == 2) ResumeOSInterrupts(); else if (s_lowLock == 3) EnableAllInterrupts();
+    if (s_lowRes) s_r3 = ReleaseResource((ResourceType)(s_lowRes - 1));
     if (s_lowNested) nested_terminate();
     log_it("L- ");
     if (s_lowChains) (void)ChainTask(T_MID);
@@ -45,6 +58,7 @@ static TASK(Mid2) { log_it("M2+ M2- "); (void)TerminateTask(); }
 static TASK(High)
 {
     log_it("H+ ");
+    if (s_highData) { Os_Lab_DataBegin(0u, FALSE); Os_Lab_DataEnd(0u); }
     if (s_highCost) Vmcu_Compute(s_highCost);
     if (s_highActivates == 1) { (void)ActivateTask(T_MID2); (void)ActivateTask(T_MID); }
     if (s_highActivates == 2) { s_r1 = ActivateTask(T_LOW); s_r2 = ActivateTask(T_LOW); s_r3 = ActivateTask(T_LOW); }
@@ -65,6 +79,9 @@ static void isr_a(void)
 {
     log_it("A+ ");
     s_seenIsr = GetISRID();
+    if (s_aRes) s_r2 = GetResource(0u);
+    if (s_aData) { Os_Lab_DataBegin(0u, TRUE); Vmcu_Compute(1u * US); Os_Lab_DataEnd(0u); }
+    if (s_aRes == 1) s_r3 = ReleaseResource(0u);
     if (s_aCost) Vmcu_Compute(s_aCost / 2u);
     if (s_aRequestsB) Vmcu_RequestIrq(SRC_B);
     if (s_aCost) Vmcu_Compute(s_aCost - s_aCost / 2u);
@@ -86,7 +103,9 @@ static Os_TaskConfigType s_tasks[T_COUNT];
 static Os_CounterConfigType s_counter;
 static Os_AlarmConfigType s_alarms[A_COUNT];
 static Os_IsrConfigType s_isrs[2];
+static Os_ResourceConfigType s_res[2];
 static Os_ConfigType s_cfg;
+static const char *const s_dataNames[1] = { "D" };
 
 static void set_src(Irq_SourceType src, uint8 prio)
 {
@@ -116,6 +135,7 @@ static void setup(void)
     s_lowCost = s_highCost = s_nonCost = s_aCost = 0u;
     s_lowActivatesHigh = s_highActivates = s_lowChains = s_lowNested = s_noTerminate = s_nonSchedules = 0;
     s_afterTerminate = s_aRequestsB = s_bRequestsA = s_bActivatesHigh = s_aTerminates = 0;
+    s_lowTwo = s_lowRes = s_lowLock = s_lowInLock = s_lowRequestsA = s_lowData = s_lowKeepsLock = s_highData = s_aData = s_aRes = 0;
     s_r1 = s_r2 = s_r3 = 0xFFu;
     s_seenId = 0xEEu;
     s_seenIsr = 0xEEu;
@@ -125,6 +145,7 @@ static void setup(void)
         s_tasks[i].Priority = prios[i];
         s_tasks[i].Preemptive = i == T_NON ? FALSE : TRUE;
         s_tasks[i].MaxActivations = 1u;
+        s_tasks[i].Resources = 0u;
     }
     s_counter.Name = "SystemTimer";
     s_counter.HwChannel = 2u;   /* STM1_CMP0 */
@@ -145,6 +166,12 @@ static void setup(void)
     }
     s_isrs[0].Name = "IsrA"; s_isrs[0].Source = SRC_A; s_isrs[0].Category = OS_ISR_CATEGORY_2; s_isrs[0].Priority = 10u;
     s_isrs[1].Name = "IsrB"; s_isrs[1].Source = SRC_B; s_isrs[1].Category = OS_ISR_CATEGORY_2; s_isrs[1].Priority = 20u;
+    s_isrs[0].Resources = s_isrs[1].Resources = 0u;
+    s_res[0].Name = "R0"; s_res[0].Ceiling = 0u; s_res[0].IsrMask = 0u;
+    s_res[1].Name = "R1"; s_res[1].Ceiling = 0u; s_res[1].IsrMask = 0u;
+    s_cfg.Resources = s_res;
+    s_cfg.ResourceCount = 2u;
+    Os_Lab_DeclareData(s_dataNames, 1u);
     s_cfg.Tasks = s_tasks;
     s_cfg.TaskCount = T_COUNT;
     s_cfg.Counter = &s_counter;
@@ -512,6 +539,299 @@ static void nested_isr_time_is_counted_once(void)
     EXPECT_NEAR(ls.isrPctMaxX100, 1010u, 2u);   /* 1.01 ms of a 10 ms window */
 }
 
+
+/* ---------------------------------------------------------------- I2: resources, interrupt locks, the race detector */
+static Os_LabLockStatsType lock_stats(uint8 lock)
+{
+    Os_LabLockStatsType s;
+    Os_Lab_GetLockStats(lock, &s);
+    return s;
+}
+static Os_LabDataStatsType data_stats(void)
+{
+    Os_LabDataStatsType s;
+    Os_Lab_GetDataStats(0u, &s);
+    return s;
+}
+/* R0 shared by Low and High: ceiling 9 */
+static void r0_for_low_and_high(void)
+{
+    s_tasks[T_LOW].Resources = s_tasks[T_HIGH].Resources = 1u;
+    s_res[0].Ceiling = 9u;
+}
+
+static void resource_ceiling_holds_off_a_more_urgent_task_until_release(void)
+{
+    r0_for_low_and_high();
+    s_lowRes = 1;
+    s_lowCost = 3u * MS;
+    alarm(A_LOW, T_LOW, 1u, 0u);
+    alarm(A_HIGH, T_HIGH, 2u, 0u);
+    Os_Lab_Start(OSDEFAULTAPPMODE);
+    Lab_RunToMs(8u);
+    expect_log("L+ r H+ H- L- ");   /* High runs at ReleaseResource, not at its activation */
+    EXPECT_EQ(s_r2, E_OK);
+    EXPECT_EQ(s_r3, E_OK);
+    EXPECT_EQ(lock_stats(0u).count, 1u);
+    EXPECT_NEAR(lock_stats(0u).holdMaxNs, 3u * MS, 5000u);
+    EXPECT_EQ(Os_Lab_ErrorCount(), 0u);
+}
+
+static void task_above_the_ceiling_still_preempts(void)
+{
+    s_tasks[T_LOW].Resources = s_tasks[T_MID].Resources = 1u;
+    s_res[0].Ceiling = 5u;   /* Mid's priority: High (9) is above it */
+    s_lowRes = 1;
+    s_lowCost = 3u * MS;
+    alarm(A_LOW, T_LOW, 1u, 0u);
+    alarm(A_HIGH, T_HIGH, 2u, 0u);
+    Os_Lab_Start(OSDEFAULTAPPMODE);
+    Lab_RunToMs(8u);
+    expect_log("L+ H+ H- r L- ");
+}
+
+static void resource_the_task_does_not_reference_is_an_access_error(void)
+{
+    s_res[0].Ceiling = 9u;   /* Low has no OsTaskResourceRef to it */
+    s_lowRes = 1;
+    alarm(A_LOW, T_LOW, 1u, 0u);
+    Os_Lab_Start(OSDEFAULTAPPMODE);
+    Lab_RunToMs(3u);
+    EXPECT_EQ(s_r2, E_OS_ACCESS);
+    EXPECT_EQ(s_r3, E_OS_NOFUNC);   /* the release of a resource it never got */
+}
+
+static void terminate_task_holding_a_resource_is_refused(void)
+{
+    r0_for_low_and_high();
+    s_lowRes = 1;
+    s_lowInLock = 2;   /* TerminateTask while holding R0 */
+    alarm(A_LOW, T_LOW, 1u, 0u);
+    Os_Lab_Start(OSDEFAULTAPPMODE);
+    Lab_RunToMs(3u);
+    EXPECT_EQ(s_r1, E_OS_RESOURCE);
+    expect_log("L+ r L- ");          /* refused: the task carried on, released R0 and terminated */
+    EXPECT_EQ(s_r3, E_OK);
+}
+
+static void task_ending_with_a_resource_gets_it_released(void)
+{
+    r0_for_low_and_high();
+    s_lowRes = 1;
+    s_lowKeepsLock = 1;
+    alarm(A_LOW, T_LOW, 1u, 0u);
+    alarm(A_HIGH, T_HIGH, 3u, 0u);
+    Os_Lab_Start(OSDEFAULTAPPMODE);
+    Lab_RunToMs(5u);
+    expect_log("L+ H+ H- ");         /* R0 was released at Low's end, so High ran */
+    EXPECT_EQ(Os_Lab_LastError(), E_OS_RESOURCE);
+}
+
+static void resources_are_released_in_reverse_order(void)
+{
+    s_tasks[T_LOW].Resources = 3u;
+    s_res[0].Ceiling = s_res[1].Ceiling = 1u;
+    s_lowTwo = 1;
+    alarm(A_LOW, T_LOW, 1u, 0u);
+    Os_Lab_Start(OSDEFAULTAPPMODE);
+    Lab_RunToMs(3u);
+    EXPECT_EQ(s_r1, E_OS_NOFUNC);   /* R0 before R1: refused */
+    EXPECT_EQ(s_r2, E_OK);
+    EXPECT_EQ(s_r3, E_OK);
+    EXPECT_EQ(GetResource(0u), E_OS_CALLEVEL);   /* from no task and no ISR */
+}
+
+static void isr_resource_masks_the_isr_while_held(void)
+{
+    s_tasks[T_LOW].Resources = 1u;
+    s_isrs[0].Resources = 1u;
+    s_res[0].Ceiling = 1u;
+    s_res[0].IsrMask = 11u;   /* IsrA's priority 10, plus one */
+    s_lowRes = 1;
+    s_lowRequestsA = 1;
+    s_lowCost = 200u * US;
+    alarm(A_LOW, T_LOW, 1u, 0u);
+    Os_Lab_Start(OSDEFAULTAPPMODE);
+    Lab_RunToMs(3u);
+    expect_log("L+ r A+ A- L- ");
+    EXPECT_EQ(Os_Lab_ErrorCount(), 0u);
+}
+
+static void isr_takes_a_resource_it_references(void)
+{
+    s_isrs[0].Resources = 1u;
+    s_res[0].IsrMask = 11u;
+    s_aRes = 1;
+    Os_Lab_Start(OSDEFAULTAPPMODE);
+    Vmcu_RequestIrq(SRC_A);
+    Lab_RunToMs(1u);
+    EXPECT_EQ(s_r2, E_OK);
+    EXPECT_EQ(s_r3, E_OK);
+    EXPECT_EQ(Vmcu_IrqMask(), 0u);
+    s_isrs[0].Resources = 0u;   /* not referenced: refused */
+    s_aRes = 2;
+    Vmcu_RequestIrq(SRC_A);
+    Lab_RunToMs(2u);
+    EXPECT_EQ(s_r2, E_OS_ACCESS);
+}
+
+static void isr_ending_with_a_resource_gets_it_released(void)
+{
+    s_isrs[0].Resources = 1u;
+    s_res[0].IsrMask = 11u;
+    s_aRes = 2;   /* no release */
+    Os_Lab_Start(OSDEFAULTAPPMODE);
+    Vmcu_RequestIrq(SRC_A);
+    Lab_RunToMs(1u);
+    EXPECT_EQ(Os_Lab_LastError(), E_OS_RESOURCE);
+    EXPECT_EQ(Vmcu_IrqMask(), 0u);
+}
+
+static void suspend_all_defers_interrupts_and_measures_the_lock(void)
+{
+    s_lowLock = 1;
+    s_lowRequestsA = 1;
+    s_lowCost = 100u * US;
+    alarm(A_LOW, T_LOW, 1u, 0u);
+    Os_Lab_Start(OSDEFAULTAPPMODE);
+    Lab_RunToMs(3u);
+    expect_log("L+ r A+ A- L- ");
+    EXPECT_EQ(lock_stats(OS_LAB_LOCK_ALL_INTERRUPTS(&s_cfg)).count, 1u);
+    EXPECT_NEAR(lock_stats(OS_LAB_LOCK_ALL_INTERRUPTS(&s_cfg)).holdMaxNs, 100u * US, 2000u);
+}
+
+static void disable_all_defers_interrupts(void)
+{
+    s_lowLock = 3;
+    s_lowRequestsA = 1;
+    s_lowCost = 100u * US;
+    alarm(A_LOW, T_LOW, 1u, 0u);
+    Os_Lab_Start(OSDEFAULTAPPMODE);
+    Lab_RunToMs(3u);
+    expect_log("L+ r A+ A- L- ");
+    EXPECT_EQ(Os_Lab_ErrorCount(), 0u);
+}
+
+static void suspend_os_masks_the_os_isrs(void)
+{
+    s_lowLock = 2;
+    s_lowRequestsA = 1;
+    s_lowCost = 100u * US;
+    alarm(A_LOW, T_LOW, 1u, 0u);
+    Os_Lab_Start(OSDEFAULTAPPMODE);
+    Lab_RunToMs(3u);
+    expect_log("L+ r A+ A- L- ");
+    EXPECT_EQ(lock_stats(OS_LAB_LOCK_OS_INTERRUPTS(&s_cfg)).count, 1u);
+}
+
+static void os_service_with_interrupts_suspended_is_disabledint(void)
+{
+    s_lowLock = 1;
+    s_lowInLock = 1;   /* ActivateTask(High) inside the lock */
+    alarm(A_LOW, T_LOW, 1u, 0u);
+    Os_Lab_Start(OSDEFAULTAPPMODE);
+    Lab_RunToMs(3u);
+    EXPECT_EQ(s_r1, E_OS_DISABLEDINT);
+    expect_log("L+ r L- ");
+}
+
+static void task_ending_with_interrupts_suspended_gets_them_back(void)
+{
+    s_lowLock = 1;
+    s_lowKeepsLock = 1;
+    alarm(A_LOW, T_LOW, 1u, 0u);
+    Os_Lab_Start(OSDEFAULTAPPMODE);
+    Lab_RunToMs(3u);
+    EXPECT_EQ(Os_Lab_LastError(), E_OS_DISABLEDINT);
+    EXPECT_EQ(Vmcu_IrqMask(), 0u);
+    Lab_RunToMs(5u);
+    EXPECT_TRUE(task_stats(T_LOW).jobs == 1u);   /* the OS ticks on: the counter's ISR was not left masked */
+}
+
+static void resume_without_suspend_is_reported(void)
+{
+    Os_Lab_Start(OSDEFAULTAPPMODE);
+    ResumeAllInterrupts();
+    EXPECT_EQ(Os_Lab_LastError(), E_OS_NOFUNC);
+    DisableAllInterrupts();
+    DisableAllInterrupts();
+    EXPECT_EQ(Os_Lab_ErrorCount(), 2u);
+    EnableAllInterrupts();
+    EXPECT_EQ(Vmcu_IrqMask(), 0u);
+}
+
+static void unprotected_shared_data_is_a_race(void)
+{
+    s_lowData = 1;     /* Low writes D for 3 ms */
+    s_highData = 1;    /* High reads D */
+    s_lowCost = 3u * MS;
+    alarm(A_LOW, T_LOW, 1u, 5u);
+    alarm(A_HIGH, T_HIGH, 2u, 5u);
+    Os_Lab_Start(OSDEFAULTAPPMODE);
+    Lab_RunToMs(20u);
+    EXPECT_TRUE(data_stats().races >= 1u);   /* Low's writes: High could preempt them (it does) */
+    EXPECT_TRUE(data_stats().torn >= 1u);    /* High read D in the middle of Low's write */
+}
+
+static void resource_protected_shared_data_is_no_race(void)
+{
+    r0_for_low_and_high();
+    s_lowRes = 1;
+    s_lowData = 1;
+    s_highData = 1;
+    s_lowCost = 3u * MS;
+    alarm(A_LOW, T_LOW, 1u, 5u);
+    alarm(A_HIGH, T_HIGH, 2u, 5u);
+    Os_Lab_Start(OSDEFAULTAPPMODE);
+    Lab_RunToMs(20u);
+    EXPECT_EQ(data_stats().races, 0u);
+    EXPECT_EQ(data_stats().torn, 0u);
+    EXPECT_TRUE(data_stats().accesses >= 6u);
+}
+
+static void isr_shared_data_needs_an_interrupt_lock(void)
+{
+    int locked;
+    for (locked = 0; locked <= 1; locked++) {
+        setup();
+        s_aData = 1;       /* IsrA writes D */
+        s_lowData = 1;     /* Low writes D and requests IsrA in the middle */
+        s_lowRequestsA = 1;
+        s_lowLock = locked ? 2 : 0;   /* SuspendOSInterrupts around it */
+        s_lowCost = 100u * US;
+        alarm(A_LOW, T_LOW, 1u, 0u);
+        Os_Lab_Start(OSDEFAULTAPPMODE);
+        Vmcu_RequestIrq(SRC_A);       /* IsrA runs once first, so the detector knows it writes D */
+        Lab_RunToMs(3u);
+        if (locked) {
+            EXPECT_EQ(data_stats().races, 0u);
+            EXPECT_EQ(data_stats().torn, 0u);
+        } else {
+            EXPECT_TRUE(data_stats().races >= 1u);
+            EXPECT_EQ(data_stats().torn, 1u);
+        }
+    }
+}
+
+static int s_raceSeen;
+static void race_hook(const char *line) { if (strstr(line, "\"type\":\"race\"") != NULL && strstr(line, "\"kind\":\"possible\"") != NULL) s_raceSeen++; }
+
+static void a_race_is_reported_once_per_pair(void)
+{
+    s_raceSeen = 0;
+    s_lowData = 1;
+    s_highData = 1;
+    s_lowCost = 3u * MS;
+    alarm(A_LOW, T_LOW, 1u, 5u);
+    alarm(A_HIGH, T_HIGH, 2u, 5u);
+    Vmcu_SetEventHook(race_hook);
+    Os_Lab_Start(OSDEFAULTAPPMODE);
+    Lab_RunToMs(30u);
+    Vmcu_SetEventHook(NULL);
+    EXPECT_EQ(s_raceSeen, 1);
+    EXPECT_TRUE(data_stats().races >= 4u);
+}
+
 static const Tlib_Case cases[] = {
     TLIB_CASE(0, cyclic_alarm_activates_its_task_every_cycle),
     TLIB_CASE(0, more_urgent_task_preempts_at_the_end_of_the_isr),
@@ -539,6 +859,25 @@ static const Tlib_Case cases[] = {
     TLIB_CASE(0, start_emits_the_meta_event),
     TLIB_CASE(0, reset_switches_nesting_off),
     TLIB_CASE(0, nested_isr_time_is_counted_once),
+    TLIB_CASE(0, resource_ceiling_holds_off_a_more_urgent_task_until_release),
+    TLIB_CASE(0, task_above_the_ceiling_still_preempts),
+    TLIB_CASE(0, resource_the_task_does_not_reference_is_an_access_error),
+    TLIB_CASE(0, terminate_task_holding_a_resource_is_refused),
+    TLIB_CASE(0, task_ending_with_a_resource_gets_it_released),
+    TLIB_CASE(0, resources_are_released_in_reverse_order),
+    TLIB_CASE(0, isr_resource_masks_the_isr_while_held),
+    TLIB_CASE(0, isr_takes_a_resource_it_references),
+    TLIB_CASE(0, isr_ending_with_a_resource_gets_it_released),
+    TLIB_CASE(0, suspend_all_defers_interrupts_and_measures_the_lock),
+    TLIB_CASE(0, disable_all_defers_interrupts),
+    TLIB_CASE(0, suspend_os_masks_the_os_isrs),
+    TLIB_CASE(0, os_service_with_interrupts_suspended_is_disabledint),
+    TLIB_CASE(0, task_ending_with_interrupts_suspended_gets_them_back),
+    TLIB_CASE(0, resume_without_suspend_is_reported),
+    TLIB_CASE(0, unprotected_shared_data_is_a_race),
+    TLIB_CASE(0, resource_protected_shared_data_is_no_race),
+    TLIB_CASE(0, isr_shared_data_needs_an_interrupt_lock),
+    TLIB_CASE(0, a_race_is_reported_once_per_pair),
 };
 
 const Tlib_Suite Suite_Os = { "Os", setup, cases, TLIB_COUNT(cases) };

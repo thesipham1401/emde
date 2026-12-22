@@ -618,7 +618,7 @@ def spi_traffic_section(vs):
 
 
 def timing_section(vs):
-    """§5: the timing requirements of the application on the OS (integration lab, steps 19 and 20; tools/timing.py)."""
+    """§5: the timing and shared-data requirements of the application on the OS (integration lab, steps 19 to 21; tools/timing.py)."""
     rows = [["<code>%s</code>" % n, what, "%g ms" % (p / 1000.0), "%g ms" % (d / 1000.0), "%d µs" % c if c else "its driver calls"]
             for n, p, d, c, what in timing.RUNNABLES]
     return section(5, "Timing (integration lab)", (
@@ -633,7 +633,17 @@ def timing_section(vs):
         "The SPI items of §4 must still meet their own deadlines on the OS.</p>\n"
         "<p><b>Measure, do not guess.</b> <code>python tools/build.py timing</code> prints every task's and runnable's worst "
         "response time and the load; the dashboard's Timeline tab (<code>node tools/dashboard.mjs --os</code>) shows when each "
-        "task and ISR ran.</p>\n" % (timing.LOAD_BUDGET_PCT, timing.WINDOW_MS)))
+        "task and ISR ran.</p>\n" % (timing.LOAD_BUDGET_PCT, timing.WINDOW_MS) +
+        "<p><b>Shared data</b> (step 21). Two items are shared between contexts that can preempt one another. Each access is inside "
+        "an exclusive area of the application (<code>app/os/Rte_Ea.h</code>); the integrator chooses how each area is protected "
+        "(module Rte of the configuration). No access may be unprotected, and no lock may be held longer than its budget.</p>\n" +
+        table(["Data", "Written by", "Read by", "Exclusive area"], [["<code>%s</code>" % n, w, "<code>%s</code>" % r, "<code>%s</code>" % ea]
+                                                                   for n, w, r, ea in timing.SHARED_DATA]) +
+        table(["Lock", "Budget", "Why"], [
+            ["Interrupt lock (DisableAll, SuspendAll, SuspendOS)", "%d µs" % timing.INT_LOCK_BUDGET_US,
+             "every ISR, the OS tick included, waits behind it: it adds to every ISR's latency"],
+            ["Resource (GetResource to ReleaseResource)", "%d µs" % timing.RESOURCE_BUDGET_US,
+             "every task up to the resource's ceiling waits behind it: it adds to their response times"]])))
 
 
 def requirements_page(vs):

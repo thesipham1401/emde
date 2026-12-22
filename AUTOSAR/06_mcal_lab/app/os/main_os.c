@@ -1,5 +1,6 @@
-/* main_os.c - the application on the OS (integration lab, I1): the drivers come up as in app/App.c, Comms brings the board up,
- * then StartOS runs the tasks of the Os configuration. Flags as app/main.c: --events, --pace <x>, --max-ms <n>.
+/* main_os.c - the application on the OS (integration lab, I1, I2): the drivers come up as in app/App.c, Comms brings the board
+ * up, the Gpt 10 ms channel starts sampling (its interrupt writes the shared Sample), then StartOS runs the tasks of the Os
+ * configuration. Flags as app/main.c: --events, --pace <x>, --max-ms <n>.
  * I4 replaces the start-up below with EcuM. */
 #include "Board_Cfg.h"
 #include "Bench_Cfg.h"
@@ -16,9 +17,9 @@
 
 #define PLL_LOCK_POLLS 100000u   /* about 1 ms of virtual time; the PLL needs about 50 us */
 
-/* the Gpt configuration names this notification (the door-lock application's 10 ms channel); the OS application never starts that
- * channel: its 10 ms comes from the OS's alarms */
-void App_Gpt10msNotification(void) {}
+/* the Gpt configuration names this notification (the door-lock application's 10 ms channel). The OS application's tasks get their
+ * periods from the OS's alarms; the channel samples (I2): it runs in the Gpt interrupt, so it needs an OsIsr (STM0_SR0) */
+void App_Gpt10msNotification(void) { Runnables_SampleIsr(); }
 
 static void drivers_init(void)
 {
@@ -33,6 +34,9 @@ static void drivers_init(void)
     }
     Port_Init(&Port_Config);
     DoorLock_Init();
+    Gpt_Init(&Gpt_Config);
+    Gpt_EnableNotification(GptConf_GptChannelConfiguration_Task10ms);
+    Gpt_StartTimer(GptConf_GptChannelConfiguration_Task10ms, GptConf_TickFrequency_Task10ms / 100u);   /* 10 ms */
 }
 
 int main(int argc, char **argv)

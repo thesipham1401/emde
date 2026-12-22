@@ -26,7 +26,21 @@ enum { OS_APP_RUNNABLES(OS_APP_RUNNABLE_ENUM) OS_APP_RUNNABLE_COUNT };
 OS_APP_RUNNABLES(OS_APP_RUNNABLE_DECL)
 #undef OS_APP_RUNNABLE_DECL
 
-/* main_os.c, before StartOS: hands the table to the OS's trace (statistics and the Timeline tab) */
+/* main_os.c, before StartOS: hands the table and the shared data to the OS's trace (statistics, the Timeline tab, the race
+ * detector) */
 void Runnables_Declare(void);
+
+/* the shared data (I2): DiagData, a record RE_Diag_100ms writes (8 words, 10 us each) and RE_Ctrl_5ms reads (1 us each), in the
+ * exclusive area EA_DiagData; Sample, the newest sample the Gpt 10 ms interrupt writes (4 words, 2 us each) and RE_Ctrl_5ms reads
+ * (2 us each), in EA_Sample. The lock budgets are §5 of the Requirements page. */
+#define OS_APP_DATA(X) X(DiagData) X(Sample)
+#define OS_APP_DATA_ENUM(n) OS_APP_DATA_##n,
+enum { OS_APP_DATA(OS_APP_DATA_ENUM) OS_APP_DATA_COUNT };
+#undef OS_APP_DATA_ENUM
+#define OS_APP_INT_LOCK_BUDGET_US 20u    /* an interrupt lock (DisableAll, SuspendAll, SuspendOS) holds off every ISR: at most 20 us */
+#define OS_APP_RESOURCE_BUDGET_US 200u   /* a resource held blocks the tasks up to its ceiling: at most 200 us */
+
+/* the Gpt 10 ms channel's notification (main_os.c), in the Gpt interrupt: takes a new sample */
+void Runnables_SampleIsr(void);
 
 #endif /* RUNNABLES_H */

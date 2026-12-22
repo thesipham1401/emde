@@ -1,12 +1,16 @@
-"""oscfg.py - the Os module of an ARXML configuration (integration lab, I1): build it, and the reference one.
+"""oscfg.py - the Os and Rte modules of an ARXML configuration (integration lab, I1 and I2): build them, and the reference ones.
 
     os_module(spec) -> ET element ECUC-MODULE-CONFIGURATION-VALUES "Os"
-    with_os(text, spec) -> ARXML text with that module added (a module named Os already there is replaced)
+    rte_module(spec) -> ET element "Rte" (the exclusive areas), or None when spec has no "eas"
+    with_os(text, spec) -> ARXML text with those modules added (modules named Os or Rte already there are replaced)
 
-spec = {"counter": {...}, "tasks": [...], "alarms": [...], "isrs": [...]} with the parameter values by their short names
-(docs/2026-12-22-integration-lab-design.md §7). REFERENCE is the reference application's OS: Ctrl in a 5 ms task, Comms and
-DoorLock in a 10 ms task, Diag in a 100 ms task, rate-monotonic priorities, alarms 1, 2 and 3 ticks apart, and an OsIsr for
-the Spi driver's end-of-job interrupt (DMA channel 5 in DMA mode, as the reference configuration). Standard library only.
+spec = {"counter": {...}, "tasks": [...], "alarms": [...], "isrs": [...], "resources": [...], "eas": [...]} with the parameter
+values by their short names (docs/2026-12-22-integration-lab-design.md §7, §12); a task or ISR may carry "resources": [names]
+(OsTaskResourceRef, OsIsrResourceRef); an exclusive area is {"name", "mechanism", "resource"}. REFERENCE is the reference
+application's OS: Ctrl in a 5 ms task, Comms and DoorLock in a 10 ms task, Diag in a 100 ms task, rate-monotonic priorities,
+alarms 1, 2 and 3 ticks apart, OsIsrs for the Spi driver's end-of-job interrupt (DMA channel 5 in DMA mode, as the reference
+configuration) and for the Gpt 10 ms channel (STM0 compare 0, priority 0 as the Gpt driver sets it), a resource for DiagData and
+the two exclusive areas (I2). Standard library only.
 """
 import copy
 import xml.etree.ElementTree as ET
@@ -25,7 +29,9 @@ PARAMS = {
     "OsTaskPriority": (INT, False), "OsTaskSchedule": (ENUM, False), "OsTaskActivation": (INT, False),
     "OsAlarmAlarmTime": (INT, False), "OsAlarmCycleTime": (INT, False), "OsAlarmAutostartType": (ENUM, False),
     "OsIsrCategory": (ENUM, False), "OsIsrLabSource": (ENUM, True), "OsIsrLabPriority": (INT, True),
+    "OsResourceProperty": (ENUM, False),
 }
+RTE = "/AUTOSAR/EcucDefs/Rte"
 
 COUNTER = {"name": "SystemTimer", "OsCounterType": "HARDWARE", "OsSecondsPerTick": "0.001", "OsCounterMaxAllowedValue": 65535,
            "OsCounterTicksPerBase": 1, "OsCounterMinCycle": 1, "OsCounterLabHwChannel": "STM1_CMP0", "OsCounterLabIsrPriority": 50}
@@ -33,9 +39,9 @@ COUNTER = {"name": "SystemTimer", "OsCounterType": "HARDWARE", "OsSecondsPerTick
 REFERENCE = {
     "counter": COUNTER,
     "tasks": [
-        {"name": "Task_5ms", "OsTaskPriority": 30, "OsTaskSchedule": "FULL", "OsTaskActivation": 1},
+        {"name": "Task_5ms", "OsTaskPriority": 30, "OsTaskSchedule": "FULL", "OsTaskActivation": 1, "resources": ["Res_DiagData"]},
         {"name": "Task_10ms", "OsTaskPriority": 20, "OsTaskSchedule": "FULL", "OsTaskActivation": 1},
-        {"name": "Task_100ms", "OsTaskPriority": 10, "OsTaskSchedule": "FULL", "OsTaskActivation": 1},
+        {"name": "Task_100ms", "OsTaskPriority": 10, "OsTaskSchedule": "FULL", "OsTaskActivation": 1, "resources": ["Res_DiagData"]},
     ],
     "alarms": [
         {"name": "Alarm_5ms", "task": "Task_5ms", "OsAlarmAlarmTime": 1, "OsAlarmCycleTime": 5},
@@ -44,6 +50,14 @@ REFERENCE = {
     ],
     "isrs": [
         {"name": "IsrSpiDmaRx", "OsIsrCategory": "CATEGORY_2", "OsIsrLabSource": "DMA_CH5", "OsIsrLabPriority": 10},
+        {"name": "IsrGpt10ms", "OsIsrCategory": "CATEGORY_2", "OsIsrLabSource": "STM0_SR0", "OsIsrLabPriority": 0},
+    ],
+    "resources": [
+        {"name": "Res_DiagData", "OsResourceProperty": "STANDARD"},
+    ],
+    "eas": [
+        {"name": "EA_DiagData", "mechanism": "OS_RESOURCE", "resource": "Res_DiagData"},   # task-task, 80 us: too long for a lock
+        {"name": "EA_Sample", "mechanism": "OS_INTERRUPT_BLOCKING"},                       # task-ISR, 8 us
     ],
 }
 
@@ -78,10 +92,19 @@ def _params(c, path, values):
 
 
 def _ref(c, definition, target):
-    rv = _el(c, "REFERENCE-VALUES")
-    r = _el(rv, "ECUC-REFERENCE-VALUE")
-    _el(r, "DEFINITION-REF", definition, DEST="ECUC-REFERENCE-DEF")
-    _el(r, "VALUE-REF", target, DEST="ECUC-CONTAINER-VALUE")
+    _refs(c, definition, [target])
+
+
+def _refs(c, definition, targets):
+    if not targets:
+        return
+    rv = c.find("{%s}REFERENCE-VALUES" % NS)
+    if rv is None:
+        rv = _el(c, "REFERENCE-VALUES")
+    for target in targets:
+        r = _el(rv, "ECUC-REFERENCE-VALUE")
+        _el(r, "DEFINITION-REF", definition, DEST="ECUC-REFERENCE-DEF")
+        _el(r, "VALUE-REF", target, DEST="ECUC-CONTAINER-VALUE")
 
 
 def os_module(spec):
@@ -94,9 +117,13 @@ def os_module(spec):
     if counter is not None:
         c = _container(conts, counter["name"], STD + "/OsCounter")
         _params(c, "OsCounter", counter)
+    for r in spec.get("resources", []):
+        c = _container(conts, r["name"], STD + "/OsResource")
+        _params(c, "OsResource", r)
     for t in spec.get("tasks", []):
         c = _container(conts, t["name"], STD + "/OsTask")
         _params(c, "OsTask", t)
+        _refs(c, STD + "/OsTask/OsTaskResourceRef", ["%s/%s" % (PKG, r) for r in t.get("resources", [])])
     cname = counter["name"] if counter else "SystemTimer"
     for a in spec.get("alarms", []):
         c = _container(conts, a["name"], STD + "/OsAlarm")
@@ -115,6 +142,28 @@ def os_module(spec):
     for i in spec.get("isrs", []):
         c = _container(conts, i["name"], STD + "/OsIsr")
         _params(c, "OsIsr", i)
+        _refs(c, STD + "/OsIsr/OsIsrResourceRef", ["%s/%s" % (PKG, r) for r in i.get("resources", [])])
+    return m
+
+
+def rte_module(spec):
+    """The Rte module: one RteExclusiveAreaImplementation per exclusive area of spec["eas"] (the lab keeps them flat under the
+    module; AUTOSAR nests them in RteSwComponentInstance). None when spec has no "eas"."""
+    if not spec.get("eas"):
+        return None
+    ET.register_namespace("", NS)
+    m = ET.Element("{%s}ECUC-MODULE-CONFIGURATION-VALUES" % NS)
+    _el(m, "SHORT-NAME", "Rte")
+    _el(m, "DEFINITION-REF", RTE, DEST="ECUC-MODULE-DEF")
+    conts = _el(m, "CONTAINERS")
+    for ea in spec["eas"]:
+        c = _container(conts, ea["name"], RTE + "/RteExclusiveAreaImplementation")
+        pv = _el(c, "PARAMETER-VALUES")
+        v = _el(pv, "ECUC-TEXTUAL-PARAM-VALUE")
+        _el(v, "DEFINITION-REF", RTE + "/RteExclusiveAreaImplementation/RteExclusiveAreaImplMechanism", DEST=ENUM)
+        _el(v, "VALUE", ea["mechanism"])
+        if ea.get("resource"):
+            _ref(c, RTE + "/RteExclusiveAreaImplementation/RteExclusiveAreaOsResourceRef", "%s/%s" % (PKG, ea["resource"]))
     return m
 
 
@@ -128,9 +177,12 @@ def with_os(text, spec):
             continue
         for e in mods:
             sn = e.find("{%s}SHORT-NAME" % NS)
-            if sn is not None and sn.text.strip() == "Os":
+            if sn is not None and sn.text.strip() in ("Os", "Rte"):
                 elements.remove(e)
         elements.append(os_module(spec))
+        rte = rte_module(spec)
+        if rte is not None:
+            elements.append(rte)
         break
     return '<?xml version="1.0" encoding="UTF-8"?>\n' + ET.tostring(root, encoding="unicode") + "\n"
 

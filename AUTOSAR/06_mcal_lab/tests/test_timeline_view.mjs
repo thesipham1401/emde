@@ -148,6 +148,29 @@ const bars = (tl, row, kind) => tl.barsIn(0, Infinity).filter((s) => s.row === r
   check('replay: an end whose start was cut off leaves the stack alone', tl.stack.length === 0);
 }
 
+// ---------------------------------------------------------------- I2: locks and races
+{
+  const META2 = { ...META, locks: [{ name: 'Res_DiagData', kind: 'res' }, { name: 'RES_SCHEDULER', kind: 'res' }, { name: 'AllInterrupts', kind: 'int' },
+    { name: 'OSInterrupts', kind: 'int' }], data: ['DiagData', 'Sample'], lockBudgetUs: { int: 20, res: 200 } };
+  const tl = feed([
+    { type: 'task', t: 1000000, id: 0, ev: 'act' }, { type: 'task', t: 1000000, id: 0, ev: 'start' },
+    { type: 'lock', t: 1000000, id: 3, ev: 'get', hold: 0 }, { type: 'lock', t: 1008000, id: 3, ev: 'rel', hold: 8000 },
+    { type: 'lock', t: 1008000, id: 0, ev: 'get', hold: 0 },
+    { type: 'race', t: 1009000, data: 1, kind: 'possible', ctx: 'IsrSpiDmaRx', other: 'Task_5ms', text: 'IsrSpiDmaRx writes Sample while ...' },
+  ], META2);
+  const locks = tl.locksIn(0, Infinity);
+  check('lock: a closed span on the row of the task that held it', eq(locks.filter((l) => !l.open).map((l) => [l.row, l.name, l.t0, l.t1]),
+    [['t0', 'OSInterrupts', 1000000, 1008000]]));
+  check('lock: a lock still held is open up to now', locks.some((l) => l.open && l.name === 'Res_DiagData' && l.t1 === tl.now));
+  check('race: marked on the row of the context named in the event', tl.marks.some((m) => m.kind === 'race' && m.row === 'i1'));
+  const st = statsTables(META2, { ...STATS, locks: [{ n: 10, holdMax: 80000 }, { n: 0, holdMax: 0 }, { n: 2, holdMax: 80000 }, { n: 99, holdMax: 8000 }],
+    data: [{ acc: 10, races: 0, torn: 0 }, { acc: 300, races: 3, torn: 1 }] });
+  check('stats: a resource held 80 µs is within its 200 µs budget', st.locks[0].ok === true && st.locks[0].budgetUs === 200);
+  check('stats: an interrupt lock held 80 µs is over its 20 µs budget', st.locks[2].ok === false);
+  check('stats: shared data with races is not OK', eq(st.data.map((d) => [d.name, d.ok]), [['DiagData', true], ['Sample', false]]));
+  check('stats: no lock tables before I2', eq(statsTables(META, STATS).locks, []) && eq(statsTables(META, STATS).data, []));
+}
+
 // ---------------------------------------------------------------- pruning
 {
   const tl = feed([]);

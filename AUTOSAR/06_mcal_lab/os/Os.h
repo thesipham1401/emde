@@ -1,4 +1,4 @@
-/* Os.h - the integration lab's OS (I1): an OSEK/AUTOSAR OS subset on the virtual MCU (AURIX only).
+/* Os.h - the integration lab's OS (I1, I2): an OSEK/AUTOSAR OS subset on the virtual MCU (AURIX only).
  * Provided code: read it, configure it (module Os in config/aurix/Mcal.arxml), do not change it. Design:
  * docs/2026-12-22-integration-lab-design.md §6.
  *
@@ -14,7 +14,11 @@
  *   - StartOS returns when the simulation ends or the MCU resets: it is the run's idle loop.
  *   - The drivers' Irq_Install stands in for the vector table an OS generator writes, and the driver's handler for the body of ISR().
  *   - A failing service returns its status and emits an "oserr" event; there are no ErrorHook/StartupHook calls in I1.
- *   - Not in I1: resources and interrupt locks (I2), category 1 ISRs and stacks (I3), extended tasks, events, schedule tables. */
+ *   - I2 adds resources (priority ceiling, shared with tasks and ISRs: OsTaskResourceRef, OsIsrResourceRef) and the interrupt
+ *     locks (DisableAll/EnableAll, SuspendAll/ResumeAll, SuspendOS/ResumeOS). RES_SCHEDULER is a fixed ID, not a generated one.
+ *     Calling EnableAll/ResumeAll/ResumeOS without its pair, or DisableAllInterrupts twice, is refused with an oserr E_OS_NOFUNC
+ *     (AUTOSAR ignores it silently); the lab reports it so you see it.
+ *   - Not yet: category 1 ISRs and stacks (I3), extended tasks, events, schedule tables. */
 #ifndef OS_H
 #define OS_H
 
@@ -32,6 +36,7 @@ typedef uint8  StatusType;
 #define E_OS_STATE       ((StatusType)7u)
 #define E_OS_VALUE       ((StatusType)8u)
 #define E_OS_MISSINGEND  ((StatusType)10u)   /* AUTOSAR; the value is the lab's */
+#define E_OS_DISABLEDINT ((StatusType)11u)   /* AUTOSAR: an OS service called with interrupts disabled or suspended; lab value */
 
 typedef uint8  TaskType;
 typedef TaskType *TaskRefType;
@@ -55,6 +60,9 @@ typedef struct {
     TickType mincycle;
 } AlarmBaseType;
 typedef AlarmBaseType *AlarmBaseRefType;
+
+typedef uint8  ResourceType;
+#define RES_SCHEDULER ((ResourceType)0xFEu)   /* every task's priority: a task holding it is not preempted by other tasks */
 
 typedef uint8  AppModeType;
 #define OSDEFAULTAPPMODE ((AppModeType)0u)
@@ -81,6 +89,14 @@ StatusType    GetAlarm(AlarmType AlarmID, TickRefType Tick);
 StatusType    SetRelAlarm(AlarmType AlarmID, TickType increment, TickType cycle);
 StatusType    SetAbsAlarm(AlarmType AlarmID, TickType start, TickType cycle);
 StatusType    CancelAlarm(AlarmType AlarmID);
+StatusType    GetResource(ResourceType ResID);    /* tasks and ISRs: the caller runs at the resource's ceiling until ReleaseResource */
+StatusType    ReleaseResource(ResourceType ResID);/* in the reverse order of GetResource */
+void          DisableAllInterrupts(void);         /* not nestable; no OS service until EnableAllInterrupts */
+void          EnableAllInterrupts(void);
+void          SuspendAllInterrupts(void);         /* nestable */
+void          ResumeAllInterrupts(void);
+void          SuspendOSInterrupts(void);          /* nestable; masks the category 2 ISRs (in I2: every OsIsr and the counter's ISR) */
+void          ResumeOSInterrupts(void);
 
 /* ---------------------------------------------------------------- configuration (generated: os/Os_Cfg.c from the Os module) */
 typedef struct {
@@ -89,6 +105,7 @@ typedef struct {
     uint8       Priority;          /* OsTaskPriority: higher = more urgent */
     boolean     Preemptive;        /* OsTaskSchedule FULL (TRUE) or NON (FALSE) */
     uint8       MaxActivations;    /* OsTaskActivation, 1..OS_MAX_ACTIVATIONS */
+    uint32      Resources;         /* OsTaskResourceRef: bit r for resource r */
 } Os_TaskConfigType;
 
 typedef struct {
@@ -118,7 +135,15 @@ typedef struct {
     Irq_SourceType Source;         /* OsIsrLabSource */
     uint8          Category;       /* OsIsrCategory (2 only in I1) */
     uint8          Priority;       /* OsIsrLabPriority: the priority the OS expects the source to have */
+    uint32         Resources;      /* OsIsrResourceRef: bit r for resource r */
 } Os_IsrConfigType;
+
+typedef struct {
+    const char *Name;
+    uint8       Ceiling;           /* generated: the highest OsTaskPriority of the tasks that reference it (0: none) */
+    uint16      IsrMask;           /* generated: 1 + the highest priority of the ISRs that reference it (0: none): the interrupt
+                                      mask while it is held (Vmcu_SetIrqMask) */
+} Os_ResourceConfigType;
 
 typedef struct {
     const Os_TaskConfigType    *Tasks;
@@ -128,6 +153,8 @@ typedef struct {
     uint8                       AlarmCount;
     const Os_IsrConfigType     *Isrs;
     uint8                       IsrCount;
+    const Os_ResourceConfigType *Resources;
+    uint8                       ResourceCount;
 } Os_ConfigType;
 
 #define OS_MAX_TASKS        32u
@@ -135,6 +162,8 @@ typedef struct {
 #define OS_MAX_ISRS         32u
 #define OS_MAX_ACTIVATIONS  8u
 #define OS_MAX_RUNNABLES    32u
+#define OS_MAX_RESOURCES    30u
+#define OS_MAX_DATA         16u
 
 /* ---------------------------------------------------------------- lab interface (not AUTOSAR) */
 /* The configuration StartOS uses (main_os.c: Os_Lab_UseConfig(&Os_Config)); tests hand in their own */
@@ -152,8 +181,17 @@ typedef struct {
 } Os_LabRunnableType;
 void Os_Lab_DeclareRunnables(const Os_LabRunnableType *Runnables, uint8 Count);
 void Os_Lab_DeclareLoadBudget(uint32 PctX100);   /* the CPU load budget of a 10 ms window, for the osMeta event (the Timeline tab) */
+void Os_Lab_DeclareLockBudgets(uint32 IntLockUs, uint32 ResourceUs);   /* I2: the longest interrupt lock and resource hold, ditto */
 void Os_Lab_RunnableBegin(uint8 Id);
 void Os_Lab_RunnableEnd(uint8 Id);
+
+/* shared data (I2, the lab's race detector): the application declares its shared data by name and frames every access to it.
+ * At each access the OS asks: could another context that accesses the same data (one of them writing) preempt this one now?
+ * If so the access is unprotected: a "race" event and a count, whether or not the preemption happens this time. An access that
+ * really was interleaved with another context's unfinished access is counted as torn. */
+void Os_Lab_DeclareData(const char *const *Names, uint8 Count);
+void Os_Lab_DataBegin(uint8 Id, boolean Write);
+void Os_Lab_DataEnd(uint8 Id);
 
 /* statistics since StartOS (Os_Trace.c); times in ns */
 typedef struct {
@@ -179,6 +217,18 @@ void       Os_Lab_GetTaskStats(TaskType TaskID, Os_LabTaskStatsType *Stats);
 void       Os_Lab_GetIsrStats(ISRType IsrID, Os_LabIsrStatsType *Stats);   /* IsrID OS_LAB_SYSTEM_TIMER: the counter's ISR */
 void       Os_Lab_GetRunnableStats(uint8 Id, Os_LabRunnableStatsType *Stats);
 void       Os_Lab_GetLoad(Os_LabLoadType *Load);
+/* locks (I2): resource r is lock r, RES_SCHEDULER lock ResourceCount, the interrupt locks the two after it */
+typedef struct {
+    uint32 count;
+    uint64 holdMaxNs;
+} Os_LabLockStatsType;
+#define OS_LAB_LOCK_ALL_INTERRUPTS(cfg) ((uint8)((cfg)->ResourceCount + 1u))   /* DisableAll and SuspendAll */
+#define OS_LAB_LOCK_OS_INTERRUPTS(cfg)  ((uint8)((cfg)->ResourceCount + 2u))
+void       Os_Lab_GetLockStats(uint8 LockId, Os_LabLockStatsType *Stats);
+typedef struct {
+    uint32 accesses, races, torn;
+} Os_LabDataStatsType;
+void       Os_Lab_GetDataStats(uint8 Id, Os_LabDataStatsType *Stats);
 uint32     Os_Lab_ErrorCount(void);
 StatusType Os_Lab_LastError(void);
 const char *Os_Lab_StatusName(StatusType Status);

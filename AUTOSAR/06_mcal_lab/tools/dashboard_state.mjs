@@ -34,7 +34,7 @@ export function remember(ev) {
     case 'load': state.load.add(ev); break;
     case 'osMeta': state.osMeta = ev; state.osStats = null; state.os = []; break;   // StartOS again: a new timeline
     case 'osStats': state.osStats = ev; break;
-    case 'task': case 'isr': case 'run': case 'oserr':
+    case 'task': case 'isr': case 'run': case 'oserr': case 'lock': case 'race':
       state.os.push(ev);
       if (state.os.length > 2 * OS_KEEP) state.os.splice(0, state.os.length - OS_KEEP);
       break;
@@ -51,7 +51,7 @@ export function remember(ev) {
     }
   }
   if (ev.type === 'reg') state.regs.set(`${ev.periph}.${ev.reg}`, ev);
-  if (['reg', 'irq', 'gpt', 'det', 'warn', 'switch', 'chip', 'sensor', 'power', 'boot', 'partner', 'oserr'].includes(ev.type)) {
+  if (['reg', 'irq', 'gpt', 'det', 'warn', 'switch', 'chip', 'sensor', 'power', 'boot', 'partner', 'oserr', 'race'].includes(ev.type)) {
     state.recent.push(ev);
     if (state.recent.length > RECENT) state.recent.shift();
   }

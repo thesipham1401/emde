@@ -37,7 +37,10 @@ SPC58_NO_OS = "SPC58 has no OS: the integration lab (steps 19 and up) is AURIX o
 # the interrupt sources of the AURIX model, by their lab names (OsIsrLabSource): the order of Irq_SourceType in vmcu/aurix/regs.h
 IRQ_NAMES = (["STM%d_SR%d" % (i // 2, i % 2) for i in range(4)] +
              ["QSPI%d_%s" % (m, k) for m in range(4) for k in ("TX", "RX", "PT", "ERR")] + ["DMA_CH%d" % n for n in range(16)])
-OS_MAX = {"OsTask": 32, "OsAlarm": 32, "OsIsr": 32}
+OS_MAX = {"OsTask": 32, "OsAlarm": 32, "OsIsr": 32, "OsResource": 30}
+# the exclusive areas of the application on the OS (app/os/Runnables.c, integration lab I2) and the RTE mechanisms the lab implements
+RTE_EXCLUSIVE_AREAS = ("EA_DiagData", "EA_Sample")
+RTE_EA_MECHANISMS = ("ALL_INTERRUPT_BLOCKING", "OS_INTERRUPT_BLOCKING", "OS_RESOURCE", "COOPERATIVE_RUNNABLE_PLACEMENT")
 C_IDENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")   # the generator refuses a Spi module in an SPC58 configuration
 
 
@@ -661,8 +664,8 @@ class Gen:
         return v
 
     def gen_os(self, mod):
-        counters, tasks, alarms, isrs = (walk(mod, d) for d in ("OsCounter", "OsTask", "OsAlarm", "OsIsr"))
-        for d, items in (("OsTask", tasks), ("OsAlarm", alarms), ("OsIsr", isrs)):
+        counters, tasks, alarms, isrs, ress = (walk(mod, d) for d in ("OsCounter", "OsTask", "OsAlarm", "OsIsr", "OsResource"))
+        for d, items in (("OsTask", tasks), ("OsAlarm", alarms), ("OsIsr", isrs), ("OsResource", ress)):
             if len(items) > OS_MAX[d]:
                 self.error(mod.path, "%d %s containers, the OS has room for %d" % (len(items), d, OS_MAX[d]))
             for c in items:
@@ -696,13 +699,17 @@ class Gen:
             self.error(cnt.path + "/OsCounterLabHwChannel", "%s is also GptHwChannel of %s: the OS counter needs a compare channel of its own"
                        % (hw, self.gpt_hws[hw]))
             hw = None
+        res_ids = {r.name: i for i, r in enumerate(ress)}
+        self.os_resources = res_ids
+        for r in ress:
+            self.need_choice(r, "OsResourceProperty", ("STANDARD",))
         task_ids = {t.name: i for i, t in enumerate(tasks)}
         trows = []
         for t in tasks:
             prio = self.int_range(t, "OsTaskPriority", 0, 255)
             sched = self.need_choice(t, "OsTaskSchedule", ("FULL", "NON"))
             act = self.int_range(t, "OsTaskActivation", 1, 8, " (the lab OS queues up to 8 activations)")
-            trows.append((t.name, prio, sched, act))
+            trows.append((t.name, prio, sched, act, self.res_mask(t, "OsTaskResourceRef", res_ids)))
         arows = []
         for a in alarms:
             cref = self.need_refs(a, "OsAlarmCounterRef", {cnt.name: 0}, "OsCounter")
@@ -738,23 +745,30 @@ class Gen:
             if cat is not None and cat != "CATEGORY_2":
                 self.error(i.path + "/OsIsrCategory", "%s: the lab OS frames category 2 ISRs only in I1 (CATEGORY_2)" % cat)
             src = self.need_choice(i, "OsIsrLabSource", tuple(IRQ_NAMES))
-            prio = self.int_range(i, "OsIsrLabPriority", 1, 255)
+            prio = self.int_range(i, "OsIsrLabPriority", 0, 255)
             if src is not None:
                 if src == counter_src:
                     self.error(i.path + "/OsIsrLabSource", "%s is the OS counter's own interrupt (OsCounterLabHwChannel %s)" % (src, hw))
                 elif src in srcs:
                     self.error(i.path + "/OsIsrLabSource", "%s is also the source of %s" % (src, srcs[src]))
                 srcs.setdefault(src, i.path)
-            irows.append((i.name, src, prio))
+            irows.append((i.name, src, prio, self.res_mask(i, "OsIsrResourceRef", res_ids)))
         if self.errors:
             return
+        # a resource's ceiling: the highest priority of the tasks that reference it; its interrupt mask: 1 + the highest ISR priority
+        rrows = []
+        for k, r in enumerate(ress):
+            tp = [row[1] for row in trows if row[4] & (1 << k)]
+            ip = [row[2] for row in irows if row[3] & (1 << k)]
+            rrows.append((r.name, max(tp) if tp else 0, max(ip) + 1 if ip else 0,
+                          [row[0] for row in trows if row[4] & (1 << k)] + [row[0] for row in irows if row[3] & (1 << k)]))
         cname = cnt.name
         h = self.header("Os_Cfg.h") + "#ifndef OS_CFG_H\n#define OS_CFG_H\n\n#include \"Os.h\"\n\n"
         h += "/* the counter */\n#define %s ((CounterType)0u)\n" % cname
         h += "#define OSMAXALLOWEDVALUE_%s %du\n#define OSTICKSPERBASE_%s %du\n#define OSMINCYCLE_%s %du\n" % (cname, vmax, cname, tpb, cname, mincyc)
         h += "#define OSTICKDURATION_%s %du   /* ns */\n#define OS_TICKS2NS_%s(ticks) ((uint64)(ticks) * %du)\n\n" % (cname, tick_ns, cname, tick_ns)
         h += "/* tasks: higher priority = more urgent */\n#define OS_TASK_COUNT %du\n" % len(trows)
-        for k, (n, prio, sched, act) in enumerate(trows):
+        for k, (n, prio, sched, act, _rm) in enumerate(trows):
             h += "#define %s ((TaskType)%du)   /* priority %d, %s, %d activation%s */\n" % (n, k, prio, sched, act, "" if act == 1 else "s")
         h += "".join("DeclareTask(%s);\n" % r[0] for r in trows)
         h += "\n#define OS_ALARM_COUNT %du\n" % len(arows)
@@ -763,12 +777,16 @@ class Gen:
         h += "\n#define OS_ISR_COUNT %du\n" % len(irows)
         for k, r in enumerate(irows):
             h += "#define %s ((ISRType)%du)   /* %s, priority %d */\n" % (r[0], k, r[1], r[2])
+        h += "\n#define OS_RESOURCE_COUNT %du\n" % len(rrows)
+        for k, (n, ceil, imask, users) in enumerate(rrows):
+            h += "#define %s ((ResourceType)%du)   /* ceiling %d%s; %s */\n" % (n, k, ceil, ", interrupts below %d masked" % imask if imask else "",
+                                                                             ", ".join(users) or "no user")
         h += "\nextern const Os_ConfigType Os_Config;\n\n#endif\n"
         c = self.header("Os_Cfg.c") + "#include \"Os_Cfg.h\"\n\n"
         if trows:
-            c += "/* Name, Entry, Priority, Preemptive, MaxActivations */\nstatic const Os_TaskConfigType Os_Tasks[] = {\n"
-            c += "".join("    { \"%s\", OsTask_%s, %du, %s, %du },\n" % (n, n, prio, "TRUE" if sched == "FULL" else "FALSE", act)
-                         for n, prio, sched, act in trows)
+            c += "/* Name, Entry, Priority, Preemptive, MaxActivations, Resources (OsTaskResourceRef bits) */\nstatic const Os_TaskConfigType Os_Tasks[] = {\n"
+            c += "".join("    { \"%s\", OsTask_%s, %du, %s, %du, 0x%Xu },\n" % (n, n, prio, "TRUE" if sched == "FULL" else "FALSE", act, rm)
+                         for n, prio, sched, act, rm in trows)
             c += "};\n\n"
         c += ("/* Name, HwChannel, MaxAllowedValue, TicksPerBase, MinCycle, TickNs, TimerHz (Mcu clock setting %s), StmPerTick, IsrPriority */\n"
               % self.mcu[0]["name"])
@@ -780,14 +798,59 @@ class Gen:
                          for n, _c, task, auto, at, cyc in arows)
             c += "};\n\n"
         if irows:
-            c += "/* Name, Source, Category, Priority */\nstatic const Os_IsrConfigType Os_Isrs[] = {\n"
-            c += "".join("    { \"%s\", IRQ_%s, OS_ISR_CATEGORY_2, %du },\n" % (n, src, prio) for n, src, prio in irows)
+            c += "/* Name, Source, Category, Priority, Resources (OsIsrResourceRef bits) */\nstatic const Os_IsrConfigType Os_Isrs[] = {\n"
+            c += "".join("    { \"%s\", IRQ_%s, OS_ISR_CATEGORY_2, %du, 0x%Xu },\n" % (n, src, prio, rm) for n, src, prio, rm in irows)
             c += "};\n\n"
-        c += "const Os_ConfigType Os_Config = { %s, %du, &Os_Counter, %s, %du, %s, %du };\n" % (
+        if rrows:
+            c += "/* Name, Ceiling (the highest priority of its tasks), IsrMask (1 + the highest priority of its ISRs, 0: none) */\n"
+            c += "static const Os_ResourceConfigType Os_Resources[] = {\n"
+            c += "".join("    { \"%s\", %du, %du },\n" % (n, ceil, imask) for n, ceil, imask, _u in rrows)
+            c += "};\n\n"
+        c += "const Os_ConfigType Os_Config = { %s, %du, &Os_Counter, %s, %du, %s, %du, %s, %du };\n" % (
             "Os_Tasks" if trows else "NULL_PTR", len(trows), "Os_Alarms" if arows else "NULL_PTR", len(arows),
-            "Os_Isrs" if irows else "NULL_PTR", len(irows))
+            "Os_Isrs" if irows else "NULL_PTR", len(irows), "Os_Resources" if rrows else "NULL_PTR", len(rrows))
         self.files["os/Os_Cfg.h"] = h
         self.files["os/Os_Cfg.c"] = c
+
+    def res_mask(self, c, param, res_ids):
+        """The resources c references with param, as a bit mask (none: 0)."""
+        if not c.refs.get(param):
+            return 0
+        idx = self.need_refs(c, param, res_ids, "OsResource")
+        return sum(1 << i for i in set(idx or []))
+
+    def gen_rte(self, mod, has_os):
+        """The exclusive areas of the application (I2): module Rte, one RteExclusiveAreaImplementation per area, named after it.
+        An area without one is COOPERATIVE_RUNNABLE_PLACEMENT (no lock). Writes os/Rte_Ea_Cfg.h."""
+        res_ids = getattr(self, "os_resources", None)
+        if not has_os:
+            self.error(mod.path, "the Rte module needs an Os module (its OS_RESOURCE areas use OsResources)")
+            return
+        if res_ids is None:   # the Os module did not get that far: its errors say why
+            return
+        rows = {}
+        for e in (walk(mod, "RteExclusiveAreaImplementation") if mod is not None else []):
+            if e.name not in RTE_EXCLUSIVE_AREAS:
+                self.error(e.path, "the application has no exclusive area %s (it has %s)" % (e.name, ", ".join(RTE_EXCLUSIVE_AREAS)))
+                continue
+            mech = self.need_choice(e, "RteExclusiveAreaImplMechanism", RTE_EA_MECHANISMS)
+            res = None
+            if mech == "OS_RESOURCE":
+                r = self.need_refs(e, "RteExclusiveAreaOsResourceRef", res_ids, "OsResource")
+                res = [n for n, i in res_ids.items() if r and i == r[0]][0] if r else None
+            elif e.refs.get("RteExclusiveAreaOsResourceRef"):
+                self.error(e.path + "/RteExclusiveAreaOsResourceRef", "only an OS_RESOURCE area refers to a resource (this one is %s)" % mech)
+            rows[e.name] = (mech, res)
+        if self.errors:
+            return
+        h = self.header("Rte_Ea_Cfg.h") + "#ifndef RTE_EA_CFG_H\n#define RTE_EA_CFG_H\n\n#include \"Os_Cfg.h\"\n\n"
+        h += "/* the mechanism of each exclusive area (app/os/Rte_Ea.h implements them) and its resource (OS_RESOURCE only) */\n"
+        for ea in RTE_EXCLUSIVE_AREAS:
+            mech, res = rows.get(ea, ("COOPERATIVE_RUNNABLE_PLACEMENT", None))
+            note = "" if ea in rows else "   /* no RteExclusiveAreaImplementation: no lock */"
+            h += "#define RTE_EA_MECH_%s RTE_EA_%s%s\n#define RTE_EA_RES_%s %s\n" % (ea, mech, note, ea, res or "((ResourceType)0u)")
+        h += "\n#endif\n"
+        self.files["os/Rte_Ea_Cfg.h"] = h
 
     # ---------------------------------------------------------------- Spi
     def need_float(self, c, param):
@@ -1177,6 +1240,10 @@ class Gen:
                 self.gen_os(modules["Os"])
             else:
                 self.error(modules["Os"].path, SPC58_NO_OS)
+        if spi and ("Os" in modules or "Rte" in modules):
+            self.gen_rte(modules.get("Rte"), "Os" in modules)
+        elif "Rte" in modules:
+            self.error(modules["Rte"].path, SPC58_NO_OS)
         if spi:
             self.gen_spi(modules["Spi"])
         self.gen_board()

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""test_timing.py - integration lab (I1): tools/timing.py (§5 Timing of the Requirements page, the report, steps 19 and 20) agrees with
+"""test_timing.py - integration lab (I1, I2): tools/timing.py (§5 Timing of the Requirements page, the report, steps 19 to 21) agrees with
 app/os/Runnables.h, and judges runs right, on synthetic events (no build: the build-based cases are in test_os_steps.py). Run:
     python tests/test_timing.py
 """
@@ -21,21 +21,28 @@ def runnables_h():
         return f.read()
 
 
-def run(stats_runs=None, tasks=None, load_max=4850, oserrs=(), t_end=1000 * MS):
+LOCKS = [{"name": "Res_DiagData", "kind": "res"}, {"name": "RES_SCHEDULER", "kind": "res"}, {"name": "AllInterrupts", "kind": "int"},
+         {"name": "OSInterrupts", "kind": "int"}]
+
+
+def run(stats_runs=None, tasks=None, load_max=4850, oserrs=(), t_end=1000 * MS, locks=None, data=None, races=()):
     """The event lines of a synthetic 1000 ms run of the reference tasks and runnables."""
     meta = {"type": "osMeta", "t": 0, "tickNs": MS, "windowNs": 10 * MS,
             "tasks": [{"name": "Task_5ms", "prio": 30, "sched": "FULL", "act": 1}, {"name": "Task_10ms", "prio": 20, "sched": "FULL", "act": 1},
                       {"name": "Task_100ms", "prio": 10, "sched": "FULL", "act": 1}],
             "isrs": [{"name": "Os_SystemTimer", "source": "STM1_SR0", "prio": 50}],
-            "runnables": [{"name": n, "periodUs": p, "deadlineUs": d} for n, p, d, _, _ in timing.RUNNABLES]}
+            "runnables": [{"name": n, "periodUs": p, "deadlineUs": d} for n, p, d, _, _ in timing.RUNNABLES],
+            "locks": LOCKS, "data": [d[0] for d in timing.SHARED_DATA]}
     runs = stats_runs or [{"runs": 200, "miss": 0, "respMax": 400000}, {"runs": 100, "miss": 0, "respMax": 100},
                           {"runs": 100, "miss": 0, "respMax": 50000}, {"runs": 10, "miss": 0, "respMax": 4400000}]
     tasks = tasks or [{"act": 200, "lost": 0, "pre": 0, "jobs": 200, "execMax": 400000, "respMax": 400000, "exec": 80 * MS},
                       {"act": 100, "lost": 0, "pre": 0, "jobs": 100, "execMax": 50000, "respMax": 50000, "exec": 5 * MS},
                       {"act": 10, "lost": 0, "pre": 10, "jobs": 10, "execMax": 4 * MS, "respMax": 4400000, "exec": 40 * MS}]
     stats = {"type": "osStats", "t": t_end, "final": 1, "tasks": tasks, "isrs": [{"n": 999, "execMax": 50, "exec": 50000}],
-             "runs": runs, "load": {"windows": 100, "max": load_max, "avg": 1250}, "errors": len(oserrs)}
-    return [json.dumps(meta)] + [json.dumps(e) for e in oserrs] + [json.dumps(stats)]
+             "runs": runs, "load": {"windows": 100, "max": load_max, "avg": 1250}, "errors": len(oserrs),
+             "locks": locks or [{"n": 10, "holdMax": 80000}, {"n": 0, "holdMax": 0}, {"n": 0, "holdMax": 0}, {"n": 300, "holdMax": 8000}],
+             "data": data or [{"acc": 210, "races": 0, "torn": 0}, {"acc": 300, "races": 0, "torn": 0}]}
+    return [json.dumps(meta)] + [json.dumps(e) for e in list(oserrs) + list(races)] + [json.dumps(stats)]
 
 
 class Table(unittest.TestCase):
@@ -46,6 +53,12 @@ class Table(unittest.TestCase):
     def test_load_budget_agrees_with_runnables_h(self):
         m = re.search(r"#define OS_APP_LOAD_BUDGET_PCT_X100 (\d+)u", runnables_h())
         self.assertEqual(int(m.group(1)), round(timing.LOAD_BUDGET_PCT * 100))
+
+    def test_shared_data_and_lock_budgets_agree_with_runnables_h(self):
+        h = runnables_h()
+        self.assertEqual(re.findall(r"X\((\w+)\)", re.search(r"#define OS_APP_DATA\(X\) (.*)", h).group(1)), [d[0] for d in timing.SHARED_DATA])
+        self.assertEqual(int(re.search(r"#define OS_APP_INT_LOCK_BUDGET_US (\d+)u", h).group(1)), timing.INT_LOCK_BUDGET_US)
+        self.assertEqual(int(re.search(r"#define OS_APP_RESOURCE_BUDGET_US (\d+)u", h).group(1)), timing.RESOURCE_BUDGET_US)
 
 
 class Judge(unittest.TestCase):
@@ -94,6 +107,36 @@ class Judge(unittest.TestCase):
     def test_a_load_over_the_budget_fails_step_20(self):
         p = timing.problems(timing.analyze(run(load_max=7210), 1000), 20)
         self.assertTrue(any("CPU load reached 72.1 %" in x for x in p), p)
+
+    def test_a_good_run_passes_step_21(self):
+        res = timing.analyze(run(), 1000)
+        self.assertEqual(timing.problems(res, 21), [])
+        text = "\n".join(timing.report(res))
+        self.assertIn("Res_DiagData", text)
+        self.assertIn("Shared data (I2)", text)
+
+    def test_an_unprotected_access_fails_step_21(self):
+        race = {"type": "race", "t": 7750000, "data": 0, "kind": "possible", "ctx": "Task_100ms", "other": "Task_5ms",
+                "text": "Task_100ms writes DiagData while Task_5ms, which reads it, could preempt it: the access is not protected"}
+        res = timing.analyze(run(data=[{"acc": 210, "races": 10, "torn": 0}, {"acc": 300, "races": 0, "torn": 0}], races=[race]), 1000)
+        p = timing.problems(res, 21)
+        self.assertEqual(p[0], "DiagData: 10 unprotected access(es)")
+        self.assertIn("first at 7.750 ms: Task_100ms writes DiagData", p[1])
+        self.assertIn("FAIL", "\n".join(timing.report(res)))
+
+    def test_a_torn_access_fails_step_21(self):
+        p = timing.problems(timing.analyze(run(data=[{"acc": 210, "races": 0, "torn": 0}, {"acc": 300, "races": 3, "torn": 1}]), 1000), 21)
+        self.assertEqual(p[0], "Sample: 3 unprotected access(es), 1 torn")
+
+    def test_a_long_interrupt_lock_fails_step_21(self):
+        locks = [{"n": 0, "holdMax": 0}, {"n": 0, "holdMax": 0}, {"n": 10, "holdMax": 80000}, {"n": 300, "holdMax": 8000}]
+        p = timing.problems(timing.analyze(run(locks=locks), 1000), 21)
+        self.assertEqual(p, ["AllInterrupts was held up to 80.0 us, the budget of an interrupt lock is 20 us"])
+
+    def test_a_long_resource_fails_step_21(self):
+        locks = [{"n": 10, "holdMax": 250000}, {"n": 0, "holdMax": 0}, {"n": 0, "holdMax": 0}, {"n": 300, "holdMax": 8000}]
+        p = timing.problems(timing.analyze(run(locks=locks), 1000), 21)
+        self.assertEqual(p, ["Res_DiagData was held up to 250.0 us, the budget of a resource is 200 us"])
 
     def test_no_os_start_is_reported(self):
         self.assertIn("never started", timing.problems(timing.analyze([], 1000), 19)[0])

@@ -1,4 +1,4 @@
-/* Os_Trace.c - what the OS saw (I1): every context switch is an event for the Timeline tab, and the time between switches goes to
+/* Os_Trace.c - what the OS saw (I1, I2: locks): every context switch is an event for the Timeline tab, and the time between switches goes to
  * the running task or ISR (execution time) and to the 10 ms load windows. Statistics go out as an osStats event every 100 ms
  * and when StartOS returns; tools/timing.py and the Timeline tab read them. Event formats: docs/2026-12-22-integration-lab-design.md §9.
  *
@@ -9,12 +9,13 @@
 #include <stdarg.h>
 #include "Os_Int.h"
 
-#define CTX_ISR 1000   /* a context on the stack: a task ID, or CTX_ISR + the ISR's meta ID (0 the counter's ISR, 1 + i OsIsr i) */
+#define CTX_ISR OS_CTX_ISR   /* a context on the stack: a task ID, or CTX_ISR + the ISR's meta ID (0 the counter's ISR, 1 + i OsIsr i) */
 #define CTX_MAX ((int)(OS_MAX_TASKS + OS_MAX_ISRS + 4u))
 
 static const Os_LabRunnableType *s_runDecl;
 static uint8  s_runCount;
 static uint32 s_loadBudget;          /* 1/100 %; 0 = none declared */
+static uint32 s_intLockUs, s_resUs;  /* lock budgets; 0 = none declared */
 
 static int    s_on;
 static Os_LabTaskStatsType     s_task[OS_MAX_TASKS];
@@ -31,10 +32,26 @@ static uint64 s_winEnd, s_winBusy, s_loadSum;
 static Os_LabLoadType s_load;
 static uint64 s_nextStats;
 
+#define LOCK_MAX (OS_MAX_RESOURCES + 3u)
+static Os_LabLockStatsType s_lock[LOCK_MAX];
+static uint64 s_lockSince[LOCK_MAX];
+
 /* ---------------------------------------------------------------- a small string builder for the long events */
 static char   s_buf[8192];
 static size_t s_len;
 static void put(const char *fmt, ...)
+{
+    va_list ap;
+    int n;
+    if (s_len >= sizeof s_buf) return;
+    va_start(ap, fmt);
+    n = vsnprintf(s_buf + s_len, sizeof s_buf - s_len, fmt, ap);
+    va_end(ap);
+    if (n > 0) s_len += (size_t)n;
+    if (s_len >= sizeof s_buf) s_len = sizeof s_buf - 1u;
+}
+
+void Os_Trace_Put(const char *fmt, ...)
 {
     va_list ap;
     int n;
@@ -93,7 +110,13 @@ static void emit_stats(int final)
         put("%s{\"runs\":%lu,\"miss\":%lu,\"respMax\":%llu}", i ? "," : "", (unsigned long)s_rs[i].runs, (unsigned long)s_rs[i].misses,
             (unsigned long long)s_rs[i].respMaxNs);
     }
-    put("],\"load\":{\"windows\":%lu,\"max\":%lu,\"avg\":%lu},\"errors\":%lu}", (unsigned long)s_load.windows,
+    put("],\"locks\":[");
+    for (i = 0u; i < Os_Int_LockCount(); i++) {
+        put("%s{\"n\":%lu,\"holdMax\":%llu}", i ? "," : "", (unsigned long)s_lock[i].count, (unsigned long long)s_lock[i].holdMaxNs);
+    }
+    put("]");
+    Os_Race_Stats();
+    put(",\"load\":{\"windows\":%lu,\"max\":%lu,\"avg\":%lu},\"errors\":%lu}", (unsigned long)s_load.windows,
         (unsigned long)s_load.maxPctX100, (unsigned long)s_load.avgPctX100, (unsigned long)Os_Lab_ErrorCount());
     Vmcu_Emitf("%s", s_buf);
 }
@@ -127,6 +150,7 @@ void Os_Trace_Reset(void)
     s_runDecl = NULL_PTR;
     s_runCount = 0u;
     s_loadBudget = 0u;
+    s_intLockUs = s_resUs = 0u;
     s_on = 0;
 }
 
@@ -139,6 +163,7 @@ void Os_Trace_Start(void)
     memset(s_task, 0, sizeof s_task);
     memset(s_isr, 0, sizeof s_isr);
     memset(s_rs, 0, sizeof s_rs);
+    memset(s_lock, 0, sizeof s_lock);
     s_depth = 0;
     s_last = Vmcu_Now();
     s_winEnd = s_last + OS_LOAD_WINDOW_NS;
@@ -164,8 +189,14 @@ void Os_Trace_Start(void)
         put("%s{\"name\":\"%s\",\"periodUs\":%lu,\"deadlineUs\":%lu}", i ? "," : "", s_runDecl[i].Name, (unsigned long)s_runDecl[i].PeriodUs,
             (unsigned long)s_runDecl[i].DeadlineUs);
     }
+    put("],\"locks\":[");
+    for (i = 0u; i < Os_Int_LockCount(); i++) {
+        put("%s{\"name\":\"%s\",\"kind\":\"%s\"}", i ? "," : "", Os_Int_LockName(i), i + 2u >= Os_Int_LockCount() ? "int" : "res");
+    }
     put("]");
+    Os_Race_Meta();
     if (s_loadBudget != 0u) put(",\"loadBudget\":%lu", (unsigned long)s_loadBudget);
+    if (s_intLockUs != 0u) put(",\"lockBudgetUs\":{\"int\":%lu,\"res\":%lu}", (unsigned long)s_intLockUs, (unsigned long)s_resUs);
     put("}");
     Vmcu_Emitf("%s", s_buf);
 }
@@ -244,6 +275,22 @@ void Os_Trace_IsrLeave(void)
     Vmcu_Emitf("{\"type\":\"isr\",\"t\":%llu,\"id\":%d,\"ev\":\"leave\",\"exec\":%llu}", (unsigned long long)now, id, (unsigned long long)exec);
 }
 
+void Os_Trace_Lock(uint8 lock, int get)
+{
+    uint64 now, hold = 0u;
+    if (!s_on || lock >= LOCK_MAX) return;
+    now = touch();
+    if (get) {
+        s_lockSince[lock] = now;
+        s_lock[lock].count++;
+    } else {
+        hold = now - s_lockSince[lock];
+        if (hold > s_lock[lock].holdMaxNs) s_lock[lock].holdMaxNs = hold;
+    }
+    Vmcu_Emitf("{\"type\":\"lock\",\"t\":%llu,\"id\":%u,\"ev\":\"%s\",\"hold\":%llu}", (unsigned long long)now, (unsigned)lock,
+               get ? "get" : "rel", (unsigned long long)hold);
+}
+
 void Os_Trace_Final(void)
 {
     if (!s_on) return;
@@ -260,6 +307,7 @@ void Os_Lab_DeclareRunnables(const Os_LabRunnableType *Runnables, uint8 Count)
 }
 
 void Os_Lab_DeclareLoadBudget(uint32 PctX100) { s_loadBudget = PctX100; }
+void Os_Lab_DeclareLockBudgets(uint32 IntLockUs, uint32 ResourceUs) { s_intLockUs = IntLockUs; s_resUs = ResourceUs; }
 
 void Os_Lab_RunnableBegin(uint8 Id)
 {
@@ -300,6 +348,11 @@ void Os_Lab_GetIsrStats(ISRType IsrID, Os_LabIsrStatsType *Stats)
 void Os_Lab_GetRunnableStats(uint8 Id, Os_LabRunnableStatsType *Stats)
 {
     if (Id < OS_MAX_RUNNABLES) *Stats = s_rs[Id]; else memset(Stats, 0, sizeof *Stats);
+}
+
+void Os_Lab_GetLockStats(uint8 LockId, Os_LabLockStatsType *Stats)
+{
+    if (LockId < LOCK_MAX) *Stats = s_lock[LockId]; else memset(Stats, 0, sizeof *Stats);
 }
 
 void Os_Lab_GetLoad(Os_LabLoadType *Load)

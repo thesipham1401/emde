@@ -1,5 +1,5 @@
-// timeline_view.mjs - the Timeline tab's logic (integration lab, I1): what ran on the CPU when, from the OS's trace events
-// (osMeta, task, isr, run, oserr, osStats; docs/2026-12-22-integration-lab-design.md §9). No DOM here: tools/dashboard.html draws,
+// timeline_view.mjs - the Timeline tab's logic (integration lab, I1, I2): what ran on the CPU when, from the OS's trace events
+// (osMeta, task, isr, run, oserr, osStats; I2: lock, race; docs/2026-12-22-integration-lab-design.md §9, §12). No DOM here: tools/dashboard.html draws,
 // tests/test_timeline_view.mjs tests. Node 22 or a browser, no packages.
 //
 // The model mirrors os/Os_Trace.c: a stack of running contexts (tasks and ISRs). Every event closes the open bar of the context on top
@@ -22,6 +22,8 @@ export class Timeline {
     this.ready = new Set();// task ids activated and not started
     this.runs = [];        // { row, t0, t1, name }: runnable spans, drawn inside their task's bar
     this.openRuns = new Map();
+    this.locks = [];       // { row, t0, t1, name, kind: 'res' | 'int' }: a lock held by the context of that row (I2)
+    this.openLocks = new Map();
     this.now = meta ? meta.t : 0;
     this.t0 = meta ? meta.t : 0;
     this.errors = [];
@@ -86,11 +88,13 @@ export class Timeline {
         return true;
       default: break;
     }
-    if (!this.meta || !['task', 'isr', 'run'].includes(ev.type)) return false;
+    if (!this.meta || !['task', 'isr', 'run', 'lock', 'race'].includes(ev.type)) return false;
     const t = ev.t;
     if (t > this.now) this.now = t;
     if (ev.type === 'task') this.task(ev, t);
     else if (ev.type === 'isr') this.isr(ev, t);
+    else if (ev.type === 'lock') this.lock(ev, t);
+    else if (ev.type === 'race') this.race(ev, t);
     else this.run(ev, t);
     this.prune();
     return true;
@@ -158,12 +162,35 @@ export class Timeline {
     if (ev.miss) this.marks.push({ row: o ? o.row : this.idleRow(), t, kind: 'miss', text: `${r.name} missed its deadline: response ${(ev.resp / 1e3).toFixed(1)} µs, deadline ${r.deadlineUs} µs` });
   }
 
+  topRow() { return this.stack.length ? this.stack[this.stack.length - 1].row : this.idleRow(); }
+
+  lock(ev, t) {
+    const l = (this.meta.locks || [])[ev.id];
+    if (!l) return;
+    if (ev.ev === 'get') { this.openLocks.set(ev.id, { row: this.topRow(), t0: t, name: l.name, kind: l.kind }); return; }
+    const o = this.openLocks.get(ev.id);
+    this.openLocks.delete(ev.id);
+    if (o) this.locks.push({ ...o, t1: t });
+  }
+
+  // a race event names its context: the row of that task or ISR
+  rowOf(name) {
+    const i = this.meta.isrs.findIndex((x) => x.name === name);
+    if (i >= 0) return this.isrRow(i);
+    const k = this.meta.tasks.findIndex((x) => x.name === name);
+    return k >= 0 ? this.taskRow(k) : this.topRow();
+  }
+  race(ev, t) {
+    this.marks.push({ row: this.rowOf(ev.ctx), t, kind: ev.kind === 'torn' ? 'torn' : 'race', text: ev.text });
+  }
+
   prune() {
     const cut = this.now - KEEP_NS;
     const drop = (arr, key) => { let k = 0; while (k < arr.length && arr[k][key] < cut) k++; if (k) arr.splice(0, k); };
     drop(this.segs, 't1');
     drop(this.marks, 't');
     drop(this.runs, 't1');
+    drop(this.locks, 't1');
     if (this.segs.length > MAX_SEGMENTS) this.segs.splice(0, this.segs.length - MAX_SEGMENTS);
   }
 
@@ -179,6 +206,11 @@ export class Timeline {
   runsIn(a, b) {
     const out = this.runs.filter((r) => r.t1 >= a && r.t0 <= b);
     for (const o of this.openRuns.values()) if (o.t0 <= b) out.push({ ...o, t1: this.now, open: true });
+    return out;
+  }
+  locksIn(a, b) {
+    const out = this.locks.filter((l) => l.t1 >= a && l.t0 <= b);
+    for (const o of this.openLocks.values()) if (o.t0 <= b) out.push({ ...o, t1: this.now, open: true });
     return out;
   }
   // what the row was doing at t: the bar, or null
@@ -200,7 +232,19 @@ export function statsTables(meta, stats) {
     return { ...x, ...s, expected, frac: s.respMax / (x.deadlineUs * 1000), ok: s.miss === 0 && Math.abs(s.runs - expected) <= 1 };
   });
   const budget = meta.loadBudget ?? null;
-  return { tasks, isrs, runnables, load: { ...stats.load, budget, ok: budget === null || stats.load.max <= budget }, errors: stats.errors, final: !!stats.final };
+  // I2: the locks against their budgets (µs), the shared data
+  const lb = meta.lockBudgetUs || null;
+  const locks = (meta.locks || []).map((x, i) => {
+    const s = (stats.locks || [])[i] || { n: 0, holdMax: 0 };
+    const b = lb ? lb[x.kind] : null;
+    return { ...x, ...s, budgetUs: b, ok: b === null || s.holdMax <= b * 1000 };
+  });
+  const data = (meta.data || []).map((name, i) => {
+    const s = (stats.data || [])[i] || { acc: 0, races: 0, torn: 0 };
+    return { name, ...s, ok: s.races === 0 && s.torn === 0 };
+  });
+  return { tasks, isrs, runnables, locks, data, load: { ...stats.load, budget, ok: budget === null || stats.load.max <= budget },
+           errors: stats.errors, final: !!stats.final };
 }
 
 // ---------------------------------------------------------------- formatting

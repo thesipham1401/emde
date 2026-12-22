@@ -157,7 +157,7 @@ const tlLib = await fetch(url + 'timeline_view.mjs');
 check('serves the Timeline tab logic as JavaScript', tlLib.status === 200 && tlLib.headers.get('content-type').startsWith('text/javascript') &&
       (await tlLib.text()).includes('export class Timeline'));
 check('page has the Timeline tab: a hidden tab button shown at osMeta, the chart, the tables, and imports /timeline_view.mjs',
-      ['id="tabTl" hidden', 'id="tl"', 'id="tlTasks"', 'id="tlIsrs"', 'id="tlRuns"', 'id="tlErrs"', "from '/timeline_view.mjs'",
+      ['id="tabTl" hidden', 'id="tl"', 'id="tlTasks"', 'id="tlIsrs"', 'id="tlRuns"', 'id="tlErrs"', 'id="tlLocks"', 'id="tlData"', "from '/timeline_view.mjs'",
        "case 'osMeta': $('tabTl').hidden = false"].every((k) => pageText.includes(k)));
 
 const meta = await waitFor((e) => e.type === 'meta');

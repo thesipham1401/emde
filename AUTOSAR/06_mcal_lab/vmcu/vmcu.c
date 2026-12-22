@@ -28,6 +28,7 @@ static int          s_inIsr;          /* ISRs running: 0 at task or idle level (
 #define VMCU_ISR_NEST_MAX 16
 static uint8_t      s_isrPrio[VMCU_ISR_NEST_MAX];   /* priority of each running ISR, innermost last */
 static int          s_nesting;        /* Vmcu_SetIrqNesting */
+static uint16_t     s_mask;           /* Vmcu_SetIrqMask: requests below this priority wait */
 static Vmcu_IsrEnterType s_gateEnter;
 static Vmcu_IsrLeaveType s_gateLeave;
 static uint8_t      s_pending[IRQ_COUNT];
@@ -200,7 +201,7 @@ void Vmcu_ClearIrq(Irq_SourceType src)
 static int any_pending(void)
 {
     int i;
-    for (i = 0; i < IRQ_COUNT; i++) if (s_pending[i]) return 1;
+    for (i = 0; i < IRQ_COUNT; i++) if (s_pending[i] && VmcuF_IrqPriority((Irq_SourceType)i) >= s_mask) return 1;
     return 0;
 }
 
@@ -227,6 +228,7 @@ static void dispatch(void)
     while (guard++ < 1000 && (i = next_pending(&prio)) >= 0) {
         int run = 1;
         if (s_inIsr > 0 && prio <= s_isrPrio[s_inIsr - 1]) return;   /* nesting on: only a higher priority interrupts an ISR */
+        if (prio < s_mask) return;                                      /* masked (an interrupt lock): it waits */
         if (s_inIsr >= VMCU_ISR_NEST_MAX) return;
         s_pending[i] = 0u;
         VmcuF_IrqTaken((Irq_SourceType)i);
@@ -257,6 +259,14 @@ void Vmcu_SetIsrGate(Vmcu_IsrEnterType enter, Vmcu_IsrLeaveType leave)
 }
 
 int Vmcu_IsrDepth(void) { return s_inIsr; }
+
+void Vmcu_SetIrqMask(uint16_t level)
+{
+    uint16_t old = s_mask;
+    s_mask = level;
+    if (level < old && s_powered && !s_reboot) dispatch();   /* what waited behind the lock runs now */
+}
+uint16_t Vmcu_IrqMask(void) { return s_mask; }
 
 uint8_t Vmcu_IrqSourcePriority(Irq_SourceType src) { return VmcuF_IrqPriority(src); }
 
@@ -506,7 +516,8 @@ uint32_t Vmcu_TimerClockHz(void) { return VmcuF_TimerClockHz(); }
 static void mcu_reset(void)
 {
     s_inIsr = 0;
-    s_nesting = 0;                                   /* a fresh MCU has no OS: one ISR at a time, no gate */
+    s_nesting = 0;                                   /* a fresh MCU has no OS: one ISR at a time, no gate, no mask */
+    s_mask = 0u;
     s_gateEnter = NULL;
     s_gateLeave = NULL;
     memset(s_pending, 0, sizeof s_pending);

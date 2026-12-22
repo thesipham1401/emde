@@ -24,7 +24,7 @@ User decisions (2026-12-22):
 | # | Milestone | Learner steps |
 |---|---|---|
 | **I1** | OS core: counter and alarms on an STM compare, basic tasks with priorities, full and non preemption, multiple activation, ISR nesting by priority, every interrupt framed by the OS (OsIsr), OS errors as events. Os module in the ARXML, generator. Timeline tab and `build.py timing` | 19: run the application on the OS. 20: meet the timing requirements |
-| I2 | Shared data: `GetResource`/`ReleaseResource` (priority ceiling), `SuspendAll/OSInterrupts`, `DisableAllInterrupts`, lock-time measurement | find and protect the shared data of the application |
+| **I2** | Shared data: `GetResource`/`ReleaseResource` (priority ceiling, task and ISR resources), `SuspendAll/OSInterrupts`, `DisableAllInterrupts`, lock-time measurement, a race detector, RTE exclusive areas (§12) | 21: protect the shared data within the lock budgets |
 | I3 | ISR category 1 and 2 rules, stack model per task and ISR with watermarks, stack overflow, ProtectionHook | classify the ISRs, size the stacks |
 | I4 | Start-up: EcuM (init lists from the configuration), StartOS, a reduced BswM | order the start-up |
 | I5 | Integration scenarios (planted faults, the M4 framework) | debugging |
@@ -210,3 +210,66 @@ With `--ref` both checks run the reference Tasks.c on the reference configuratio
 - `tests/test_timing.py`: §5 table agrees with `Runnables.h`, report formatting, the requirement evaluation.
 - `tests/test_timeline_view.mjs`: segments, preemption, statistics, scales.
 - The reference passes steps 19 and 20; a configuration with Diag above Ctrl fails step 20 on Ctrl's deadline.
+
+## 12. I2: shared data (done 2026-12-22, autonomous run)
+
+Written and built in the same autonomous run as I1, following the recommended options; no separate plan file. What the learner
+learns: which data is shared between contexts that can preempt each other, the three ways to protect it (interrupt lock, OS
+resource, placement), what each costs (interrupt latency, blocking), and how to prove the result rather than hope for it.
+
+**Virtual MCU.** `Vmcu_SetIrqMask(level)`: a request whose priority is below the level waits pending (0 none, 256 all); lowering
+the mask takes the waiting requests at once. A request at priority 0 (the Gpt driver's SRPN) can be masked too, hence "below".
+
+**Kernel** (`os/Os.c`):
+
+- Resources (OSEK priority ceiling): `OsResource` (STANDARD), referenced by `OsTaskResourceRef` and `OsIsrResourceRef`. The
+  generator computes the ceiling (the highest priority of the referencing tasks) and the interrupt mask (1 + the highest priority
+  of the referencing ISRs). `GetResource` raises the caller to the ceiling (a task is not preempted by tasks up to it) and the CPU
+  mask to the resource's mask (the ISRs that share it wait). `RES_SCHEDULER` (fixed ID 0xFE) has every task's priority.
+  Errors: E_OS_ID, E_OS_ACCESS (held already, or the caller does not reference it), E_OS_NOFUNC (not held, or not the last one
+  taken: release in reverse order), E_OS_CALLEVEL (RES_SCHEDULER from an ISR). TerminateTask, ChainTask and Schedule with a
+  resource held: E_OS_RESOURCE, the task carries on. A task or ISR that ends holding one: the OS releases it, E_OS_RESOURCE.
+- Interrupt locks: DisableAll/EnableAll (not nestable), SuspendAll/ResumeAll and SuspendOS/ResumeOS (nestable). SuspendOS masks the
+  category 2 ISRs: in I2 every ISR (category 1 comes with I3). OS services with interrupts locked: E_OS_DISABLEDINT. A task or ISR
+  that ends with a lock: the OS restores it, E_OS_DISABLEDINT. Enable/Resume without its pair, DisableAll twice: refused with
+  E_OS_NOFUNC (AUTOSAR ignores them silently; the lab reports them).
+- Trace: a `lock` event {t, id, ev get|rel, hold} per lock change; locks are the resources, RES_SCHEDULER, `AllInterrupts`
+  (DisableAll and SuspendAll) and `OSInterrupts`; `osMeta.locks` names them, `osStats.locks` counts them and gives the longest hold.
+
+**Race detector** (`os/Os_Race.c`). The application declares its shared data and frames each access (`Os_Lab_DataBegin/End`). At
+each access: for every other context known to access the item, one of the two writing, could it preempt the running context now?
+(An ISR: not masked and above the running ISR. A task: the running context is a preemptive task, the counter's ISR is not masked,
+and the other's priority is above the running task's priority, raised by the ceilings it holds.) If so the access is unprotected:
+counted, and a `race` event once per pair of contexts. An access that really overlapped another context's unfinished access is
+counted as torn (and a `race` event of kind torn). The check does not depend on the preemption happening in this run, as a static
+analysis would; the first access of a context is checked against the contexts seen so far.
+
+**Exclusive areas** (the RTE's job, lab stand-in `app/os/Rte_Ea.h`). The runnables call `Rte_Enter(EA_x)`/`Rte_Exit(EA_x)`. The
+integrator picks the mechanism in a new module **Rte**: one `RteExclusiveAreaImplementation` per area, named after it (AUTOSAR nests
+it in `RteSwComponentInstance`; the lab keeps it flat), with `RteExclusiveAreaImplMechanism` ALL_INTERRUPT_BLOCKING,
+OS_INTERRUPT_BLOCKING, OS_RESOURCE (+ `RteExclusiveAreaOsResourceRef`) or COOPERATIVE_RUNNABLE_PLACEMENT (nothing). An area with no
+implementation is COOPERATIVE_RUNNABLE_PLACEMENT. The generator writes `os/Rte_Ea_Cfg.h`.
+
+**The application.** `main_os.c` now starts the Gpt 10 ms channel; its notification runs in the Gpt interrupt (STM0_SR0, SRPN 0),
+which needs an OsIsr. Two shared items:
+
+| Data | Writer | Reader | Area | Right answer | Wrong answers and what they show |
+|---|---|---|---|---|---|
+| `DiagData` (8 words) | RE_Diag_100ms, 80 µs | RE_Ctrl_5ms, 8 µs | EA_DiagData | OS_RESOURCE, referenced by both tasks | none: races; an interrupt lock: 80 µs over the 20 µs budget; a resource Ctrl's task does not reference: E_OS_ACCESS; Diag NON preemptive: no race but Ctrl misses its deadline (step 20) |
+| `Sample` (4 words) | Gpt 10 ms ISR, 8 µs | RE_Ctrl_5ms, 8 µs | EA_Sample | OS_INTERRUPT_BLOCKING (or OS_RESOURCE referenced by the task and the ISR) | none: races; a resource the ISR does not reference: E_OS_ACCESS in the ISR and the race stays |
+
+The CPU costs of Ctrl and Diag are unchanged (the accesses are part of them), so the step 20 timing stays as in I1.
+
+**Step 21, protect the shared data**: check `os_shared_data_protected` (kind Os), same run as steps 19 and 20: no unprotected and no
+torn access, every interrupt lock at most 20 µs, every resource held at most 200 µs (Requirements §5, `OS_APP_*_BUDGET_US` in
+`Runnables.h`, `tools/timing.py`).
+
+**Observation.** `build.py timing` adds the Locks and Shared data tables and the first race of each kind. The Timeline tab draws a
+resource held as an orange line and an interrupt lock as a pink line on top of the row that held it, a race as a red ◆, and adds
+the Locks and shared data tables.
+
+**Tests.** `test_os_aurix.c` +19 (ceiling, above-ceiling preemption, unreferenced resource, TerminateTask with a resource, release at
+the end, reverse order, ISR resource mask, ISR GetResource, ISR end, SuspendAll, DisableAll, SuspendOS, E_OS_DISABLEDINT, lock
+restored at a task's end, Resume without Suspend, race and torn, resource-protected data, ISR-shared data with and without
+SuspendOS, one race event per pair); `test_os_gen.py` +9; `test_timing.py` +6; `test_os_steps.py` +4 cases (no areas, NON Diag
+needs no lock, interrupt lock over budget, Sample resource with and without the ISR reference); `test_timeline_view.mjs` +7.
