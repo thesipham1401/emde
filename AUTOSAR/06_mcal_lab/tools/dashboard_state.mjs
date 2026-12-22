@@ -12,7 +12,7 @@ export function resetState() {
   state = { scenario: null, meta: null, chips: null, clock: null, time: null, regs: new Map(), pins: new Map(), switches: new Map(),
             chipState: new Map(), sensors: new Map(), recent: [], power: null, ended: null,
             comms: null, jobs: new JobTable(), load: new LoadStats(), bus: [], busCount: { spi: 0, job: 0, load: 0, dma: 0 }, busSeq: 0,
-            osMeta: null, osStats: null, os: [] };
+            osMeta: null, osStats: null, os: [], ecum: null };
 }
 
 export function remember(ev) {
@@ -32,7 +32,12 @@ export function remember(ev) {
     case 'comms': state.comms = ev; state.jobs.reset(ev.items); state.load.reset(); break;   // a new Comms_Init: new statistics
     case 'job': state.jobs.add(ev); break;
     case 'load': state.load.add(ev); break;
-    case 'osMeta': state.osMeta = ev; state.osStats = null; state.os = []; break;   // StartOS again: a new timeline
+    case 'ecumMeta': state.ecum = { meta: ev, items: [], startOs: null }; break;   // I4: a new start-up
+    case 'ecum': if (state.ecum) state.ecum.items.push({ ...ev, afterStartOS: state.ecum.startOs !== null }); break;
+    case 'osMeta':   // StartOS again: a new timeline
+      if (state.ecum && state.ecum.startOs === null) state.ecum.startOs = ev.t;
+      state.osMeta = ev; state.osStats = null; state.os = [];
+      break;
     case 'osStats': state.osStats = ev; break;
     case 'task': case 'isr': case 'run': case 'oserr': case 'lock': case 'race':
       state.os.push(ev);
@@ -77,6 +82,7 @@ export function snapshot() {
     for (let i = state.bus.length - 1; i >= 0; i--) { const e = state.bus[i]; if (left[e.type]-- > 0) keep.push(e); }
     out.push({ type: 'busHistory', events: keep.reverse() });
   }
+  if (state.ecum) out.push({ type: 'ecumHistory', ...state.ecum });   // before osMeta, which keeps it
   if (state.osMeta) {
     out.push(state.osMeta);
     if (state.osStats) out.push(state.osStats);

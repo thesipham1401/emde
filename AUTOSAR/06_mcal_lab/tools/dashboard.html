@@ -248,6 +248,10 @@
       <p class="note" id="tlStackRam">The interrupt stack's need is every ISR nested at once (I3). A row turns red below the margin of Requirements §5.</p>
       <p class="note">I2, step 21 (Requirements §5): no access to shared data may be unprotected (another context that uses it could preempt it there), and no lock may be held past its budget. A row turns red when it fails.</p>
     </section>
+    <section><h2>Start-up</h2>
+      <table class="tbl" id="tlStartup"><thead><tr><th>init function</th><th>list</th><th>start</th><th>takes</th><th>result</th></tr></thead><tbody></tbody></table>
+      <p class="note" id="tlStartupNote">I4, step 23 (Requirements §6): EcuM's init lists in the order they ran, StartOS between them. A row turns red when its init function failed; <code>build.py timing</code> judges the order.</p>
+    </section>
     <section><h2>OS errors</h2><div id="tlErrs" class="note" style="margin:0">none</div></section>
   </div>
 </main>
@@ -604,6 +608,7 @@ function handle(ev) {
       break;
     case 'osMeta': $('tabTl').hidden = false; tlEvent(ev); break;
     case 'osStats': case 'osHistory': case 'task': case 'isr': case 'run': case 'lock': tlEvent(ev); break;
+    case 'ecumMeta': case 'ecum': case 'ecumHistory': tlEvent(ev); break;   // I4: the start-up table
     case 'oserr': case 'race': tlEvent(ev); eventHistory.push(ev); log(ev); break;
     case 'end': case 'exit': ended = true; setStatus(); break;
     case 'restart':
@@ -1320,7 +1325,7 @@ fillSelects(); drawTrigState();
 <script type="module">
 // ---------------------------------------------------------------- Timeline tab (integration lab I1): what ran on the CPU when
 // The logic (bars, marks, statistics, axis) is tools/timeline_view.mjs, tested by tests/test_timeline_view.mjs; this script draws.
-import { Timeline, statsTables, fmtNs, timeTicks } from '/timeline_view.mjs';
+import { Timeline, statsTables, startupRows, fmtNs, timeTicks } from '/timeline_view.mjs';
 
 const ROW_H = 30, LEFT = 170, TOP = 4, AXIS = 20, MIN_SPAN = 2000, MAX_SPAN = 2e9;
 const TASK_COLORS = ['#4fd1e8', '#f2c94c', '#6fe08a', '#ff9f5a', '#a98bff', '#5ab0ff', '#ff6f8f', '#e86fd1'];
@@ -1336,7 +1341,7 @@ function handle(ev) {
   switch (ev.type) {
     case 'osMeta': T.tl.add(ev); T.live = true; T.curA = T.curB = null; drawLive(); T.dirty = T.tablesDirty = true; break;
     case 'osHistory': T.tl.replay(ev.events); T.dirty = T.tablesDirty = true; break;   // a late page (tools/dashboard_state.mjs)
-    case 'osStats': case 'oserr': case 'race': T.tl.add(ev); T.tablesDirty = T.dirty = true; break;
+    case 'osStats': case 'oserr': case 'race': case 'ecumMeta': case 'ecum': case 'ecumHistory': T.tl.add(ev); T.tablesDirty = T.dirty = true; break;
     default: if (T.tl.add(ev)) T.dirty = true; break;
   }
 }
@@ -1492,7 +1497,19 @@ function drawInfo() {
 }
 
 // ---------------------------------------------------------------- the tables (the last osStats; at most 4 times a second)
+const STARTUP_NOTE = $('tlStartupNote').innerHTML;
+function drawStartup() {
+  const su = startupRows(T.tl.startup);
+  $('tlStartup').tBodies[0].innerHTML = su ? su.rows.map((x) => x.marker
+    ? `<tr><td><b>StartOS</b></td><td></td><td>${fmtNs(x.t)}</td><td></td><td></td></tr>`
+    : `<tr class="${x.ok ? '' : 'bad'}"><td>${esc(x.name)}</td><td>${esc(x.list)}</td><td>${fmtNs(x.t)}</td><td>${fmtNs(x.ns)}</td><td>${x.ok ? 'E_OK' : 'E_NOT_OK'}</td></tr>`).join('')
+    : '<tr><td colspan="5">no EcuM start-up seen (OS before I4, or a page that joined after it)</td></tr>';
+  const bad = !!su && !su.configured;
+  $('tlStartupNote').classList.toggle('bad', bad);
+  $('tlStartupNote').innerHTML = bad ? 'No EcuM module: the drivers started in the lab\'s default order (step 23 fails).' : STARTUP_NOTE;
+}
 function drawTables() {
+  drawStartup();
   const st = statsTables(T.tl.meta, T.tl.stats);
   const errs = T.tl.errors;
   $('tlErrs').innerHTML = errs.length

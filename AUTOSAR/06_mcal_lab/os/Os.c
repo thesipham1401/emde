@@ -588,6 +588,8 @@ void Os_Lab_Start(AppModeType Mode)
         }
     }
     counter_start();
+    for (a = 0u; a < s_cfg->TaskCount; a++) if (s_cfg->Tasks[a].Autostart) (void)activate(a, "StartOS");   /* I4 */
+    os_dispatch(0);
 }
 
 uint32     Os_Lab_ErrorCount(void) { return s_errors; }

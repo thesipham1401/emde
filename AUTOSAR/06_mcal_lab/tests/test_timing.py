@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""test_timing.py - integration lab (I1–I3): tools/timing.py (§5 Timing of the Requirements page, the report, steps 19 to 22) agrees with
-app/os/Runnables.h, and judges runs right, on synthetic events (no build: the build-based cases are in test_os_steps.py). Run:
+"""test_timing.py - integration lab (I1–I4): tools/timing.py (§5 Timing and §6 Start-up of the Requirements page, the report, steps 19 to
+23) agrees with app/os/Runnables.h and the generator's EcuM catalog, and judges runs right, on synthetic events (no build: the build-based cases are in test_os_steps.py). Run:
     python tests/test_timing.py
 """
 import json
@@ -217,6 +217,100 @@ class Judge(unittest.TestCase):
     def test_a_reboot_starts_the_statistics_again(self):
         lines = run(load_max=9000) + run()   # the second StartOS (after a reset) is what counts
         self.assertEqual(timing.problems(timing.analyze(lines, 1000), 20), [])
+
+
+# ---------------------------------------------------------------- I4: the start-up (step 23)
+REF_LISTS = {"Zero": ["Det.Init"], "One": ["Mcu.Init", "Mcu.InitClock", "Mcu.WaitPllLocked", "Mcu.DistributePllClock", "Port.Init",
+                                          "Gpt.Init", "Spi.Init", "DoorLock.Init", "Comms.Init"], "Two": ["Rte.Start"]}
+
+
+def startup(lists=None, configured=1, ran=None, fail=(), two_before_os=False):
+    """Event lines of a start-up: ecumMeta, the items that ran (default: the lists in order, ListTwo after StartOS), then a run."""
+    lists = lists or REF_LISTS
+    lines = [json.dumps({"type": "ecumMeta", "t": 0, "configured": configured, "lists": lists})]
+    order = ran if ran is not None else [(k, n) for k in ("Zero", "One", "Two") for n in lists[k]]
+    body = run()
+    started = False
+    for k, (lst, name) in enumerate(order):
+        if lst == "Two" and not started and not two_before_os:
+            lines.append(body[0])   # osMeta: StartOS
+            started = True
+        lines.append(json.dumps({"type": "ecum", "t": k * 1000, "list": lst, "item": name, "ns": 10, "ok": 0 if name in fail else 1}))
+    return lines + (body[1:] if started else body)
+
+
+def p23(lines):
+    return timing.problems(timing.analyze(lines, 1000), 23)
+
+
+class Startup(unittest.TestCase):
+    def test_the_catalog_is_the_generators(self):
+        import gen_config
+        self.assertEqual(sorted(gen_config.ECUM_ITEMS), timing.ECUM_ITEMS)
+        self.assertEqual(sorted(n for k in REF_LISTS for n in REF_LISTS[k]), timing.ECUM_ITEMS)
+
+    def test_the_reference_order_passes(self):
+        lines = startup()
+        self.assertEqual(p23(lines), [])
+        res = timing.analyze(lines, 1000)
+        self.assertEqual([e["afterStartOS"] for e in res["ecum"]], [False] * 10 + [True])
+        self.assertEqual(timing.problems(res, 20), [])   # the ecum events do not disturb the other steps
+
+    def test_without_an_ecum_module(self):
+        self.assertTrue(p23(startup(configured=0))[0].startswith("no EcuM module in config/aurix/Mcal.arxml"))
+
+    def test_without_ecum_init(self):
+        self.assertEqual(p23(run()), ["EcuM_Init never ran (no ecumMeta event): app/os/main_os.c must call it"])
+
+    def test_a_driver_before_its_pins(self):
+        one = ["Mcu.Init", "Mcu.InitClock", "Mcu.WaitPllLocked", "Mcu.DistributePllClock", "Gpt.Init", "Spi.Init", "Comms.Init",
+               "Port.Init", "DoorLock.Init"]
+        p = p23(startup(dict(REF_LISTS, One=one), fail=("Comms.Init",)))
+        self.assertEqual(p, ["Spi.Init ran before Port.Init: the SPI pins are Port's: until Port_Init they are plain GPIOs",
+                             "Comms.Init ran before Port.Init: it drives the chips' RST and SYNC lines and reads nINT on the pins "
+                             "Port_Init sets up",
+                             "Comms.Init returned E_NOT_OK at 0.007 ms (the warnings say why)"])
+
+    def test_distribute_before_the_pll_locks(self):
+        one = ["Mcu.Init", "Mcu.InitClock", "Mcu.DistributePllClock", "Mcu.WaitPllLocked"] + REF_LISTS["One"][4:]
+        self.assertIn("Mcu.DistributePllClock ran before Mcu.WaitPllLocked: switching to a PLL that has not locked fails "
+                      "(MCU_E_PLL_NOT_LOCKED)", p23(startup(dict(REF_LISTS, One=one))))
+
+    def test_det_first(self):
+        lists = dict(REF_LISTS, Zero=[], One=["Mcu.Init", "Det.Init"] + REF_LISTS["One"][1:])
+        self.assertEqual(p23(startup(lists)), ["Det.Init ran after Mcu.Init: it runs first (EcuMDriverInitListZero), or the development "
+                                               "errors before it are lost"])
+
+    def test_rte_before_start_os(self):
+        lists = dict(REF_LISTS, One=REF_LISTS["One"] + ["Rte.Start"], Two=[])
+        self.assertEqual(p23(startup(lists)), ["Rte.Start ran before StartOS (EcuMDriverInitListOne): the RTE starts once the OS runs, "
+                                               "from EcuMLabDriverInitListTwo"])
+
+    def test_list_two_never_ran(self):
+        order = [(k, n) for k in ("Zero", "One") for n in REF_LISTS[k]]
+        self.assertEqual(p23(startup(ran=order)), ["Rte.Start never ran: it is in EcuMLabDriverInitListTwo, which EcuM_StartupTwo runs: "
+                                                   "call that from an autostart task (OsTaskAutostart) in app/os/Tasks.c"])
+
+    def test_list_two_from_main(self):
+        lists = dict(REF_LISTS, One=REF_LISTS["One"][:-1], Two=["Comms.Init", "Rte.Start"])
+        self.assertEqual(p23(startup(lists, two_before_os=True)), ["EcuM_StartupTwo ran before StartOS: call it from an autostart task, "
+                                                                   "not from main"])
+
+    def test_a_driver_after_start_os(self):
+        lists = dict(REF_LISTS, One=REF_LISTS["One"][:-1], Two=["Comms.Init", "Rte.Start"])
+        self.assertEqual(p23(startup(lists)), ["Comms.Init ran after StartOS: the tasks may already use the driver; it belongs in "
+                                               "EcuMDriverInitListOne"])
+
+    def test_a_missing_item(self):
+        lists = dict(REF_LISTS, Zero=[])
+        self.assertEqual(p23(startup(lists)), ["Det.Init is in no init list: every init function runs once"])
+
+    def test_the_report_shows_the_start_up(self):
+        out = timing.report(timing.analyze(startup(), 1000))
+        i = out.index("Start-up (I4; EcuM configuration; times in us from reset)")
+        self.assertEqual(out[i + 12].split()[0], "StartOS")   # between ListOne and ListTwo
+        self.assertEqual(out[i + 13].split()[:2], ["Rte.Start", "Two"])
+        self.assertEqual(out[i + 14], "  order against §6 Start-up: PASS")
 
 
 if __name__ == "__main__":

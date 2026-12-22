@@ -30,6 +30,9 @@ OS_APP_RUNNABLES(OS_APP_RUNNABLE_DECL)
  * detector) */
 void Runnables_Declare(void);
 
+/* the RTE start (main_os.c, I4): starts the Gpt 10 ms sampling channel. EcuM's item Rte.Start; after StartOS (EcuM_StartupTwo) */
+Std_ReturnType Rte_Start(void);
+
 /* the shared data (I2): DiagData, a record RE_Diag_100ms writes (8 words, 10 us each) and RE_Ctrl_5ms reads (1 us each), in the
  * exclusive area EA_DiagData; Sample, the newest sample the Gpt 10 ms interrupt writes (4 words, 2 us each) and RE_Ctrl_5ms reads
  * (2 us each), in EA_Sample. The lock budgets are §5 of the Requirements page. */

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""test_os_gen.py - integration lab (I1, I2): the generator's Os and Rte modules. The reference OS configuration (tools/oscfg.py REFERENCE on
+"""test_os_gen.py - integration lab (I1–I4): the generator's Os, Rte and EcuM modules. The reference OS configuration (tools/oscfg.py REFERENCE on
 tools/refcfg.py os_app_arxml) generates os/Os_Cfg.c|h; every invalid Os value is refused with `ERROR <ARXML path>: <message>`;
 the shipped learner configuration's Os module (the counter only) generates. Run:
     python tests/test_os_gen.py
@@ -46,8 +46,8 @@ class Reference(unittest.TestCase):
         self.assertIn("#define Task_5ms ((TaskType)0u)", h)
         self.assertIn("DeclareTask(Task_100ms);", h)
         self.assertIn("#define IsrSpiDmaRx ((ISRType)0u)", h)
-        self.assertIn('{ "Task_10ms", OsTask_Task_10ms, 20u, TRUE, 1u, 0x0u, 504u }', c)   # OsTaskLabStackSize 504
-        self.assertIn('{ "Task_5ms", OsTask_Task_5ms, 30u, TRUE, 1u, 0x1u, 424u }', c)   # OsTaskResourceRef Res_DiagData
+        self.assertIn('{ "Task_10ms", OsTask_Task_10ms, 20u, TRUE, 1u, 0x0u, 504u, FALSE }', c)   # OsTaskLabStackSize 504
+        self.assertIn('{ "Task_5ms", OsTask_Task_5ms, 30u, TRUE, 1u, 0x1u, 424u, FALSE }', c)   # OsTaskResourceRef Res_DiagData
         self.assertIn('{ "Alarm_100ms", 0u, 2u, TRUE, 3u, 100u }', c)
         self.assertIn('{ "IsrSpiDmaRx", IRQ_DMA_CH5, OS_ISR_CATEGORY_1, 60u, 0x0u }', c)   # I3: category 1, above the counter
         self.assertIn("#define IsrSpiDmaRx ((ISRType)0u)   /* DMA_CH5, priority 60, category 1 */", h)
@@ -95,7 +95,7 @@ class Reference(unittest.TestCase):
                 t.pop("OsTaskLabStackSize")
         errors, files = generate(spec_with(change))
         self.assertEqual(errors, [])
-        self.assertIn('{ "Task_5ms", OsTask_Task_5ms, 30u, TRUE, 1u, 0x1u, 0u }', files["os/Os_Cfg.c"])   # 0: the OS's default
+        self.assertIn('{ "Task_5ms", OsTask_Task_5ms, 30u, TRUE, 1u, 0x1u, 0u, FALSE }', files["os/Os_Cfg.c"])   # 0: the OS's default
         self.assertIn("Os_Resources, 1u, 0u };", files["os/Os_Cfg.c"])
 
     def test_shipped_learner_configuration_generates(self):
@@ -103,6 +103,36 @@ class Reference(unittest.TestCase):
         g.run()
         self.assertEqual(g.errors, [])
         self.assertIn("os/Os_Cfg.c", g.files)   # the starter Os module: the counter
+
+    def test_reference_init_lists(self):
+        errors, files = generate(oscfg.reference_spec())
+        self.assertEqual(errors, [])
+        self.assertIn('{ "Task_Init", OsTask_Task_Init, 40u, TRUE, 1u, 0x0u, 128u, TRUE }', files["os/Os_Cfg.c"])   # OsTaskAutostart
+        self.assertIn("priority 40, FULL, 1 activation, autostart */", files["os/Os_Cfg.h"])
+        c = files["os/EcuM_Cfg.c"]
+        self.assertIn('static const EcuM_LabDriverInitItemType EcuM_ListZero[] = {\n    { "Det.Init", EcuM_Lab_Det_Init },\n};', c)
+        self.assertIn('    { "Mcu.WaitPllLocked", EcuM_Lab_Mcu_WaitPllLocked },\n    { "Mcu.DistributePllClock", EcuM_Lab_Mcu_DistributePllClock },', c)
+        self.assertIn("const EcuM_ConfigType EcuM_Config = { TRUE, { EcuM_ListZero, 1u }, { EcuM_ListOne, 9u }, { EcuM_ListTwo, 1u } };", c)
+
+    def test_without_ecum_module_the_default_order(self):
+        errors, files = generate(spec_with(lambda s: s.pop("ecum")))
+        self.assertEqual(errors, [])
+        c = files["os/EcuM_Cfg.c"]
+        self.assertIn("no EcuM module: the lab's default order", c)
+        self.assertIn("{ FALSE, { EcuM_ListZero, 1u }, { EcuM_ListOne, 10u }, { NULL_PTR, 0u } };", c)
+        self.assertEqual(sorted(n for v in gen_config.ECUM_DEFAULT.values() for n in v), sorted(gen_config.ECUM_ITEMS))
+
+    def test_ecum_needs_an_os_module(self):
+        spec = {"ecum": oscfg.reference_spec()["ecum"]}
+        import xml.etree.ElementTree as ET
+        root = ET.fromstring(refcfg.app_arxml(VS))
+        for el in root.iter("{%s}ELEMENTS" % oscfg.NS):
+            if any(e.tag.endswith("ECUC-MODULE-CONFIGURATION-VALUES") for e in el):
+                el.append(oscfg.ecum_module(spec))
+                break
+        errors, files = generate(text=ET.tostring(root, encoding="unicode"))
+        self.assertTrue(any("the EcuM module starts the OS: it needs an Os module" in e for e in errors), errors)
+        self.assertNotIn("os/EcuM_Cfg.c", files)
 
     def test_spc58_refuses_an_os_module(self):
         with open(os.path.join(ROOT, "tests", "config", "spc58", "Mcal.arxml"), encoding="utf-8") as f:
@@ -205,6 +235,27 @@ class Errors(unittest.TestCase):
 
     def test_resource_reference_only_for_os_resource(self):
         self.expect(spec_with(lambda s: s["eas"][1].update(resource="Res_DiagData")), "RteExclusiveAreaOsResourceRef", "only an OS_RESOURCE", missing="os/Rte_Ea_Cfg.h")
+
+    # I4: the EcuM init lists
+    def ecum(self, change, *parts):
+        self.expect(spec_with(lambda s: change(s["ecum"])), *parts, missing="os/EcuM_Cfg.c")
+
+    def test_unknown_init_function(self):
+        self.ecum(lambda e: e["One"].append("Can.Init"), "EcuMDriverInitListOne/Can_Init", "Can.Init is not an init function the lab's EcuM knows")
+
+    def test_init_function_twice(self):
+        self.ecum(lambda e: e["Two"].append("Gpt.Init"), "EcuMLabDriverInitListTwo/Gpt_Init", "Gpt.Init is already in EcuMDriverInitListOne")
+
+    def test_configuration_pointer_in_list_zero(self):
+        def change(e):
+            e["One"].remove("Mcu.Init")
+            e["Zero"].append("Mcu.Init")
+        self.ecum(change, "EcuMDriverInitListZero/Mcu_Init", "Mcu.Init takes its post-build configuration", "move it to EcuMDriverInitListOne")
+
+    def test_parameter_must_match(self):
+        def change(e):
+            e["One"][e["One"].index("Port.Init")] = {"item": "Port.Init", "param": "VOID"}
+        self.ecum(change, "Port_Init/EcuMModuleParameter", "Port.Init takes a configuration pointer (POSTBUILD_PTR), not VOID")
 
     def test_isr_priority_range(self):
         self.expect(spec_with(lambda s: s["isrs"][0].update(OsIsrLabPriority=256)), "OsIsrLabPriority", "outside 0..255")

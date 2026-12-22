@@ -1,0 +1,58 @@
+{
+  "id": 22,
+  "title": "The SPI chips stay silent after a start-up change",
+  "variant": "aurix-1",
+  "os": true,
+  "symptom": "A colleague tidied up the EcuM configuration. Since then the SPI chips never answer: no SPI traffic at all, while the tasks, the door lock and the OS run normally. The drivers and the Os module were not touched.",
+  "faults": [
+    {
+      "kind": "arxml",
+      "container": "Port_Init",
+      "param": "EcuMModuleID",
+      "value": "Comms"
+    },
+    {
+      "kind": "arxml",
+      "container": "Comms_Init",
+      "param": "EcuMModuleID",
+      "value": "Port"
+    }
+  ],
+  "expect": [
+    {
+      "type": "warn",
+      "where": {
+        "text": "~BoardUp_Init failed"
+      }
+    },
+    {
+      "type": "ecum",
+      "where": {
+        "item": "Comms.Init",
+        "ok": 0
+      }
+    }
+  ],
+  "runMs": 1000,
+  "tools": [
+    "warnings",
+    "timing report (Start-up)",
+    "Requirements §6 Start-up"
+  ],
+  "hints": [
+    "Read the warnings: which init function failed, and when?",
+    "Look at the Start-up table: what had run before Comms.Init, and what had not yet?",
+    "Comms_Init drives the chips' RST and SYNC lines and talks over SPI: whose pins are those, and when are they set up?"
+  ],
+  "answer": [
+    "Port.Init",
+    "Port_Init",
+    "Comms.Init",
+    "Comms_Init",
+    "EcuMDriverInitListOne",
+    "init order",
+    "startup order",
+    "start-up order"
+  ],
+  "explanation": "Port.Init and Comms.Init swapped places in EcuMDriverInitListOne: Comms_Init runs before Port_Init, while the RST, SYNC, nINT and SPI pins are still plain GPIOs, so BoardUp_Init gets no answer and Comms gives up (E_NOT_OK, no traffic for the rest of the run). DoorLock.Init then also runs before Port.Init. Fix: Port.Init right after the MCU's clock, before every driver that uses pins (Spi, DoorLock, Comms): §6 Start-up."
+}

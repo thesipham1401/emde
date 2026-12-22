@@ -165,6 +165,7 @@ static void setup(void)
         s_tasks[i].MaxActivations = 1u;
         s_tasks[i].Resources = 0u;
         s_tasks[i].StackSize = 0u;
+        s_tasks[i].Autostart = FALSE;
     }
     s_counter.Name = "SystemTimer";
     s_counter.HwChannel = 2u;   /* STM1_CMP0 */
@@ -944,6 +945,16 @@ static void interrupt_stack_overflow_shuts_the_os_down(void)
     EXPECT_TRUE(strstr(s_log, "L+") == NULL);   /* the OS is down: the alarm no longer activates Low */
 }
 
+/* ---------------------------------------------------------------- I4: autostart */
+static void autostart_tasks_run_at_start_by_priority(void)
+{
+    s_tasks[T_LOW].Autostart = TRUE;
+    s_tasks[T_HIGH].Autostart = TRUE;
+    Os_Lab_Start(OSDEFAULTAPPMODE);
+    expect_log("H+ H- L+ L- ");   /* both activated by StartOS, the more urgent first, before any tick */
+    EXPECT_EQ(Os_Lab_ErrorCount(), 0u);
+}
+
 static const Tlib_Case cases[] = {
     TLIB_CASE(0, cyclic_alarm_activates_its_task_every_cycle),
     TLIB_CASE(0, more_urgent_task_preempts_at_the_end_of_the_isr),
@@ -996,6 +1007,7 @@ static const Tlib_Case cases[] = {
     TLIB_CASE(0, nested_isrs_add_up_on_the_interrupt_stack),
     TLIB_CASE(0, task_stack_overflow_ends_the_task_through_the_protection_hook),
     TLIB_CASE(0, interrupt_stack_overflow_shuts_the_os_down),
+    TLIB_CASE(0, autostart_tasks_run_at_start_by_priority),
 };
 
 const Tlib_Suite Suite_Os = { "Os", setup, cases, TLIB_COUNT(cases) };

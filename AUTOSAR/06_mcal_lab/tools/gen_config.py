@@ -41,6 +41,18 @@ OS_MAX = {"OsTask": 32, "OsAlarm": 32, "OsIsr": 32, "OsResource": 30}
 # the exclusive areas of the application on the OS (app/os/Runnables.c, integration lab I2) and the RTE mechanisms the lab implements
 RTE_EXCLUSIVE_AREAS = ("EA_DiagData", "EA_Sample")
 RTE_EA_MECHANISMS = ("ALL_INTERRUPT_BLOCKING", "OS_INTERRUPT_BLOCKING", "OS_RESOURCE", "COOPERATIVE_RUNNABLE_PLACEMENT")
+# I4: the init functions the lab's EcuM can call (ecum/EcuM.h): EcuMModuleID.EcuMModuleService -> EcuMModuleParameter
+ECUM_ITEMS = {
+    "Det.Init": "VOID", "Mcu.Init": "POSTBUILD_PTR", "Mcu.InitClock": "VOID", "Mcu.WaitPllLocked": "VOID",
+    "Mcu.DistributePllClock": "VOID", "Port.Init": "POSTBUILD_PTR", "Gpt.Init": "POSTBUILD_PTR", "Spi.Init": "POSTBUILD_PTR",
+    "DoorLock.Init": "VOID", "Comms.Init": "VOID", "Rte.Start": "VOID",
+}
+ECUM_PARAMETERS = ("VOID", "NULL_PTR", "POSTBUILD_PTR")
+# the init lists, by their container definitions (EcuMLabDriverInitListTwo: the lab's stand-in for BswM's start-up after StartOS)
+ECUM_LISTS = (("Zero", "EcuMDriverInitListZero"), ("One", "EcuMDriverInitListOne"), ("Two", "EcuMLabDriverInitListTwo"))
+# without an EcuM module: the order main_os.c had before I4, everything before StartOS
+ECUM_DEFAULT = {"Zero": ["Det.Init"], "One": ["Mcu.Init", "Mcu.InitClock", "Mcu.WaitPllLocked", "Mcu.DistributePllClock", "Port.Init",
+                                              "DoorLock.Init", "Gpt.Init", "Rte.Start", "Spi.Init", "Comms.Init"], "Two": []}
 C_IDENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")   # the generator refuses a Spi module in an SPC58 configuration
 
 
@@ -723,7 +735,11 @@ class Gen:
             prio = self.int_range(t, "OsTaskPriority", 0, 255)
             sched = self.need_choice(t, "OsTaskSchedule", ("FULL", "NON"))
             act = self.int_range(t, "OsTaskActivation", 1, 8, " (the lab OS queues up to 8 activations)")
-            trows.append((t.name, prio, sched, act, self.res_mask(t, "OsTaskResourceRef", res_ids), self.opt_stack(t, "OsTaskLabStackSize")))
+            autos = t.children("OsTaskAutostart")   # I4: present = activated by StartOS (the lab has one application mode)
+            if len(autos) > 1:
+                self.error(t.path, "more than one OsTaskAutostart")
+            trows.append((t.name, prio, sched, act, self.res_mask(t, "OsTaskResourceRef", res_ids), self.opt_stack(t, "OsTaskLabStackSize"),
+                          bool(autos)))
         arows = []
         for a in alarms:
             cref = self.need_refs(a, "OsAlarmCounterRef", {cnt.name: 0}, "OsCounter")
@@ -792,8 +808,9 @@ class Gen:
         h += "#define OSMAXALLOWEDVALUE_%s %du\n#define OSTICKSPERBASE_%s %du\n#define OSMINCYCLE_%s %du\n" % (cname, vmax, cname, tpb, cname, mincyc)
         h += "#define OSTICKDURATION_%s %du   /* ns */\n#define OS_TICKS2NS_%s(ticks) ((uint64)(ticks) * %du)\n\n" % (cname, tick_ns, cname, tick_ns)
         h += "/* tasks: higher priority = more urgent */\n#define OS_TASK_COUNT %du\n" % len(trows)
-        for k, (n, prio, sched, act, _rm, _st) in enumerate(trows):
-            h += "#define %s ((TaskType)%du)   /* priority %d, %s, %d activation%s */\n" % (n, k, prio, sched, act, "" if act == 1 else "s")
+        for k, (n, prio, sched, act, _rm, _st, auto) in enumerate(trows):
+            h += "#define %s ((TaskType)%du)   /* priority %d, %s, %d activation%s%s */\n" % (n, k, prio, sched, act, "" if act == 1 else "s",
+                                                                                     ", autostart" if auto else "")
         h += "".join("DeclareTask(%s);\n" % r[0] for r in trows)
         h += "\n#define OS_ALARM_COUNT %du\n" % len(arows)
         for k, r in enumerate(arows):
@@ -808,10 +825,11 @@ class Gen:
         h += "\nextern const Os_ConfigType Os_Config;\n\n#endif\n"
         c = self.header("Os_Cfg.c") + "#include \"Os_Cfg.h\"\n\n"
         if trows:
-            c += ("/* Name, Entry, Priority, Preemptive, MaxActivations, Resources (OsTaskResourceRef bits), StackSize (bytes, 0: default) */\n"
-                  "static const Os_TaskConfigType Os_Tasks[] = {\n")
-            c += "".join("    { \"%s\", OsTask_%s, %du, %s, %du, 0x%Xu, %du },\n" % (n, n, prio, "TRUE" if sched == "FULL" else "FALSE", act, rm, st)
-                         for n, prio, sched, act, rm, st in trows)
+            c += ("/* Name, Entry, Priority, Preemptive, MaxActivations, Resources (OsTaskResourceRef bits), StackSize (bytes, 0: default),\n"
+                  "   Autostart */\nstatic const Os_TaskConfigType Os_Tasks[] = {\n")
+            c += "".join("    { \"%s\", OsTask_%s, %du, %s, %du, 0x%Xu, %du, %s },\n" % (n, n, prio, "TRUE" if sched == "FULL" else "FALSE", act, rm, st,
+                                                                         "TRUE" if auto else "FALSE")
+                         for n, prio, sched, act, rm, st, auto in trows)
             c += "};\n\n"
         c += ("/* Name, HwChannel, MaxAllowedValue, TicksPerBase, MinCycle, TickNs, TimerHz (Mcu clock setting %s), StmPerTick, IsrPriority */\n"
               % self.mcu[0]["name"])
@@ -877,6 +895,60 @@ class Gen:
             h += "#define RTE_EA_MECH_%s RTE_EA_%s%s\n#define RTE_EA_RES_%s %s\n" % (ea, mech, note, ea, res or "((ResourceType)0u)")
         h += "\n#endif\n"
         self.files["os/Rte_Ea_Cfg.h"] = h
+
+    # ---------------------------------------------------------------- EcuM (I4)
+    def gen_ecum(self, mod):
+        """The init lists of the start-up (I4): module EcuM, EcuMDriverInitListZero, EcuMDriverInitListOne and the lab's
+        EcuMLabDriverInitListTwo (after StartOS), each with EcuMDriverInitItems in the order they run: EcuMModuleID and
+        EcuMModuleService name the init function, EcuMModuleParameter (optional) its argument. Only what the generator can see is
+        an error here (an unknown function, one twice, a configuration pointer in ListZero); the order is step 23's check.
+        Without the module: the lab's default order. Writes os/EcuM_Cfg.c."""
+        lists, seen = {}, {}
+        if mod is None:
+            lists = {k: list(v) for k, v in ECUM_DEFAULT.items()}
+        else:
+            for key, definition in ECUM_LISTS:
+                conts = walk(mod, definition)
+                if len(conts) > 1:
+                    self.error(mod.path, "more than one %s" % definition)
+                lists[key] = []
+                for it in (walk(conts[0], "EcuMDriverInitItem") if conts else []):
+                    mid, svc = self.need(it, "EcuMModuleID"), self.need(it, "EcuMModuleService")
+                    if mid is None or svc is None:
+                        continue
+                    name = "%s.%s" % (mid, svc)
+                    if name not in ECUM_ITEMS:
+                        self.error(it.path, "%s is not an init function the lab's EcuM knows (EcuMModuleID.EcuMModuleService: %s)" % (
+                            name, ", ".join(ECUM_ITEMS)))
+                        continue
+                    if name in seen:
+                        self.error(it.path, "%s is already in %s: an init function runs once" % (name, seen[name]))
+                        continue
+                    seen[name] = definition
+                    param = it.value("EcuMModuleParameter") if it.has("EcuMModuleParameter") else ECUM_ITEMS[name]
+                    if param not in ECUM_PARAMETERS:
+                        self.error(it.path + "/EcuMModuleParameter", "EcuMModuleParameter must be %s, got '%s'" % (" or ".join(ECUM_PARAMETERS), param))
+                    elif param != ECUM_ITEMS[name]:   # the lab's drivers have post-build configurations: no NULL_PTR
+                        self.error(it.path + "/EcuMModuleParameter", "%s takes %s, not %s" % (
+                            name, "a configuration pointer (POSTBUILD_PTR)" if ECUM_ITEMS[name] == "POSTBUILD_PTR" else "no argument (VOID)", param))
+                    elif key == "Zero" and ECUM_ITEMS[name] == "POSTBUILD_PTR":
+                        self.error(it.path, "%s takes its post-build configuration, and EcuMDriverInitListZero runs before EcuM selects it: "
+                                   "move it to EcuMDriverInitListOne" % name)
+                    lists[key].append(name)
+        if self.errors:
+            return
+        c = self.header("EcuM_Cfg.c") + '#include "EcuM.h"\n\n'
+        if mod is None:
+            c += "/* no EcuM module: the lab's default order (step 23 adds the EcuM module) */\n"
+        for key, definition in ECUM_LISTS:
+            if lists[key]:
+                c += "/* %s */\nstatic const EcuM_LabDriverInitItemType EcuM_List%s[] = {\n" % (definition, key)
+                c += "".join('    { "%s", EcuM_Lab_%s },\n' % (n, n.replace(".", "_")) for n in lists[key])
+                c += "};\n"
+        c += "\n/* Configured, ListZero, ListOne, ListTwo */\nconst EcuM_ConfigType EcuM_Config = { %s, %s };\n" % (
+            "FALSE" if mod is None else "TRUE",
+            ", ".join("{ EcuM_List%s, %du }" % (k, len(lists[k])) if lists[k] else "{ NULL_PTR, 0u }" for k, _d in ECUM_LISTS))
+        self.files["os/EcuM_Cfg.c"] = c
 
     # ---------------------------------------------------------------- Spi
     def need_float(self, c, param):
@@ -1266,6 +1338,10 @@ class Gen:
                 self.gen_os(modules["Os"])
             else:
                 self.error(modules["Os"].path, SPC58_NO_OS)
+        if spi and "Os" in modules:
+            self.gen_ecum(modules.get("EcuM"))
+        elif "EcuM" in modules:
+            self.error(modules["EcuM"].path, "the EcuM module starts the OS: it needs an Os module" if spi else SPC58_NO_OS)
         if spi and ("Os" in modules or "Rte" in modules):
             self.gen_rte(modules.get("Rte"), "Os" in modules)
         elif "Rte" in modules:

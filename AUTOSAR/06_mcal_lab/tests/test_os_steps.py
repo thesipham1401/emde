@@ -6,7 +6,8 @@ around DiagData's 80 us write breaks the 20 us budget; a resource for Sample mus
 GetResource is refused and the access stays unprotected); with that reference it is a correct alternative. I3: a category 2
 IsrSpiDmaRx waits behind SuspendOSInterrupts (8 us, its requirement is 5 us), and so does a category 1 one behind an
 all-interrupt lock; the default stacks break the RAM budget; a stack too small overflows; an interrupt stack sized for one ISR
-cannot hold them nested. Each case builds the application on its own configuration (tools/oscfg.py spec) in build/aurix/
+cannot hold them nested. I4: the reference start-up passes step 23; without an EcuM module it fails; the pins after the chips
+break Comms' start; a ListTwo nobody runs leaves the Gpt sampling off, and only step 23 sees it. Each case builds the application on its own configuration (tools/oscfg.py spec) in build/aurix/
 os_try/<case>, so this file is not in build.py's PY_TESTS (steps 19 and 20 of `build.py test --ref` run the reference already):
     python -m unittest discover -s tests -p "test_os_steps.py"
 """
@@ -25,8 +26,9 @@ from variants import default_set, load_set  # noqa: E402
 VSET = default_set("aurix")
 
 
-def judge(case, change=None):
-    """(step 19, ..., step 22 problems) of the reference OS application on the reference Os module changed by change."""
+def judge(case, change=None, steps=(19, 20, 21, 22)):
+    """(step 19, ..., step 22 problems; or those of steps) of the reference OS application on the reference Os module changed by
+    change."""
     spec = oscfg.reference_spec()
     if change:
         change(spec)
@@ -40,12 +42,12 @@ def judge(case, change=None):
     if lines is None:
         raise AssertionError(why)
     res = timing.analyze(lines, timing.RUN_MS)
-    return tuple(timing.problems(res, s) for s in (19, 20, 21, 22))
+    return tuple(timing.problems(res, s) for s in steps)
 
 
 class Steps(unittest.TestCase):
     def test_reference_passes(self):
-        self.assertEqual(judge("reference"), ([], [], [], []))
+        self.assertEqual(judge("reference", steps=timing.OS_STEPS), ([], [], [], [], []))
 
     def test_diag_above_ctrl_misses_ctrl_deadline(self):
         p19, p20, _, _ = judge("diag_high", lambda s: s["tasks"][2].update(OsTaskPriority=40))
@@ -106,8 +108,8 @@ class Steps(unittest.TestCase):
             for t in s["tasks"]:
                 t.pop("OsTaskLabStackSize")
         p22 = judge("stacks_default", change)[3]
-        self.assertEqual(p22, ["the stacks take 4096 bytes of RAM, the budget is 2048 (Task_5ms 1024, Task_10ms 1024, Task_100ms 1024, "
-                               "Interrupt stack 1024)"])
+        self.assertEqual(p22, ["the stacks take 5120 bytes of RAM, the budget is 2048 (Task_5ms 1024, Task_10ms 1024, Task_100ms 1024, "
+                               "Task_Init 1024, Interrupt stack 1024)"])
 
     def test_too_small_stack_overflows(self):
         p19, p20, _, p22 = judge("stack_small", lambda s: s["tasks"][2].update(OsTaskLabStackSize=512))
@@ -119,6 +121,29 @@ class Steps(unittest.TestCase):
         p22 = judge("isr_stack_one", lambda s: s["os"].update(OsLabIsrStackSize=160))[3]
         self.assertEqual(p22, ["the interrupt stack must hold every ISR nested: 240 bytes (Os_SystemTimer 64, IsrSpiDmaRx 64, "
                                "IsrGpt10ms 112) is more than 80 % of its 160 bytes"])
+
+
+    # ---------------------------------------------------------------- I4
+    def test_without_an_ecum_module_step_23_fails(self):
+        p = judge("ecum_none", lambda s: s.pop("ecum"), steps=timing.OS_STEPS)
+        self.assertEqual(p[:4], ([], [], [], []))   # the default order still runs the application
+        self.assertTrue(p[4][0].startswith("no EcuM module"), p[4])
+
+    def test_pins_after_the_chips_break_comms(self):
+        def change(s):
+            one = s["ecum"]["One"]
+            one.remove("Port.Init")
+            one.append("Port.Init")
+        p23 = judge("ecum_port_late", change, steps=(23,))[0]
+        self.assertIn("Comms.Init ran before Port.Init: it drives the chips' RST and SYNC lines and reads nINT on the pins Port_Init "
+                      "sets up", p23)
+        self.assertTrue(any(x.startswith("Comms.Init returned E_NOT_OK") for x in p23), p23)
+
+    def test_list_two_without_an_init_task(self):
+        p = judge("ecum_no_init_task", lambda s: s["tasks"][3].pop("autostart"), steps=timing.OS_STEPS)
+        self.assertEqual(p[:4], ([], [], [], []))   # RE_Ctrl_5ms still reads Sample: the same stale value, the Gpt never started
+        self.assertEqual(p[4], ["Rte.Start never ran: it is in EcuMLabDriverInitListTwo, which EcuM_StartupTwo runs: call that from an "
+                               "autostart task (OsTaskAutostart) in app/os/Tasks.c"])
 
 
 if __name__ == "__main__":

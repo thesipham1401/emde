@@ -7,7 +7,7 @@
 Pages: mcu (clocks, SPI unit, pin mux), board (schematic and nets), requirements (what the TCAN2451 and the
 L9966 need from the MCU), plus index.html. An MCU variant is a real MCU whose pin
 options come from its data sheet (tools/pintable.py), on a board with the real chips' side nets (§4 of the board
-page) and their needs (the requirements page: §1 board chips, §2 the TCAN2451 watchdog service, §3 CAN wake, §4 SPI traffic, §5 timing of the application on the OS). Section numbers
+page) and their needs (the requirements page: §1 board chips, §2 the TCAN2451 watchdog service, §3 CAN wake, §4 SPI traffic, §5 timing of the application on the OS, §6 its start-up). Section numbers
 are the same for every variant, so checker messages and hints can cite them ("Board §4"). SPC58 has no SPI board and no pages.
 Every value comes from the variant files (devices/mcu/<name>.json) through variants.load_set.
 Standard library only.
@@ -662,6 +662,24 @@ def timing_section(vs):
         "from them, not from the defaults (%d bytes each).</p>\n" % (timing.STACK_MARGIN_PCT, timing.STACK_BUDGET_BYTES, 1024)))
 
 
+def startup_section():
+    """§6: the start-up order of the application on the OS (integration lab, step 23; tools/timing.py ECUM_ORDER)."""
+    rows = [["<code>%s</code>" % timing.ECUM_FIRST, "every other", "a development error reported before Det_Init is lost"]]
+    rows += [["<code>%s</code>" % i, "<code>%s</code>" % a, e(w)] for i, a, w in timing.ECUM_ORDER]
+    return section(6, "Start-up (integration lab)", (
+        "<p>EcuM starts the ECU (<code>ecum/EcuM.h</code>, step 23): <code>EcuM_Init</code> runs the init functions of "
+        "<code>EcuMDriverInitListZero</code>, then of <code>EcuMDriverInitListOne</code>, then <code>StartOS</code>; "
+        "<code>EcuM_StartupTwo</code>, called from an autostart task (<code>OsTaskAutostart</code>), runs the lab's "
+        "<code>EcuMLabDriverInitListTwo</code>. The integrator puts every init function below in one list (module EcuM of the "
+        "configuration), each once, in an order where each runs after the ones it needs:</p>\n" +
+        table(["Init function", "Runs after", "Why"], rows) +
+        "<p>ListZero runs before EcuM selects the post-build configuration: no init function that takes one "
+        "(<code>EcuMModuleParameter POSTBUILD_PTR</code>) belongs there. The drivers start before <code>StartOS</code> (no task may "
+        "use a driver that is not up); <code>%s</code> starts after it, in ListTwo, so the RTE's events begin with the OS "
+        "running. <code>python tools/build.py timing</code> prints the order that ran, and every init function that failed.</p>\n" %
+        ", ".join(timing.ECUM_AFTER_STARTOS)))
+
+
 def requirements_page(vs):
     chips = chip_requirements(vs)
     sections = [
@@ -677,7 +695,8 @@ def requirements_page(vs):
             "lab's partner node sends.</p>\n") +
             table(["Requirement", "Value", "Source"], [list(r) for r in can_wake_requirements(vs)])),
         spi_traffic_section(vs),
-        timing_section(vs)]
+        timing_section(vs),
+        startup_section()]
     return page(vs, "requirements", "Lab requirements sheet", "Requirements", vs["name"], source_of(vs), sections,
                 "Every chip figure quotes the real TCAN2451 and L9966 data sheets; the lab facts (the board's lines and the "
                 "watchdog jumper) come from the board file.")

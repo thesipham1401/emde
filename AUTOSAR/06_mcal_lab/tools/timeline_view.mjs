@@ -1,5 +1,5 @@
 // timeline_view.mjs - the Timeline tab's logic (integration lab, I1, I2): what ran on the CPU when, from the OS's trace events
-// (osMeta, task, isr, run, oserr, osStats; I2: lock, race; docs/2026-12-22-integration-lab-design.md §9, §12). No DOM here: tools/dashboard.html draws,
+// (osMeta, task, isr, run, oserr, osStats; I2: lock, race; I4: ecumMeta, ecum; docs/2026-12-22-integration-lab-design.md §9, §12, §15). No DOM here: tools/dashboard.html draws,
 // tests/test_timeline_view.mjs tests. Node 22 or a browser, no packages.
 //
 // The model mirrors os/Os_Trace.c: a stack of running contexts (tasks and ISRs). Every event closes the open bar of the context on top
@@ -10,7 +10,7 @@ export const KEEP_NS = 2e9;          // segments and marks older than this behin
 export const MAX_SEGMENTS = 60000;
 
 export class Timeline {
-  constructor() { this.reset(null); }
+  constructor() { this.startup = null; this.reset(null); }   // startup (I4) outlives reset: EcuM runs before StartOS
 
   reset(meta) {
     this.meta = meta;
@@ -81,7 +81,13 @@ export class Timeline {
   // ---------------------------------------------------------------- events
   add(ev) {
     switch (ev.type) {
-      case 'osMeta': this.reset(ev); return true;
+      case 'ecumMeta': this.startup = { meta: ev, items: [], startOs: null }; return true;   // a new start-up (I4)
+      case 'ecum': if (this.startup) this.startup.items.push({ ...ev, afterStartOS: this.startup.startOs !== null }); return true;
+      case 'ecumHistory': this.startup = { meta: ev.meta, items: ev.items, startOs: ev.startOs }; return true;   // a late page
+      case 'osMeta':
+        if (this.startup && this.startup.startOs === null) this.startup.startOs = ev.t;
+        this.reset(ev);
+        return true;
       case 'osStats': this.stats = ev; return true;
       case 'oserr': this.errors.push(ev); if (this.errors.length > 200) this.errors.shift();
         this.marks.push({ row: this.stack.length ? this.stack[this.stack.length - 1].row : this.idleRow(), t: ev.t, kind: 'err', text: `${ev.service} ${ev.error}: ${ev.text}` });
@@ -258,6 +264,20 @@ export function statsTables(meta, stats) {
 }
 
 // ---------------------------------------------------------------- formatting
+// ---------------------------------------------------------------- the start-up (I4): the init functions in the order they ran, StartOS
+// between them; tools/timing.py judges the order (build.py timing, step 23), the page only shows it
+export function startupRows(startup) {
+  if (!startup) return null;
+  const rows = [];
+  let shown = false;
+  for (const x of startup.items) {
+    if (x.afterStartOS && !shown) { rows.push({ name: 'StartOS', marker: true, t: startup.startOs }); shown = true; }
+    rows.push({ name: x.item, list: x.list, t: x.t, ns: x.ns, ok: !!x.ok });
+  }
+  if (!shown && startup.startOs !== null) rows.push({ name: 'StartOS', marker: true, t: startup.startOs });
+  return { configured: !!startup.meta.configured, lists: startup.meta.lists, rows };
+}
+
 export function fmtNs(ns) {
   const a = Math.abs(ns);
   return a >= 1e6 ? Math.round(ns / 1e3) / 1e3 + ' ms' : a >= 1e3 ? Math.round(ns / 1e2) / 10 + ' µs' : Math.round(ns) + ' ns';

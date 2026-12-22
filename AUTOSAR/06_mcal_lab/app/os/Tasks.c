@@ -10,7 +10,12 @@
  *
  * Which runnable goes into which task, and the tasks' priorities, preemption and alarm offsets, decide whether the runnables meet
  * §5 Timing of the Requirements page (step 20). Run python tools/build.py timing to see where the time goes, and the dashboard's
- * Timeline tab (node tools/dashboard.mjs --os) to watch it. */
+ * Timeline tab (node tools/dashboard.mjs --os) to watch it.
+ *
+ * Step 23 (the start-up, ecum/EcuM.h): EcuMLabDriverInitListTwo runs from EcuM_StartupTwo(), which one task calls once, the
+ * task StartOS activates itself (OsTaskAutostart) and the most urgent, so the rest of the start-up is done before any runnable:
+ *
+ *     TASK(Task_Init) { EcuM_StartupTwo(); TerminateTask(); }      with #include "EcuM.h" */
 #include "Os.h"
 #include "Os_Cfg.h"
 #include "Runnables.h"

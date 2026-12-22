@@ -2,7 +2,7 @@
 // test_timeline_view.mjs - I1: the logic of the dashboard's Timeline tab (tools/timeline_view.mjs). No build, no browser:
 //   node tests/test_timeline_view.mjs
 // META, FIRST_8MS and STATS are copied from `build/aurix/os_app.exe --events --max-ms 30` on the reference build (`build.py app --os --ref`).
-import { Timeline, statsTables, fmtNs, timeTicks, KEEP_NS } from '../tools/timeline_view.mjs';
+import { Timeline, statsTables, startupRows, fmtNs, timeTicks, KEEP_NS } from '../tools/timeline_view.mjs';
 
 let failed = 0, passed = 0;
 const check = (name, ok, detail = '') => {
@@ -224,6 +224,33 @@ check('fmtNs ms', fmtNs(4400160) === '4.4 ms');
   check('ticks: a 2 ms step is labelled in whole ms', k.label(6e6) === '6 ms');
   const f = timeTicks(1429000, 2000, 8);
   check('ticks: 2 µs in at most 8 ticks is a 500 ns step, labelled to 0.1 µs', f.step === 500 && f.label(1429500) === '1.4295 ms', JSON.stringify(f));
+}
+
+// I4: the start-up (EcuM's init lists, from the reference build's events): StartOS between ListOne and ListTwo; it outlives osMeta
+{
+  const tl = new Timeline();
+  check('start-up: none before EcuM', startupRows(tl.startup) === null);
+  tl.add({ type: 'ecumMeta', t: 0, configured: 1, lists: { Zero: ['Det.Init'], One: ['Mcu.Init', 'Comms.Init'], Two: ['Rte.Start'] } });
+  tl.add({ type: 'ecum', t: 0, list: 'Zero', item: 'Det.Init', ns: 0, ok: 1 });
+  tl.add({ type: 'ecum', t: 0, list: 'One', item: 'Mcu.Init', ns: 0, ok: 1 });
+  tl.add({ type: 'ecum', t: 50830, list: 'One', item: 'Comms.Init', ns: 378580, ok: 0 });
+  tl.add(META);
+  tl.add({ type: 'ecum', t: 429500, list: 'Two', item: 'Rte.Start', ns: 50, ok: 1 });
+  const su = startupRows(tl.startup);
+  check('start-up: the rows in the order they ran, StartOS before ListTwo',
+        eq(su.rows.map((r) => r.name), ['Det.Init', 'Mcu.Init', 'Comms.Init', 'StartOS', 'Rte.Start']) && su.rows[3].t === META.t && su.configured,
+        JSON.stringify(su.rows));
+  check('start-up: a failed init function is not ok', su.rows[2].ok === false && su.rows[4].ok === true);
+  const late = new Timeline();
+  late.add({ type: 'ecumHistory', meta: tl.startup.meta, items: tl.startup.items, startOs: tl.startup.startOs });
+  late.add(META);
+  check('start-up: a late page gets the same rows from ecumHistory', eq(startupRows(late.startup), su));
+  const d = new Timeline();
+  d.add({ type: 'ecumMeta', t: 0, configured: 0, lists: { Zero: [], One: ['Mcu.Init'], Two: [] } });
+  d.add({ type: 'ecum', t: 0, list: 'One', item: 'Mcu.Init', ns: 0, ok: 1 });
+  d.add(META);
+  check('start-up: without an EcuM module, StartOS comes last', !startupRows(d.startup).configured &&
+        eq(startupRows(d.startup).rows.map((r) => r.name), ['Mcu.Init', 'StartOS']));
 }
 
 console.log(`RESULT timeline_view: ${passed}/${passed + failed} passed`);

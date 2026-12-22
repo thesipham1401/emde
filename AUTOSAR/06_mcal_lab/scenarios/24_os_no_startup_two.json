@@ -1,0 +1,49 @@
+{
+  "id": 24,
+  "title": "The input sample never changes",
+  "variant": "aurix-1",
+  "os": true,
+  "symptom": "After a rework of the task bodies the control loop runs on time, but the input sample it reads never changes: the Gpt 10 ms interrupt does not come once. The configuration was not touched.",
+  "faults": [
+    {
+      "kind": "app",
+      "file": "os/reference/Tasks.c",
+      "find": "    EcuM_StartupTwo();\n",
+      "replace": ""
+    }
+  ],
+  "expect": [
+    {
+      "type": "ecum",
+      "where": {
+        "item": "Rte.Start"
+      },
+      "absent": true
+    },
+    {
+      "type": "isr",
+      "where": {
+        "id": 2,
+        "ev": "enter"
+      },
+      "absent": true
+    }
+  ],
+  "runMs": 1000,
+  "tools": [
+    "timing report (ISRs, Start-up)",
+    "Timeline tab"
+  ],
+  "hints": [
+    "The ISRs table: how often did IsrGpt10ms run? Who starts the Gpt 10 ms channel?",
+    "Find that init function in the Start-up table. Which list is it in, and did it run?",
+    "Who runs that list, and from where (app/os/reference/Tasks.c)?"
+  ],
+  "answer": [
+    "EcuM_StartupTwo",
+    "Task_Init",
+    "Tasks.c",
+    "EcuMLabDriverInitListTwo"
+  ],
+  "explanation": "Task_Init no longer calls EcuM_StartupTwo, so EcuMLabDriverInitListTwo never runs: Rte.Start, which starts the Gpt 10 ms channel, is never called. The tasks run (the alarms start them), RE_Ctrl_5ms reads the Sample, always the same value. Fix: the autostart init task calls EcuM_StartupTwo (or Rte.Start moves, but it belongs after StartOS: §6 Start-up)."
+}

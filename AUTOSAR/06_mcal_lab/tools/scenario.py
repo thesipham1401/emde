@@ -328,7 +328,7 @@ def show_os(s, out, events):
     res = timing.analyze([json.dumps(e) for e in events], s["runMs"])
     for w in list(dict.fromkeys(e["text"] for e in events if e.get("type") == "warn"))[:3]:
         print("warning: %s" % w)
-    for line in timing.report(res):
+    for line in timing.report(res, startup_reasons=False):
         print(line)
     print()
     print("Look with:")

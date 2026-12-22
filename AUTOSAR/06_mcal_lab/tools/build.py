@@ -201,12 +201,13 @@ def build_os_app(ref, variant, outdir=None, arxml=None, quiet=False, appdir=None
     sources, includes = common("aurix", ref, gendir)
     sources += os_sources() + [oscfg] + [os.path.join(app, f) for f in ("DoorLock.c", "Comms.c")]
     sources += [os.path.join(app, "os", f) for f in ("main_os.c", "Runnables.c", "Rte_Ea.c")]
+    sources += [os.path.join(ROOT, "ecum", "EcuM.c"), os.path.join(gendir, "os", "EcuM_Cfg.c")]   # I4
     sources.append(os.path.join(app, "os", "reference", "Tasks.c") if ref else os.path.join(app, "os", "Tasks.c"))
     if appdir:
         includes.insert(0, appdir)
     if ref:
         sources.append(write_test_stubs(gendir, os.path.join(outdir, "os_app_stubs.c")))
-    includes += [os.path.join(ROOT, "os"), os.path.join(app, "os"), os.path.join(gendir, "os")]
+    includes += [os.path.join(ROOT, "os"), os.path.join(ROOT, "ecum"), os.path.join(app, "os"), os.path.join(gendir, "os")]
     out = os.path.join(outdir, "os_app" + EXE)
     compile_exe("aurix", ref, sources, includes, out, "" if ref else
                 ": an undefined OsTask_<name> means app/os/Tasks.c has no TASK(<name>) for that OsTask", quiet)
@@ -231,7 +232,7 @@ _os_steps_cache = {}
 
 
 def os_steps(ref, variant, test_mcu):
-    """Steps 19 to 22 share one build and one run of timing.RUN_MS ms: returns {19: problems, ..., 22: problems}."""
+    """Steps 19 to 23 share one build and one run of timing.RUN_MS ms: returns {19: problems, ..., 23: problems}."""
     key = (ref, variant, test_mcu)
     if key in _os_steps_cache:
         return _os_steps_cache[key]
@@ -241,14 +242,14 @@ def os_steps(ref, variant, test_mcu):
     except SystemExit as e:
         p = Problems(["cannot build the application on the OS: %s" % e])
         later = Problems(["step 19 first: the application on the OS does not build"])
-        return _os_steps_cache.setdefault(key, {19: p, 20: later, 21: later, 22: later})
+        return _os_steps_cache.setdefault(key, {19: p, **{s: later for s in timing.OS_STEPS[1:]}})
     lines, why = run_os_app(exe, timing.RUN_MS)
     if lines is None:
-        return _os_steps_cache.setdefault(key, {s: Problems([why]) for s in (19, 20, 21, 22)})
+        return _os_steps_cache.setdefault(key, {s: Problems([why]) for s in timing.OS_STEPS})
     res = timing.analyze(lines, timing.RUN_MS)
     hint = "full report: python tools/build.py timing%s" % (" --ref" if ref else "")
     out = {}
-    for step in (19, 20, 21, 22):
+    for step in timing.OS_STEPS:
         p = timing.problems(res, step)
         note = ""
         if step == 20 and not p:   # the SPI items of §4 must still meet their deadlines with the OS's tasks and ISRs around them
@@ -275,7 +276,7 @@ def cmd_timing(args):
     for line in timing.report(res):
         print(line)
     print("watch it: node tools/dashboard.mjs --os%s (Timeline tab)" % (" --ref" if args.ref else ""))
-    bad = any(timing.problems(res, s) for s in (19, 20, 21, 22))
+    bad = any(timing.problems(res, s) for s in timing.OS_STEPS)
     return 1 if bad else 0
 
 
@@ -746,6 +747,8 @@ def run_checks(step, ref, flavor, variant, test_mcu=None):
         checks.append((21, "os_shared_data_protected", os_steps(ref, variant, test_mcu)[21]))
     if step >= 22 and flavor == "aurix":   # I3
         checks.append((22, "os_isrs_and_stacks", os_steps(ref, variant, test_mcu)[22]))
+    if step >= 23 and flavor == "aurix":   # I4
+        checks.append((23, "os_startup_order", os_steps(ref, variant, test_mcu)[23]))
     passed = 0
     for s, name, problems in checks:
         kind = "App" if s == 18 else ("Os " if s >= 19 else "Src")

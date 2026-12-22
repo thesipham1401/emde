@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """test_scenario_runs.py - M4: every scenario builds, runs and shows its symptom; the reference build without faults shows none of
 them; the checker gives each scenario the verdict its hints rely on (I5: an OS scenario fails the integration step its fault breaks
-instead; the checker and the snapshot are for the MCAL scenarios). Builds 21 scenarios (a few minutes), so it is not in build.py's
+instead; the checker and the snapshot are for the MCAL scenarios). Builds 24 scenarios (a few minutes), so it is not in build.py's
 PY_TESTS:
     python -m unittest discover -s tests -p "test_scenario_runs.py"
 """
@@ -19,8 +19,8 @@ import timing  # noqa: E402
 # the checker's error findings (rule names) per scenario; None: the checker is clean, the fault shows only when the program runs
 CHECKER = {1: ["Timing"], 2: ["Timing"], 3: ["Timing"], 4: ["Frame"], 5: ["Pins"], 6: ["Timing"], 7: ["Timing"], 8: ["Wiring"],
            9: None, 10: None, 11: ["Frame", "Sources", "Frame", "Sources", "Frame", "Sources"], 12: None, 13: ["Interrupts"], 14: None}
-# I5: the integration step (19..22) each OS scenario's fault breaks
-OS_STEP = {15: 20, 16: 20, 17: 21, 18: 21, 19: 19, 20: 22, 21: 19}
+# I5: the integration step (19..23) each OS scenario's fault breaks (22..24: the start-up, I4)
+OS_STEP = {15: 20, 16: 20, 17: 21, 18: 21, 19: 19, 20: 22, 21: 19, 22: 23, 23: 23, 24: 23}
 
 
 def checker_rules(s, out):

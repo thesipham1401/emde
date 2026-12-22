@@ -4,6 +4,15 @@
 #include "Os.h"
 #include "Os_Cfg.h"
 #include "Runnables.h"
+#include "EcuM.h"
+
+/* I4: autostart (StartOS activates it) and the most urgent task, so the rest of the start-up (the RTE start) is done before the
+ * first runnable runs */
+TASK(Task_Init)
+{
+    EcuM_StartupTwo();
+    TerminateTask();
+}
 
 TASK(Task_5ms)
 {

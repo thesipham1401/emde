@@ -28,6 +28,8 @@
  *     would): ProtectionHook(E_OS_STACKFAULT) decides. PRO_TERMINATETASKISR ends a task; an ISR cannot be ended halfway in
  *     the lab, so there, and for any other answer, the OS shuts down. The lab always calls ProtectionHook (AUTOSAR calls it
  *     only when OsProtectionHook is configured, else ShutdownOS).
+ *   - I4 adds OsTaskAutostart (one application mode: OSDEFAULTAPPMODE): StartOS activates those tasks and runs them before it
+ *     idles (EcuM_StartupTwo runs in one, ecum/EcuM.h).
  *   - Not yet: extended tasks, events, schedule tables, timing protection. */
 #ifndef OS_H
 #define OS_H
@@ -127,6 +129,7 @@ typedef struct {
     uint8       MaxActivations;    /* OsTaskActivation, 1..OS_MAX_ACTIVATIONS */
     uint32      Resources;         /* OsTaskResourceRef: bit r for resource r */
     uint16      StackSize;         /* OsTaskLabStackSize in bytes (I3); 0: OS_LAB_DEFAULT_STACK_BYTES */
+    boolean     Autostart;         /* OsTaskAutostart (I4): activated by StartOS, before the first alarm */
 } Os_TaskConfigType;
 
 typedef struct {

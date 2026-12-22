@@ -1,9 +1,9 @@
-"""timing.py - the timing, shared-data, ISR and stack requirements of the application on the OS (integration lab, I1–I3) and
-the report of a run.
+"""timing.py - the timing, shared-data, ISR, stack and start-up requirements of the application on the OS (integration lab,
+I1–I4) and the report of a run.
 
 RUNNABLES is §5 Timing of the Requirements page; app/os/Runnables.h holds the same values as C (a Python test checks that the
 two agree). analyze() reads the JSON events of a run of the OS application (os_app.exe --events) and evaluates them;
-report() formats the result for 'build.py timing'; problems() gives the failures of steps 19 to 22. Standard library only.
+report() formats the result for 'build.py timing'; problems() gives the failures of steps 19 to 23. Standard library only.
 """
 import json
 
@@ -38,12 +38,32 @@ STACK_USE = [
 TASK_FRAME_BYTES, ISR_FRAME_BYTES = 96, 64
 STACK_MARGIN_PCT = 20
 STACK_BUDGET_BYTES = 2048
+OS_STEPS = (19, 20, 21, 22, 23)
+# I4: the start-up order (§6 Start-up of the Requirements page). Every init function of the lab's EcuM (tools/gen_config.py
+# ECUM_ITEMS) runs once; (item, an item that must have run before it, why)
+ECUM_ORDER = [
+    ("Mcu.InitClock",          "Mcu.Init",               "the clock settings are in the configuration Mcu_Init takes"),
+    ("Mcu.WaitPllLocked",      "Mcu.InitClock",          "Mcu_InitClock starts the PLL"),
+    ("Mcu.DistributePllClock", "Mcu.WaitPllLocked",      "switching to a PLL that has not locked fails (MCU_E_PLL_NOT_LOCKED)"),
+    ("Port.Init",              "Mcu.Init",               "the MCU driver comes first: it sets up the clocks of the peripherals"),
+    ("Gpt.Init",               "Mcu.DistributePllClock", "GptChannelTickFrequency is the timer clock after the PLL clock is distributed"),
+    ("Spi.Init",               "Port.Init",              "the SPI pins are Port's: until Port_Init they are plain GPIOs"),
+    ("Spi.Init",               "Mcu.DistributePllClock", "the SPI baud rate is a division of the module clock, the PLL's after it is distributed"),
+    ("DoorLock.Init",          "Port.Init",              "it drives the LED and reads the switch on the pins Port_Init sets up"),
+    ("Comms.Init",             "Spi.Init",               "it brings the chips up over SPI (BoardUp_Init)"),
+    ("Comms.Init",             "Port.Init",              "it drives the chips' RST and SYNC lines and reads nINT on the pins Port_Init sets up"),
+    ("Rte.Start",              "Gpt.Init",               "it starts the Gpt 10 ms channel"),
+]
+ECUM_FIRST = "Det.Init"   # before every other: a development error reported before Det_Init is lost
+ECUM_AFTER_STARTOS = ["Rte.Start"]   # the RTE starts once the OS runs: EcuMLabDriverInitListTwo (EcuM_StartupTwo, in a task)
+ECUM_ITEMS = sorted({ECUM_FIRST} | {i for i, _a, _w in ECUM_ORDER} | {a for _i, a, _w in ECUM_ORDER})
 
 
 def analyze(lines, ms):
     """lines: the program's stdout lines; ms: the run's length. Returns a dict: meta, stats (the last osStats), oserrs, warns,
     runnables (per runnable: name, period, deadline, runs, expected, respMax, misses), tasks, isrs, load, ended."""
     meta, stats, oserrs, warns, other, races = None, None, [], [], [], []
+    ecum_meta, ecum = None, []   # I4: the init lists and the items that ran, each with whether StartOS had run before it
     for line in lines:
         try:
             ev = json.loads(line)
@@ -51,7 +71,11 @@ def analyze(lines, ms):
             other.append(line)
             continue
         t = ev.get("type")
-        if t == "osMeta":
+        if t == "ecumMeta":
+            ecum_meta, ecum, meta, stats, races = ev, [], None, None, []   # a new start-up (a reboot)
+        elif t == "ecum":
+            ecum.append(dict(ev, afterStartOS=meta is not None))
+        elif t == "osMeta":
             meta, stats, races = ev, None, []   # a new StartOS (a reboot): its statistics start again
         elif t == "osStats":
             stats = ev
@@ -62,7 +86,8 @@ def analyze(lines, ms):
         elif t == "warn":
             warns.append(ev)
     res = {"meta": meta, "stats": stats, "oserrs": oserrs, "warns": warns, "other": other, "ms": ms,
-           "runnables": [], "tasks": [], "isrs": [], "load": None, "locks": [], "data": [], "races": races, "stacks": []}
+           "runnables": [], "tasks": [], "isrs": [], "load": None, "locks": [], "data": [], "races": races, "stacks": [],
+           "ecumMeta": ecum_meta, "ecum": ecum}
     if meta is None or stats is None:
         return res
     span_ms = (stats["t"] - meta["t"]) / 1e6
@@ -135,9 +160,55 @@ def run_count_ok(r):
     return abs(r["runs"] - r["expected"]) <= 1
 
 
+def startup_problems(res):
+    """Step 23: the start-up of the EcuM configuration against §6 Start-up."""
+    out = []
+    em = res.get("ecumMeta")
+    if em is None:
+        return ["EcuM_Init never ran (no ecumMeta event): app/os/main_os.c must call it"]
+    if not em["configured"]:
+        out.append("no EcuM module in config/aurix/Mcal.arxml: the drivers started in the lab's default order, all before StartOS "
+                   "(add EcuMDriverInitListZero, EcuMDriverInitListOne and EcuMLabDriverInitListTwo; see the README, step 23)")
+        return out
+    ran = res["ecum"]
+    pos = {}
+    for k, e in enumerate(ran):
+        pos.setdefault(e["item"], k)
+    listed = {n: key for key, names in em["lists"].items() for n in names}
+    for item in ECUM_ITEMS:
+        if item in pos:
+            continue
+        if listed.get(item) == "Two":
+            out.append("%s never ran: it is in EcuMLabDriverInitListTwo, which EcuM_StartupTwo runs: call that from an autostart task "
+                       "(OsTaskAutostart) in app/os/Tasks.c" % item)
+        else:
+            out.append("%s is in no init list: every init function runs once" % item)
+    if ECUM_FIRST in pos and pos[ECUM_FIRST] != 0:
+        out.append("%s ran after %s: it runs first (EcuMDriverInitListZero), or the development errors before it are lost" % (
+            ECUM_FIRST, ran[0]["item"]))
+    for item, a, why in ECUM_ORDER:
+        if item in pos and a in pos and pos[item] < pos[a]:
+            out.append("%s ran before %s: %s" % (item, a, why))
+    if any(e["list"] == "Two" and not e["afterStartOS"] for e in ran):
+        out.append("EcuM_StartupTwo ran before StartOS: call it from an autostart task, not from main")
+    for e in ran:
+        if e["item"] in ECUM_AFTER_STARTOS and not e["afterStartOS"] and e["list"] != "Two":
+            out.append("%s ran before StartOS (EcuMDriverInitList%s): the RTE starts once the OS runs, from EcuMLabDriverInitListTwo" % (
+                e["item"], e["list"]))
+    for e in ran:
+        if e["afterStartOS"] and e["item"] not in ECUM_AFTER_STARTOS:
+            out.append("%s ran after StartOS: the tasks may already use the driver; it belongs in EcuMDriverInitListOne" % e["item"])
+    for e in ran:   # last: a failure is often what a wrong order above leads to
+        if not e["ok"]:
+            out.append("%s returned E_NOT_OK at %.3f ms (the warnings say why)" % (e["item"], e["t"] / 1e6))
+    return out
+
+
 def problems(res, step):
     """The failures of step 19 (the application runs on the OS), 20 (it meets §5 Timing), 21 (its shared data is protected
-    within the lock budgets) or 22 (its ISRs start in time and its stacks fit)."""
+    within the lock budgets), 22 (its ISRs start in time and its stacks fit) or 23 (its start-up follows §6)."""
+    if step == 23:
+        return startup_problems(res)
     out = []
     if res["meta"] is None:
         return ["the OS never started (no osMeta event): StartOS returned at once? Look at the warnings above"]
@@ -221,8 +292,8 @@ def us(ns):
     return "%.1f" % (ns / 1e3)
 
 
-def report(res):
-    """The lines of 'build.py timing'."""
+def report(res, startup_reasons=True):
+    """The lines of 'build.py timing'. startup_reasons False: the start-up's verdict without its reasons (a scenario's puzzle)."""
     out = []
     if res["meta"] is None or res["stats"] is None:
         out.append("no OS statistics: " + (problems(res, 20)[0]))
@@ -279,6 +350,23 @@ def report(res):
         n, parts = interrupt_stack_need(res)
         out.append("  the interrupt stack's need is every ISR nested: %s = %d" % (" + ".join("%s %d" % p for p in parts) or "none", n))
         out.append("  total %d bytes, budget %d: %s" % (total, STACK_BUDGET_BYTES, "PASS" if total <= STACK_BUDGET_BYTES else "FAIL"))
+    if res.get("ecumMeta"):
+        em = res["ecumMeta"]
+        out.append("Start-up (I4; EcuM %s; times in us from reset)" % ("configuration" if em["configured"] else "default order: no EcuM module"))
+        out.append("  %-24s %-5s %10s %9s  %s" % ("init function", "list", "start", "takes", "result"))
+        start_os = res["meta"]["t"] if res["meta"] else None
+        shown = False
+        for e in res["ecum"]:
+            if e["afterStartOS"] and not shown and start_os is not None:
+                out.append("  %-24s %-5s %10s" % ("StartOS", "", us(start_os)))
+                shown = True
+            out.append("  %-24s %-5s %10s %9s  %s" % (e["item"], e["list"], us(e["t"]), us(e["ns"]), "E_OK" if e["ok"] else "E_NOT_OK"))
+        if not shown and start_os is not None:
+            out.append("  %-24s %-5s %10s" % ("StartOS", "", us(start_os)))
+        p = startup_problems(res)
+        out.append("  order against §6 Start-up: %s" % ("PASS" if not p else "FAIL"))
+        if startup_reasons:
+            out += ["    " + x for x in p]
     if res["oserrs"]:
         out.append("OS errors: %d" % len(res["oserrs"]))
         for e in res["oserrs"][:10]:

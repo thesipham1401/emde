@@ -30,13 +30,14 @@ Status on 2026-12-10, branch `feat/mcal-lab`. Each milestone has a design (spec)
 | I1 | Integration lab: OS core | `os/` lab mini OS (basic tasks, FULL/NON preemption, multiple activation, STM counter and alarms, OsIsr framing and nesting by priority, OS errors, trace events and statistics); `Vmcu_Compute`, ISR nesting and gate in the virtual MCU; Os module in the ARXML and the generator; `app/os/` (runnables, `Tasks.c`, `StartOS`); Requirements §5 Timing; `build.py timing`, `app --os`, `run --os`; steps 19–20; dashboard `--os` Timeline tab (`tools/timeline_view.mjs`) | `2026-12-22-integration-lab-design.md` | kernel 26/26; ref 940/940 (aurix), 666/666 (spc58); OS steps 4/4; dashboard 75/75, 46/46; timeline_view 49/49 |
 | I2 | Integration lab: shared data | resources with priority ceiling (task and ISR), interrupt locks, E_OS_DISABLEDINT, lock hold times; `Vmcu_SetIrqMask`; the race detector (`os/Os_Race.c`); Rte module with exclusive areas (`app/os/Rte_Ea.h`); the Gpt 10 ms sampler; step 21; timing report and Timeline locks/races | `2026-12-22-integration-lab-design.md` §12 | see the I2 commit |
 | I3 | Integration lab: ISRs and stacks | OsIsrCategory 1 and 2 (category 1 not masked by the OS, no OS services), worst-case ISR latency, stack model (task stacks, one interrupt stack, watermarks), stack fault and ProtectionHook; DMA ISR category 1 at SRPN 60; step 22; timing report and Timeline stacks | `2026-12-22-integration-lab-design.md` §13 | see the I3 commit |
+| I4 | Integration lab: start-up | `ecum/` EcuM init lists ListZero/ListOne before StartOS and the lab's ListTwo after it from an autostart task (no BswM); `OsTaskAutostart`; EcuM module in the ARXML and the generator; `Rte_Start`; Requirements §6 Start-up; step 23; timing report and Timeline Start-up table; scenarios 22–24 | `2026-12-22-integration-lab-design.md` §15 | see the I4 commit |
 | I5 | Integration lab: scenarios | scenarios 15 to 21 on the app on the OS (`"os": true`): priorities, preemption, exclusive areas, a stack, an SRPN mismatch, an OsIsr source; scenario.py prints the timing report; dashboard --scenario opens the Timeline; ISR latency from the real SRPN | `2026-12-22-integration-lab-design.md` §14 | see the I5 commit |
 
 Learner builds fail the steps the starter code in `mcal/src` leaves to the learner: steps 1–5 on both flavours, and steps 8–18 on AURIX (the step 8 configuration, the Spi driver and `BoardUp`). After R3b-2 the SPC58 learner build passes 391/436. The AURIX count depends on the learner's own work in `mcal/src`.
 
 ## In progress
 
-Integration lab (branch `feat/integration-lab`): I1–I3 and I5 done; I4 planned in `2026-12-22-integration-lab-design.md`.
+Integration lab (branch `feat/integration-lab`): I1–I5 done (I4 without BswM: EcuM only). Next candidates: a reduced BswM, shutdown and sleep.
 
 The real-board track R1–R4, the checker R5, M3 (M3a–M3d) and M4 are done (2026-12-11). Every planned milestone is done.
 

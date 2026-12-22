@@ -26,8 +26,8 @@ User decisions (2026-12-22):
 | **I1** | OS core: counter and alarms on an STM compare, basic tasks with priorities, full and non preemption, multiple activation, ISR nesting by priority, every interrupt framed by the OS (OsIsr), OS errors as events. Os module in the ARXML, generator. Timeline tab and `build.py timing` | 19: run the application on the OS. 20: meet the timing requirements |
 | **I2** | Shared data: `GetResource`/`ReleaseResource` (priority ceiling, task and ISR resources), `SuspendAll/OSInterrupts`, `DisableAllInterrupts`, lock-time measurement, a race detector, RTE exclusive areas (§12) | 21: protect the shared data within the lock budgets |
 | **I3** | ISR category 1 and 2 rules, worst-case ISR latency, stack model per task and one interrupt stack with watermarks, stack overflow, ProtectionHook (§13) | 22: classify the ISRs, size the stacks |
-| I4 | Start-up: EcuM (init lists from the configuration), StartOS, a reduced BswM | order the start-up |
-| **I5** | Integration scenarios (planted faults, the M4 framework): scenarios 15 to 21 (§14) | debugging |
+| **I4** | Start-up: EcuM init lists from the configuration around StartOS, OsTaskAutostart, the RTE start after StartOS from an init task (BswM left out: §15) | 23: order the start-up |
+| **I5** | Integration scenarios (planted faults, the M4 framework): scenarios 15 to 21 (§14), 22 to 24 for the start-up (§15) | debugging |
 
 Each milestone has its own spec section or file and plan. This file holds the overall design and I1.
 
@@ -50,7 +50,7 @@ Each milestone has its own spec section or file and plan. This file holds the ov
 │   ├── Os.c                  kernel: ready queue, single-stack preemption, counter and alarms, ISR frame, errors
 │   └── Os_Trace.c            context switches -> events, execution and response times, CPU load, runnable statistics
 ├── app/os/                   the application on the OS (the application in app/ stays as it is)
-│   ├── main_os.c             initialises the drivers, starts Comms, then StartOS (I4 replaces this with EcuM)
+│   ├── main_os.c             EcuM_Init (I4: the init lists, then StartOS); before I4 it started the drivers by hand
 │   ├── Runnables.c|h         the runnables RE_<Name>_<period> the learner maps to tasks, with their CPU cost and lab trace hooks
 │   ├── Tasks.c               LEARNER: the TASK() bodies that call the runnables
 │   └── reference/Tasks.c     the reference mapping
@@ -351,3 +351,52 @@ its category); the report prints `60!10` (configured!real).
 **Tests.** test_scenarios 15 (21 files, 7 OS); test_scenario_runs builds all 21 and a clean OS build, each OS scenario shows its
 symptom and fails its step, the clean builds show no symptom.
 
+## 15. I4: start-up (done 2026-12-22, autonomous run)
+
+**Goal.** The integrator owns the start-up order: which init function runs where, before or after the OS. Customer reports
+like "the chips do not answer after a configuration change" or "a Det error at every start-up" are often an order problem.
+
+**Scope.** EcuM's two halves, no BswM (the user chose to start with EcuM): `EcuM_Init` runs `EcuMDriverInitListZero`, then
+`EcuMDriverInitListOne`, then `StartOS`; `EcuM_StartupTwo`, called from an autostart task, runs the lab container
+`EcuMLabDriverInitListTwo`, the stand-in for what BswM's start-up rules do after StartOS (the RTE start). No sleep, shutdown,
+wake-up validation or post-build selection (one configuration; ListZero still may not hold a `POSTBUILD_PTR` function).
+A reduced BswM (rules, mode requests) can follow as its own milestone.
+
+**Code.**
+- `ecum/EcuM.h|c` (given): the item table type `{ Name, Init }`, `EcuM_Init`, `EcuM_StartupTwo` (once per start-up; a second
+  call warns), one wrapper per init function (`EcuM_Lab_<Module>_<Service>`), each returning `Std_ReturnType`. Events:
+  `ecumMeta {configured, lists}` first, then `ecum {list, item, t, ns, ok}` per function; `E_NOT_OK` also warns.
+- OS: `OsTaskAutostart` (sub-container of `OsTask`; `Os_TaskConfigType.Autostart`): StartOS activates those tasks after the
+  alarms and dispatches before it idles. One application mode.
+- `app/os/main_os.c`: resets, `Runnables_Declare`, `EcuM_Init` in the reboot loop; `Rte_Start` (the Gpt 10 ms sampling) moved
+  out of the old `drivers_init`.
+- Generator: module `EcuM`, items by `EcuMModuleID` + `EcuMModuleService` (+ optional `EcuMModuleParameter`), in document
+  order; errors: unknown function, a function twice, a parameter that is not the function's, `POSTBUILD_PTR` in ListZero, an
+  EcuM module without Os. Writes `os/EcuM_Cfg.c`; without the module, `ECUM_DEFAULT` (the pre-I4 order, `Configured` FALSE).
+- `tools/oscfg.py`: `ecum_module(spec)`; REFERENCE gains `Task_Init` (last, so the other tasks keep their ids; priority 40,
+  autostart, 128 bytes) and `"ecum"`.
+
+**The order (Requirements §6, `timing.ECUM_ORDER`).** Det first; Mcu Init → InitClock → WaitPllLocked → DistributePllClock;
+Port after Mcu.Init; Gpt after DistributePllClock; Spi after Port and DistributePllClock; DoorLock after Port; Comms after Spi
+and Port; Rte.Start after Gpt.Init, after StartOS. Drivers before StartOS. Step 23 (`timing.startup_problems`) reads the
+executed order (an item is after StartOS when an osMeta came between the ecumMeta and it): EcuM configured, every function
+once (a ListTwo function that never ran: no autostart task calls `EcuM_StartupTwo`), Det first, every pair, ListTwo not
+before StartOS, no driver after it, no function failed.
+
+**What a wrong order does in the lab.** Port after Comms: `BoardUp_Init` gets no answer, Comms `E_NOT_OK`, no SPI traffic
+(and the DMA ISR never runs). DistributePllClock before WaitPllLocked: Det `MCU_E_PLL_NOT_LOCKED`, the MCU stays on the
+oscillator. No init task: the Gpt 10 ms channel never starts; RE_Ctrl_5ms reads the same sample (steps 19–22 pass). Gpt or
+Spi before the PLL, DoorLock before Port, Rte.Start before StartOS: no symptom in the virtual MCU; step 23 names the rule.
+
+**Observation.** The timing report's Start-up table (StartOS between the lists, the verdict and the reasons; `scenario.py`
+hides the reasons); the Timeline tab's Start-up table (`timeline_view.startupRows`; late pages get `ecumHistory` from
+`dashboard_state.mjs`).
+
+**Scenarios.** 22: `Port_Init` and `Comms_Init` swap their `EcuMModuleID` (Port after Comms); 23: `Mcu_WaitPllLocked` and
+`Mcu_DistributePllClock` swap their `EcuMModuleService`; 24: the reference `Task_Init` no longer calls `EcuM_StartupTwo`
+(an app fault). Each fails step 23.
+
+**Tests.** Kernel: autostart tasks run at start by priority (Os 52). Generator: reference and default `EcuM_Cfg.c`, the
+autostart row, four EcuM errors and EcuM without Os (OsGen 44). Timing: the catalog equals the generator's, the reference
+order, every rule on synthetic events, the report (Timing 41). OS steps: the reference passes 19–23; no EcuM module; Port
+late; no init task (16). Datasheet §6. Timeline 67, dashboard 77/48. Scenarios 24 files, runs 24.
