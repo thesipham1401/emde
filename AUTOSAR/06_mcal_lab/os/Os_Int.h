@@ -33,6 +33,8 @@ void Os_Race_Reset(void);                  /* Os_Lab_Reset: forget the declared 
 void Os_Race_Start(void);                  /* StartOS: counts from zero */
 void Os_Race_Meta(void);                   /* the data part of osMeta (Os_Trace.c's builder) */
 void Os_Race_Stats(void);                  /* the data part of osStats */
+uint32 Os_Int_IsrStackPeak(int metaId);    /* I3: the most an ISR used of the interrupt stack itself (0: the counter's) */
+void Os_Race_FrameEnd(int ctx);          /* I3: a frame ended; its open accesses close */
 void Os_Trace_Put(const char *fmt, ...);   /* Os_Trace.c's builder of the long events, for Os_Race.c */
 
 #endif /* OS_INT_H */

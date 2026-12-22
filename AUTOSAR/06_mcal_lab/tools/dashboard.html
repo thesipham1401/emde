@@ -233,7 +233,7 @@
   <section><h2>Tasks</h2>
     <table class="tbl" id="tlTasks"><thead><tr><th>task</th><th>prio</th><th>sched</th><th>act</th><th>lost</th><th>preempted</th><th>exec max</th><th>resp max</th><th>CPU</th></tr></thead><tbody></tbody></table>
     <h2 style="margin-top:14px">ISRs</h2>
-    <table class="tbl" id="tlIsrs"><thead><tr><th>ISR</th><th>source</th><th>prio</th><th>count</th><th>exec max</th><th>CPU</th></tr></thead><tbody></tbody></table>
+    <table class="tbl" id="tlIsrs"><thead><tr><th>ISR</th><th>source</th><th>cat</th><th>prio</th><th>count</th><th>exec max</th><th>CPU</th></tr></thead><tbody></tbody></table>
     <p id="tlLoad" class="note">waiting for the OS statistics (every 100 ms)…</p>
   </section>
   <div class="col">
@@ -241,9 +241,11 @@
       <table class="tbl" id="tlRuns"><thead><tr><th>runnable</th><th>period</th><th>deadline</th><th>runs</th><th>missed</th><th>resp max</th><th>max / deadline</th></tr></thead><tbody></tbody></table>
       <p class="note">A runnable's response time runs from its task's activation to the runnable's end (Requirements §5). A row turns red when a deadline was missed or the count of runs is off by more than one.</p>
     </section>
-    <section><h2>Locks and shared data</h2>
+    <section><h2>Locks, shared data and stacks</h2>
       <table class="tbl" id="tlLocks"><thead><tr><th>lock</th><th>kind</th><th>count</th><th>hold max</th><th>budget</th></tr></thead><tbody></tbody></table>
       <table class="tbl" id="tlData" style="margin-top:10px"><thead><tr><th>shared data</th><th>accesses</th><th>unprotected</th><th>torn</th></tr></thead><tbody></tbody></table>
+      <table class="tbl" id="tlStacks" style="margin-top:10px"><thead><tr><th>stack</th><th>size</th><th>peak</th><th>need</th><th>use</th></tr></thead><tbody></tbody></table>
+      <p class="note" id="tlStackRam">The interrupt stack's need is every ISR nested at once (I3). A row turns red below the margin of Requirements §5.</p>
       <p class="note">I2, step 21 (Requirements §5): no access to shared data may be unprotected (another context that uses it could preempt it there), and no lock may be held past its budget. A row turns red when it fails.</p>
     </section>
     <section><h2>OS errors</h2><div id="tlErrs" class="note" style="margin:0">none</div></section>
@@ -1497,7 +1499,7 @@ function drawTables() {
     ? errs.slice(-20).reverse().map((e) => `<div style="color:var(--bad)">${(e.t / 1e6).toFixed(3)} ms · ${esc(e.service)}: ${esc(e.error)}, ${esc(e.text)}</div>`).join('')
     : 'none';
   if (!st) {
-    for (const id of ['tlTasks', 'tlIsrs', 'tlRuns', 'tlLocks', 'tlData']) $(id).tBodies[0].innerHTML = '';
+    for (const id of ['tlTasks', 'tlIsrs', 'tlRuns', 'tlLocks', 'tlData', 'tlStacks']) $(id).tBodies[0].innerHTML = '';
     $('tlLoad').textContent = 'waiting for the OS statistics (every 100 ms)…'; $('tlLoad').classList.remove('bad');
     return;
   }
@@ -1505,7 +1507,7 @@ function drawTables() {
     `<tr class="${x.lost ? 'bad' : ''}"><td>${esc(x.name)}</td><td>${x.prio}</td><td>${x.sched}</td><td>${x.act}</td><td>${x.lost}</td><td>${x.pre}</td>` +
     `<td>${fmtNs(x.execMax)}</td><td>${fmtNs(x.respMax)}</td><td>${x.cpu.toFixed(2)} %</td></tr>`).join('');
   $('tlIsrs').tBodies[0].innerHTML = st.isrs.map((x) =>
-    `<tr><td>${esc(x.name)}</td><td>${esc(x.source)}</td><td>${x.prio}</td><td>${x.n}</td><td>${fmtNs(x.execMax)}</td><td>${x.cpu.toFixed(3)} %</td></tr>`).join('');
+    `<tr><td>${esc(x.name)}</td><td>${esc(x.source)}</td><td>${x.cat ?? 2}</td><td>${x.prio}</td><td>${x.n}</td><td>${fmtNs(x.execMax)}</td><td>${x.cpu.toFixed(3)} %</td></tr>`).join('');
   $('tlRuns').tBodies[0].innerHTML = st.runnables.map((x) =>
     `<tr class="${x.ok ? '' : 'bad'}"><td>${esc(x.name)}</td><td>${fmtNs(x.periodUs * 1000)}</td><td>${fmtNs(x.deadlineUs * 1000)}</td>` +
     `<td>${x.runs} (expected ${x.expected})</td><td>${x.miss}</td><td>${fmtNs(x.respMax)}</td>` +
@@ -1516,6 +1518,14 @@ function drawTables() {
   $('tlData').tBodies[0].innerHTML = st.data.map((x) =>
     `<tr class="${x.ok ? '' : 'bad'}"><td>${esc(x.name)}</td><td>${x.acc}</td><td>${x.races}</td><td>${x.torn}</td></tr>`).join('') ||
     '<tr><td colspan="4">no shared data declared</td></tr>';
+  $('tlStacks').tBodies[0].innerHTML = st.stacks.map((x) =>
+    `<tr class="${x.ok ? '' : 'bad'}"><td>${esc(x.name)}</td><td>${x.size}</td><td>${x.peak}</td><td>${x.need}</td>` +
+    `<td><span class="bar${x.need > x.size ? ' over' : ''}" style="width:${Math.max(1, Math.min(x.pct / 100, 1) * 80).toFixed(0)}px"></span> ${x.pct.toFixed(0)} %</td></tr>`).join('') ||
+    '<tr><td colspan="5">no stack model (OS before I3)</td></tr>';
+  const sr = st.stackRam;
+  $('tlStackRam').textContent = sr ? `Stacks: ${sr.total} bytes of RAM` + (sr.budget !== null ? ` · budget ${sr.budget}${sr.ok ? '' : ': OVER BUDGET'}` : '') +
+    ' · the interrupt stack needs every ISR nested at once' : 'no stack model (OS before I3)';
+  $('tlStackRam').classList.toggle('bad', !!sr && !sr.ok);
   const l = st.load;
   $('tlLoad').textContent = `CPU load over ${l.windows} windows of 10 ms: max ${pct(l.max)}, average ${pct(l.avg)}` +
     (l.budget !== null ? ` · budget ${pct(l.budget)}${l.ok ? '' : ': OVER BUDGET'}` : '') + ` · OS errors ${st.errors}` +

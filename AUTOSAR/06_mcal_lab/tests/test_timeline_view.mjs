@@ -197,6 +197,22 @@ const bars = (tl, row, kind) => tl.barsIn(0, Infinity).filter((s) => s.row === r
   check('stats: nothing before both events', statsTables(META, null) === null && statsTables(null, STATS) === null);
 }
 
+// ---------------------------------------------------------------- I3: stacks
+{
+  const meta = { ...META, stacks: [{ name: 'Task_5ms', size: 424 }, { name: 'Task_10ms', size: 504 }, { name: 'Task_100ms', size: 680 },
+                                   { name: 'Interrupt stack', size: 304 }], stackBudget: { total: 2048, marginPct: 20 } };
+  const stats = { ...STATS, isrs: [{ ...STATS.isrs[0], stack: 64 }, { ...STATS.isrs[1], stack: 176 }], stacks: [{ peak: 336 }, { peak: 400 }, { peak: 544 }, { peak: 112 }] };
+  const st = statsTables(meta, stats);
+  check('stacks: the reference sizes are OK', st.stacks.every((x) => x.ok), JSON.stringify(st.stacks));
+  check('stacks: the interrupt stack needs every ISR nested', st.stacks[3].peak === 112 && st.stacks[3].need === 240);
+  check('stacks: RAM total against the budget', eq(st.stackRam, { total: 1912, budget: 2048, ok: true }));
+  const small = statsTables({ ...meta, stacks: meta.stacks.map((x, i) => (i === 0 ? { ...x, size: 400 } : x)) }, stats);
+  check('stacks: a peak above 80 % of the size is not OK', small.stacks[0].ok === false && Math.round(small.stacks[0].pct) === 84);
+  const big = statsTables({ ...meta, stacks: meta.stacks.map((x) => ({ ...x, size: 1024 })) }, stats);
+  check('stacks: the default sizes break the RAM budget', big.stackRam.ok === false && big.stackRam.total === 4096);
+  check('stacks: none before I3', eq(statsTables(META, STATS).stacks, []) && statsTables(META, STATS).stackRam === null);
+}
+
 // ---------------------------------------------------------------- formatting
 check('fmtNs ns', fmtNs(40) === '40 ns');
 check('fmtNs µs', fmtNs(50650) === '50.7 µs');

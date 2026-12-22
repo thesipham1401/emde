@@ -1,4 +1,4 @@
-/* Os.h - the integration lab's OS (I1, I2): an OSEK/AUTOSAR OS subset on the virtual MCU (AURIX only).
+/* Os.h - the integration lab's OS (I1–I3): an OSEK/AUTOSAR OS subset on the virtual MCU (AURIX only).
  * Provided code: read it, configure it (module Os in config/aurix/Mcal.arxml), do not change it. Design:
  * docs/2026-12-22-integration-lab-design.md §6.
  *
@@ -18,7 +18,17 @@
  *     locks (DisableAll/EnableAll, SuspendAll/ResumeAll, SuspendOS/ResumeOS). RES_SCHEDULER is a fixed ID, not a generated one.
  *     Calling EnableAll/ResumeAll/ResumeOS without its pair, or DisableAllInterrupts twice, is refused with an oserr E_OS_NOFUNC
  *     (AUTOSAR ignores it silently); the lab reports it so you see it.
- *   - Not yet: category 1 ISRs and stacks (I3), extended tasks, events, schedule tables. */
+ *   - I3 adds category 1 ISRs and a stack model. A category 1 ISR must not call the OS (only the four All-interrupt services):
+ *     the lab refuses the call with E_OS_CALLEVEL where AUTOSAR leaves it undefined, and still records the ISR for the Timeline
+ *     (a real OS does not see it). SuspendOSInterrupts and the resources mask only category 2 ISRs and the counter's ISR.
+ *     Stacks: the host runs everything on its own stack, so the lab counts bytes instead. Each task has a stack of
+ *     OsTaskLabStackSize bytes; every ISR runs on one interrupt stack of OsLabIsrStackSize bytes (OsOS), so nested ISRs add up.
+ *     A task starts with OS_LAB_TASK_FRAME_BYTES used, an ISR adds OS_LAB_ISR_FRAME_BYTES, and the application declares the
+ *     rest (Os_Lab_StackPush/Pop). Running past the end is a stack fault, found at the push (as a guard region or the MPU
+ *     would): ProtectionHook(E_OS_STACKFAULT) decides. PRO_TERMINATETASKISR ends a task; an ISR cannot be ended halfway in
+ *     the lab, so there, and for any other answer, the OS shuts down. The lab always calls ProtectionHook (AUTOSAR calls it
+ *     only when OsProtectionHook is configured, else ShutdownOS).
+ *   - Not yet: extended tasks, events, schedule tables, timing protection. */
 #ifndef OS_H
 #define OS_H
 
@@ -37,6 +47,7 @@ typedef uint8  StatusType;
 #define E_OS_VALUE       ((StatusType)8u)
 #define E_OS_MISSINGEND  ((StatusType)10u)   /* AUTOSAR; the value is the lab's */
 #define E_OS_DISABLEDINT ((StatusType)11u)   /* AUTOSAR: an OS service called with interrupts disabled or suspended; lab value */
+#define E_OS_STACKFAULT  ((StatusType)12u)   /* AUTOSAR: a stack fault (I3); lab value */
 
 typedef uint8  TaskType;
 typedef TaskType *TaskRefType;
@@ -63,6 +74,15 @@ typedef AlarmBaseType *AlarmBaseRefType;
 
 typedef uint8  ResourceType;
 #define RES_SCHEDULER ((ResourceType)0xFEu)   /* every task's priority: a task holding it is not preempted by other tasks */
+
+typedef uint8  ProtectionReturnType;   /* the ProtectionHook's answer (I3) */
+#define PRO_IGNORE                ((ProtectionReturnType)0u)
+#define PRO_TERMINATETASKISR      ((ProtectionReturnType)1u)
+#define PRO_TERMINATEAPPL         ((ProtectionReturnType)2u)
+#define PRO_TERMINATEAPPL_RESTART ((ProtectionReturnType)3u)
+#define PRO_SHUTDOWN              ((ProtectionReturnType)4u)
+/* provided by the application: called on a stack fault; the lab acts on PRO_TERMINATETASKISR (a task) and shuts down otherwise */
+ProtectionReturnType ProtectionHook(StatusType FatalError);
 
 typedef uint8  AppModeType;
 #define OSDEFAULTAPPMODE ((AppModeType)0u)
@@ -95,7 +115,7 @@ void          DisableAllInterrupts(void);         /* not nestable; no OS service
 void          EnableAllInterrupts(void);
 void          SuspendAllInterrupts(void);         /* nestable */
 void          ResumeAllInterrupts(void);
-void          SuspendOSInterrupts(void);          /* nestable; masks the category 2 ISRs (in I2: every OsIsr and the counter's ISR) */
+void          SuspendOSInterrupts(void);          /* nestable; masks the category 2 ISRs and the counter's ISR, not category 1 */
 void          ResumeOSInterrupts(void);
 
 /* ---------------------------------------------------------------- configuration (generated: os/Os_Cfg.c from the Os module) */
@@ -106,6 +126,7 @@ typedef struct {
     boolean     Preemptive;        /* OsTaskSchedule FULL (TRUE) or NON (FALSE) */
     uint8       MaxActivations;    /* OsTaskActivation, 1..OS_MAX_ACTIVATIONS */
     uint32      Resources;         /* OsTaskResourceRef: bit r for resource r */
+    uint16      StackSize;         /* OsTaskLabStackSize in bytes (I3); 0: OS_LAB_DEFAULT_STACK_BYTES */
 } Os_TaskConfigType;
 
 typedef struct {
@@ -129,11 +150,12 @@ typedef struct {
     TickType    CycleTime;         /* OsAlarmCycleTime, 0 = single */
 } Os_AlarmConfigType;
 
+#define OS_ISR_CATEGORY_1 1u
 #define OS_ISR_CATEGORY_2 2u
 typedef struct {
     const char    *Name;
     Irq_SourceType Source;         /* OsIsrLabSource */
-    uint8          Category;       /* OsIsrCategory (2 only in I1) */
+    uint8          Category;       /* OsIsrCategory: 1 (no OS service, not masked by the OS) or 2 */
     uint8          Priority;       /* OsIsrLabPriority: the priority the OS expects the source to have */
     uint32         Resources;      /* OsIsrResourceRef: bit r for resource r */
 } Os_IsrConfigType;
@@ -155,6 +177,7 @@ typedef struct {
     uint8                       IsrCount;
     const Os_ResourceConfigType *Resources;
     uint8                       ResourceCount;
+    uint16                      IsrStackSize;     /* OsOS/OsLabIsrStackSize in bytes (I3); 0: OS_LAB_DEFAULT_STACK_BYTES */
 } Os_ConfigType;
 
 #define OS_MAX_TASKS        32u
@@ -164,6 +187,9 @@ typedef struct {
 #define OS_MAX_RUNNABLES    32u
 #define OS_MAX_RESOURCES    30u
 #define OS_MAX_DATA         16u
+#define OS_LAB_TASK_FRAME_BYTES     96u    /* I3: what a task uses before its body does anything */
+#define OS_LAB_ISR_FRAME_BYTES      64u    /* I3: what each ISR adds to the interrupt stack */
+#define OS_LAB_DEFAULT_STACK_BYTES 1024u   /* I3: a stack whose size is not configured */
 
 /* ---------------------------------------------------------------- lab interface (not AUTOSAR) */
 /* The configuration StartOS uses (main_os.c: Os_Lab_UseConfig(&Os_Config)); tests hand in their own */
@@ -192,6 +218,12 @@ void Os_Lab_RunnableEnd(uint8 Id);
 void Os_Lab_DeclareData(const char *const *Names, uint8 Count);
 void Os_Lab_DataBegin(uint8 Id, boolean Write);
 void Os_Lab_DataEnd(uint8 Id);
+
+/* stacks (I3): a function of the application that needs Bytes of stack frames itself with Push and Pop (on the running task's
+ * stack, or on the interrupt stack in an ISR). DeclareStackBudget gives the requirements to the osMeta event (the Timeline tab) */
+void Os_Lab_StackPush(uint16 Bytes);
+void Os_Lab_StackPop(uint16 Bytes);
+void Os_Lab_DeclareStackBudget(uint32 TotalBytes, uint32 MarginPct);
 
 /* statistics since StartOS (Os_Trace.c); times in ns */
 typedef struct {
@@ -229,6 +261,11 @@ typedef struct {
     uint32 accesses, races, torn;
 } Os_LabDataStatsType;
 void       Os_Lab_GetDataStats(uint8 Id, Os_LabDataStatsType *Stats);
+typedef struct {
+    uint16 size, peak;             /* bytes; peak above size: it overflowed */
+} Os_LabStackStatsType;
+void       Os_Lab_GetTaskStackStats(TaskType TaskID, Os_LabStackStatsType *Stats);
+void       Os_Lab_GetIsrStackStats(Os_LabStackStatsType *Stats);
 uint32     Os_Lab_ErrorCount(void);
 StatusType Os_Lab_LastError(void);
 const char *Os_Lab_StatusName(StatusType Status);

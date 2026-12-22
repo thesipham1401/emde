@@ -243,7 +243,17 @@ export function statsTables(meta, stats) {
     const s = (stats.data || [])[i] || { acc: 0, races: 0, torn: 0 };
     return { name, ...s, ok: s.races === 0 && s.torn === 0 };
   });
-  return { tasks, isrs, runnables, locks, data, load: { ...stats.load, budget, ok: budget === null || stats.load.max <= budget },
+  // I3: the stacks; the interrupt stack needs every ISR nested (the sum of what each used itself); none before I3
+  const sb = meta.stackBudget || null;
+  const nested = isrs.reduce((a, x) => a + (x.stack || 0), 0);
+  const stacks = (meta.stacks || []).map((x, i) => {
+    const peak = ((stats.stacks || [])[i] || { peak: 0 }).peak;
+    const need = x.name === 'Interrupt stack' ? Math.max(peak, nested) : peak;
+    return { ...x, peak, need, pct: 100 * need / (x.size || 1), ok: need * 100 <= x.size * (100 - (sb ? sb.marginPct : 0)) };
+  });
+  const stackTotal = stacks.reduce((a, x) => a + x.size, 0);
+  const stackRam = stacks.length ? { total: stackTotal, budget: sb ? sb.total : null, ok: !sb || stackTotal <= sb.total } : null;
+  return { tasks, isrs, runnables, locks, data, stacks, stackRam, load: { ...stats.load, budget, ok: budget === null || stats.load.max <= budget },
            errors: stats.errors, final: !!stats.final };
 }
 

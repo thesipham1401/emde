@@ -663,8 +663,22 @@ class Gen:
             return None
         return v
 
+    def opt_stack(self, c, param):
+        """A stack size in bytes (I3): optional (0: the OS's default), 128..16384, a multiple of 8."""
+        if not c.has(param):
+            return 0
+        v = self.int_range(c, param, 128, 16384)
+        if v is not None and v % 8:
+            self.error(c.path + "/" + param, "%d is not a multiple of 8 (the stack stays 8-byte aligned)" % v)
+            return None
+        return v
+
     def gen_os(self, mod):
         counters, tasks, alarms, isrs, ress = (walk(mod, d) for d in ("OsCounter", "OsTask", "OsAlarm", "OsIsr", "OsResource"))
+        oss = walk(mod, "OsOS")
+        if len(oss) > 1:
+            self.error(mod.path, "%d OsOS containers, AUTOSAR has one" % len(oss))
+        isr_stack = self.opt_stack(oss[0], "OsLabIsrStackSize") if oss else 0
         for d, items in (("OsTask", tasks), ("OsAlarm", alarms), ("OsIsr", isrs), ("OsResource", ress)):
             if len(items) > OS_MAX[d]:
                 self.error(mod.path, "%d %s containers, the OS has room for %d" % (len(items), d, OS_MAX[d]))
@@ -709,7 +723,7 @@ class Gen:
             prio = self.int_range(t, "OsTaskPriority", 0, 255)
             sched = self.need_choice(t, "OsTaskSchedule", ("FULL", "NON"))
             act = self.int_range(t, "OsTaskActivation", 1, 8, " (the lab OS queues up to 8 activations)")
-            trows.append((t.name, prio, sched, act, self.res_mask(t, "OsTaskResourceRef", res_ids)))
+            trows.append((t.name, prio, sched, act, self.res_mask(t, "OsTaskResourceRef", res_ids), self.opt_stack(t, "OsTaskLabStackSize")))
         arows = []
         for a in alarms:
             cref = self.need_refs(a, "OsAlarmCounterRef", {cnt.name: 0}, "OsCounter")
@@ -741,9 +755,7 @@ class Gen:
         counter_src = None if hw is None else IRQ_NAMES[GPT_HW["aurix"].index(hw)]
         irows = []
         for i in isrs:
-            cat = self.need(i, "OsIsrCategory")
-            if cat is not None and cat != "CATEGORY_2":
-                self.error(i.path + "/OsIsrCategory", "%s: the lab OS frames category 2 ISRs only in I1 (CATEGORY_2)" % cat)
+            cat = self.need_choice(i, "OsIsrCategory", ("CATEGORY_1", "CATEGORY_2"))
             src = self.need_choice(i, "OsIsrLabSource", tuple(IRQ_NAMES))
             prio = self.int_range(i, "OsIsrLabPriority", 0, 255)
             if src is not None:
@@ -752,14 +764,26 @@ class Gen:
                 elif src in srcs:
                     self.error(i.path + "/OsIsrLabSource", "%s is also the source of %s" % (src, srcs[src]))
                 srcs.setdefault(src, i.path)
-            irows.append((i.name, src, prio, self.res_mask(i, "OsIsrResourceRef", res_ids)))
+            irows.append((i.name, src, prio, self.res_mask(i, "OsIsrResourceRef", res_ids), 1 if cat == "CATEGORY_1" else 2))
+        # category 1 (I3): above every category 2 ISR and the counter's ISR (SuspendOSInterrupts masks those only), and no resource
+        top2 = max([cprio or 0] + [r[2] for r in irows if r[4] == 2 and r[2] is not None])
+        for i, row in zip(isrs, irows):
+            if row[4] != 1:
+                continue
+            if row[2] is not None and row[2] <= top2:
+                self.error(i.path + "/OsIsrLabPriority", "%s is category 1 at priority %d: it must be above every category 2 ISR and the OS "
+                           "counter's interrupt (the highest is %d), else the OS's own masking blocks it" % (i.name, row[2], top2))
+            if row[3]:
+                self.error(i.path + "/OsIsrResourceRef", "%s is category 1: it cannot take a resource (GetResource is an OS service)" % i.name)
+        if any(r[5] is None for r in trows) or isr_stack is None:
+            return
         if self.errors:
             return
         # a resource's ceiling: the highest priority of the tasks that reference it; its interrupt mask: 1 + the highest ISR priority
         rrows = []
         for k, r in enumerate(ress):
             tp = [row[1] for row in trows if row[4] & (1 << k)]
-            ip = [row[2] for row in irows if row[3] & (1 << k)]
+            ip = [row[2] for row in irows if row[3] & (1 << k)]   # category 2 only: category 1 refs are errors above
             rrows.append((r.name, max(tp) if tp else 0, max(ip) + 1 if ip else 0,
                           [row[0] for row in trows if row[4] & (1 << k)] + [row[0] for row in irows if row[3] & (1 << k)]))
         cname = cnt.name
@@ -768,7 +792,7 @@ class Gen:
         h += "#define OSMAXALLOWEDVALUE_%s %du\n#define OSTICKSPERBASE_%s %du\n#define OSMINCYCLE_%s %du\n" % (cname, vmax, cname, tpb, cname, mincyc)
         h += "#define OSTICKDURATION_%s %du   /* ns */\n#define OS_TICKS2NS_%s(ticks) ((uint64)(ticks) * %du)\n\n" % (cname, tick_ns, cname, tick_ns)
         h += "/* tasks: higher priority = more urgent */\n#define OS_TASK_COUNT %du\n" % len(trows)
-        for k, (n, prio, sched, act, _rm) in enumerate(trows):
+        for k, (n, prio, sched, act, _rm, _st) in enumerate(trows):
             h += "#define %s ((TaskType)%du)   /* priority %d, %s, %d activation%s */\n" % (n, k, prio, sched, act, "" if act == 1 else "s")
         h += "".join("DeclareTask(%s);\n" % r[0] for r in trows)
         h += "\n#define OS_ALARM_COUNT %du\n" % len(arows)
@@ -776,7 +800,7 @@ class Gen:
             h += "#define %s ((AlarmType)%du)\n" % (r[0], k)
         h += "\n#define OS_ISR_COUNT %du\n" % len(irows)
         for k, r in enumerate(irows):
-            h += "#define %s ((ISRType)%du)   /* %s, priority %d */\n" % (r[0], k, r[1], r[2])
+            h += "#define %s ((ISRType)%du)   /* %s, priority %d, category %d */\n" % (r[0], k, r[1], r[2], r[4])
         h += "\n#define OS_RESOURCE_COUNT %du\n" % len(rrows)
         for k, (n, ceil, imask, users) in enumerate(rrows):
             h += "#define %s ((ResourceType)%du)   /* ceiling %d%s; %s */\n" % (n, k, ceil, ", interrupts below %d masked" % imask if imask else "",
@@ -784,9 +808,10 @@ class Gen:
         h += "\nextern const Os_ConfigType Os_Config;\n\n#endif\n"
         c = self.header("Os_Cfg.c") + "#include \"Os_Cfg.h\"\n\n"
         if trows:
-            c += "/* Name, Entry, Priority, Preemptive, MaxActivations, Resources (OsTaskResourceRef bits) */\nstatic const Os_TaskConfigType Os_Tasks[] = {\n"
-            c += "".join("    { \"%s\", OsTask_%s, %du, %s, %du, 0x%Xu },\n" % (n, n, prio, "TRUE" if sched == "FULL" else "FALSE", act, rm)
-                         for n, prio, sched, act, rm in trows)
+            c += ("/* Name, Entry, Priority, Preemptive, MaxActivations, Resources (OsTaskResourceRef bits), StackSize (bytes, 0: default) */\n"
+                  "static const Os_TaskConfigType Os_Tasks[] = {\n")
+            c += "".join("    { \"%s\", OsTask_%s, %du, %s, %du, 0x%Xu, %du },\n" % (n, n, prio, "TRUE" if sched == "FULL" else "FALSE", act, rm, st)
+                         for n, prio, sched, act, rm, st in trows)
             c += "};\n\n"
         c += ("/* Name, HwChannel, MaxAllowedValue, TicksPerBase, MinCycle, TickNs, TimerHz (Mcu clock setting %s), StmPerTick, IsrPriority */\n"
               % self.mcu[0]["name"])
@@ -799,16 +824,17 @@ class Gen:
             c += "};\n\n"
         if irows:
             c += "/* Name, Source, Category, Priority, Resources (OsIsrResourceRef bits) */\nstatic const Os_IsrConfigType Os_Isrs[] = {\n"
-            c += "".join("    { \"%s\", IRQ_%s, OS_ISR_CATEGORY_2, %du, 0x%Xu },\n" % (n, src, prio, rm) for n, src, prio, rm in irows)
+            c += "".join("    { \"%s\", IRQ_%s, OS_ISR_CATEGORY_%d, %du, 0x%Xu },\n" % (n, src, cat, prio, rm) for n, src, prio, rm, cat in irows)
             c += "};\n\n"
         if rrows:
             c += "/* Name, Ceiling (the highest priority of its tasks), IsrMask (1 + the highest priority of its ISRs, 0: none) */\n"
             c += "static const Os_ResourceConfigType Os_Resources[] = {\n"
             c += "".join("    { \"%s\", %du, %du },\n" % (n, ceil, imask) for n, ceil, imask, _u in rrows)
             c += "};\n\n"
-        c += "const Os_ConfigType Os_Config = { %s, %du, &Os_Counter, %s, %du, %s, %du, %s, %du };\n" % (
+        c += "/* ..., IsrStackSize (OsOS/OsLabIsrStackSize in bytes, 0: default) */\n"
+        c += "const Os_ConfigType Os_Config = { %s, %du, &Os_Counter, %s, %du, %s, %du, %s, %du, %du };\n" % (
             "Os_Tasks" if trows else "NULL_PTR", len(trows), "Os_Alarms" if arows else "NULL_PTR", len(arows),
-            "Os_Isrs" if irows else "NULL_PTR", len(irows), "Os_Resources" if rrows else "NULL_PTR", len(rrows))
+            "Os_Isrs" if irows else "NULL_PTR", len(irows), "Os_Resources" if rrows else "NULL_PTR", len(rrows), isr_stack)
         self.files["os/Os_Cfg.h"] = h
         self.files["os/Os_Cfg.c"] = c
 

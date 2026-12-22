@@ -29,12 +29,13 @@ Status on 2026-12-10, branch `feat/mcal-lab`. Each milestone has a design (spec)
 | M4 | Scenarios | `tools/scenario.py` (list, build and run, symptom, three hints, answer check, give-up, progress); 14 planted-fault scenarios in `scenarios/` (configuration, driver, application and board faults on copies of the reference build; four the checker cannot see); `dashboard.mjs --scenario N` with a symptom banner. 14 instead of 21: the dropped candidates showed no symptom (spec §5) | `2026-12-11-m4-scenarios-design.md` | ref 879/879 (aurix-1, aurix-2, aurix-fx-q1, seed 6), 633/633; scenarios 13/13 fast, 14/14 runs; dashboard 68/68, 39/39 |
 | I1 | Integration lab: OS core | `os/` lab mini OS (basic tasks, FULL/NON preemption, multiple activation, STM counter and alarms, OsIsr framing and nesting by priority, OS errors, trace events and statistics); `Vmcu_Compute`, ISR nesting and gate in the virtual MCU; Os module in the ARXML and the generator; `app/os/` (runnables, `Tasks.c`, `StartOS`); Requirements §5 Timing; `build.py timing`, `app --os`, `run --os`; steps 19–20; dashboard `--os` Timeline tab (`tools/timeline_view.mjs`) | `2026-12-22-integration-lab-design.md` | kernel 26/26; ref 940/940 (aurix), 666/666 (spc58); OS steps 4/4; dashboard 75/75, 46/46; timeline_view 49/49 |
 | I2 | Integration lab: shared data | resources with priority ceiling (task and ISR), interrupt locks, E_OS_DISABLEDINT, lock hold times; `Vmcu_SetIrqMask`; the race detector (`os/Os_Race.c`); Rte module with exclusive areas (`app/os/Rte_Ea.h`); the Gpt 10 ms sampler; step 21; timing report and Timeline locks/races | `2026-12-22-integration-lab-design.md` §12 | see the I2 commit |
+| I3 | Integration lab: ISRs and stacks | OsIsrCategory 1 and 2 (category 1 not masked by the OS, no OS services), worst-case ISR latency, stack model (task stacks, one interrupt stack, watermarks), stack fault and ProtectionHook; DMA ISR category 1 at SRPN 60; step 22; timing report and Timeline stacks | `2026-12-22-integration-lab-design.md` §13 | see the I3 commit |
 
 Learner builds fail the steps the starter code in `mcal/src` leaves to the learner: steps 1–5 on both flavours, and steps 8–18 on AURIX (the step 8 configuration, the Spi driver and `BoardUp`). After R3b-2 the SPC58 learner build passes 391/436. The AURIX count depends on the learner's own work in `mcal/src`.
 
 ## In progress
 
-Integration lab (branch `feat/integration-lab`): I1 and I2 done; I3–I5 planned in `2026-12-22-integration-lab-design.md`.
+Integration lab (branch `feat/integration-lab`): I1–I3 done; I4 and I5 planned in `2026-12-22-integration-lab-design.md`.
 
 The real-board track R1–R4, the checker R5, M3 (M3a–M3d) and M4 are done (2026-12-11). Every planned milestone is done.
 

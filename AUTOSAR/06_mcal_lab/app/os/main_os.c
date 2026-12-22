@@ -21,6 +21,14 @@
  * periods from the OS's alarms; the channel samples (I2): it runs in the Gpt interrupt, so it needs an OsIsr (STM0_SR0) */
 void App_Gpt10msNotification(void) { Runnables_SampleIsr(); }
 
+/* the OS calls it on a stack fault (I3): end the task that overflowed (its job is lost, the next activation runs again); in an
+ * ISR the lab OS shuts down whatever the answer */
+ProtectionReturnType ProtectionHook(StatusType FatalError)
+{
+    (void)FatalError;
+    return PRO_TERMINATETASKISR;
+}
+
 static void drivers_init(void)
 {
     uint32 polls = 0u;

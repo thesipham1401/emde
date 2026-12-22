@@ -25,7 +25,7 @@ User decisions (2026-12-22):
 |---|---|---|
 | **I1** | OS core: counter and alarms on an STM compare, basic tasks with priorities, full and non preemption, multiple activation, ISR nesting by priority, every interrupt framed by the OS (OsIsr), OS errors as events. Os module in the ARXML, generator. Timeline tab and `build.py timing` | 19: run the application on the OS. 20: meet the timing requirements |
 | **I2** | Shared data: `GetResource`/`ReleaseResource` (priority ceiling, task and ISR resources), `SuspendAll/OSInterrupts`, `DisableAllInterrupts`, lock-time measurement, a race detector, RTE exclusive areas (§12) | 21: protect the shared data within the lock budgets |
-| I3 | ISR category 1 and 2 rules, stack model per task and ISR with watermarks, stack overflow, ProtectionHook | classify the ISRs, size the stacks |
+| **I3** | ISR category 1 and 2 rules, worst-case ISR latency, stack model per task and one interrupt stack with watermarks, stack overflow, ProtectionHook (§13) | 22: classify the ISRs, size the stacks |
 | I4 | Start-up: EcuM (init lists from the configuration), StartOS, a reduced BswM | order the start-up |
 | I5 | Integration scenarios (planted faults, the M4 framework) | debugging |
 
@@ -273,3 +273,49 @@ the end, reverse order, ISR resource mask, ISR GetResource, ISR end, SuspendAll,
 restored at a task's end, Resume without Suspend, race and torn, resource-protected data, ISR-shared data with and without
 SuspendOS, one race event per pair); `test_os_gen.py` +9; `test_timing.py` +6; `test_os_steps.py` +4 cases (no areas, NON Diag
 needs no lock, interrupt lock over budget, Sample resource with and without the ISR reference); `test_timeline_view.mjs` +7.
+
+## 13. I3: ISR categories and stacks (done 2026-12-22, autonomous run)
+
+**Goal.** The integrator decides which ISR may bypass the OS and how much RAM each stack gets, from measurements, as on a
+real ECU (a latency requirement, a stack watermark with a margin, a RAM budget).
+
+**Kernel** (`os/Os.c`). `OsIsrCategory` CATEGORY_1 or CATEGORY_2. `SuspendOSInterrupts` and the resources mask only the
+category 2 ISRs and the counter's ISR (`os_isr_mask` skips category 1). A category 1 ISR that calls an OS service other than
+the four All-interrupt services gets `E_OS_CALLEVEL` (lab; AUTOSAR: undefined). The lab still frames category 1 ISRs at the
+virtual MCU's gate, so the Timeline shows them (a real OS does not see them).
+
+Stack model: the host runs every task and ISR on its own C stack, so the OS counts bytes. A task starts with
+`OS_LAB_TASK_FRAME_BYTES` (96) used on its own stack (`OsTaskLabStackSize`, default 1024); each ISR adds
+`OS_LAB_ISR_FRAME_BYTES` (64) to the one interrupt stack (`OsOS/OsLabIsrStackSize`, default 1024), so nested ISRs add up; the
+application declares the rest with `Os_Lab_StackPush/Pop`. Watermarks: per task, the interrupt stack, and what each ISR used
+itself (for the worst-case nesting). Past the end is a stack fault, caught at the push as a guard region or the MPU would:
+`ProtectionHook(E_OS_STACKFAULT)`; `PRO_TERMINATETASKISR` ends a task (longjmp to its frame; resources and locks given back
+with errors, its open shared-data accesses closed); in an ISR, or for any other answer, `ShutdownOS(E_OS_STACKFAULT)` (the lab
+cannot end an ISR halfway). The lab always calls the hook (AUTOSAR: only with `OsProtectionHook`).
+
+**Application.** `app/os/Runnables.h`: the stack each runnable and the Gpt sampler use (240, 304, 112, 448, 48 bytes), the
+DMA latency requirement (5 µs), the margin (20 %) and the RAM budget (2048 bytes). `main_os.c` provides the ProtectionHook.
+
+**Configuration.** Os: `OsIsrCategory`, `OsTaskLabStackSize`, `OsOS/OsLabIsrStackSize` (128..16384, multiple of 8, optional).
+The generator refuses a category 1 ISR at or below the highest category 2 ISR or the counter, or with an `OsIsrResourceRef`.
+The DMA's priority is the Spi driver's `SpiLabIrqPriority`: the learner changes it in the Spi module too (`tools/oscfg.py`
+patches it for the reference: `spi_irq_priority`).
+
+**Reference.** `IsrSpiDmaRx` CATEGORY_1 at 60 (the counter is 50); Task_5ms 424, Task_10ms 504, Task_100ms 680, interrupt stack
+304 bytes: peaks 336, 400, 544 and 240 nested (64 + 64 + 112), at most 80 % each, 1912 bytes in all.
+
+**Checks** (`tools/timing.py`, step 22 `os_isrs_and_stacks`). Latency: the longest lock that masks the ISR (DisableAll/SuspendAll
+always, SuspendOS for category 2, a resource whose mask is above its priority) plus every more urgent ISR's longest execution
+once, from the run's measurements. Stacks: need (the peak; the interrupt stack: the larger of its peak and the sum of the ISRs'
+own peaks) at most 80 % of the size; the sizes within 2048 bytes; an overflow is reported as such.
+
+**Observation.** `build.py timing`: the ISR table gains category, latency, requirement; a Stacks table. Timeline tab: the ISR
+table's category column, a Stacks table and the RAM line (osMeta `stacks`, `stackBudget`, ISR `cat`, lock `mask`; osStats
+`stacks`, ISR `stack`).
+
+**Tests.** Kernel 51 (6 new: category 1 not masked by SuspendOS, category 1 calling the OS, task peak, nested ISRs, task
+overflow through the hook, interrupt-stack overflow shuts down); OsGen 37; Timing 27; os_steps 13 (5 new wrong answers);
+timeline_view 62.
+
+**Lab deviations.** Category 1 ISRs are traced; the OS refuses their services instead of leaving them undefined; stack use is
+declared, not measured from memory; the hook is always called; an ISR cannot be ended by `PRO_TERMINATETASKISR`.

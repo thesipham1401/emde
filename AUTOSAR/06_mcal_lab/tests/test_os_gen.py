@@ -46,10 +46,12 @@ class Reference(unittest.TestCase):
         self.assertIn("#define Task_5ms ((TaskType)0u)", h)
         self.assertIn("DeclareTask(Task_100ms);", h)
         self.assertIn("#define IsrSpiDmaRx ((ISRType)0u)", h)
-        self.assertIn('{ "Task_10ms", OsTask_Task_10ms, 20u, TRUE, 1u, 0x0u }', c)
-        self.assertIn('{ "Task_5ms", OsTask_Task_5ms, 30u, TRUE, 1u, 0x1u }', c)   # OsTaskResourceRef Res_DiagData
+        self.assertIn('{ "Task_10ms", OsTask_Task_10ms, 20u, TRUE, 1u, 0x0u, 504u }', c)   # OsTaskLabStackSize 504
+        self.assertIn('{ "Task_5ms", OsTask_Task_5ms, 30u, TRUE, 1u, 0x1u, 424u }', c)   # OsTaskResourceRef Res_DiagData
         self.assertIn('{ "Alarm_100ms", 0u, 2u, TRUE, 3u, 100u }', c)
-        self.assertIn('{ "IsrSpiDmaRx", IRQ_DMA_CH5, OS_ISR_CATEGORY_2, 10u, 0x0u }', c)
+        self.assertIn('{ "IsrSpiDmaRx", IRQ_DMA_CH5, OS_ISR_CATEGORY_1, 60u, 0x0u }', c)   # I3: category 1, above the counter
+        self.assertIn("#define IsrSpiDmaRx ((ISRType)0u)   /* DMA_CH5, priority 60, category 1 */", h)
+        self.assertIn("Os_Resources, 1u, 304u };", c)   # OsOS/OsLabIsrStackSize
         self.assertIn('{ "IsrGpt10ms", IRQ_STM0_SR0, OS_ISR_CATEGORY_2, 0u, 0x0u }', c)   # the Gpt driver sets SRPN 0
         self.assertIn('{ "Res_DiagData", 30u, 0u }', c)   # ceiling: Task_5ms; no ISR uses it
         self.assertIn("#define Res_DiagData ((ResourceType)0u)", h)
@@ -70,7 +72,7 @@ class Reference(unittest.TestCase):
             s["resources"].append({"name": "Res_Sample", "OsResourceProperty": "STANDARD"})
             s["tasks"][0]["resources"].append("Res_Sample")
             s["isrs"][1]["resources"] = ["Res_Sample"]
-            s["isrs"][0]["resources"] = ["Res_Sample"]
+            s["isrs"][0].update(OsIsrCategory="CATEGORY_2", OsIsrLabPriority=10, resources=["Res_Sample"])
         errors, files = generate(spec_with(change))
         self.assertEqual(errors, [])
         self.assertIn('{ "Res_Sample", 30u, 11u }', files["os/Os_Cfg.c"])   # IsrSpiDmaRx at 10 is the highest ISR: mask below 11
@@ -84,7 +86,17 @@ class Reference(unittest.TestCase):
     def test_os_module_without_tasks_generates_null_tables(self):
         errors, files = generate({"counter": oscfg.COUNTER})
         self.assertEqual(errors, [])
-        self.assertIn("{ NULL_PTR, 0u, &Os_Counter, NULL_PTR, 0u, NULL_PTR, 0u, NULL_PTR, 0u }", files["os/Os_Cfg.c"])
+        self.assertIn("{ NULL_PTR, 0u, &Os_Counter, NULL_PTR, 0u, NULL_PTR, 0u, NULL_PTR, 0u, 0u }", files["os/Os_Cfg.c"])
+
+    def test_stack_sizes_are_optional(self):
+        def change(s):
+            s.pop("os")
+            for t in s["tasks"]:
+                t.pop("OsTaskLabStackSize")
+        errors, files = generate(spec_with(change))
+        self.assertEqual(errors, [])
+        self.assertIn('{ "Task_5ms", OsTask_Task_5ms, 30u, TRUE, 1u, 0x1u, 0u }', files["os/Os_Cfg.c"])   # 0: the OS's default
+        self.assertIn("Os_Resources, 1u, 0u };", files["os/Os_Cfg.c"])
 
     def test_shipped_learner_configuration_generates(self):
         g = gen_config.Gen("aurix", os.path.join(ROOT, "config", "aurix", "Mcal.arxml"), os.path.join(ROOT, "config", "aurix", "board.json"))
@@ -144,8 +156,27 @@ class Errors(unittest.TestCase):
             s["counter"]["OsCounterMinCycle"] = 8
         self.expect(spec_with(change), "Alarm_5ms/Autostart/OsAlarmCycleTime", "OsCounterMinCycle")
 
-    def test_category_1(self):
-        self.expect(spec_with(lambda s: s["isrs"][0].update(OsIsrCategory="CATEGORY_1")), "IsrSpiDmaRx/OsIsrCategory", "CATEGORY_2")
+    def test_unknown_category(self):
+        self.expect(spec_with(lambda s: s["isrs"][0].update(OsIsrCategory="CATEGORY_3")), "IsrSpiDmaRx/OsIsrCategory", "CATEGORY_3")
+
+    def test_category_1_below_the_counter(self):
+        self.expect(spec_with(lambda s: s["isrs"][0].update(OsIsrLabPriority=50)), "IsrSpiDmaRx/OsIsrLabPriority",
+                    "IsrSpiDmaRx is category 1 at priority 50: it must be above every category 2 ISR and the OS counter's interrupt (the highest is 50)")
+
+    def test_category_1_below_a_category_2_isr(self):
+        self.expect(spec_with(lambda s: s["isrs"][1].update(OsIsrLabPriority=70)), "IsrSpiDmaRx/OsIsrLabPriority", "(the highest is 70)")
+
+    def test_category_1_with_a_resource(self):
+        def change(s):
+            s["resources"].append({"name": "Res_Sample", "OsResourceProperty": "STANDARD"})
+            s["isrs"][0]["resources"] = ["Res_Sample"]
+        self.expect(spec_with(change), "IsrSpiDmaRx/OsIsrResourceRef", "category 1: it cannot take a resource")
+
+    def test_stack_size_range(self):
+        self.expect(spec_with(lambda s: s["tasks"][0].update(OsTaskLabStackSize=64)), "Task_5ms/OsTaskLabStackSize", "64 is outside 128..16384")
+
+    def test_stack_size_alignment(self):
+        self.expect(spec_with(lambda s: s["os"].update(OsLabIsrStackSize=300)), "OsOS/OsLabIsrStackSize", "300 is not a multiple of 8")
 
     def test_unknown_source(self):
         self.expect(spec_with(lambda s: s["isrs"][0].update(OsIsrLabSource="CAN0_RX")), "OsIsrLabSource", "must be")

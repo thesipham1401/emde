@@ -1,4 +1,4 @@
-/* Runnables.c - the runnables of the application on the OS (integration lab, I1, I2). Provided code.
+/* Runnables.c - the runnables of the application on the OS (integration lab, I1–I3). Provided code.
  * Each runnable calls the OS's lab trace hooks around its work (an RTE's trace hooks would sit there), so the OS knows when
  * it began and ended and which task job ran it. The shared data is framed by Os_Lab_DataBegin/End for the lab's race detector
  * and protected by the exclusive areas (Rte_Ea.h), whose mechanism the configuration chooses. */
@@ -27,6 +27,7 @@ void Runnables_Declare(void)
     Os_Lab_DeclareLoadBudget(OS_APP_LOAD_BUDGET_PCT_X100);
     Os_Lab_DeclareData(s_dataNames, (uint8)OS_APP_DATA_COUNT);
     Os_Lab_DeclareLockBudgets(OS_APP_INT_LOCK_BUDGET_US, OS_APP_RESOURCE_BUDGET_US);
+    Os_Lab_DeclareStackBudget(OS_APP_STACK_BUDGET_BYTES, OS_APP_STACK_MARGIN_PCT);
 }
 
 /* ---------------------------------------------------------------- the shared data (I2) */
@@ -43,12 +44,14 @@ static uint32 s_ctrlDiag[DIAG_WORDS], s_ctrlSample[SAMPLE_WORDS];   /* RE_Ctrl_5
 void Runnables_SampleIsr(void)
 {
     uint8 i;
+    Os_Lab_StackPush(OS_APP_STACK_SAMPLE_ISR);
     s_sampleSeq++;
     Rte_Enter(EA_Sample);
     Os_Lab_DataBegin(OS_APP_DATA_Sample, TRUE);
     for (i = 0u; i < SAMPLE_WORDS; i++) { s_sample[i] = s_sampleSeq; Vmcu_Compute(SAMPLE_NS_PER_WORD); }
     Os_Lab_DataEnd(OS_APP_DATA_Sample);
     Rte_Exit(EA_Sample);
+    Os_Lab_StackPop(OS_APP_STACK_SAMPLE_ISR);
 }
 
 static void ctrl_read_inputs(void)
@@ -86,31 +89,39 @@ static void cost_less(uint8 id, uint64 ns) { uint64 c = (uint64)s_costUs[id] * 1
 void RE_Ctrl_5ms(void)
 {
     Os_Lab_RunnableBegin(OS_APP_RE_Ctrl_5ms);
+    Os_Lab_StackPush(OS_APP_STACK_RE_Ctrl_5ms);
     ctrl_read_inputs();
     cost_less(OS_APP_RE_Ctrl_5ms, CTRL_READ_NS);
+    Os_Lab_StackPop(OS_APP_STACK_RE_Ctrl_5ms);
     Os_Lab_RunnableEnd(OS_APP_RE_Ctrl_5ms);
 }
 
 void RE_Comms_10ms(void)
 {
     Os_Lab_RunnableBegin(OS_APP_RE_Comms_10ms);
+    Os_Lab_StackPush(OS_APP_STACK_RE_Comms_10ms);
     Comms_MainFunction();
     cost(OS_APP_RE_Comms_10ms);
+    Os_Lab_StackPop(OS_APP_STACK_RE_Comms_10ms);
     Os_Lab_RunnableEnd(OS_APP_RE_Comms_10ms);
 }
 
 void RE_DoorLock_10ms(void)
 {
     Os_Lab_RunnableBegin(OS_APP_RE_DoorLock_10ms);
+    Os_Lab_StackPush(OS_APP_STACK_RE_DoorLock_10ms);
     DoorLock_MainFunction();
     cost(OS_APP_RE_DoorLock_10ms);
+    Os_Lab_StackPop(OS_APP_STACK_RE_DoorLock_10ms);
     Os_Lab_RunnableEnd(OS_APP_RE_DoorLock_10ms);
 }
 
 void RE_Diag_100ms(void)
 {
     Os_Lab_RunnableBegin(OS_APP_RE_Diag_100ms);
+    Os_Lab_StackPush(OS_APP_STACK_RE_Diag_100ms);
     cost_less(OS_APP_RE_Diag_100ms, DIAG_WRITE_NS);
     diag_write_record();
+    Os_Lab_StackPop(OS_APP_STACK_RE_Diag_100ms);
     Os_Lab_RunnableEnd(OS_APP_RE_Diag_100ms);
 }

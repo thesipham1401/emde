@@ -1,4 +1,4 @@
-/* Os.c - the integration lab's OS kernel (I1, I2). See Os.h for what it is and how it runs on one stack, and
+/* Os.c - the integration lab's OS kernel (I1–I3). See Os.h for what it is and how it runs on one stack, and
  * docs/2026-12-22-integration-lab-design.md §6 for the design. AURIX only: the counter is an STM compare channel. */
 #include <setjmp.h>
 #include <stdio.h>
@@ -46,10 +46,16 @@ static uint32  s_runLocks[OS_MAX_TASKS];                    /* lock state when t
 static uint32  s_isrLocks[OS_MAX_ISRS + 2];
 static uint8   s_isrPrio[OS_MAX_ISRS + 2];                  /* the priority each running ISR frame was dispatched with */
 
+/* I3: the stack model (bytes) */
+static uint32  s_taskSp[OS_MAX_TASKS], s_taskPeak[OS_MAX_TASKS];
+static uint32  s_isrSp, s_isrPeak;
+static uint32  s_isrSpAt[OS_MAX_ISRS + 2];                  /* the interrupt stack's use when each ISR frame started */
+static uint32  s_isrOwnPeak[OS_MAX_ISRS + 1];               /* what each ISR itself used at most (0: the counter's) */
+
 /* ---------------------------------------------------------------- helpers */
 static const char *const s_statusNames[] = { "E_OK", "E_OS_ACCESS", "E_OS_CALLEVEL", "E_OS_ID", "E_OS_LIMIT", "E_OS_NOFUNC",
                                              "E_OS_RESOURCE", "E_OS_STATE", "E_OS_VALUE", "E_OS_9", "E_OS_MISSINGEND",
-                                             "E_OS_DISABLEDINT" };
+                                             "E_OS_DISABLEDINT", "E_OS_STACKFAULT" };
 
 const char *Os_Lab_StatusName(StatusType Status)
 {
@@ -94,13 +100,15 @@ static uint8 max_task_prio(void)
 static uint8 res_ceiling(uint8 lock) { return lock < s_cfg->ResourceCount ? s_cfg->Resources[lock].Ceiling : max_task_prio(); }
 static uint16 res_isr_mask(uint8 lock) { return lock < s_cfg->ResourceCount ? s_cfg->Resources[lock].IsrMask : 0u; }
 
-/* the mask of the category 2 ISRs: 1 + the highest priority of the counter's ISR and the OsIsrs */
+/* the mask of the category 2 ISRs: 1 + the highest priority of the counter's ISR and the category 2 OsIsrs */
 static uint16 os_isr_mask(void)
 {
     uint8 i;
     uint16 m = (uint16)(s_cfg->Counter->IsrPriority + 1u);
     for (i = 0u; i < s_cfg->IsrCount; i++) {
-        uint16 p = (uint16)(Vmcu_IrqSourcePriority(s_cfg->Isrs[i].Source) + 1u);
+        uint16 p;
+        if (s_cfg->Isrs[i].Category == OS_ISR_CATEGORY_1) continue;
+        p = (uint16)(Vmcu_IrqSourcePriority(s_cfg->Isrs[i].Source) + 1u);
         if (p > m) m = p;
     }
     return m;
@@ -172,6 +180,95 @@ static void frame_end_checks(int owner, uint32 locksAtStart, const char *name)
     apply_mask();
 }
 
+/* ---------------------------------------------------------------- I3: category 1 ISRs */
+static int cat1_running(void)
+{
+    int m = s_isrDepth > 0 ? s_isrStack[s_isrDepth - 1] : -1;
+    return m > 0 && s_cfg->Isrs[m - 1].Category == OS_ISR_CATEGORY_1;
+}
+
+/* a category 1 ISR called an OS service: refused (AUTOSAR: undefined; only the four All-interrupt services are allowed) */
+static int cat1_call(const char *service)
+{
+    char what[128];
+    if (!cat1_running()) return 0;
+    snprintf(what, sizeof what, "%s is a category 1 ISR: it must not call the OS (make it category 2, or move the call)",
+             s_cfg->Isrs[s_isrStack[s_isrDepth - 1] - 1].Name);
+    (void)os_error(service, E_OS_CALLEVEL, what);
+    return 1;
+}
+
+/* ---------------------------------------------------------------- I3: stacks */
+static uint32 task_stack_size(TaskType t) { return task_cfg(t)->StackSize ? task_cfg(t)->StackSize : OS_LAB_DEFAULT_STACK_BYTES; }
+static uint32 isr_stack_size(void) { return s_cfg->IsrStackSize ? s_cfg->IsrStackSize : OS_LAB_DEFAULT_STACK_BYTES; }
+
+/* the running frame needs bytes more: on the interrupt stack in an ISR, else on the running task's stack. Past the end: the
+ * ProtectionHook decides (PRO_TERMINATETASKISR ends a task; anything else, or in an ISR, shuts the OS down) */
+static void stack_grow(uint32 bytes)
+{
+    char what[160];
+    uint32 *sp, *peak, size;
+    const char *who;
+    int inIsr = s_isrDepth > 0;
+    if (!s_started) return;
+    if (inIsr) {
+        int m = s_isrStack[s_isrDepth - 1];
+        sp = &s_isrSp; peak = &s_isrPeak; size = isr_stack_size();
+        who = m > 0 ? s_cfg->Isrs[m - 1].Name : "Os_SystemTimer";
+    } else if (s_runDepth > 0) {
+        TaskType t = s_run[s_runDepth - 1];
+        sp = &s_taskSp[t]; peak = &s_taskPeak[t]; size = task_stack_size(t);
+        who = task_cfg(t)->Name;
+    } else {
+        return;   /* idle: the start-up stack, not modelled */
+    }
+    *sp += bytes;
+    if (*sp > *peak) *peak = *sp;
+    if (inIsr && s_isrStack[s_isrDepth - 1] >= 0) {
+        uint32 own = *sp - s_isrSpAt[s_isrDepth - 1];
+        if (own > s_isrOwnPeak[s_isrStack[s_isrDepth - 1]]) s_isrOwnPeak[s_isrStack[s_isrDepth - 1]] = own;
+    }
+    if (*sp <= size) return;
+    *sp -= bytes;   /* the guard stopped the write */
+    {
+        int end = ProtectionHook(E_OS_STACKFAULT) == PRO_TERMINATETASKISR && !inIsr;
+        snprintf(what, sizeof what, "%s needs %lu bytes of %s stack of %lu bytes: ProtectionHook, then %s", who,
+                 (unsigned long)(*sp + bytes), inIsr ? "the interrupt" : "its", (unsigned long)size,
+                 end ? "the OS ends the task's job (PRO_TERMINATETASKISR)" : "ShutdownOS");
+        (void)os_error("stack", E_OS_STACKFAULT, what);
+        if (end) longjmp(*s_runJmp[s_runDepth - 1], 2);
+    }
+    ShutdownOS(E_OS_STACKFAULT);
+}
+
+void Os_Lab_StackPush(uint16 Bytes) { stack_grow(Bytes); }
+
+void Os_Lab_StackPop(uint16 Bytes)
+{
+    uint32 *sp;
+    if (!s_started) return;
+    if (s_isrDepth > 0) sp = &s_isrSp;
+    else if (s_runDepth > 0) sp = &s_taskSp[s_run[s_runDepth - 1]];
+    else return;
+    *sp = *sp > Bytes ? *sp - Bytes : 0u;
+}
+
+void Os_Lab_GetTaskStackStats(TaskType TaskID, Os_LabStackStatsType *Stats)
+{
+    if (s_cfg == NULL_PTR || TaskID >= s_cfg->TaskCount || Stats == NULL_PTR) return;
+    Stats->size = (uint16)task_stack_size(TaskID);
+    Stats->peak = (uint16)(s_taskPeak[TaskID] > 0xFFFFu ? 0xFFFFu : s_taskPeak[TaskID]);
+}
+
+uint32 Os_Int_IsrStackPeak(int metaId) { return metaId >= 0 && metaId <= (int)OS_MAX_ISRS ? s_isrOwnPeak[metaId] : 0u; }
+
+void Os_Lab_GetIsrStackStats(Os_LabStackStatsType *Stats)
+{
+    if (s_cfg == NULL_PTR || Stats == NULL_PTR) return;
+    Stats->size = (uint16)isr_stack_size();
+    Stats->peak = (uint16)(s_isrPeak > 0xFFFFu ? 0xFFFFu : s_isrPeak);
+}
+
 /* the ready task (not started yet) that would run next: the highest priority, then the one ready longest; -1 if none */
 static int highest_ready(void)
 {
@@ -236,7 +333,9 @@ static void run_task(TaskType t)
     s_runLocks[depth] = lock_state();
     s_runDepth = depth + 1;
     Os_Trace_TaskStart(t);
+    s_taskSp[t] = 0u;
     if (setjmp(jb) == 0) {
+        stack_grow(OS_LAB_TASK_FRAME_BYTES);
         task_cfg(t)->Entry();
         os_error("TerminateTask", E_OS_MISSINGEND, task_cfg(t)->Name);   /* returned without TerminateTask: the OS ends the job */
     }
@@ -245,6 +344,8 @@ static void run_task(TaskType t)
         uint64 actNs = s_actNs[t][0];
         uint8 i;
         frame_end_checks(depth, s_runLocks[depth], task_cfg(t)->Name);
+        s_taskSp[t] = 0u;
+        Os_Race_FrameEnd((int)t);
         s_runDepth = depth;
         for (i = 1u; i < s_act[t]; i++) s_actNs[t][i - 1u] = s_actNs[t][i];
         s_act[t]--;
@@ -331,6 +432,7 @@ static int gate_enter(Irq_SourceType src, uint8 prio)
     if (s_isrDepth >= (int)(sizeof s_isrStack / sizeof s_isrStack[0])) return 0;
     s_isrLocks[s_isrDepth] = lock_state();
     s_isrPrio[s_isrDepth] = prio;
+    s_isrSpAt[s_isrDepth] = s_isrSp;
     s_isrStack[s_isrDepth++] = id;
     if (id < 0) {
         Os_Int_SourceName(src, name);
@@ -346,6 +448,7 @@ static int gate_enter(Irq_SourceType src, uint8 prio)
                   name, (unsigned)prio);
     }
     Os_Trace_IsrEnter(id);
+    stack_grow(OS_LAB_ISR_FRAME_BYTES);
     return 1;
 }
 
@@ -354,6 +457,8 @@ static void gate_leave(Irq_SourceType src)
     (void)src;
     if (s_isrDepth == 0) return;
     if (s_isrStack[s_isrDepth - 1] > 0) frame_end_checks(OWNER_ISR + s_isrDepth, s_isrLocks[s_isrDepth - 1], s_cfg->Isrs[s_isrStack[s_isrDepth - 1] - 1].Name);
+    s_isrSp = s_isrSpAt[s_isrDepth - 1];
+    if (s_isrStack[s_isrDepth - 1] >= 0) Os_Race_FrameEnd(OS_CTX_ISR + s_isrStack[s_isrDepth - 1]);
     if (s_isrStack[--s_isrDepth] >= 0) Os_Trace_IsrLeave();
     if (Vmcu_IsrDepth() == 0) os_dispatch(0);   /* the outermost ISR has returned: switch to the most urgent task */
 }
@@ -429,6 +534,10 @@ static void kernel_reset(void)
     s_heldCount = 0;
     s_disAll = s_susAll = s_susOs = 0u;
     Vmcu_SetIrqMask(0u);
+    memset(s_taskSp, 0, sizeof s_taskSp);
+    memset(s_taskPeak, 0, sizeof s_taskPeak);
+    s_isrSp = s_isrPeak = 0u;
+    memset(s_isrOwnPeak, 0, sizeof s_isrOwnPeak);
 }
 
 void Os_Lab_Reset(void)
@@ -508,6 +617,7 @@ StatusType ActivateTask(TaskType TaskID)
 {
     StatusType r;
     if (!s_started) return os_error("ActivateTask", E_OS_ACCESS, "the OS has not started");
+    if (cat1_call("ActivateTask")) return E_OS_CALLEVEL;
     if (TaskID >= s_cfg->TaskCount) return os_error("ActivateTask", E_OS_ID, "no such task");
     if (int_locked()) return os_error("ActivateTask", E_OS_DISABLEDINT, "called with interrupts disabled or suspended");
     r = activate(TaskID, "ActivateTask");
@@ -550,6 +660,7 @@ StatusType Schedule(void)
 
 StatusType GetTaskID(TaskRefType TaskID)
 {
+    if (cat1_call("GetTaskID")) return E_OS_CALLEVEL;
     if (TaskID == NULL_PTR) return os_error("GetTaskID", E_OS_VALUE, "NULL pointer");
     *TaskID = s_runDepth > 0 ? s_run[s_runDepth - 1] : INVALID_TASK;
     return E_OK;
@@ -558,6 +669,7 @@ StatusType GetTaskID(TaskRefType TaskID)
 StatusType GetTaskState(TaskType TaskID, TaskStateRefType State)
 {
     if (s_cfg == NULL_PTR || TaskID >= s_cfg->TaskCount) return os_error("GetTaskState", E_OS_ID, "no such task");
+    if (cat1_call("GetTaskState")) return E_OS_CALLEVEL;
     if (State == NULL_PTR) return os_error("GetTaskState", E_OS_VALUE, "NULL pointer");
     *State = s_state[TaskID] == RUNNING && s_runDepth > 0 && s_run[s_runDepth - 1] != TaskID ? READY : s_state[TaskID];   /* preempted = ready */
     return E_OK;
@@ -567,11 +679,13 @@ AppModeType GetActiveApplicationMode(void) { return s_mode; }
 
 ISRType GetISRID(void)
 {
+    if (s_cfg != NULL_PTR && cat1_call("GetISRID")) return INVALID_ISR;
     return (s_isrDepth > 0 && s_isrStack[s_isrDepth - 1] > 0) ? (ISRType)(s_isrStack[s_isrDepth - 1] - 1) : INVALID_ISR;
 }
 
 StatusType GetCounterValue(CounterType CounterID, TickRefType Value)
 {
+    if (s_started && cat1_call("GetCounterValue")) return E_OS_CALLEVEL;
     if (!s_started || CounterID != 0u) return os_error("GetCounterValue", E_OS_ID, "no such counter");
     if (Value == NULL_PTR) return os_error("GetCounterValue", E_OS_VALUE, "NULL pointer");
     *Value = s_counter;
@@ -581,6 +695,7 @@ StatusType GetCounterValue(CounterType CounterID, TickRefType Value)
 StatusType GetElapsedValue(CounterType CounterID, TickRefType Value, TickRefType ElapsedValue)
 {
     uint64 mod;
+    if (s_started && cat1_call("GetElapsedValue")) return E_OS_CALLEVEL;
     if (!s_started || CounterID != 0u) return os_error("GetElapsedValue", E_OS_ID, "no such counter");
     if (Value == NULL_PTR || ElapsedValue == NULL_PTR || *Value > s_cfg->Counter->MaxAllowedValue)
         return os_error("GetElapsedValue", E_OS_VALUE, "NULL pointer or a value above OsCounterMaxAllowedValue");
@@ -593,6 +708,7 @@ StatusType GetElapsedValue(CounterType CounterID, TickRefType Value, TickRefType
 static StatusType alarm_id(AlarmType AlarmID, const char *service)
 {
     if (!s_started) return os_error(service, E_OS_ACCESS, "the OS has not started");
+    if (cat1_call(service)) return E_OS_CALLEVEL;
     if (AlarmID >= s_cfg->AlarmCount) return os_error(service, E_OS_ID, "no such alarm");
     if (int_locked()) return os_error(service, E_OS_DISABLEDINT, "called with interrupts disabled or suspended");
     return E_OK;
@@ -663,6 +779,7 @@ StatusType CancelAlarm(AlarmType AlarmID)
 static StatusType res_lock(ResourceType ResID, const char *service, uint8 *lock)
 {
     if (!s_started) return os_error(service, E_OS_ACCESS, "the OS has not started");
+    if (cat1_call(service)) return E_OS_CALLEVEL;
     if (int_locked()) return os_error(service, E_OS_DISABLEDINT, "called with interrupts disabled or suspended");
     if (ResID == RES_SCHEDULER) {
         if (Vmcu_IsrDepth() > 0) return os_error(service, E_OS_CALLEVEL, "RES_SCHEDULER is for tasks");
@@ -772,6 +889,7 @@ void ResumeAllInterrupts(void)
 
 void SuspendOSInterrupts(void)
 {
+    if (s_cfg != NULL_PTR && cat1_call("SuspendOSInterrupts")) return;
     if (s_susOs == 0xFFu) { (void)os_error("SuspendOSInterrupts", E_OS_LIMIT, "nested too deep"); return; }
     if (s_susOs == 0u) Os_Trace_Lock(lock_os(), 1);
     s_susOs++;
@@ -780,6 +898,7 @@ void SuspendOSInterrupts(void)
 
 void ResumeOSInterrupts(void)
 {
+    if (s_cfg != NULL_PTR && cat1_call("ResumeOSInterrupts")) return;
     if (s_susOs == 0u) { (void)os_error("ResumeOSInterrupts", E_OS_NOFUNC, "no SuspendOSInterrupts before it"); return; }
     s_susOs--;
     if (s_susOs == 0u) Os_Trace_Lock(lock_os(), 0);

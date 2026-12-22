@@ -228,7 +228,7 @@ _os_steps_cache = {}
 
 
 def os_steps(ref, variant, test_mcu):
-    """Steps 19 to 21 share one build and one run of timing.RUN_MS ms: returns {19: problems, 20: problems, 21: problems}."""
+    """Steps 19 to 22 share one build and one run of timing.RUN_MS ms: returns {19: problems, ..., 22: problems}."""
     key = (ref, variant, test_mcu)
     if key in _os_steps_cache:
         return _os_steps_cache[key]
@@ -238,14 +238,14 @@ def os_steps(ref, variant, test_mcu):
     except SystemExit as e:
         p = Problems(["cannot build the application on the OS: %s" % e])
         later = Problems(["step 19 first: the application on the OS does not build"])
-        return _os_steps_cache.setdefault(key, {19: p, 20: later, 21: later})
+        return _os_steps_cache.setdefault(key, {19: p, 20: later, 21: later, 22: later})
     lines, why = run_os_app(exe, timing.RUN_MS)
     if lines is None:
-        return _os_steps_cache.setdefault(key, {19: Problems([why]), 20: Problems([why]), 21: Problems([why])})
+        return _os_steps_cache.setdefault(key, {s: Problems([why]) for s in (19, 20, 21, 22)})
     res = timing.analyze(lines, timing.RUN_MS)
     hint = "full report: python tools/build.py timing%s" % (" --ref" if ref else "")
     out = {}
-    for step in (19, 20, 21):
+    for step in (19, 20, 21, 22):
         p = timing.problems(res, step)
         note = ""
         if step == 20 and not p:   # the SPI items of §4 must still meet their deadlines with the OS's tasks and ISRs around them
@@ -272,7 +272,7 @@ def cmd_timing(args):
     for line in timing.report(res):
         print(line)
     print("watch it: node tools/dashboard.mjs --os%s (Timeline tab)" % (" --ref" if args.ref else ""))
-    bad = timing.problems(res, 19) or timing.problems(res, 20) or timing.problems(res, 21)
+    bad = any(timing.problems(res, s) for s in (19, 20, 21, 22))
     return 1 if bad else 0
 
 
@@ -741,6 +741,8 @@ def run_checks(step, ref, flavor, variant, test_mcu=None):
         checks.append((20, "os_timing_meets_requirements", os_steps(ref, variant, test_mcu)[20]))
     if step >= 21 and flavor == "aurix":   # I2
         checks.append((21, "os_shared_data_protected", os_steps(ref, variant, test_mcu)[21]))
+    if step >= 22 and flavor == "aurix":   # I3
+        checks.append((22, "os_isrs_and_stacks", os_steps(ref, variant, test_mcu)[22]))
     passed = 0
     for s, name, problems in checks:
         kind = "App" if s == 18 else ("Os " if s >= 19 else "Src")

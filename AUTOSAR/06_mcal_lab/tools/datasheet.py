@@ -618,7 +618,8 @@ def spi_traffic_section(vs):
 
 
 def timing_section(vs):
-    """§5: the timing and shared-data requirements of the application on the OS (integration lab, steps 19 to 21; tools/timing.py)."""
+    """§5: the timing, shared-data, ISR and stack requirements of the application on the OS (integration lab, steps 19 to 22;
+    tools/timing.py)."""
     rows = [["<code>%s</code>" % n, what, "%g ms" % (p / 1000.0), "%g ms" % (d / 1000.0), "%d µs" % c if c else "its driver calls"]
             for n, p, d, c, what in timing.RUNNABLES]
     return section(5, "Timing (integration lab)", (
@@ -643,7 +644,22 @@ def timing_section(vs):
             ["Interrupt lock (DisableAll, SuspendAll, SuspendOS)", "%d µs" % timing.INT_LOCK_BUDGET_US,
              "every ISR, the OS tick included, waits behind it: it adds to every ISR's latency"],
             ["Resource (GetResource to ReleaseResource)", "%d µs" % timing.RESOURCE_BUDGET_US,
-             "every task up to the resource's ceiling waits behind it: it adds to their response times"]])))
+             "every task up to the resource's ceiling waits behind it: it adds to their response times"]]) +
+        "<p><b>ISRs and stacks</b> (step 22). An ISR's latency is the worst case from its request to its first instruction: the "
+        "longest lock that masks it (an all-interrupt lock always; SuspendOSInterrupts for a category 2 ISR; a resource an ISR above "
+        "it uses), then every more urgent ISR once. A category 1 ISR is not masked by the OS, but must not call it, and its priority "
+        "must be above every category 2 ISR and the OS tick; the priority is the interrupt's SRPN, which its driver's configuration "
+        "sets.</p>\n" +
+        table(["ISR", "Latency (worst case)", "Why"], [
+            ["<code>%s</code>" % n, "at most %d µs" % us_, "the DMA moves the next SPI frame into the buffer the ISR has not read yet"]
+            for n, us_ in timing.ISR_LATENCY_US.items()]) +
+        "<p>Each task has a stack of its own (<code>OsTaskLabStackSize</code>); every ISR runs on one interrupt stack "
+        "(<code>OsOS/OsLabIsrStackSize</code>), so the ISRs that can nest add up there. The OS takes %d bytes per task and %d per "
+        "ISR; the application takes:</p>\n" % (timing.TASK_FRAME_BYTES, timing.ISR_FRAME_BYTES) +
+        table(["Runnable or ISR", "Stack bytes"], [["<code>%s</code>" % n if n.startswith("RE_") else n, "%d" % b] for n, b in timing.STACK_USE]) +
+        "<p>Every stack keeps at least <b>%d %%</b> of its size unused at its peak (the interrupt stack's peak: every ISR nested), "
+        "and all the stacks together fit in <b>%d bytes</b> of RAM. The peaks are measured (<code>build.py timing</code>): size "
+        "from them, not from the defaults (%d bytes each).</p>\n" % (timing.STACK_MARGIN_PCT, timing.STACK_BUDGET_BYTES, 1024)))
 
 
 def requirements_page(vs):

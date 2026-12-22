@@ -153,6 +153,17 @@ void Os_Lab_DataEnd(uint8 Id)
     }
 }
 
+/* a task or ISR frame ended (I3: a stack fault can end it in the middle of an access): its open accesses close */
+void Os_Race_FrameEnd(int ctx)
+{
+    uint8 id;
+    int k, n;
+    for (id = 0u; id < s_count; id++) {
+        for (k = 0, n = 0; k < s_openN[id]; k++) if (s_open[id][k].ctx != ctx) s_open[id][n++] = s_open[id][k];
+        s_openN[id] = (uint8)n;
+    }
+}
+
 void Os_Lab_GetDataStats(uint8 Id, Os_LabDataStatsType *Stats)
 {
     if (Id < OS_MAX_DATA) *Stats = s_ds[Id]; else memset(Stats, 0, sizeof *Stats);

@@ -30,6 +30,7 @@ PARAMS = {
     "OsAlarmAlarmTime": (INT, False), "OsAlarmCycleTime": (INT, False), "OsAlarmAutostartType": (ENUM, False),
     "OsIsrCategory": (ENUM, False), "OsIsrLabSource": (ENUM, True), "OsIsrLabPriority": (INT, True),
     "OsResourceProperty": (ENUM, False),
+    "OsTaskLabStackSize": (INT, True), "OsLabIsrStackSize": (INT, True),
 }
 RTE = "/AUTOSAR/EcucDefs/Rte"
 
@@ -39,22 +40,28 @@ COUNTER = {"name": "SystemTimer", "OsCounterType": "HARDWARE", "OsSecondsPerTick
 REFERENCE = {
     "counter": COUNTER,
     "tasks": [
-        {"name": "Task_5ms", "OsTaskPriority": 30, "OsTaskSchedule": "FULL", "OsTaskActivation": 1, "resources": ["Res_DiagData"]},
-        {"name": "Task_10ms", "OsTaskPriority": 20, "OsTaskSchedule": "FULL", "OsTaskActivation": 1},
-        {"name": "Task_100ms", "OsTaskPriority": 10, "OsTaskSchedule": "FULL", "OsTaskActivation": 1, "resources": ["Res_DiagData"]},
+        # I3 stacks: the peak (96 + the runnable's) is at most 80 % of the size, a multiple of 8
+        {"name": "Task_5ms", "OsTaskPriority": 30, "OsTaskSchedule": "FULL", "OsTaskActivation": 1, "resources": ["Res_DiagData"],
+         "OsTaskLabStackSize": 424},    # 336
+        {"name": "Task_10ms", "OsTaskPriority": 20, "OsTaskSchedule": "FULL", "OsTaskActivation": 1, "OsTaskLabStackSize": 504},   # 400
+        {"name": "Task_100ms", "OsTaskPriority": 10, "OsTaskSchedule": "FULL", "OsTaskActivation": 1, "resources": ["Res_DiagData"],
+         "OsTaskLabStackSize": 680},    # 544
     ],
+    "os": {"OsLabIsrStackSize": 304},   # every ISR nested: 64 (counter) + 64 (DMA) + 112 (Gpt) = 240
     "alarms": [
         {"name": "Alarm_5ms", "task": "Task_5ms", "OsAlarmAlarmTime": 1, "OsAlarmCycleTime": 5},
         {"name": "Alarm_10ms", "task": "Task_10ms", "OsAlarmAlarmTime": 2, "OsAlarmCycleTime": 10},
         {"name": "Alarm_100ms", "task": "Task_100ms", "OsAlarmAlarmTime": 3, "OsAlarmCycleTime": 100},
     ],
     "isrs": [
-        {"name": "IsrSpiDmaRx", "OsIsrCategory": "CATEGORY_2", "OsIsrLabSource": "DMA_CH5", "OsIsrLabPriority": 10},
+        # I3: category 1, so SuspendOSInterrupts (EA_Sample, 8 us) does not delay it past its 5 us; above the counter (50)
+        {"name": "IsrSpiDmaRx", "OsIsrCategory": "CATEGORY_1", "OsIsrLabSource": "DMA_CH5", "OsIsrLabPriority": 60},
         {"name": "IsrGpt10ms", "OsIsrCategory": "CATEGORY_2", "OsIsrLabSource": "STM0_SR0", "OsIsrLabPriority": 0},
     ],
     "resources": [
         {"name": "Res_DiagData", "OsResourceProperty": "STANDARD"},
     ],
+    "spi_irq_priority": 60,   # SpiDriver/SpiLabIrqPriority: the SRPN the Spi driver gives DMA_CH5 must match
     "eas": [
         {"name": "EA_DiagData", "mechanism": "OS_RESOURCE", "resource": "Res_DiagData"},   # task-task, 80 us: too long for a lock
         {"name": "EA_Sample", "mechanism": "OS_INTERRUPT_BLOCKING"},                       # task-ISR, 8 us
@@ -113,6 +120,9 @@ def os_module(spec):
     _el(m, "SHORT-NAME", "Os")
     _el(m, "DEFINITION-REF", STD, DEST="ECUC-MODULE-DEF")
     conts = _el(m, "CONTAINERS")
+    if spec.get("os"):
+        c = _container(conts, "OsOS", STD + "/OsOS")
+        _params(c, "OsOS", spec["os"])
     counter = spec.get("counter")
     if counter is not None:
         c = _container(conts, counter["name"], STD + "/OsCounter")
@@ -168,9 +178,15 @@ def rte_module(spec):
 
 
 def with_os(text, spec):
-    """ARXML text with the Os module of spec in the first package that holds modules (replacing an Os module)."""
+    """ARXML text with the Os module of spec in the first package that holds modules (replacing an Os module). With
+    spec["spi_irq_priority"], SpiDriver/SpiLabIrqPriority gets that value too (I3: a category 1 IsrSpiDmaRx needs a higher SRPN)."""
     ET.register_namespace("", NS)
     root = ET.fromstring(text)
+    if spec.get("spi_irq_priority") is not None:
+        for v in root.iter("{%s}ECUC-NUMERICAL-PARAM-VALUE" % NS):
+            d = v.find("{%s}DEFINITION-REF" % NS)
+            if d is not None and d.text.strip().endswith("/SpiLabIrqPriority"):
+                v.find("{%s}VALUE" % NS).text = str(spec["spi_irq_priority"])
     for elements in root.iter("{%s}ELEMENTS" % NS):
         mods = [e for e in elements if e.tag == "{%s}ECUC-MODULE-CONFIGURATION-VALUES" % NS]
         if not mods:

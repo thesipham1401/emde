@@ -1,4 +1,4 @@
-/* Runnables.h - the runnables of the application on the OS (integration lab, I1). Provided: map them to tasks in Tasks.c.
+/* Runnables.h - the runnables of the application on the OS (integration lab, I1–I3). Provided: map them to tasks in Tasks.c.
  *
  * X(name, period in us, deadline in us, CPU cost in us): the table of the Requirements page, §5 Timing (tools/timing.py, which a
  * Python test holds against this one). A runnable must run once per period. Its deadline runs from the activation of the task job
@@ -39,6 +39,20 @@ enum { OS_APP_DATA(OS_APP_DATA_ENUM) OS_APP_DATA_COUNT };
 #undef OS_APP_DATA_ENUM
 #define OS_APP_INT_LOCK_BUDGET_US 20u    /* an interrupt lock (DisableAll, SuspendAll, SuspendOS) holds off every ISR: at most 20 us */
 #define OS_APP_RESOURCE_BUDGET_US 200u   /* a resource held blocks the tasks up to its ceiling: at most 200 us */
+
+/* ISRs and stacks (I3; §5 of the Requirements page). The DMA end-of-sequence interrupt of the SPI (IsrSpiDmaRx) must start within
+ * OS_APP_DMA_LATENCY_US of its request in the worst case: the longest lock that masks it plus every more urgent ISR once.
+ * Stack: the bytes each runnable (or the Gpt sampler, on the interrupt stack) uses on top of the OS's frames. Every stack keeps
+ * at least OS_APP_STACK_MARGIN_PCT of its size unused at its peak; the interrupt stack must hold every ISR nested at once; all
+ * the stacks together fit in OS_APP_STACK_BUDGET_BYTES of RAM. */
+#define OS_APP_DMA_LATENCY_US      5u
+#define OS_APP_STACK_RE_Ctrl_5ms      240u   /* the control state copies */
+#define OS_APP_STACK_RE_Comms_10ms    304u   /* Comms and the Spi calls */
+#define OS_APP_STACK_RE_DoorLock_10ms 112u
+#define OS_APP_STACK_RE_Diag_100ms    448u   /* the record is built on the stack */
+#define OS_APP_STACK_SAMPLE_ISR        48u
+#define OS_APP_STACK_MARGIN_PCT       20u
+#define OS_APP_STACK_BUDGET_BYTES   2048u
 
 /* the Gpt 10 ms channel's notification (main_os.c), in the Gpt interrupt: takes a new sample */
 void Runnables_SampleIsr(void);

@@ -19,17 +19,29 @@ static int      s_lowActivatesHigh, s_highActivates, s_lowChains, s_lowNested, s
 static int      s_afterTerminate, s_aRequestsB, s_bRequestsA, s_bActivatesHigh, s_aTerminates;
 /* I2: Low takes resource s_lowRes - 1 and/or an interrupt lock (1 SuspendAll, 2 SuspendOS, 3 DisableAll) around its work */
 static int      s_lowTwo, s_lowRes, s_lowLock, s_lowInLock, s_lowRequestsA, s_lowData, s_lowKeepsLock, s_highData, s_aData, s_aRes;
+/* I3: Low pushes s_lowStack bytes; IsrA suspends all interrupts around its work (allowed in category 1) */
+static int      s_lowStack, s_aSuspendsAll, s_hookCalls;
+static StatusType s_hookErr;
+static ProtectionReturnType s_proAnswer;
 static StatusType s_r1, s_r2, s_r3;
 static TaskType s_seenId;
 static ISRType  s_seenIsr;
 
 static void log_it(const char *s) { strncat(s_log, s, sizeof s_log - strlen(s_log) - 1u); }
 
+ProtectionReturnType ProtectionHook(StatusType FatalError)
+{
+    s_hookCalls++;
+    s_hookErr = FatalError;
+    return s_proAnswer;
+}
+
 static void nested_terminate(void) { (void)TerminateTask(); s_afterTerminate = 1; }
 
 static TASK(Low)
 {
     log_it("L+ ");
+    if (s_lowStack) Os_Lab_StackPush((uint16)s_lowStack);
     (void)GetTaskID(&s_seenId);
     if (s_lowTwo) { (void)GetResource(0u); (void)GetResource(1u); s_r1 = ReleaseResource(0u); s_r2 = ReleaseResource(1u); s_r3 = ReleaseResource(0u); }
     if (s_lowRes) s_r2 = GetResource((ResourceType)(s_lowRes - 1));
@@ -48,6 +60,7 @@ static TASK(Low)
     if (s_lowNested) nested_terminate();
     log_it("L- ");
     if (s_lowChains) (void)ChainTask(T_MID);
+    if (s_lowStack) Os_Lab_StackPop((uint16)s_lowStack);
     if (s_noTerminate) return;
     (void)TerminateTask();
 }
@@ -79,6 +92,7 @@ static void isr_a(void)
 {
     log_it("A+ ");
     s_seenIsr = GetISRID();
+    if (s_aSuspendsAll) SuspendAllInterrupts();
     if (s_aRes) s_r2 = GetResource(0u);
     if (s_aData) { Os_Lab_DataBegin(0u, TRUE); Vmcu_Compute(1u * US); Os_Lab_DataEnd(0u); }
     if (s_aRes == 1) s_r3 = ReleaseResource(0u);
@@ -86,6 +100,7 @@ static void isr_a(void)
     if (s_aRequestsB) Vmcu_RequestIrq(SRC_B);
     if (s_aCost) Vmcu_Compute(s_aCost - s_aCost / 2u);
     if (s_aTerminates) s_r1 = TerminateTask();
+    if (s_aSuspendsAll) ResumeAllInterrupts();
     log_it("A- ");
 }
 
@@ -136,6 +151,9 @@ static void setup(void)
     s_lowActivatesHigh = s_highActivates = s_lowChains = s_lowNested = s_noTerminate = s_nonSchedules = 0;
     s_afterTerminate = s_aRequestsB = s_bRequestsA = s_bActivatesHigh = s_aTerminates = 0;
     s_lowTwo = s_lowRes = s_lowLock = s_lowInLock = s_lowRequestsA = s_lowData = s_lowKeepsLock = s_highData = s_aData = s_aRes = 0;
+    s_lowStack = s_aSuspendsAll = s_hookCalls = 0;
+    s_hookErr = E_OK;
+    s_proAnswer = PRO_TERMINATETASKISR;
     s_r1 = s_r2 = s_r3 = 0xFFu;
     s_seenId = 0xEEu;
     s_seenIsr = 0xEEu;
@@ -146,6 +164,7 @@ static void setup(void)
         s_tasks[i].Preemptive = i == T_NON ? FALSE : TRUE;
         s_tasks[i].MaxActivations = 1u;
         s_tasks[i].Resources = 0u;
+        s_tasks[i].StackSize = 0u;
     }
     s_counter.Name = "SystemTimer";
     s_counter.HwChannel = 2u;   /* STM1_CMP0 */
@@ -179,6 +198,7 @@ static void setup(void)
     s_cfg.AlarmCount = A_COUNT;
     s_cfg.Isrs = s_isrs;
     s_cfg.IsrCount = 2u;
+    s_cfg.IsrStackSize = 0u;
     Os_Lab_UseConfig(&s_cfg);
     set_src(SRC_A, 10u);
     set_src(SRC_B, 20u);
@@ -832,6 +852,98 @@ static void a_race_is_reported_once_per_pair(void)
     EXPECT_TRUE(data_stats().races >= 4u);
 }
 
+/* ---------------------------------------------------------------- I3: category 1 ISRs and stacks */
+static void make_a_category_1(void)
+{
+    s_isrs[0].Category = OS_ISR_CATEGORY_1;
+    s_isrs[0].Priority = 60u;   /* above every category 2 ISR and the counter (50) */
+    set_src(SRC_A, 60u);
+}
+
+static void category_1_isr_is_not_masked_by_suspend_os(void)
+{
+    make_a_category_1();
+    s_lowLock = 2;
+    s_lowRequestsA = 1;
+    s_lowCost = 100u * US;
+    alarm(A_LOW, T_LOW, 1u, 0u);
+    Os_Lab_Start(OSDEFAULTAPPMODE);
+    Lab_RunToMs(3u);
+    expect_log("L+ A+ A- r L- ");   /* category 2 waits for ResumeOSInterrupts: "L+ r A+ A- L- " */
+}
+
+static void category_1_isr_calling_the_os_is_a_callevel_error(void)
+{
+    make_a_category_1();
+    s_aSuspendsAll = 1;   /* SuspendAll/ResumeAll are allowed */
+    Os_Lab_Start(OSDEFAULTAPPMODE);
+    Vmcu_RequestIrq(SRC_A);
+    Lab_RunToMs(1u);
+    expect_log("A+ A- ");
+    EXPECT_EQ(s_seenIsr, INVALID_ISR);   /* GetISRID is refused */
+    EXPECT_EQ(Os_Lab_ErrorCount(), 1u);
+    EXPECT_EQ(Os_Lab_LastError(), E_OS_CALLEVEL);
+}
+
+static void task_stack_peak_counts_the_frame_and_the_pushes(void)
+{
+    Os_LabStackStatsType st;
+    s_lowStack = 200;
+    alarm(A_LOW, T_LOW, 1u, 0u);
+    Os_Lab_Start(OSDEFAULTAPPMODE);
+    Lab_RunToMs(3u);
+    Os_Lab_GetTaskStackStats(T_LOW, &st);
+    EXPECT_EQ(st.size, OS_LAB_DEFAULT_STACK_BYTES);
+    EXPECT_EQ(st.peak, OS_LAB_TASK_FRAME_BYTES + 200u);
+    Os_Lab_GetTaskStackStats(T_HIGH, &st);
+    EXPECT_EQ(st.peak, 0u);   /* never ran */
+}
+
+static void nested_isrs_add_up_on_the_interrupt_stack(void)
+{
+    Os_LabStackStatsType st;
+    s_aCost = 100u * US;
+    s_aRequestsB = 1;
+    s_cfg.IsrStackSize = 512u;
+    Os_Lab_Start(OSDEFAULTAPPMODE);
+    Vmcu_RequestIrq(SRC_A);
+    Lab_RunToMs(3u);
+    Os_Lab_GetIsrStackStats(&st);
+    EXPECT_EQ(st.size, 512u);
+    EXPECT_EQ(st.peak, 2u * OS_LAB_ISR_FRAME_BYTES);
+    EXPECT_EQ(Os_Lab_ErrorCount(), 0u);
+}
+
+static void task_stack_overflow_ends_the_task_through_the_protection_hook(void)
+{
+    Os_LabStackStatsType st;
+    s_lowStack = 200;
+    s_tasks[T_LOW].StackSize = 256u;   /* 96 + 200 does not fit */
+    alarm(A_LOW, T_LOW, 1u, 5u);
+    Os_Lab_Start(OSDEFAULTAPPMODE);
+    Lab_RunToMs(8u);
+    expect_log("L+ L+ ");               /* ended at the push both times, the next activation runs again */
+    EXPECT_EQ(s_hookCalls, 2);
+    EXPECT_EQ(s_hookErr, E_OS_STACKFAULT);
+    EXPECT_EQ(task_stats(T_LOW).jobs, 2u);
+    Os_Lab_GetTaskStackStats(T_LOW, &st);
+    EXPECT_EQ(st.peak, OS_LAB_TASK_FRAME_BYTES + 200u);   /* the peak shows the need, above the size */
+    EXPECT_EQ(Os_Lab_LastError(), E_OS_STACKFAULT);
+}
+
+static void interrupt_stack_overflow_shuts_the_os_down(void)
+{
+    s_aCost = 100u * US;
+    s_aRequestsB = 1;
+    s_cfg.IsrStackSize = 100u;          /* one ISR fits, two nested do not */
+    alarm(A_LOW, T_LOW, 2u, 0u);
+    Os_Lab_Start(OSDEFAULTAPPMODE);
+    Vmcu_RequestIrq(SRC_A);
+    Lab_RunToMs(4u);
+    EXPECT_EQ(s_hookCalls, 1);
+    EXPECT_TRUE(strstr(s_log, "L+") == NULL);   /* the OS is down: the alarm no longer activates Low */
+}
+
 static const Tlib_Case cases[] = {
     TLIB_CASE(0, cyclic_alarm_activates_its_task_every_cycle),
     TLIB_CASE(0, more_urgent_task_preempts_at_the_end_of_the_isr),
@@ -878,6 +990,12 @@ static const Tlib_Case cases[] = {
     TLIB_CASE(0, resource_protected_shared_data_is_no_race),
     TLIB_CASE(0, isr_shared_data_needs_an_interrupt_lock),
     TLIB_CASE(0, a_race_is_reported_once_per_pair),
+    TLIB_CASE(0, category_1_isr_is_not_masked_by_suspend_os),
+    TLIB_CASE(0, category_1_isr_calling_the_os_is_a_callevel_error),
+    TLIB_CASE(0, task_stack_peak_counts_the_frame_and_the_pushes),
+    TLIB_CASE(0, nested_isrs_add_up_on_the_interrupt_stack),
+    TLIB_CASE(0, task_stack_overflow_ends_the_task_through_the_protection_hook),
+    TLIB_CASE(0, interrupt_stack_overflow_shuts_the_os_down),
 };
 
 const Tlib_Suite Suite_Os = { "Os", setup, cases, TLIB_COUNT(cases) };

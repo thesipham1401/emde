@@ -16,6 +16,7 @@ static const Os_LabRunnableType *s_runDecl;
 static uint8  s_runCount;
 static uint32 s_loadBudget;          /* 1/100 %; 0 = none declared */
 static uint32 s_intLockUs, s_resUs;  /* lock budgets; 0 = none declared */
+static uint32 s_stackTotal, s_stackMargin;   /* I3: stack RAM budget (bytes) and margin (%); 0 = none declared */
 
 static int    s_on;
 static Os_LabTaskStatsType     s_task[OS_MAX_TASKS];
@@ -102,8 +103,8 @@ static void emit_stats(int final)
     }
     put("],\"isrs\":[");
     for (i = 0u; i <= cfg->IsrCount; i++) {
-        put("%s{\"n\":%lu,\"execMax\":%llu,\"exec\":%llu}", i ? "," : "", (unsigned long)s_isr[i].count,
-            (unsigned long long)s_isr[i].execMaxNs, (unsigned long long)s_isr[i].execTotalNs);
+        put("%s{\"n\":%lu,\"execMax\":%llu,\"exec\":%llu,\"stack\":%lu}", i ? "," : "", (unsigned long)s_isr[i].count,
+            (unsigned long long)s_isr[i].execMaxNs, (unsigned long long)s_isr[i].execTotalNs, (unsigned long)Os_Int_IsrStackPeak((int)i));
     }
     put("],\"runs\":[");
     for (i = 0u; i < s_runCount; i++) {
@@ -113,6 +114,13 @@ static void emit_stats(int final)
     put("],\"locks\":[");
     for (i = 0u; i < Os_Int_LockCount(); i++) {
         put("%s{\"n\":%lu,\"holdMax\":%llu}", i ? "," : "", (unsigned long)s_lock[i].count, (unsigned long long)s_lock[i].holdMaxNs);
+    }
+    put("],\"stacks\":[");
+    {
+        Os_LabStackStatsType st;
+        for (i = 0u; i < cfg->TaskCount; i++) { Os_Lab_GetTaskStackStats(i, &st); put("%s{\"peak\":%u}", i ? "," : "", (unsigned)st.peak); }
+        Os_Lab_GetIsrStackStats(&st);
+        put("%s{\"peak\":%u}", cfg->TaskCount ? "," : "", (unsigned)st.peak);
     }
     put("]");
     Os_Race_Stats();
@@ -151,6 +159,7 @@ void Os_Trace_Reset(void)
     s_runCount = 0u;
     s_loadBudget = 0u;
     s_intLockUs = s_resUs = 0u;
+    s_stackTotal = s_stackMargin = 0u;
     s_on = 0;
 }
 
@@ -179,10 +188,11 @@ void Os_Trace_Start(void)
             cfg->Tasks[i].Preemptive ? "FULL" : "NON", (unsigned)cfg->Tasks[i].MaxActivations);
     }
     Os_Int_SourceName((Irq_SourceType)(IRQ_STM0_SR0 + c->HwChannel), name);
-    put("],\"isrs\":[{\"name\":\"Os_SystemTimer\",\"source\":\"%s\",\"prio\":%u}", name, (unsigned)c->IsrPriority);
+    put("],\"isrs\":[{\"name\":\"Os_SystemTimer\",\"source\":\"%s\",\"prio\":%u,\"cat\":2}", name, (unsigned)c->IsrPriority);
     for (i = 0u; i < cfg->IsrCount; i++) {
         Os_Int_SourceName(cfg->Isrs[i].Source, name);
-        put(",{\"name\":\"%s\",\"source\":\"%s\",\"prio\":%u}", cfg->Isrs[i].Name, name, (unsigned)cfg->Isrs[i].Priority);
+        put(",{\"name\":\"%s\",\"source\":\"%s\",\"prio\":%u,\"cat\":%u}", cfg->Isrs[i].Name, name, (unsigned)cfg->Isrs[i].Priority,
+            (unsigned)cfg->Isrs[i].Category);
     }
     put("],\"runnables\":[");
     for (i = 0u; i < s_runCount; i++) {
@@ -191,11 +201,21 @@ void Os_Trace_Start(void)
     }
     put("],\"locks\":[");
     for (i = 0u; i < Os_Int_LockCount(); i++) {
-        put("%s{\"name\":\"%s\",\"kind\":\"%s\"}", i ? "," : "", Os_Int_LockName(i), i + 2u >= Os_Int_LockCount() ? "int" : "res");
+        put("%s{\"name\":\"%s\",\"kind\":\"%s\",\"mask\":%u}", i ? "," : "", Os_Int_LockName(i), i + 2u >= Os_Int_LockCount() ? "int" : "res",
+            (unsigned)(i < cfg->ResourceCount ? cfg->Resources[i].IsrMask : 0u));   /* I3: the ISRs below mask wait while it is held */
     }
     put("]");
     Os_Race_Meta();
     if (s_loadBudget != 0u) put(",\"loadBudget\":%lu", (unsigned long)s_loadBudget);
+    put(",\"stacks\":[");
+    {
+        Os_LabStackStatsType st;
+        for (i = 0u; i < cfg->TaskCount; i++) { Os_Lab_GetTaskStackStats(i, &st); put("%s{\"name\":\"%s\",\"size\":%u}", i ? "," : "", cfg->Tasks[i].Name, (unsigned)st.size); }
+        Os_Lab_GetIsrStackStats(&st);
+        put("%s{\"name\":\"Interrupt stack\",\"size\":%u}", cfg->TaskCount ? "," : "", (unsigned)st.size);
+    }
+    put("]");
+    if (s_stackTotal != 0u) put(",\"stackBudget\":{\"total\":%lu,\"marginPct\":%lu}", (unsigned long)s_stackTotal, (unsigned long)s_stackMargin);
     if (s_intLockUs != 0u) put(",\"lockBudgetUs\":{\"int\":%lu,\"res\":%lu}", (unsigned long)s_intLockUs, (unsigned long)s_resUs);
     put("}");
     Vmcu_Emitf("%s", s_buf);
@@ -308,6 +328,7 @@ void Os_Lab_DeclareRunnables(const Os_LabRunnableType *Runnables, uint8 Count)
 
 void Os_Lab_DeclareLoadBudget(uint32 PctX100) { s_loadBudget = PctX100; }
 void Os_Lab_DeclareLockBudgets(uint32 IntLockUs, uint32 ResourceUs) { s_intLockUs = IntLockUs; s_resUs = ResourceUs; }
+void Os_Lab_DeclareStackBudget(uint32 TotalBytes, uint32 MarginPct) { s_stackTotal = TotalBytes; s_stackMargin = MarginPct; }
 
 void Os_Lab_RunnableBegin(uint8 Id)
 {
