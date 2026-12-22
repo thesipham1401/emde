@@ -1,0 +1,556 @@
+; tc3xx_dump.cmm - saves the Port, QSPI, DMA, reset and trap registers of an
+; AURIX TC3xx to a text file. How to run it: see HOW_TO_RUN.txt
+;
+; This script only READS. It does not reset, stop or start the ECU, and it does
+; not write to any register or memory.
+;
+; - Only registers that exist on the detected chip are read. Reading an address
+;   that does not exist, or a module without clock, is a bus error on the ECU.
+; - QSPIn_RXEXIT is never read: reading it removes data from the receive FIFO.
+; - After an error, the rest of that module is skipped.
+
+LOCAL &file &idx &num &cpu &family &cores &qspis &dmamax
+LOCAL &raw &hex &ahex &skip &errors &count &running &stxt &dmaon
+
+; ---------------------------------------------------------------- checks
+IF !SYStem.Up()
+(
+  PRINT %ERROR "Not connected. Use SYStem.Mode Attach (not Up: Up resets the ECU), then run this script again."
+  ENDDO
+)
+
+&family=""
+IF CPUIS("TC33*")
+(
+  &family="TC33"
+  &cores=1.
+  &qspis=4.
+  &dmamax=64.
+)
+IF CPUIS("TC35*")
+(
+  &family="TC35"
+  &cores=3.
+  &qspis=4.
+  &dmamax=64.
+)
+IF CPUIS("TC36*")
+(
+  &family="TC36"
+  &cores=2.
+  &qspis=4.
+  &dmamax=64.
+)
+IF CPUIS("TC37*")
+(
+  &family="TC37"
+  &cores=3.
+  &qspis=5.
+  &dmamax=128.
+)
+IF CPUIS("TC38*")
+(
+  &family="TC38"
+  &cores=4.
+  &qspis=5.
+  &dmamax=128.
+)
+IF CPUIS("TC39*")
+(
+  &family="TC39"
+  &cores=6.
+  &qspis=6.
+  &dmamax=128.
+)
+IF "&family"==""
+(
+  PRINT %ERROR "This chip is not supported. Select the exact chip with SYStem.CPU (TC33x, 35x, 36x, 37x, 38x or 39x)."
+  ENDDO
+)
+
+; ---------------------------------------------------- open a new file
+; an existing dump is never overwritten
+&idx=1.
+&file="tc3xx_dump_1.txt"
+WHILE FILE.EXIST("&file")&&(&idx<999.)
+(
+  &idx=&idx+1.
+  &num=FORMAT.Decimal(1.,&idx)
+  &file="tc3xx_dump_&(num).txt"
+)
+IF FILE.EXIST("&file")
+(
+  PRINT %ERROR "Too many dump files in this folder. Move them away and run the script again."
+  ENDDO
+)
+
+&cpu=SYStem.CPU()
+&errors=0.
+&count=0.
+&skip=FALSE()
+&running="stopped"
+IF STATE.RUN()
+  &running="running"
+
+OPEN #1 "&file" /Create
+WRITE #1 "TC3XX_DUMP 1"
+&stxt=DATE.DATE()
+WRITE #1 "INFO date &stxt"
+&stxt=DATE.TIME()
+WRITE #1 "INFO time &stxt"
+WRITE #1 "INFO cpu &cpu"
+WRITE #1 "INFO family &family"
+WRITE #1 "INFO state &running"
+
+; ----------------------------------- can the debugger read at all?
+GOSUB ReadReg "SCU_CHIPID" "0xF0036140"
+IF &errors>0.
+(
+  WRITE #1 "NOTE first read failed, nothing else was read"
+  WRITE #1 "END 0 1"
+  CLOSE #1
+  PRINT %ERROR "Cannot read the ECU. If it is running, use SYStem.MemAccess Enable, then run this script again."
+  ENDDO
+)
+
+; without its clock, only the CLC register of the DMA may be read
+&dmaon=FALSE()
+GOSUB ReadReg "DMA_CLC" "0xF0010000"
+IF "&raw"!=""
+  &dmaon=((&raw&0x2)==0x0)
+IF !&dmaon
+  WRITE #1 "SKIP DMA clock off or not readable"
+
+; -------- SPI first: its flags change fastest while the ECU is running
+GOSUB DumpQspi "0" "0xF0001C00" "0xF00380F0"
+GOSUB DumpQspi "1" "0xF0001D00" "0xF0038104"
+GOSUB DumpQspi "2" "0xF0001E00" "0xF0038118"
+GOSUB DumpQspi "3" "0xF0001F00" "0xF003812C"
+IF &qspis>4.
+  GOSUB DumpQspi "4" "0xF0002000" "0xF0038140"
+IF &qspis>5.
+  GOSUB DumpQspi "5" "0xF0002100" "0xF0038154"
+
+&skip=FALSE()
+IF &dmaon
+(
+  GOSUB ReadReg "DMA_ME0_ERRSR" "0xF0010124"
+  GOSUB ReadReg "DMA_ME0_SR" "0xF0010130"
+  GOSUB ReadReg "DMA_ME1_ERRSR" "0xF0011124"
+  GOSUB ReadReg "DMA_ME1_SR" "0xF0011130"
+)
+
+; ----------------------------------------------- reset and watchdog
+&skip=FALSE()
+GOSUB ReadReg "SCU_RSTSTAT" "0xF0036050"
+GOSUB ReadReg "SCU_RSTCON" "0xF0036058"
+GOSUB ReadReg "SCU_TRAPSTAT" "0xF0036124"
+GOSUB ReadReg "SCU_WDTS_SR" "0xF00362B0"
+
+; --------------------------------------------------------------- cores
+GOSUB DumpCore "0" "0xF8819000" "0xF0036254"
+IF &cores>1.
+  GOSUB DumpCore "1" "0xF8839000" "0xF0036260"
+IF &cores>2.
+  GOSUB DumpCore "2" "0xF8859000" "0xF003626C"
+IF &cores>3.
+  GOSUB DumpCore "3" "0xF8879000" "0xF0036278"
+IF &cores>4.
+  GOSUB DumpCore "4" "0xF8899000" "0xF0036284"
+; CPU5 is not at the next regular address
+IF &cores>5.
+  GOSUB DumpCore "5" "0xF88D9000" "0xF0036290"
+
+IF "&running"=="stopped"
+(
+  GOSUB ReadCoreName
+  GOSUB ReadGpr "PC"
+  GOSUB ReadGpr "A11"
+  GOSUB ReadGpr "A10"
+  GOSUB ReadGpr "D15"
+  GOSUB ReadGpr "PSW"
+  GOSUB ReadGpr "PCXI"
+)
+ELSE
+(
+  WRITE #1 "NOTE core registers not read: the ECU is running"
+)
+
+; --------------------------------------------------------------- ports
+GOSUB Ports&(family)
+
+; ------------------------------------------- DetLog, if the ELF has it
+IF sYmbol.EXIST(DetLog_Ram)
+  GOSUB SaveDetLog
+
+; ----------------------------------------------------------------- end
+&num=FORMAT.Decimal(1.,&count)
+&stxt=FORMAT.Decimal(1.,&errors)
+WRITE #1 "END &num &stxt"
+CLOSE #1
+&stxt=OS.PresentWorkingDirectory()
+PRINT "Dump saved: &file in &stxt (&num registers). Please send this file."
+IF &errors>0.
+  PRINT %ERROR "Some registers could not be read. Please send &file anyway."
+ENDDO
+
+
+; ================================================================ subs
+; ReadReg <name> <address>: reads 32 bits, writes one line, result in raw
+ReadReg:
+  PARAMETERS &rname &radr
+  &raw=""
+  IF &skip
+    RETURN
+  ERROR.RESet
+  (
+    ON ERROR CONTinue
+    &raw=Data.Long(ED:&radr)
+  )
+  &ahex=FORMAT.HEX(8.,&radr)
+  IF ERROR.OCCURRED()||("&raw"=="")
+  (
+    WRITE #1 "REG &rname 0x&ahex ERROR"
+    &errors=&errors+1.
+    &skip=TRUE()
+    &raw=""
+    RETURN
+  )
+  &hex=FORMAT.HEX(8.,&raw)
+  WRITE #1 "REG &rname 0x&ahex 0x&hex"
+  &count=&count+1.
+  RETURN
+
+; DumpQspi <number> <module base> <address of SRC_QSPInTX>
+DumpQspi:
+  PARAMETERS &qn &qbase &qsrc
+  PRIVATE &qa &qtx &qrx
+  &skip=FALSE()
+  &qa=&qbase
+  GOSUB ReadReg "QSPI&(qn)_CLC" "&qa"
+  IF "&raw"==""
+    RETURN
+  IF (&raw&0x2)!=0x0
+  (
+    ; module clock off: every other register would be a bus error
+    WRITE #1 "SKIP QSPI&(qn) clock off"
+    RETURN
+  )
+  &qa=&qbase+0x40
+  GOSUB ReadReg "QSPI&(qn)_STATUS" "&qa"
+  &qa=&qbase+0x44
+  GOSUB ReadReg "QSPI&(qn)_STATUS1" "&qa"
+  &qa=&qbase+0x18
+  GOSUB ReadReg "QSPI&(qn)_BACON" "&qa"
+  &qa=&qbase+0x10
+  GOSUB ReadReg "QSPI&(qn)_GLOBALCON" "&qa"
+  &qa=&qbase+0x14
+  GOSUB ReadReg "QSPI&(qn)_GLOBALCON1" "&qa"
+  &qa=&qbase+0x4
+  GOSUB ReadReg "QSPI&(qn)_PISEL" "&qa"
+  &qa=&qbase+0x48
+  GOSUB ReadReg "QSPI&(qn)_SSOC" "&qa"
+  &qa=&qbase+0x20
+  GOSUB ReadReg "QSPI&(qn)_ECON0" "&qa"
+  &qa=&qbase+0x24
+  GOSUB ReadReg "QSPI&(qn)_ECON1" "&qa"
+  &qa=&qbase+0x28
+  GOSUB ReadReg "QSPI&(qn)_ECON2" "&qa"
+  &qa=&qbase+0x2C
+  GOSUB ReadReg "QSPI&(qn)_ECON3" "&qa"
+  &qa=&qbase+0x30
+  GOSUB ReadReg "QSPI&(qn)_ECON4" "&qa"
+  &qa=&qbase+0x34
+  GOSUB ReadReg "QSPI&(qn)_ECON5" "&qa"
+  &qa=&qbase+0x38
+  GOSUB ReadReg "QSPI&(qn)_ECON6" "&qa"
+  &qa=&qbase+0x3C
+  GOSUB ReadReg "QSPI&(qn)_ECON7" "&qa"
+
+  ; interrupt routing: also tells which DMA channels serve this module
+  &skip=FALSE()
+  GOSUB ReadReg "SRC_QSPI&(qn)_TX" "&qsrc"
+  &qtx="&raw"
+  &qa=&qsrc+0x4
+  GOSUB ReadReg "SRC_QSPI&(qn)_RX" "&qa"
+  &qrx="&raw"
+  &qa=&qsrc+0x8
+  GOSUB ReadReg "SRC_QSPI&(qn)_ERR" "&qa"
+  &qa=&qsrc+0xC
+  GOSUB ReadReg "SRC_QSPI&(qn)_PT" "&qa"
+  &qa=&qsrc+0x10
+  GOSUB ReadReg "SRC_QSPI&(qn)_U" "&qa"
+  IF "&qtx"!=""
+    GOSUB DumpDma "&qtx"
+  IF "&qrx"!=""
+    GOSUB DumpDma "&qrx"
+  RETURN
+
+; DumpDma <value of an SRC register>: reads the channel if the DMA serves it
+DumpDma:
+  PARAMETERS &dsrc
+  PRIVATE &dch &dn &da
+  IF !&dmaon
+    RETURN
+  IF (&dsrc&0x3800)!=0x800
+    RETURN
+  &dch=&dsrc&0xFF
+  IF &dch>=&dmamax
+    RETURN
+  &skip=FALSE()
+  &dn=FORMAT.Decimal(1.,&dch)
+  &da=0xF0011E00+(&dch*0x4)
+  GOSUB ReadReg "DMA_TSR&(dn)" "&da"
+  &da=0xF0012008+(&dch*0x20)
+  GOSUB ReadReg "DMA_CH&(dn)_SADR" "&da"
+  &da=0xF001200C+(&dch*0x20)
+  GOSUB ReadReg "DMA_CH&(dn)_DADR" "&da"
+  &da=0xF0012010+(&dch*0x20)
+  GOSUB ReadReg "DMA_CH&(dn)_ADICR" "&da"
+  &da=0xF0012014+(&dch*0x20)
+  GOSUB ReadReg "DMA_CH&(dn)_CHCFGR" "&da"
+  &da=0xF001201C+(&dch*0x20)
+  GOSUB ReadReg "DMA_CH&(dn)_CHCSR" "&da"
+  RETURN
+
+; DumpCore <number> <trap registers> <address of SCU_WDTCPUn_SR>
+DumpCore:
+  PARAMETERS &cn &cbase &cwdt
+  PRIVATE &ca
+  &skip=FALSE()
+  GOSUB ReadReg "SCU_WDTCPU&(cn)_SR" "&cwdt"
+  &skip=FALSE()
+  &ca=&cbase+0x10
+  GOSUB ReadReg "CPU&(cn)_DSTR" "&ca"
+  &ca=&cbase+0x18
+  GOSUB ReadReg "CPU&(cn)_DATR" "&ca"
+  &ca=&cbase+0x1C
+  GOSUB ReadReg "CPU&(cn)_DEADD" "&ca"
+  &ca=&cbase+0x200
+  GOSUB ReadReg "CPU&(cn)_PSTR" "&ca"
+  RETURN
+
+; ReadGpr <name>: register of the core that is selected in TRACE32
+ReadGpr:
+  PARAMETERS &gname
+  &raw=""
+  ERROR.RESet
+  (
+    ON ERROR CONTinue
+    &raw=Register(&gname)
+  )
+  IF ERROR.OCCURRED()||("&raw"=="")
+  (
+    WRITE #1 "NOTE core register &gname could not be read"
+    RETURN
+  )
+  &hex=FORMAT.HEX(8.,&raw)
+  WRITE #1 "GPR &gname 0x&hex"
+  RETURN
+
+ReadCoreName:
+  &raw=""
+  (
+    ON ERROR CONTinue
+    &raw=CORE()
+  )
+  WRITE #1 "INFO core &raw"
+  RETURN
+
+SaveDetLog:
+  PRIVATE &bin
+  &stxt=FORMAT.Decimal(1.,&idx)
+  &bin="tc3xx_dump_&(stxt)_detlog.bin"
+  IF "&running"=="running"
+  (
+    WRITE #1 "NOTE DetLog_Ram not saved: the ECU is running"
+    RETURN
+  )
+  ERROR.RESet
+  (
+    ON ERROR CONTinue
+    Data.SAVE.Binary "&bin" Var.RANGE(DetLog_Ram)
+  )
+  IF ERROR.OCCURRED()
+    WRITE #1 "NOTE DetLog_Ram could not be saved"
+  ELSE
+    WRITE #1 "INFO detlog &bin"
+  RETURN
+
+; DumpPort <name> <base> <number of IOCR registers: 1 to 4>
+; P40 and P41 are inputs only: the sources do not agree that OUT and ESR exist
+DumpPort:
+  PARAMETERS &pn &pbase &piocr
+  PRIVATE &pa
+  &skip=FALSE()
+  &pa=&pbase+0x24
+  GOSUB ReadReg "&(pn)_IN" "&pa"
+  IF ("&pn"!="P40")&&("&pn"!="P41")
+    GOSUB ReadReg "&(pn)_OUT" "&pbase"
+  &pa=&pbase+0x10
+  GOSUB ReadReg "&(pn)_IOCR0" "&pa"
+  IF &piocr>1.
+  (
+    &pa=&pbase+0x14
+    GOSUB ReadReg "&(pn)_IOCR4" "&pa"
+  )
+  IF &piocr>2.
+  (
+    &pa=&pbase+0x18
+    GOSUB ReadReg "&(pn)_IOCR8" "&pa"
+  )
+  IF &piocr>3.
+  (
+    &pa=&pbase+0x1C
+    GOSUB ReadReg "&(pn)_IOCR12" "&pa"
+  )
+  &pa=&pbase+0x40
+  GOSUB ReadReg "&(pn)_PDR0" "&pa"
+  IF &piocr>2.
+  (
+    &pa=&pbase+0x44
+    GOSUB ReadReg "&(pn)_PDR1" "&pa"
+  )
+  IF ("&pn"!="P40")&&("&pn"!="P41")
+  (
+    &pa=&pbase+0x50
+    GOSUB ReadReg "&(pn)_ESR" "&pa"
+  )
+  &pa=&pbase+0x60
+  GOSUB ReadReg "&(pn)_PDISC" "&pa"
+  RETURN
+
+PortsTC33:
+  WRITE #1 "NOTE P12, P13, P40 and CPU1 not read: they exist only on some TC33x chips"
+  GOSUB DumpPort "P00" "0xF003A000" "4."
+  GOSUB DumpPort "P02" "0xF003A200" "3."
+  GOSUB DumpPort "P10" "0xF003AA00" "3."
+  GOSUB DumpPort "P11" "0xF003AB00" "4."
+  GOSUB DumpPort "P14" "0xF003AE00" "3."
+  GOSUB DumpPort "P15" "0xF003AF00" "3."
+  GOSUB DumpPort "P20" "0xF003B400" "4."
+  GOSUB DumpPort "P21" "0xF003B500" "2."
+  GOSUB DumpPort "P22" "0xF003B600" "2."
+  GOSUB DumpPort "P23" "0xF003B700" "2."
+  GOSUB DumpPort "P32" "0xF003C000" "2."
+  GOSUB DumpPort "P33" "0xF003C100" "4."
+  GOSUB ReadReg "P33_PCSR" "0xF003C164"
+  GOSUB DumpPort "P34" "0xF003C200" "1."
+  GOSUB ReadReg "P34_PCSR" "0xF003C264"
+  RETURN
+
+PortsTC35:
+  GOSUB DumpPort "P00" "0xF003A000" "4."
+  GOSUB DumpPort "P02" "0xF003A200" "3."
+  GOSUB DumpPort "P10" "0xF003AA00" "3."
+  GOSUB DumpPort "P11" "0xF003AB00" "4."
+  GOSUB DumpPort "P12" "0xF003AC00" "1."
+  GOSUB DumpPort "P14" "0xF003AE00" "3."
+  GOSUB DumpPort "P15" "0xF003AF00" "3."
+  GOSUB DumpPort "P20" "0xF003B400" "4."
+  GOSUB DumpPort "P21" "0xF003B500" "2."
+  GOSUB DumpPort "P22" "0xF003B600" "2."
+  GOSUB DumpPort "P23" "0xF003B700" "2."
+  GOSUB DumpPort "P32" "0xF003C000" "2."
+  GOSUB DumpPort "P33" "0xF003C100" "4."
+  GOSUB ReadReg "P33_PCSR" "0xF003C164"
+  GOSUB DumpPort "P34" "0xF003C200" "1."
+  GOSUB ReadReg "P34_PCSR" "0xF003C264"
+  RETURN
+
+PortsTC36:
+  GOSUB DumpPort "P00" "0xF003A000" "4."
+  GOSUB DumpPort "P02" "0xF003A200" "3."
+  GOSUB DumpPort "P10" "0xF003AA00" "3."
+  GOSUB DumpPort "P11" "0xF003AB00" "4."
+  GOSUB DumpPort "P12" "0xF003AC00" "1."
+  GOSUB DumpPort "P13" "0xF003AD00" "1."
+  GOSUB DumpPort "P14" "0xF003AE00" "3."
+  GOSUB DumpPort "P15" "0xF003AF00" "3."
+  GOSUB DumpPort "P20" "0xF003B400" "4."
+  GOSUB DumpPort "P21" "0xF003B500" "2."
+  GOSUB DumpPort "P22" "0xF003B600" "1."
+  GOSUB DumpPort "P23" "0xF003B700" "2."
+  GOSUB DumpPort "P32" "0xF003C000" "2."
+  GOSUB DumpPort "P33" "0xF003C100" "4."
+  GOSUB ReadReg "P33_PCSR" "0xF003C164"
+  GOSUB DumpPort "P40" "0xF003C800" "3."
+  RETURN
+
+PortsTC37:
+  GOSUB DumpPort "P00" "0xF003A000" "4."
+  GOSUB DumpPort "P01" "0xF003A100" "2."
+  GOSUB DumpPort "P02" "0xF003A200" "3."
+  GOSUB DumpPort "P10" "0xF003AA00" "3."
+  GOSUB DumpPort "P11" "0xF003AB00" "4."
+  GOSUB DumpPort "P12" "0xF003AC00" "1."
+  GOSUB DumpPort "P13" "0xF003AD00" "1."
+  GOSUB DumpPort "P14" "0xF003AE00" "3."
+  GOSUB DumpPort "P15" "0xF003AF00" "3."
+  GOSUB DumpPort "P20" "0xF003B400" "4."
+  GOSUB DumpPort "P21" "0xF003B500" "2."
+  GOSUB DumpPort "P22" "0xF003B600" "3."
+  GOSUB DumpPort "P23" "0xF003B700" "2."
+  GOSUB DumpPort "P32" "0xF003C000" "2."
+  GOSUB DumpPort "P33" "0xF003C100" "4."
+  GOSUB ReadReg "P33_PCSR" "0xF003C164"
+  GOSUB DumpPort "P34" "0xF003C200" "2."
+  GOSUB ReadReg "P34_PCSR" "0xF003C264"
+  GOSUB DumpPort "P40" "0xF003C800" "4."
+  RETURN
+
+PortsTC38:
+  GOSUB DumpPort "P00" "0xF003A000" "4."
+  GOSUB DumpPort "P01" "0xF003A100" "4."
+  GOSUB DumpPort "P02" "0xF003A200" "4."
+  GOSUB DumpPort "P10" "0xF003AA00" "4."
+  GOSUB DumpPort "P11" "0xF003AB00" "4."
+  GOSUB DumpPort "P12" "0xF003AC00" "1."
+  GOSUB DumpPort "P13" "0xF003AD00" "4."
+  GOSUB DumpPort "P14" "0xF003AE00" "4."
+  GOSUB DumpPort "P15" "0xF003AF00" "4."
+  GOSUB DumpPort "P20" "0xF003B400" "4."
+  GOSUB DumpPort "P21" "0xF003B500" "2."
+  GOSUB DumpPort "P22" "0xF003B600" "3."
+  GOSUB DumpPort "P23" "0xF003B700" "2."
+  GOSUB DumpPort "P24" "0xF003B800" "4."
+  GOSUB DumpPort "P25" "0xF003B900" "4."
+  GOSUB DumpPort "P26" "0xF003BA00" "1."
+  GOSUB DumpPort "P30" "0xF003BE00" "4."
+  GOSUB DumpPort "P31" "0xF003BF00" "4."
+  GOSUB DumpPort "P32" "0xF003C000" "2."
+  GOSUB DumpPort "P33" "0xF003C100" "4."
+  GOSUB ReadReg "P33_PCSR" "0xF003C164"
+  GOSUB DumpPort "P34" "0xF003C200" "2."
+  GOSUB ReadReg "P34_PCSR" "0xF003C264"
+  GOSUB DumpPort "P40" "0xF003C800" "4."
+  GOSUB DumpPort "P41" "0xF003C900" "3."
+  RETURN
+
+PortsTC39:
+  GOSUB DumpPort "P00" "0xF003A000" "4."
+  GOSUB DumpPort "P01" "0xF003A100" "4."
+  GOSUB DumpPort "P02" "0xF003A200" "4."
+  GOSUB DumpPort "P10" "0xF003AA00" "4."
+  GOSUB DumpPort "P11" "0xF003AB00" "4."
+  GOSUB DumpPort "P12" "0xF003AC00" "1."
+  GOSUB DumpPort "P13" "0xF003AD00" "4."
+  GOSUB DumpPort "P14" "0xF003AE00" "4."
+  GOSUB DumpPort "P15" "0xF003AF00" "4."
+  GOSUB DumpPort "P20" "0xF003B400" "4."
+  GOSUB DumpPort "P21" "0xF003B500" "2."
+  GOSUB DumpPort "P22" "0xF003B600" "3."
+  GOSUB DumpPort "P23" "0xF003B700" "2."
+  GOSUB DumpPort "P24" "0xF003B800" "4."
+  GOSUB DumpPort "P25" "0xF003B900" "4."
+  GOSUB DumpPort "P26" "0xF003BA00" "1."
+  GOSUB DumpPort "P30" "0xF003BE00" "4."
+  GOSUB DumpPort "P31" "0xF003BF00" "4."
+  GOSUB DumpPort "P32" "0xF003C000" "2."
+  GOSUB DumpPort "P33" "0xF003C100" "4."
+  GOSUB ReadReg "P33_PCSR" "0xF003C164"
+  GOSUB DumpPort "P34" "0xF003C200" "2."
+  GOSUB ReadReg "P34_PCSR" "0xF003C264"
+  GOSUB DumpPort "P40" "0xF003C800" "4."
+  GOSUB DumpPort "P41" "0xF003C900" "3."
+  RETURN

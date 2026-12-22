@@ -1,0 +1,38 @@
+REGISTER DUMP FOR AURIX TC3xx (TRACE32)
+=======================================
+
+tc3xx_dump.cmm saves the Port, SPI, DMA, reset and trap registers to a
+text file. It only reads. It does not reset, stop or change the ECU.
+
+The dump is useful only if it is taken directly after the failure and
+before any reset. Please do not switch off the ECU.
+
+
+1. Connect BEFORE the failure happens, without a reset
+     SYStem.CPU <your exact chip>
+     SYStem.Mode Attach
+   Do not use SYStem.Up and do not run your usual flash script: both
+   reset the ECU. Please close all peripheral windows (PER) of the SPI
+   module: they can remove data from its receive FIFO.
+
+2. Let the ECU run until the failure happens. Then stop it:
+     Break
+   Better: set a breakpoint in the error callback, so that it stops
+   at the failure by itself.
+
+   Does an external watchdog reset the ECU when you stop it? Then do
+   not stop it. Use this instead, and continue with step 3:
+     SYStem.MemAccess Enable
+
+3. Go to a folder where you can write files, and run the script:
+     DO <path>\tc3xx_dump.cmm
+   The message line shows the name of the file, for example
+   tc3xx_dump_1.txt. Each run makes a new file.
+
+4. Please send us
+     - all tc3xx_dump_... files (.txt, and .bin if there is one)
+     - a second dump from a moment when everything works, if possible.
+       It helps us a lot to compare the two.
+
+If the script stops with an error, please send us the text of the
+message line and the file, even if it is not complete.

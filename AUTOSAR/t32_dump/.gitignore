@@ -1,0 +1,13 @@
+# Dump của khách là dữ liệu mật: không commit.
+*
+!.gitignore
+!README.md
+!HOW_TO_RUN.txt
+!tc3xx_dump.cmm
+!regdump.py
+!EXAMPLE_dump.txt
+!tests/
+!tests/make_regmap.py
+!tests/practice_sim.py
+!tests/regmap_tc3xx.csv
+!tests/test_t32_dump.py
