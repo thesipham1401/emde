@@ -1,0 +1,9 @@
+# Ghi chú ticket thật chứa dữ liệu khách hàng: không commit.
+*
+!.gitignore
+!.ignore
+!README.md
+!TEMPLATE.md
+!EXAMPLE-*.md
+!notes.py
+!test_notes.py

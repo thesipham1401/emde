@@ -1,0 +1,8 @@
+# Cho rg và ô Search của VS Code. Không có file này thì chúng theo .gitignore và BỎ QUA mọi ghi chú thật.
+!*/
+!*.md
+# Không phải ghi chú, để ra ngoài cho kết quả đỡ nhiễu
+README.md
+TEMPLATE.md
+EXAMPLE-*.md
+test_notes.py
