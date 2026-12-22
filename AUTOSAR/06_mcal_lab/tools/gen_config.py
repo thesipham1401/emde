@@ -48,6 +48,13 @@ ECUM_ITEMS = {
     "DoorLock.Init": "VOID", "Comms.Init": "VOID", "Rte.Start": "VOID",
 }
 ECUM_PARAMETERS = ("VOID", "NULL_PTR", "POSTBUILD_PTR")
+# I6: the reduced BswM (bswm/BswM.h)
+BSWM_CALLOUTS = {"Comms_Start": "BswM_Lab_Comms_Start", "Comms_Stop": "BswM_Lab_Comms_Stop"}   # BswMUserCalloutFunction -> C
+BSWM_ECUM_STATES = ("STARTUP", "RUN", "POST_RUN", "SHUTDOWN")
+BSWM_TIMER_MODES = ("STOPPED", "STARTED", "EXPIRED")
+BSWM_SOURCES = ("BswMEcuMIndication", "BswMGenericRequest", "BswMLabTimerSource")
+BSWM_ACTIONS = ("BswMUserCallout", "BswMTimerControl", "BswMEcuMGoDownHaltPoll")
+BSWM_LIMITS = {"BswMModeRequestPort": 16, "BswMRule": 32, "BswMTimer": 8}   # bswm/BswM.c tables
 # the init lists, by their container definitions (EcuMLabDriverInitListTwo: the lab's stand-in for BswM's start-up after StartOS)
 ECUM_LISTS = (("Zero", "EcuMDriverInitListZero"), ("One", "EcuMDriverInitListOne"), ("Two", "EcuMLabDriverInitListTwo"))
 # without an EcuM module: the order main_os.c had before I4, everything before StartOS
@@ -950,6 +957,270 @@ class Gen:
             ", ".join("{ EcuM_List%s, %du }" % (k, len(lists[k])) if lists[k] else "{ NULL_PTR, 0u }" for k, _d in ECUM_LISTS))
         self.files["os/EcuM_Cfg.c"] = c
 
+    # ---------------------------------------------------------------- BswM (I6)
+    def gen_bswm(self, mod):
+        """The reduced BswM (I6): module BswM. Mode request ports (a source: BswMEcuMIndication, BswMGenericRequest with
+        BswMModeRequesterId and BswMRequestedModeMax, or the lab's BswMLabTimerSource with BswMTimerRef; BswMRequestProcessing),
+        mode conditions (BswMConditionMode, BswMConditionType, BswMConditionValue/BswMBswMode/BswMBswRequestedMode), logical
+        expressions (BswMLogicalOperator, BswMArgumentRef), rules (BswMRuleExpressionRef, BswMRuleInitState, BswMRuleTrueActionList,
+        BswMRuleFalseActionList), action lists (BswMActionListExecution, BswMActionListItem with BswMActionListItemIndex,
+        BswMActionListItemRef, BswMAbortOnFail), actions (BswMAvailableActions: BswMUserCallout, BswMTimerControl,
+        BswMEcuMGoDownHaltPoll), timers (BswMTimer) and BswMGeneral/BswMMainFunctionPeriod. Writes os/BswM_Cfg.c; without the module
+        an empty configuration (nothing is arbitrated)."""
+        hdr = self.header("BswM_Cfg.c") + '#include "BswM.h"\n\n'
+        if mod is None:
+            self.files["os/BswM_Cfg.c"] = hdr + ("/* no BswM module: nothing is arbitrated (step 24 adds it) */\n"
+                                                 "const BswM_ConfigType BswM_Config = { FALSE, 10u, NULL_PTR, 0u, NULL_PTR, 0u, NULL_PTR, 0u, "
+                                                 "NULL_PTR, 0u, NULL_PTR, 0u, NULL_PTR, 0u, NULL_PTR, 0u };\n")
+            return
+        nerr = len(self.errors)
+        kinds = ("BswMModeRequestPort", "BswMModeCondition", "BswMLogicalExpression", "BswMRule", "BswMActionList", "BswMAction", "BswMTimer")
+        items = {k: walk(mod, k) for k in kinds}
+        idx = {k: {} for k in kinds}
+        names = {}
+        for k in kinds:
+            if len(items[k]) > BSWM_LIMITS.get(k, 255):
+                self.error(mod.path, "at most %d %s containers (the lab's BswM tables), got %d" % (BSWM_LIMITS.get(k, 255), k, len(items[k])))
+            for i, c in enumerate(items[k]):
+                if c.name in names:
+                    self.error(c.path, "the name %s is used twice in the BswM module (also %s)" % (c.name, names[c.name]))
+                names[c.name] = c.path
+                idx[k][c.name] = i
+        general = walk(mod, "BswMGeneral")
+        period_ms = None
+        if len(general) != 1:
+            self.error(mod.path, "BswM needs exactly one BswMGeneral container (BswMMainFunctionPeriod)")
+        else:
+            p = self.need_float(general[0], "BswMMainFunctionPeriod")
+            if p is not None:
+                period_ms = int(round(p * 1000))
+                if not 1 <= period_ms <= 1000 or abs(p * 1000 - period_ms) > 1e-6:
+                    self.error(general[0].path + "/BswMMainFunctionPeriod", "%g s: a whole number of ms from 0.001 to 1 s" % p)
+
+        def ref_one(c, param, kinds_ok, optional=False):
+            refs = c.refs.get(param, [])
+            if not refs:
+                if not optional:
+                    self.error(c.path + "/" + param, "missing reference %s" % param)
+                return None
+            if len(refs) > 1:
+                self.error(c.path + "/" + param, "%s refers to one container, got %d" % (param, len(refs)))
+            name = refs[0].split("/")[-1]
+            for k in kinds_ok:
+                if name in idx[k]:
+                    return (k, idx[k][name])
+            self.error(c.path + "/" + param, "refers to %s, which is not a %s" % (refs[0], " or ".join(kinds_ok)))
+            return None
+
+        # ports
+        ports = []
+        req_ids = {}
+        for c in items["BswMModeRequestPort"]:
+            proc = self.need_choice(c, "BswMRequestProcessing", ("BSWM_IMMEDIATE", "BSWM_DEFERRED"))
+            srcs = [s for k in BSWM_SOURCES for s in walk(c, k)]
+            row = {"name": c.name, "src": None, "id": 0, "max": 0, "timer": 0, "proc": proc, "init": None}
+            if len(srcs) != 1:
+                self.error(c.path, "a BswMModeRequestPort has one source (BswMModeRequestSource: %s), got %d" % (", ".join(BSWM_SOURCES), len(srcs)))
+            else:
+                s = srcs[0]
+                row["src"] = s.definition
+                if s.definition == "BswMGenericRequest":
+                    rid, mx = self.need_int(s, "BswMModeRequesterId"), self.need_int(s, "BswMRequestedModeMax")
+                    if rid is not None:
+                        if not 0 <= rid <= 65535:
+                            self.error(s.path + "/BswMModeRequesterId", "%d is outside 0..65535" % rid)
+                        elif rid in req_ids:
+                            self.error(s.path + "/BswMModeRequesterId", "requester %d already has a port (%s)" % (rid, req_ids[rid]))
+                        req_ids[rid] = c.name
+                        row["id"] = rid
+                    if mx is not None:
+                        if not 0 <= mx <= 65535:
+                            self.error(s.path + "/BswMRequestedModeMax", "%d is outside 0..65535" % mx)
+                        row["max"] = mx
+                elif s.definition == "BswMLabTimerSource":
+                    t = ref_one(s, "BswMTimerRef", ("BswMTimer",))
+                    if t:
+                        row["timer"] = t[1]
+                    if proc == "BSWM_IMMEDIATE":
+                        self.error(c.path + "/BswMRequestProcessing", "a timer counts in BswM_MainFunction: its port is BSWM_DEFERRED")
+            if c.has("BswMModeInitValue"):
+                row["init_text"] = c.value("BswMModeInitValue")
+            ports.append(row)
+
+        def mode_value(port, text, where):
+            if port["src"] == "BswMEcuMIndication":
+                if text in BSWM_ECUM_STATES:
+                    return BSWM_ECUM_STATES.index(text)
+                self.error(where, "%s is an EcuM indication: the mode is %s, got '%s'" % (port["name"], " or ".join(BSWM_ECUM_STATES), text))
+            elif port["src"] == "BswMLabTimerSource":
+                if text in BSWM_TIMER_MODES:
+                    return BSWM_TIMER_MODES.index(text)
+                self.error(where, "%s is a timer: the mode is %s, got '%s'" % (port["name"], " or ".join(BSWM_TIMER_MODES), text))
+            elif port["src"] == "BswMGenericRequest":
+                try:
+                    v = int(text, 0)
+                except ValueError:
+                    v = None
+                if v is not None and 0 <= v <= port["max"]:
+                    return v
+                self.error(where, "%s is a generic request: the mode is a number from 0 to BswMRequestedModeMax %d, got '%s'" % (
+                    port["name"], port["max"], text))
+            return None
+
+        for c, row in zip(items["BswMModeRequestPort"], ports):
+            if "init_text" in row:
+                row["init"] = mode_value(row, row["init_text"], c.path + "/BswMModeInitValue")
+            elif row["src"] == "BswMLabTimerSource":
+                row["init"] = 0   # STOPPED
+        # conditions
+        conds = []
+        for c in items["BswMModeCondition"]:
+            ctype = self.need_choice(c, "BswMConditionType", ("BSWM_EQUALS", "BSWM_EQUALS_NOT"))
+            p = ref_one(c, "BswMConditionMode", ("BswMModeRequestPort",))
+            vals = walk(c, "BswMBswMode")
+            value = None
+            if len(vals) != 1:
+                self.error(c.path, "a BswMModeCondition has one BswMConditionValue/BswMBswMode (BswMBswRequestedMode)")
+            elif p:
+                text = self.need(vals[0], "BswMBswRequestedMode")
+                if text is not None:
+                    value = mode_value(ports[p[1]], text, vals[0].path + "/BswMBswRequestedMode")
+            conds.append((c.name, p[1] if p else 0, ctype != "BSWM_EQUALS_NOT", value or 0))
+        # expressions (and their cycles)
+        exprs, expr_args = [], {}
+        for i, c in enumerate(items["BswMLogicalExpression"]):
+            op = self.need_choice(c, "BswMLogicalOperator", ("BSWM_AND", "BSWM_OR", "BSWM_NAND", "BSWM_XOR"))
+            args = []
+            refs = c.refs.get("BswMArgumentRef", [])
+            if not refs:
+                self.error(c.path + "/BswMArgumentRef", "missing reference BswMArgumentRef (a condition or an expression)")
+            for r in refs:
+                name = r.split("/")[-1]
+                if name in idx["BswMModeCondition"]:
+                    args.append(("BSWM_ARG_CONDITION", idx["BswMModeCondition"][name]))
+                elif name in idx["BswMLogicalExpression"]:
+                    args.append(("BSWM_ARG_EXPRESSION", idx["BswMLogicalExpression"][name]))
+                else:
+                    self.error(c.path + "/BswMArgumentRef", "refers to %s, which is not a BswMModeCondition or BswMLogicalExpression" % r)
+            if op == "BSWM_XOR" and len(args) < 2:
+                self.error(c.path + "/BswMArgumentRef", "BSWM_XOR needs at least two arguments")
+            exprs.append((c.name, op or "BSWM_AND", args))
+            expr_args[i] = [a[1] for a in args if a[0] == "BSWM_ARG_EXPRESSION"]
+
+        def cyclic(graph, start):
+            seen, stack = set(), [start]
+            while stack:
+                n = stack.pop()
+                for m in graph.get(n, []):
+                    if m == start:
+                        return True
+                    if m not in seen:
+                        seen.add(m)
+                        stack.append(m)
+            return False
+        for i, c in enumerate(items["BswMLogicalExpression"]):
+            if cyclic(expr_args, i):
+                self.error(c.path + "/BswMArgumentRef", "%s refers back to itself (an expression cannot contain itself)" % c.name)
+        # rules
+        rules = []
+        for c in items["BswMRule"]:
+            init = self.need_choice(c, "BswMRuleInitState", ("BSWM_TRUE", "BSWM_FALSE", "BSWM_UNDEFINED"))
+            e = ref_one(c, "BswMRuleExpressionRef", ("BswMModeCondition", "BswMLogicalExpression"))
+            t = ref_one(c, "BswMRuleTrueActionList", ("BswMActionList",), optional=True)
+            f = ref_one(c, "BswMRuleFalseActionList", ("BswMActionList",), optional=True)
+            if not t and not f and not self.errors[nerr:]:
+                self.error(c.path, "%s has no action list (BswMRuleTrueActionList or BswMRuleFalseActionList): it does nothing" % c.name)
+            rules.append((c.name, e, init or "BSWM_UNDEFINED", t, f))
+        # actions
+        actions = []
+        for c in items["BswMAction"]:
+            av = [a for k in BSWM_ACTIONS for a in walk(c, k)]
+            row = ("USER_CALLOUT", "NULL_PTR", "", 0, 0)
+            if len(av) != 1:
+                self.error(c.path, "a BswMAction has one BswMAvailableActions choice (%s), got %d" % (", ".join(BSWM_ACTIONS), len(av)))
+            else:
+                a = av[0]
+                if a.definition == "BswMUserCallout":
+                    fn = self.need(a, "BswMUserCalloutFunction")
+                    if fn is not None and fn not in BSWM_CALLOUTS:
+                        self.error(a.path + "/BswMUserCalloutFunction", "%s is not a callout of the lab (%s)" % (fn, ", ".join(BSWM_CALLOUTS)))
+                    elif fn is not None:
+                        row = ("USER_CALLOUT", BSWM_CALLOUTS[fn], fn, 0, 0)
+                elif a.definition == "BswMTimerControl":
+                    act = self.need_choice(a, "BswMTimerAction", ("START", "STOP"))
+                    t = ref_one(a, "BswMTimerRef", ("BswMTimer",))
+                    ms = 0
+                    if act == "START":
+                        v = self.need_float(a, "BswMTimerValue")
+                        if v is not None:
+                            ms = int(round(v * 1000))
+                            if ms <= 0:
+                                self.error(a.path + "/BswMTimerValue", "a timer starts with a value above 0 s, got %g" % v)
+                    row = ("TIMER_START" if act == "START" else "TIMER_STOP", "NULL_PTR", "", t[1] if t else 0, ms)
+                else:
+                    row = ("ECUM_GODOWN", "NULL_PTR", "", 0, 0)
+            actions.append((c.name,) + row)
+        # action lists (and their cycles)
+        lists, list_calls = [], {}
+        for i, c in enumerate(items["BswMActionList"]):
+            exe = self.need_choice(c, "BswMActionListExecution", ("BSWM_TRIGGER", "BSWM_CONDITION"))
+            its = []
+            seen_idx = {}
+            for it in walk(c, "BswMActionListItem"):
+                n = self.need_int(it, "BswMActionListItemIndex")
+                ab = self.need_bool(it, "BswMAbortOnFail") if it.has("BswMAbortOnFail") else False
+                r = ref_one(it, "BswMActionListItemRef", ("BswMAction", "BswMActionList"))
+                if n is not None and n in seen_idx:
+                    self.error(it.path + "/BswMActionListItemIndex", "index %d is also %s's: the items run in index order" % (n, seen_idx[n]))
+                if n is not None:
+                    seen_idx[n] = it.name
+                if r:
+                    its.append((n if n is not None else 0, "BSWM_ITEM_ACTION" if r[0] == "BswMAction" else "BSWM_ITEM_LIST", r[1], bool(ab)))
+            if not its and not walk(c, "BswMActionListItem"):
+                self.error(c.path, "%s has no BswMActionListItem" % c.name)
+            its.sort(key=lambda x: x[0])
+            lists.append((c.name, exe != "BSWM_CONDITION", its))
+            list_calls[i] = [x[2] for x in its if x[1] == "BSWM_ITEM_LIST"]
+        for i, c in enumerate(items["BswMActionList"]):
+            if cyclic(list_calls, i):
+                self.error(c.path, "%s calls itself through its items" % c.name)
+        if len(self.errors) > nerr:
+            return
+        src_c = {"BswMEcuMIndication": "BSWM_SRC_ECUM_INDICATION", "BswMGenericRequest": "BSWM_SRC_GENERIC_REQUEST",
+                 "BswMLabTimerSource": "BSWM_SRC_TIMER"}
+        c = hdr
+        def table(ctype, name, rows, comment):
+            return ("/* %s */\nstatic const %s %s[] = {\n%s};\n" % (comment, ctype, name, "".join("    %s,\n" % r for r in rows))) if rows else ""
+        c += table("BswM_PortType", "BswM_Ports", ['{ "%s", %s, %du, %du, %du, %s, %s }' % (
+            p["name"], src_c[p["src"]], p["id"], p["max"], p["timer"], "BSWM_DEFERRED" if p["proc"] == "BSWM_DEFERRED" else "BSWM_IMMEDIATE",
+            "%du" % p["init"] if p["init"] is not None else "BSWM_MODE_UNDEFINED")
+            for p in ports], "Name, Source, RequesterId, MaxMode, Timer, Processing, InitMode")
+        c += table("BswM_ConditionType", "BswM_Conditions", ['{ "%s", %du, %s, %du }' % (n, p, "TRUE" if eq else "FALSE", v) for n, p, eq, v in conds],
+                   "Name, Port, Equals, Value")
+        for i, (n, op, args) in enumerate(exprs):
+            c += "static const BswM_ArgType BswM_Args_%d[] = { %s };   /* %s */\n" % (i, ", ".join("{ %s, %du }" % a for a in args), n)
+        c += table("BswM_ExpressionType", "BswM_Expressions", ['{ "%s", %s, BswM_Args_%d, %du }' % (n, op, i, len(args))
+                                                               for i, (n, op, args) in enumerate(exprs)], "Name, Operator, Args, ArgCount")
+        def arg(e):
+            return "{ %s, %du }" % ("BSWM_ARG_CONDITION" if e[0] == "BswMModeCondition" else "BSWM_ARG_EXPRESSION", e[1])
+        c += table("BswM_RuleType", "BswM_Rules", ['{ "%s", %s, %s, %s, %s }' % (
+            n, arg(e), init, "%du" % t[1] if t else "BSWM_NO_LIST", "%du" % f[1] if f else "BSWM_NO_LIST") for n, e, init, t, f in rules],
+            "Name, Expression, InitState, TrueList, FalseList")
+        for i, (n, trig, its) in enumerate(lists):
+            c += "static const BswM_ItemType BswM_Items_%d[] = { %s };   /* %s */\n" % (
+                i, ", ".join("{ %s, %du, %s }" % (k, x, "TRUE" if ab else "FALSE") for _n, k, x, ab in its), n)
+        c += table("BswM_ActionListType", "BswM_Lists", ['{ "%s", %s, BswM_Items_%d, %du }' % (n, "TRUE" if trig else "FALSE", i, len(its))
+                                                         for i, (n, trig, its) in enumerate(lists)], "Name, Trigger, Items, ItemCount")
+        c += table("BswM_ActionType", "BswM_Actions", ['{ "%s", BSWM_ACTION_%s, %s, "%s", %du, %du }' % a for a in actions],
+                   "Name, Kind, Callout, CalloutName, Timer, TimerMs")
+        c += table("BswM_TimerType", "BswM_Timers", ['{ "%s" }' % t.name for t in items["BswMTimer"]], "Name")
+        def ref(name, rows):
+            return ("%s, %du" % (name, len(rows))) if rows else "NULL_PTR, 0u"
+        c += "\nconst BswM_ConfigType BswM_Config = { TRUE, %du, %s, %s, %s, %s, %s, %s, %s };\n" % (
+            period_ms, ref("BswM_Ports", ports), ref("BswM_Conditions", conds), ref("BswM_Expressions", exprs), ref("BswM_Rules", rules),
+            ref("BswM_Lists", lists), ref("BswM_Actions", actions), ref("BswM_Timers", items["BswMTimer"]))
+        self.files["os/BswM_Cfg.c"] = c
+
     # ---------------------------------------------------------------- Spi
     def need_float(self, c, param):
         v = self.need(c, param)
@@ -1340,6 +1611,9 @@ class Gen:
                 self.error(modules["Os"].path, SPC58_NO_OS)
         if spi and "Os" in modules:
             self.gen_ecum(modules.get("EcuM"))
+            self.gen_bswm(modules.get("BswM"))
+        elif "BswM" in modules:
+            self.error(modules["BswM"].path, "the BswM module runs on the OS: it needs an Os module" if spi else SPC58_NO_OS)
         elif "EcuM" in modules:
             self.error(modules["EcuM"].path, "the EcuM module starts the OS: it needs an Os module" if spi else SPC58_NO_OS)
         if spi and ("Os" in modules or "Rte" in modules):

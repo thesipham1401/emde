@@ -26,6 +26,7 @@ import xml.etree.ElementTree as ET
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import build  # noqa: E402
 import refcfg  # noqa: E402
+import modes  # noqa: E402
 import timing  # noqa: E402
 from variants import load_set  # noqa: E402
 
@@ -36,7 +37,8 @@ PROGRESS = os.path.join(OUT_DIR, "progress.json")
 FAULT_KINDS = ("arxml", "driver", "app", "board")
 EXPECT_OPS = ("where", "absent", "min")
 KEYS = ("id", "title", "variant", "symptom", "faults", "expect", "runMs", "tools", "hints", "answer", "explanation")
-OPTIONAL = ("os",)   # I5: the application on the OS (os_app_arxml, app/os), observed with the Timeline tab and the timing report
+OPTIONAL = ("os", "modes")   # I5: the application on the OS (os_app_arxml, app/os), observed with the Timeline tab and the timing report;
+# I6 "modes": the run plays step 24's script (tools/modes.py SCRIPT: KL15 and CAN wake-ups) and the Modes report is shown
 
 
 class ScenarioError(Exception):
@@ -182,7 +184,7 @@ def prepare(s, out):
         fh.write(text)
     shutil.copytree(os.path.join(ROOT, "mcal", "reference"), os.path.join(out, "drivers"))
     shutil.copytree(os.path.join(ROOT, "app"), os.path.join(out, "app"))
-    with open(os.path.join(ROOT, "tests", "config", "aurix", "board.json"), encoding="utf-8") as fh:
+    with open(build.OS_BOARD if s.get("os") else os.path.join(ROOT, "tests", "config", "aurix", "board.json"), encoding="utf-8") as fh:
         board = json.load(fh)
     for f in s["faults"]:
         if f["kind"] == "driver":
@@ -226,7 +228,7 @@ def build_scenario(s, quiet=True):
     prepare(s, out)
     if s.get("os"):   # I5: the application on the OS, as app.exe so that the dashboard's --scenario runs it
         exe = build.build_os_app(True, s["variant"], outdir=out, arxml=os.path.join(out, "Mcal.arxml"), quiet=quiet,
-                                 appdir=os.path.join(out, "app"))
+                                 appdir=os.path.join(out, "app"), board=os.path.join(out, "board.json"))
         app = os.path.join(out, "app" + build.EXE)
         shutil.copyfile(exe, app)
         build.datasheet.write_pages(load_set(s["variant"]), os.path.join(out, "datasheet"))
@@ -250,7 +252,8 @@ def build_scenario(s, quiet=True):
 
 def run(s, out, exe):
     """Runs the scenario's program runMs with events; writes events.jsonl; returns the events."""
-    r = subprocess.run([exe, "--events", "--max-ms", str(s["runMs"])], cwd=ROOT, capture_output=True, encoding="utf-8",
+    extra = modes.script_args() if s.get("modes") else []
+    r = subprocess.run([exe, "--events", "--max-ms", str(s["runMs"])] + extra, cwd=ROOT, capture_output=True, encoding="utf-8",
                        errors="replace", timeout=build.TEST_TIMEOUT_S)
     with open(os.path.join(out, "events.jsonl"), "w", encoding="utf-8", newline="\n") as f:
         f.write(r.stdout)
@@ -330,9 +333,12 @@ def show_os(s, out, events):
         print("warning: %s" % w)
     for line in timing.report(res, startup_reasons=False):
         print(line)
+    if s.get("modes"):   # I6
+        for line in modes.report(modes.analyze([json.dumps(e) for e in events], s["runMs"]), reasons=False):
+            print(line)
     print()
     print("Look with:")
-    print("  node tools/dashboard.mjs --scenario %d          (Timeline tab)" % s["id"])
+    print("  node tools/dashboard.mjs --scenario %d          (Timeline tab%s)" % (s["id"], ", Modes" if s.get("modes") else ""))
     print("  %s  (the configuration), %s  (the event log), %s/  (Requirements §5)" % (
         rel(os.path.join(out, "Mcal.arxml")), rel(os.path.join(out, "events.jsonl")), rel(os.path.join(out, "datasheet"))))
     print()

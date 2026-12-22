@@ -11,6 +11,7 @@
     python tools/build.py seeds [--count N] [--start S]          the reference suite on seed boards S..S+N-1 (default 20 from 0)
     python tools/build.py app --os [--ref]                       the application on the OS (integration lab, AURIX): build/aurix/os_app.exe
     python tools/build.py timing [--ref] [--ms N]                build and run it, print the timing report against Requirements §5
+    python tools/build.py modes [--ref]                          build it, run step 24's script (KL15, CAN wake-up), report §7 Modes
 
 --ref links mcal/reference instead of your drivers in mcal/src.
 --step N runs only the tests of exercise steps 0..N.
@@ -38,6 +39,7 @@ import xml.etree.ElementTree as ET
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import datasheet  # noqa: E402
+import modes  # noqa: E402
 import timing  # noqa: E402
 import traffic  # noqa: E402
 from gen_config import read_arxml, spi_wiring_problems  # noqa: E402
@@ -184,30 +186,50 @@ def os_app_arxml_path(vset, outdir):
     return path
 
 
-def build_os_app(ref, variant, outdir=None, arxml=None, quiet=False, appdir=None):
+OS_BOARD = os.path.join(ROOT, "tests", "config", "aurix", "board_os.json")
+KL15_SWITCH = {"name": "Kl15Switch", "pin": "P00.8", "pullsTo": "VDD", "closed": True}   # I6: the ignition, closed = KL15 on
+
+
+def learner_os_board(outdir):
+    """Your board (config/aurix/board.json) with the ignition switch on P00.8 for the application on the OS (I6, step 24), written to
+    outdir/board_os.json; your file stays as it is."""
+    with open(os.path.join(ROOT, "config", "aurix", "board.json"), encoding="utf-8") as f:
+        b = json.load(f)
+    b["switches"] = [s for s in b.get("switches", []) if s.get("pin") != KL15_SWITCH["pin"]] + [dict(KL15_SWITCH)]
+    path = os.path.join(outdir, "board_os.json")
+    os.makedirs(outdir, exist_ok=True)
+    with open(path, "w", encoding="utf-8", newline="\n") as f:
+        json.dump(b, f, indent=2)
+    return path
+
+
+def build_os_app(ref, variant, outdir=None, arxml=None, quiet=False, appdir=None, board=None):
     """build/aurix/os_app.exe (or outdir/os_app.exe): the drivers, the OS (os/), the generated Os_Cfg.c and app/os. --ref: the
     reference drivers and app/os/reference/Tasks.c on tools/refcfg.py os_app_arxml; yours: your drivers and app/os/Tasks.c on
     config/aurix/Mcal.arxml (arxml: another file in either role). appdir: a copy of app/ to build from (I5 scenarios)."""
     app = appdir or os.path.join(ROOT, "app")
     outdir = outdir or os.path.join(ROOT, "build", "aurix")
-    if ref:
-        gendir = gen("aurix", "test", variant, arxml or os_app_arxml_path(variant, outdir), os.path.join(outdir, "gen", "os_ref"))
+    if ref:   # I6: the OS application's board has the ignition switch, Kl15Switch (closed: KL15 on)
+        gendir = gen("aurix", "test", variant, arxml or os_app_arxml_path(variant, outdir), os.path.join(outdir, "gen", "os_ref"),
+                     board=board or OS_BOARD)
     else:
-        gendir = gen("aurix", "app", variant, arxml, os.path.join(outdir, "gen", "os_app"))
+        gendir = gen("aurix", "app", variant, arxml, os.path.join(outdir, "gen", "os_app"), board=board or learner_os_board(outdir))
     oscfg = os.path.join(gendir, "os", "Os_Cfg.c")
     if not os.path.exists(oscfg):
         sys.exit("no Os module in %s: step 19 adds it (tasks, alarms and OsIsrs; see the README, Integration lab)" % (
             rel(arxml) if arxml else "config/aurix/Mcal.arxml"))
     sources, includes = common("aurix", ref, gendir)
     sources += os_sources() + [oscfg] + [os.path.join(app, f) for f in ("DoorLock.c", "Comms.c")]
-    sources += [os.path.join(app, "os", f) for f in ("main_os.c", "Runnables.c", "Rte_Ea.c")]
+    sources += [os.path.join(app, "os", f) for f in ("main_os.c", "Runnables.c", "Rte_Ea.c", "Modes.c")]
     sources += [os.path.join(ROOT, "ecum", "EcuM.c"), os.path.join(gendir, "os", "EcuM_Cfg.c")]   # I4
+    sources += [os.path.join(ROOT, "bswm", "BswM.c"), os.path.join(gendir, "os", "BswM_Cfg.c")]   # I6
     sources.append(os.path.join(app, "os", "reference", "Tasks.c") if ref else os.path.join(app, "os", "Tasks.c"))
     if appdir:
         includes.insert(0, appdir)
     if ref:
         sources.append(write_test_stubs(gendir, os.path.join(outdir, "os_app_stubs.c")))
-    includes += [os.path.join(ROOT, "os"), os.path.join(ROOT, "ecum"), os.path.join(app, "os"), os.path.join(gendir, "os")]
+    includes += [os.path.join(ROOT, "os"), os.path.join(ROOT, "ecum"), os.path.join(ROOT, "bswm"), os.path.join(app, "os"),
+                 os.path.join(gendir, "os")]
     out = os.path.join(outdir, "os_app" + EXE)
     compile_exe("aurix", ref, sources, includes, out, "" if ref else
                 ": an undefined OsTask_<name> means app/os/Tasks.c has no TASK(<name>) for that OsTask", quiet)
@@ -216,10 +238,11 @@ def build_os_app(ref, variant, outdir=None, arxml=None, quiet=False, appdir=None
     return out
 
 
-def run_os_app(exe, run_ms):
-    """Runs the OS application run_ms ms with events; returns (stdout lines, None) or (None, why it did not finish)."""
+def run_os_app(exe, run_ms, extra=()):
+    """Runs the OS application run_ms ms with events (extra: more arguments, such as modes.script_args()); returns (stdout lines,
+    None) or (None, why it did not finish)."""
     try:
-        r = subprocess.run([exe, "--events", "--max-ms", str(run_ms)], cwd=ROOT, capture_output=True, encoding="utf-8", errors="replace",
+        r = subprocess.run([exe, "--events", "--max-ms", str(run_ms)] + list(extra), cwd=ROOT, capture_output=True, encoding="utf-8", errors="replace",
                            timeout=TEST_TIMEOUT_S)
     except subprocess.TimeoutExpired:
         return None, "the application on the OS did not finish %d ms within %d s: a wait loop that never ends?" % (run_ms, TEST_TIMEOUT_S)
@@ -263,6 +286,32 @@ def os_steps(ref, variant, test_mcu):
     return _os_steps_cache.setdefault(key, out)
 
 
+def modes_step(ref, variant, test_mcu):
+    """Step 24 (I6): the same build as steps 19 to 23, run modes.RUN_MS ms with modes.SCRIPT; the problems against §7 Modes."""
+    if os_steps(ref, variant, test_mcu)[19]:
+        return Problems(["step 19 first: the application on the OS does not run"])
+    exe = os.path.join(OS_STEP_DIR, "os_app" + EXE)
+    lines, why = run_os_app(exe, modes.RUN_MS, modes.script_args())
+    if lines is None:
+        return Problems([why])
+    p = modes.problems(modes.analyze(lines, modes.RUN_MS))
+    return Problems(p + ["full report: python tools/build.py modes%s" % (" --ref" if ref else "")]) if p else Problems()
+
+
+def cmd_modes(args):
+    exe = build_os_app(args.ref, args.variant)
+    lines, why = run_os_app(exe, modes.RUN_MS, modes.script_args())
+    if lines is None:
+        print("FAIL  " + why)
+        return 1
+    res = modes.analyze(lines, modes.RUN_MS)
+    print("ran %d ms of virtual time on the OS with step 24's script (%s)" % (modes.RUN_MS, "reference" if args.ref else "your Tasks.c and configuration"))
+    for line in modes.report(res):
+        print(line)
+    print("watch it: node tools/dashboard.mjs --os%s --modes (Timeline tab)" % (" --ref" if args.ref else ""))
+    return 1 if modes.problems(res) else 0
+
+
 def cmd_timing(args):
     exe = build_os_app(args.ref, args.variant)
     lines, why = run_os_app(exe, args.ms)
@@ -292,7 +341,7 @@ def write_sheets(flavor, variant, out=None):
     return index
 
 
-SUITE_ORDER = ["vmcu", "spi_wire", "can_bus", "dev_tcan2451", "dev_l9966", "qspi", "port", "dio", "mcu", "gpt", "app", "spi", "boardup", "wake", "spi_irq", "spi_dma", "comms", "os"]   # exercise-step order; other files follow
+SUITE_ORDER = ["vmcu", "spi_wire", "can_bus", "dev_tcan2451", "dev_l9966", "qspi", "port", "dio", "mcu", "gpt", "app", "spi", "boardup", "wake", "spi_irq", "spi_dma", "comms", "os", "bswm"]   # exercise-step order; other files follow
 
 
 def suite_rank(path):
@@ -331,8 +380,8 @@ def build_tests(flavor, ref, test_mcu=None):
                 os.path.join(ROOT, "tests", "test_main.c")] + tests + [write_suites(flavor, tests)]
     includes.append(os.path.join(ROOT, "tests"))
     if flavor == "aurix":   # the integration lab's OS (I1), for its own suite: never the generated Os_Cfg.c (the tests build their configurations)
-        sources += os_sources()
-        includes.append(os.path.join(ROOT, "os"))
+        sources += os_sources() + [os.path.join(ROOT, "bswm", "BswM.c")]   # and BswM (I6), whose suite stubs EcuM and the callouts
+        includes += [os.path.join(ROOT, "os"), os.path.join(ROOT, "bswm"), os.path.join(ROOT, "ecum")]
     out = os.path.join(ROOT, "build", flavor, "tests" + EXE)
     compile_exe(flavor, ref, sources, includes, out)
     return out
@@ -749,6 +798,8 @@ def run_checks(step, ref, flavor, variant, test_mcu=None):
         checks.append((22, "os_isrs_and_stacks", os_steps(ref, variant, test_mcu)[22]))
     if step >= 23 and flavor == "aurix":   # I4
         checks.append((23, "os_startup_order", os_steps(ref, variant, test_mcu)[23]))
+    if step >= 24 and flavor == "aurix":   # I6
+        checks.append((24, "os_modes_sleep_and_wake", modes_step(ref, variant, test_mcu)))
     passed = 0
     for s, name, problems in checks:
         kind = "App" if s == 18 else ("Os " if s >= 19 else "Src")
@@ -765,7 +816,8 @@ def run_checks(step, ref, flavor, variant, test_mcu=None):
 # Python test files: (exercise step, suite name, file)
 PY_TESTS = [(0, "Variants", "test_variants.py"), (0, "Pintable", "test_pintable.py"), (0, "Datasheet", "test_datasheet.py"),
             (0, "Chipspec", "test_chipspec.py"), (0, "Checker", "test_checker.py"), (0, "Traffic", "test_traffic.py"), (0, "Image", "test_image.py"),
-            (0, "Scenarios", "test_scenarios.py"), (0, "OsGen", "test_os_gen.py"), (0, "Timing", "test_timing.py"), (7, "Gen", "test_gen.py")]
+            (0, "Scenarios", "test_scenarios.py"), (0, "OsGen", "test_os_gen.py"), (0, "Timing", "test_timing.py"),
+            (0, "Modes", "test_modes.py"), (7, "Gen", "test_gen.py")]
 
 
 def run_py_tests(step, name, script):
@@ -895,7 +947,7 @@ def main():
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8")   # the step summary uses a middle dot
     ap = argparse.ArgumentParser(description="MCAL lab build driver")
-    ap.add_argument("command", choices=["test", "run", "gen", "app", "sheets", "seeds", "snapshot", "image", "timing"])
+    ap.add_argument("command", choices=["test", "run", "gen", "app", "sheets", "seeds", "snapshot", "image", "timing", "modes"])
     ap.add_argument("--flavor", choices=["aurix", "spc58"])
     ap.add_argument("--variant", help="variant set (one MCU variant name) for the app build, e.g. aurix-2 or seed:7:aurix")
     ap.add_argument("--seed", type=int, help="random variant set seed:N:<flavor> instead of --variant")
@@ -940,12 +992,14 @@ def main():
             sys.exit("ERROR --flavor %s disagrees with the MCU variant %s (%s): leave --flavor out" % (
                 args.flavor, vs["mcu"]["name"], vs["flavor"]))
         args.flavor = vs["flavor"]
-    if (args.os or args.command == "timing") and args.flavor != "aurix":
+    if (args.os or args.command in ("timing", "modes")) and args.flavor != "aurix":
         sys.exit("ERROR the application on the OS (integration lab) is AURIX only")
     if args.os and args.command not in ("app", "run"):
         sys.exit("ERROR --os belongs to the 'app' and 'run' commands ('timing' always runs the application on the OS)")
     if args.command == "timing":
         return cmd_timing(args)
+    if args.command == "modes":
+        return cmd_modes(args)
     if args.command == "app" and args.os:
         build_os_app(args.ref, args.variant)
         return 0

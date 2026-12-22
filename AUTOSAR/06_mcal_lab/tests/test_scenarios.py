@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """test_scenarios.py - M4: the scenario files and tools/scenario.py without building anything: the format of every scenario, that
 each fault still finds its target in the reference configuration, drivers and application, the symptom matcher, the answer check and
-the hint / answer / give-up flow; I5: the scenarios of the application on the OS (15..21; 22..24 the start-up, I4). The builds and runs are in
+the hint / answer / give-up flow; I5: the scenarios of the application on the OS (15..21; 22..24 the start-up, I4; 25..27 the modes, I6). The builds and runs are in
 test_scenario_runs.py."""
 import io
 import json
@@ -22,10 +22,11 @@ from variants import load_set  # noqa: E402
 class Files(unittest.TestCase):
     def test_every_scenario_is_valid_and_numbered_by_its_file(self):
         fs = S.files()
-        self.assertEqual(len(fs), 24)
+        self.assertEqual(len(fs), 27)
         ids = [S.load_file(f)["id"] for f in fs]
-        self.assertEqual(ids, list(range(1, 25)))
-        self.assertEqual([S.load_file(f)["id"] for f in fs if S.load_file(f).get("os")], list(range(15, 25)))
+        self.assertEqual(ids, list(range(1, 28)))
+        self.assertEqual([S.load_file(f)["id"] for f in fs if S.load_file(f).get("os")], list(range(15, 28)))
+        self.assertEqual([S.load_file(f)["id"] for f in fs if S.load_file(f).get("modes")], [25, 26, 27])
         for f in fs:
             self.assertEqual(int(os.path.basename(f)[:2]), S.load_file(f)["id"])
 

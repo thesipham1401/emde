@@ -252,6 +252,10 @@
       <table class="tbl" id="tlStartup"><thead><tr><th>init function</th><th>list</th><th>start</th><th>takes</th><th>result</th></tr></thead><tbody></tbody></table>
       <p class="note" id="tlStartupNote">I4, step 23 (Requirements §6): EcuM's init lists in the order they ran, StartOS between them. A row turns red when its init function failed; <code>build.py timing</code> judges the order.</p>
     </section>
+    <section><h2>Modes</h2>
+      <table class="tbl" id="tlModes"><thead><tr><th>time</th><th>event</th></tr></thead><tbody></tbody></table>
+      <p class="note">I6, step 24 (Requirements §7): BswM's rules and actions, EcuM's shutdown, KL15 and the supply. Toggle KL15 on the Board tab (Kl15Switch) and send a CAN wake-up; <code>build.py modes</code> runs the step's script and judges it.</p>
+    </section>
     <section><h2>OS errors</h2><div id="tlErrs" class="note" style="margin:0">none</div></section>
   </div>
 </main>
@@ -580,7 +584,7 @@ function handle(ev) {
       $('pll').textContent = ev.pllLocked ? 'locked' : 'unlocked'; $('pll').className = ev.pllLocked ? 'locked' : 'unlocked';
       break;
     case 'pin': pins.set(ev.pin, ev); dirtyPins.add(ev.pin); record(ev); break;
-    case 'switch': switches.set(ev.pin, ev.closed); drawSwitch(ev.pin); if (!ev.snap) { eventHistory.push(ev); log(ev); } break;
+    case 'switch': switches.set(ev.pin, ev.closed); drawSwitch(ev.pin); if (!ev.snap) { eventHistory.push(ev); log(ev); tlEvent(ev); } break;
     case 'reg': {
       const key = `${ev.periph}.${ev.reg}`;
       regs.set(key, ev);
@@ -589,10 +593,11 @@ function handle(ev) {
       break;
     }
     case 'power': if (ev.state === 'off') setMcu(true);   // supply back: the MCU stays off until its boot event
-      if (!ev.snap) { eventHistory.push(ev); log(ev); } break;
-    case 'boot': setMcu(false); eventHistory.push(ev); log(ev); break;
-    case 'partner': eventHistory.push(ev); log(ev); break;
-    case 'gpt': case 'irq': case 'det': case 'warn': eventHistory.push(ev); log(ev); break;
+      if (!ev.snap) { eventHistory.push(ev); log(ev); tlEvent(ev); } break;
+    case 'boot': setMcu(false); eventHistory.push(ev); log(ev); tlEvent(ev); break;
+    case 'partner': eventHistory.push(ev); log(ev); tlEvent(ev); break;
+    case 'warn': eventHistory.push(ev); log(ev); tlEvent(ev); break;   // I6: EcuM's and BswM's warnings go to the Modes log too
+    case 'gpt': case 'irq': case 'det': eventHistory.push(ev); log(ev); break;
     case 'history': for (const h of ev.events) { eventHistory.push(h); log(h); } break;
     case 'scenario': {   // a planted-fault scenario (tools/scenario.py): its title and symptom, never the fault
       const b = $('scen');
@@ -609,6 +614,7 @@ function handle(ev) {
     case 'osMeta': $('tabTl').hidden = false; tlEvent(ev); break;
     case 'osStats': case 'osHistory': case 'task': case 'isr': case 'run': case 'lock': tlEvent(ev); break;
     case 'ecumMeta': case 'ecum': case 'ecumHistory': tlEvent(ev); break;   // I4: the start-up table
+    case 'bswm': case 'ecumDown': case 'osDown': case 'modesHistory': tlEvent(ev); break;   // I6: the Modes log
     case 'oserr': case 'race': tlEvent(ev); eventHistory.push(ev); log(ev); break;
     case 'end': case 'exit': ended = true; setStatus(); break;
     case 'restart':
@@ -1342,6 +1348,9 @@ function handle(ev) {
     case 'osMeta': T.tl.add(ev); T.live = true; T.curA = T.curB = null; drawLive(); T.dirty = T.tablesDirty = true; break;
     case 'osHistory': T.tl.replay(ev.events); T.dirty = T.tablesDirty = true; break;   // a late page (tools/dashboard_state.mjs)
     case 'osStats': case 'oserr': case 'race': case 'ecumMeta': case 'ecum': case 'ecumHistory': T.tl.add(ev); T.tablesDirty = T.dirty = true; break;
+    case 'bswm': case 'ecumDown': case 'osDown': case 'modesHistory': case 'power': case 'boot': case 'partner': case 'switch': case 'warn':
+      if (T.tl.add(ev)) T.tablesDirty = true;
+      break;
     default: if (T.tl.add(ev)) T.dirty = true; break;
   }
 }
@@ -1508,8 +1517,15 @@ function drawStartup() {
   $('tlStartupNote').classList.toggle('bad', bad);
   $('tlStartupNote').innerHTML = bad ? 'No EcuM module: the drivers started in the lab\'s default order (step 23 fails).' : STARTUP_NOTE;
 }
+function drawModes() {
+  const m = T.tl.modes;
+  $('tlModes').tBodies[0].innerHTML = m.length
+    ? m.slice().reverse().map((x) => `<tr class="${x.kind === 'bad' ? 'bad' : ''}"><td>${(x.t / 1e6).toFixed(3)} ms</td><td>${esc(x.text)}</td></tr>`).join('')
+    : '<tr><td colspan="2">no mode change seen yet (BswM arrives in I6)</td></tr>';
+}
 function drawTables() {
   drawStartup();
+  drawModes();
   const st = statsTables(T.tl.meta, T.tl.stats);
   const errs = T.tl.errors;
   $('tlErrs').innerHTML = errs.length

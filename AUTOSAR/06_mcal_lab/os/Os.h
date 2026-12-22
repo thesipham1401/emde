@@ -96,6 +96,9 @@ typedef uint8  AppModeType;
 /* ---------------------------------------------------------------- services */
 void          StartOS(AppModeType Mode);          /* initialises, starts the autostart alarms, then idles until the run ends */
 void          ShutdownOS(StatusType Error);
+/* I6: after ShutdownOS the CPU runs nothing more. Called from a task after the shutdown (EcuM_GoDownHaltPoll), it ends that task's
+ * job at once, as if the code after the call never ran; elsewhere, or while the OS runs, it does nothing. */
+void          Os_Lab_Halt(void);
 StatusType    ActivateTask(TaskType TaskID);
 StatusType    TerminateTask(void);                /* does not return when it succeeds */
 StatusType    ChainTask(TaskType TaskID);         /* does not return when it succeeds */

@@ -5,6 +5,7 @@
 #include "Os_Cfg.h"
 #include "Runnables.h"
 #include "EcuM.h"
+#include "BswM.h"
 
 /* I4: autostart (StartOS activates it) and the most urgent task, so the rest of the start-up (the RTE start) is done before the
  * first runnable runs */
@@ -24,6 +25,7 @@ TASK(Task_10ms)
 {
     RE_Comms_10ms();      /* first: its SPI items have 1 ms deadlines of their own (§4) */
     RE_DoorLock_10ms();
+    BswM_MainFunction();  /* I6: its timers (the post-run) count here and its deferred ports are arbitrated (§7) */
     TerminateTask();
 }
 

@@ -3,7 +3,8 @@
 //
 //   node tools/dashboard.mjs [--flavor aurix|spc58] [--variant MCU | --seed N] [--ref] [--port 8090] [--no-build] [--app]
 //   node tools/dashboard.mjs --scenario N [--port 8090] [--no-build] [--app]      a planted-fault scenario (M4, tools/scenario.py)
-//   node tools/dashboard.mjs --os [--variant MCU] [--ref] [--port 8090] [--no-build] [--app]   the app on the OS (integration lab, AURIX)
+//   node tools/dashboard.mjs --os [--variant MCU] [--ref] [--modes] [--port 8090] [--no-build] [--app]   the app on the OS (integration lab, AURIX)
+//     --modes plays step 24's script (tools/modes.py SCRIPT: KL15 and CAN wake-ups at set times, I6) on every (re)start
 //
 // Builds build/<flavor>/app.exe (python tools/build.py app), runs it with --events --pace 1,
 // serves tools/dashboard.html on 127.0.0.1 only, relays the program's JSON events to the page
@@ -48,6 +49,8 @@ const osApp = args.includes('--os');
 if (osApp && (scenarioArg !== null || seed !== null || flavor !== 'aurix')) {
   console.error('--os is the AURIX app on the OS: it takes --variant (an AURIX board), --ref, --port, --no-build and --app only'); process.exit(2);
 }
+const modesRun = args.includes('--modes');
+if (modesRun && !osApp) { console.error('--modes is step 24\'s script for the app on the OS: give --os too'); process.exit(2); }
 const port = Number(opt('--port', '8090'));
 const ref = args.includes('--ref');
 const scenDir = scenarioArg === null ? null : join(ROOT, 'build', 'scenario', String(Number(scenarioArg)).padStart(2, '0'));
@@ -73,7 +76,16 @@ if (scenarioArg !== null) {
   const file = readdirSync(join(ROOT, 'scenarios')).find((f) => f.startsWith(String(Number(scenarioArg)).padStart(2, '0') + '_'));
   if (!file) { console.error(`no scenario ${scenarioArg}`); process.exit(2); }
   const s = JSON.parse(readFileSync(join(ROOT, 'scenarios', file), 'utf-8'));
-  scenarioInfo = { type: 'scenario', id: s.id, title: s.title, symptom: s.symptom, variant: s.variant };
+  scenarioInfo = { type: 'scenario', id: s.id, title: s.title, symptom: s.symptom, variant: s.variant, modes: !!s.modes };
+}
+
+// I6: step 24's script (tools/modes.py SCRIPT), for --modes and the scenarios that play it
+let scriptArgs = [];
+if (modesRun || (scenarioInfo && scenarioInfo.modes)) {
+  const r = spawnSync(python, ['-c', 'import json, sys; sys.path.insert(0, "tools"); import modes; print(json.dumps(modes.script_args()))'],
+                      { cwd: ROOT, encoding: 'utf-8' });
+  if (r.status !== 0) { console.error('cannot read tools/modes.py SCRIPT'); process.exit(1); }
+  scriptArgs = JSON.parse(r.stdout);
 }
 
 // ---------------------------------------------------------------- the program
@@ -88,7 +100,7 @@ function broadcast(ev) {
 function start() {
   resetState();
   if (scenarioInfo) remember(scenarioInfo);
-  child = spawn(exe, ['--events', '--pace', '1'], { cwd: ROOT, stdio: ['pipe', 'pipe', 'inherit'] });
+  child = spawn(exe, ['--events', '--pace', '1', ...scriptArgs], { cwd: ROOT, stdio: ['pipe', 'pipe', 'inherit'] });
   const me = child;
   createInterface({ input: child.stdout }).on('line', (line) => {
     if (me !== child) return;   // buffered output of a program killed by restart

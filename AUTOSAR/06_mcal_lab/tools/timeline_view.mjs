@@ -10,7 +10,7 @@ export const KEEP_NS = 2e9;          // segments and marks older than this behin
 export const MAX_SEGMENTS = 60000;
 
 export class Timeline {
-  constructor() { this.startup = null; this.reset(null); }   // startup (I4) outlives reset: EcuM runs before StartOS
+  constructor() { this.startup = null; this.modes = []; this.reset(null); }   // startup (I4) and modes (I6) outlive reset: they span StartOS
 
   reset(meta) {
     this.meta = meta;
@@ -84,6 +84,9 @@ export class Timeline {
       case 'ecumMeta': this.startup = { meta: ev, items: [], startOs: null }; return true;   // a new start-up (I4)
       case 'ecum': if (this.startup) this.startup.items.push({ ...ev, afterStartOS: this.startup.startOs !== null }); return true;
       case 'ecumHistory': this.startup = { meta: ev.meta, items: ev.items, startOs: ev.startOs }; return true;   // a late page
+      case 'modesHistory': this.modes = ev.events.slice(); return true;   // a late page (I6)
+      case 'bswm': case 'ecumDown': case 'osDown': case 'power': case 'boot': case 'partner': case 'switch': case 'warn':
+        return addMode(this.modes, ev);
       case 'osMeta':
         if (this.startup && this.startup.startOs === null) this.startup.startOs = ev.t;
         this.reset(ev);
@@ -264,6 +267,35 @@ export function statsTables(meta, stats) {
 }
 
 // ---------------------------------------------------------------- formatting
+// ---------------------------------------------------------------- the modes (I6): the ECU's life as BswM, EcuM and the board saw it
+export const MODES_KL15_PIN = 'P00.8';
+export const MODES_KEEP = 60;
+// the text of an event for the Modes log, or null when it is not one; tools/modes.py judges them (build.py modes, step 24)
+export function modeText(ev) {
+  switch (ev.type) {
+    case 'bswm':
+      if (ev.ev === 'rule') return { text: `rule ${ev.rule} ${ev.result}`, kind: 'rule' };
+      if (ev.ev === 'action') return { text: `action ${ev.action}${ev.ok === 0 ? ' E_NOT_OK' : ''}`, kind: ev.ok === 0 ? 'bad' : 'action' };
+      if (ev.ev === 'abort') return { text: `list ${ev.list} aborted`, kind: 'bad' };
+      return null;
+    case 'ecumDown': return { text: `EcuM_GoDownHaltPoll (target ${ev.target})`, kind: 'down' };
+    case 'osDown': return { text: 'ShutdownOS', kind: 'down' };
+    case 'power': return { text: ev.state === 'off' ? 'VCC1 off: the ECU sleeps' : 'VCC1 on', kind: 'power' };
+    case 'boot': return { text: `boot ${ev.n}`, kind: 'power' };
+    case 'partner': return { text: 'CAN wake-up pattern', kind: 'power' };
+    case 'switch': return ev.pin === MODES_KL15_PIN ? { text: `KL15 ${ev.closed ? 'on' : 'off'}`, kind: 'kl15' } : null;
+    case 'warn': return /EcuM|BswM/.test(ev.text || '') ? { text: ev.text, kind: 'bad' } : null;
+    default: return null;
+  }
+}
+export function addMode(list, ev) {
+  const m = modeText(ev);
+  if (!m) return false;
+  list.push({ t: ev.t, ...m });
+  if (list.length > MODES_KEEP) list.splice(0, list.length - MODES_KEEP);
+  return true;
+}
+
 // ---------------------------------------------------------------- the start-up (I4): the init functions in the order they ran, StartOS
 // between them; tools/timing.py judges the order (build.py timing, step 23), the page only shows it
 export function startupRows(startup) {

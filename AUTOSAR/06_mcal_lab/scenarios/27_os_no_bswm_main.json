@@ -1,0 +1,55 @@
+{
+  "id": 27,
+  "title": "The post-run never ends",
+  "variant": "aurix-1",
+  "os": true,
+  "modes": true,
+  "symptom": "After a rework of the task bodies the ECU no longer sleeps after ignition off: the post-run starts and never ends. The BswM configuration was not touched, and BswM reacts to KL15 as before.",
+  "faults": [
+    {
+      "kind": "app",
+      "file": "os/reference/Tasks.c",
+      "find": "    BswM_MainFunction();",
+      "replace": "    /* BswM: nothing to do every 10 ms */"
+    }
+  ],
+  "expect": [
+    {
+      "type": "power",
+      "where": {
+        "state": "off"
+      },
+      "absent": true
+    },
+    {
+      "type": "bswm",
+      "where": {
+        "ev": "main"
+      },
+      "absent": true
+    },
+    {
+      "type": "bswm",
+      "where": {
+        "ev": "action",
+        "action": "A_StartPostRun"
+      }
+    }
+  ],
+  "runMs": 2500,
+  "tools": [
+    "modes report (build.py modes)",
+    "Timeline tab (Modes)"
+  ],
+  "hints": [
+    "The post-run is a BswM timer. Who counts it, and how often?",
+    "The Modes report's reasons (build.py modes) or the bswm events: did BswM's main function ever run?",
+    "Which task should call it (BswMMainFunctionPeriod 10 ms), and does it (app/os/reference/Tasks.c)?"
+  ],
+  "answer": [
+    "BswM_MainFunction",
+    "Task_10ms",
+    "Tasks.c"
+  ],
+  "explanation": "Task_10ms no longer calls BswM_MainFunction. KL15 requests are IMMEDIATE, so R_Kl15Off still starts the post-run timer, but the timer counts only in BswM_MainFunction, and P_PostRun is a DEFERRED port arbitrated there too: the timer never expires, Comms never stops, the ECU never sleeps. Fix: call BswM_MainFunction every BswMMainFunctionPeriod (10 ms) from a task, as every BSW main function."
+}

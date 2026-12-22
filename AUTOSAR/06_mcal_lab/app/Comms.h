@@ -56,6 +56,13 @@ Std_ReturnType Comms_Init(void);
 void Comms_MainFunction(void);
 
 void        Comms_GetStats(Comms_StatsType *Stats);
+
+/* integration lab, I6 (BswM's user callouts): Comms_Stop starts no item any more (the ones in flight end normally); Comms_Start
+ * starts them again from the next Comms_MainFunction; Comms_IsStopped is TRUE once stopped and no sequence is in flight (the
+ * SPI is free: BoardUp_Sleep can use it). Comms_Init clears the stop. */
+void        Comms_Stop(void);
+void        Comms_Start(void);
+boolean     Comms_IsStopped(void);
 const char *Comms_ItemName(uint8 Item);
 uint16      Comms_ItemPeriodMs(uint8 Item);
 uint32      Comms_ItemDeadlineUs(uint8 Item);

@@ -13,7 +13,8 @@
  * order (everything in ListOne) and EcuM reports configured 0 (step 23 fails).
  *
  * Every item emits one event {"type":"ecum","t","list","item","ns","ok"}; EcuM_Init first emits {"type":"ecumMeta","configured",
- * "lists"} (tools/timing.py checks the order, step 23). */
+ * "lists"} (tools/timing.py checks the order, step 23). I6: EcuM_StartupTwo hands over to BswM (bswm/BswM.h), and BswM's action
+ * BswMEcuMGoDownHaltPoll shuts the ECU down through EcuM_GoDownHaltPoll. */
 #ifndef ECUM_H
 #define ECUM_H
 
@@ -41,7 +42,13 @@ typedef struct {
 extern const EcuM_ConfigType EcuM_Config;   /* os/EcuM_Cfg.c (generated) */
 
 void EcuM_Init(void);
-void EcuM_StartupTwo(void);
+void EcuM_StartupTwo(void);   /* also BswM_Init, then BswM_EcuM_CurrentState(ECUM_STATE_RUN) (I6) */
+
+/* I6, BswM's action BswMEcuMGoDownHaltPoll: the shutdown. ShutdownOS, then the lab's one shutdown target, OFF: BoardUp_Sleep, the
+ * TCAN2451 cuts VCC1 and the MCU loses its supply (a CAN wake-up powers it again: a new start-up). On a real ECU the call does not
+ * return; in the lab it returns E_NOT_OK, with a warning, when the TCAN2451 refused Sleep: the OS is then down and the ECU powered,
+ * doing nothing. Emits {"type":"ecumDown"}. */
+Std_ReturnType EcuM_GoDownHaltPoll(uint16 Caller);
 
 /* the init functions EcuM can call: one per EcuMModuleID.EcuMModuleService the generator knows (tools/gen_config.py ECUM_ITEMS) */
 Std_ReturnType EcuM_Lab_Det_Init(void);                /* Det.Init: the lab's Det clears its log (DetSpy_Reset) */

@@ -254,6 +254,11 @@ def os_app_arxml(vs, spec=None):
     for c in [c for c in gpt.iter("{%s}ECUC-CONTAINER-VALUE" % NS) if _get(c, "GptChannelId") is not None]:
         if _short_name(c) != OS_APP_GPT_KEEP:
             _remove(gpt, _short_name(c))
+    # I6: the fixture's Sense input (P00.8, pull-down) is the ignition, KL15, of the application on the OS (app/os/Modes.h)
+    for mod in ("Port", "Dio"):
+        for c in _module(root, mod).iter("{%s}ECUC-CONTAINER-VALUE" % NS):
+            if _short_name(c) == "Sense":
+                c.find("{%s}SHORT-NAME" % NS).text = "Kl15"
     return with_os(_xml(root), spec or reference_spec())
 
 

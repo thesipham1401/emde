@@ -15,6 +15,7 @@
 #include "Os_Cfg.h"
 #include "Runnables.h"
 #include "EcuM.h"
+#include "Modes.h"
 
 /* the Gpt configuration names this notification (the door-lock application's 10 ms channel). The OS application's tasks get their
  * periods from the OS's alarms; the channel samples (I2): it runs in the Gpt interrupt, so it needs an OsIsr (STM0_SR0) */
@@ -49,6 +50,7 @@ int main(int argc, char **argv)
         Spi_Lab_Reset();
         Os_Lab_Reset();
         Runnables_Declare();
+        Modes_Init();
         EcuM_Init();   /* the init lists of the EcuM configuration, then StartOS; an item that fails gives a warning, the start goes on */
     } while (Vmcu_Reboot());
     return Vmcu_Finish();

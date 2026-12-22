@@ -400,3 +400,64 @@ hides the reasons); the Timeline tab's Start-up table (`timeline_view.startupRow
 autostart row, four EcuM errors and EcuM without Os (OsGen 44). Timing: the catalog equals the generator's, the reference
 order, every rule on synthetic events, the report (Timing 41). OS steps: the reference passes 19–23; no EcuM module; Port
 late; no init task (16). Datasheet §6. Timeline 67, dashboard 77/48. Scenarios 24 files, runs 24.
+
+## 16. I6: modes, a reduced BswM (done 2026-12-22)
+
+**Goal.** The integrator configures the ECU's life: run while the ignition (KL15) is on, a post-run after it goes off, then
+an orderly shutdown to sleep, and a wake-up over CAN. Customer reports like "the ECU drains the battery after ignition off" or
+"it never sleeps" are mode problems: a rule, a mode value, an action list or a main function.
+
+**Scope (reduced).** BswM with generic and EcuM-indication mode request ports and the lab's timer ports, EQUALS/EQUALS_NOT
+conditions, AND/OR/NAND/XOR expressions, rules with true and false action lists (TRIGGER or CONDITION), actions user callout,
+timer start/stop and `EcuMGoDownHaltPoll`. One shutdown target, OFF (the TCAN2451 cuts VCC1). Not done: ComM, NvM, the other
+BswM sources and actions, EcuM's wake-up validation and sleep targets other than OFF, post-build BswM selection. BswM does not
+take over the start-up rules (ListTwo stays EcuM's, I4).
+
+**Code.**
+- `bswm/BswM.h|c` (given): tables `{Ports, Conditions, Expressions, Rules, Lists, Actions, Timers}`; `BswM_Init` (from
+  `EcuM_StartupTwo`, before ListTwo; `BswM_EcuM_CurrentState(RUN)` after it), `BswM_RequestMode`, `BswM_EcuM_CurrentState`,
+  `BswM_MainFunction`. A request sets the port's mode and arbitrates every rule that uses the port (IMMEDIATE) or marks it
+  for the main function (DEFERRED; a request from inside an arbitration is deferred too). A port without `BswMModeInitValue`
+  is `BSWM_MODE_UNDEFINED` until its first request; a rule that uses it is not arbitrated. Timers measure time (expired in the
+  first main function call at which the value has passed, to half a period): a real BswM counts calls, which makes a timer
+  started just before the call in the same job one period short. Events `bswmMeta`, `bswm {ev: main, mode, rule, list,
+  action, abort}`; an unknown requester or a mode above `BswMRequestedModeMax` warns once (AUTOSAR's Det codes in the text).
+- `ecum/EcuM.c`: `EcuM_GoDownHaltPoll(caller)`: `ecumDown` event, `ShutdownOS(E_OK)` (an `osDown` event, not an error),
+  `BoardUp_Sleep`; if the board is still powered a warning (the zombie case); then `Os_Lab_Halt`.
+- `os/Os.c`: `Os_Lab_Halt` ends the running task's job by its jmp_buf, as if the code after the call never ran (AUTOSAR's
+  GoDown does not return); the dispatcher stops once the OS is down. `vmcu`: a pin read while the MCU has no supply gives no
+  floating-input warning (the CPU reads nothing); `--at <ms> <json>` plays a command at a virtual time (`stimulus` event).
+- `app/Comms.c`: `Comms_Stop`, `Comms_Start`, `Comms_IsStopped` (stopped and no item in flight). `app/os/Modes.c`: the KL15
+  request (debounced over three samples, the first counts; without a `Kl15` Dio channel KL15 is always on) from
+  `RE_DoorLock_10ms`, the Comms request from `RE_Comms_10ms`, and the callouts. The reference `Task_10ms` calls
+  `BswM_MainFunction` last.
+- Generator: module BswM; writes `os/BswM_Cfg.c` (without the module, `Configured` FALSE: nothing is arbitrated). Errors: a
+  reference to nothing or the wrong kind, a name twice, an expression or a list that contains itself, an unknown callout, a mode
+  value out of range or not a state/timer name, a timer port that is not DEFERRED, two ports for one requester, the main period
+  not a whole number of ms, BswM without Os. `tools/oscfg.py BSWM_REFERENCE`; sub-containers are named after their parent so a
+  scenario finds them by name. `tools/refcfg.py os_app_arxml` renames the fixture's `Sense` (Port, Dio) to `Kl15`;
+  `tests/config/aurix/board_os.json` has `Kl15Switch` closed; the learner's OS build adds it to a copy of their board.
+
+**Why two phases.** `BoardUp_Sleep` talks to the TCAN2451 with `Spi_SyncTransmit`, which is refused while an asynchronous
+sequence (Comms' items) is in flight. So the post-run ends by stopping Comms, and only Comms' STOPPED report (no item in
+flight) lets GoDown run. Mixing up the STOPPED value makes GoDown run right after `Comms_MainFunction` started its items:
+`SPI_E_SEQ_IN_PROCESS`, no Sleep, the OS down and the ECU powered.
+
+**Step 24 (`tools/modes.py`).** A 2500 ms run with the script (KL15 off 200, on 400, off 600, CAN wake-up 1400, KL15 on 2100,
+wake-up 2150). Each time KL15 is off while the ECU is up (from the switch, or from a boot that found it off), the ECU must
+be asleep within `POST_RUN_MS + SLEEP_MARGIN_MS` (500 + 60 ms) and not before 500 ms; no sleep with KL15 on; every GoDown
+ends in power off; a wake-up while asleep boots within 10 ms; no warning, Det or OS error; BswM configured and its main
+function running. Reference: asleep 532.5 ms and 512.5 ms after KL15 off (debounce 20, Comms stop one period later).
+`build.py modes` prints the timeline (repeats merged) and the table; `scenario.py` hides the reasons.
+
+**Observation.** The Timeline tab's **Modes** log (`timeline_view.modeText/addMode`; late pages get `modesHistory`);
+`dashboard.mjs --os --modes` plays the script; a modes scenario plays it too.
+
+**Scenarios.** 25: `C_CommsStopped` compares with 0 (RUNNING): GoDown at once, the zombie ECU. 26: `AL_PostRun` as
+`BSWM_CONDITION`: the timer restarts every 10 ms, never sleeps. 27: no `BswM_MainFunction` in `Task_10ms`: the post-run
+never expires. Each fails §7.
+
+**Tests.** `tests/test_bswm_aurix.c` (12: undefined ports, TRIGGER/CONDITION, the timer, deferred requests, init value, warnings,
+nested lists, abort, EcuM indication, unconfigured). Os: shutdown and halt from a task (53). OsGen 56 (reference, default,
+Kl15 channel, nine BswM errors). `tests/test_modes.py` (15, synthetic runs). OS steps: reference §7, no BswM, GoDown early (19).
+Datasheet §7 (58). Timeline 71, dashboard. Scenarios 27 files, runs 27.

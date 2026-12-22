@@ -8,6 +8,7 @@
 #include "vmcu.h"
 #include "DoorLock.h"
 #include "Comms.h"
+#include "Modes.h"
 
 #define OS_APP_RUNNABLE_ROW(n, p, d, c) { #n, p, d },
 static const Os_LabRunnableType s_table[OS_APP_RUNNABLE_COUNT] = { OS_APP_RUNNABLES(OS_APP_RUNNABLE_ROW) };
@@ -101,6 +102,7 @@ void RE_Comms_10ms(void)
     Os_Lab_RunnableBegin(OS_APP_RE_Comms_10ms);
     Os_Lab_StackPush(OS_APP_STACK_RE_Comms_10ms);
     Comms_MainFunction();
+    Modes_CommsRequest();   /* I6 */
     cost(OS_APP_RE_Comms_10ms);
     Os_Lab_StackPop(OS_APP_STACK_RE_Comms_10ms);
     Os_Lab_RunnableEnd(OS_APP_RE_Comms_10ms);
@@ -111,6 +113,7 @@ void RE_DoorLock_10ms(void)
     Os_Lab_RunnableBegin(OS_APP_RE_DoorLock_10ms);
     Os_Lab_StackPush(OS_APP_STACK_RE_DoorLock_10ms);
     DoorLock_MainFunction();
+    Modes_Kl15Request();    /* I6 */
     cost(OS_APP_RE_DoorLock_10ms);
     Os_Lab_StackPop(OS_APP_STACK_RE_DoorLock_10ms);
     Os_Lab_RunnableEnd(OS_APP_RE_DoorLock_10ms);

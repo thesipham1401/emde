@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""test_os_gen.py - integration lab (I1–I4): the generator's Os, Rte and EcuM modules. The reference OS configuration (tools/oscfg.py REFERENCE on
+"""test_os_gen.py - integration lab (I1–I6): the generator's Os, Rte, EcuM and BswM modules. The reference OS configuration (tools/oscfg.py REFERENCE on
 tools/refcfg.py os_app_arxml) generates os/Os_Cfg.c|h; every invalid Os value is refused with `ERROR <ARXML path>: <message>`;
 the shipped learner configuration's Os module (the counter only) generates. Run:
     python tests/test_os_gen.py
@@ -134,6 +134,28 @@ class Reference(unittest.TestCase):
         self.assertTrue(any("the EcuM module starts the OS: it needs an Os module" in e for e in errors), errors)
         self.assertNotIn("os/EcuM_Cfg.c", files)
 
+    def test_reference_modes(self):   # I6
+        errors, files = generate(oscfg.reference_spec())
+        self.assertEqual(errors, [])
+        c = files["os/BswM_Cfg.c"]
+        self.assertIn('{ "P_Kl15", BSWM_SRC_GENERIC_REQUEST, 1u, 1u, 0u, BSWM_IMMEDIATE, BSWM_MODE_UNDEFINED },', c)
+        self.assertIn('{ "P_PostRun", BSWM_SRC_TIMER, 0u, 0u, 0u, BSWM_DEFERRED, 0u },', c)   # a timer starts STOPPED
+        self.assertIn('{ "C_PostRunOver", 2u, TRUE, 2u },', c)                                  # EXPIRED
+        self.assertIn('{ "R_Kl15Off", { BSWM_ARG_CONDITION, 0u }, BSWM_FALSE, 0u, 1u },', c)
+        self.assertIn('{ "A_StartPostRun", BSWM_ACTION_TIMER_START, NULL_PTR, "", 0u, 500u },', c)
+        self.assertIn('{ "A_CommsStop", BSWM_ACTION_USER_CALLOUT, BswM_Lab_Comms_Stop, "Comms_Stop", 0u, 0u },', c)
+        self.assertIn("{ TRUE, 10u, BswM_Ports, 3u, BswM_Conditions, 3u, BswM_Expressions, 2u, BswM_Rules, 3u, BswM_Lists, 4u, "
+                      "BswM_Actions, 5u, BswM_Timers, 1u };", c)
+
+    def test_without_bswm_module_nothing_is_arbitrated(self):
+        errors, files = generate(spec_with(lambda s: s.pop("bswm")))
+        self.assertEqual(errors, [])
+        self.assertIn("const BswM_ConfigType BswM_Config = { FALSE, 10u,", files["os/BswM_Cfg.c"])
+
+    def test_modes_need_the_kl15_input(self):   # refcfg renames the fixture's Sense input for the application on the OS
+        errors, files = generate(oscfg.reference_spec())
+        self.assertIn("DioConf_DioChannel_Kl15", files["Dio_Cfg.h"])
+
     def test_spc58_refuses_an_os_module(self):
         with open(os.path.join(ROOT, "tests", "config", "spc58", "Mcal.arxml"), encoding="utf-8") as f:
             text = oscfg.with_os(f.read(), oscfg.reference_spec())
@@ -256,6 +278,42 @@ class Errors(unittest.TestCase):
         def change(e):
             e["One"][e["One"].index("Port.Init")] = {"item": "Port.Init", "param": "VOID"}
         self.ecum(change, "Port_Init/EcuMModuleParameter", "Port.Init takes a configuration pointer (POSTBUILD_PTR), not VOID")
+
+    # I6: the BswM module
+    def bswm(self, change, *parts):
+        self.expect(spec_with(lambda s: change(s["bswm"])), *parts, missing="os/BswM_Cfg.c")
+
+    def test_bswm_unknown_callout(self):
+        self.bswm(lambda b: b["actions"][2].update(callout="Nvm_WriteAll"), "BswMUserCalloutFunction",
+                  "Nvm_WriteAll is not a callout of the lab (Comms_Start, Comms_Stop)")
+
+    def test_bswm_reference_to_nothing(self):
+        self.bswm(lambda b: b["rules"][0].update(expr="C_Nothing"), "R_Kl15Off/BswMRuleExpressionRef", "C_Nothing")
+
+    def test_bswm_expression_cycle(self):
+        def change(b):
+            b["expressions"][0]["args"].append("E_ReadyToSleep")
+            b["expressions"][1]["args"].append("E_PostRunOver")
+        self.bswm(change, "E_PostRunOver refers back to itself")
+
+    def test_bswm_condition_value_out_of_range(self):
+        self.bswm(lambda b: b["conditions"][0].update(value="2"), "BswMBswRequestedMode",
+                  "P_Kl15 is a generic request: the mode is a number from 0 to BswMRequestedModeMax 1, got '2'")
+
+    def test_bswm_timer_value_names(self):
+        self.bswm(lambda b: b["conditions"][1].update(value="ELAPSED"), "P_PostRun is a timer: the mode is STOPPED or STARTED or EXPIRED")
+
+    def test_bswm_timer_port_is_deferred(self):
+        self.bswm(lambda b: b["ports"][2].update(processing="BSWM_IMMEDIATE"), "a timer counts in BswM_MainFunction: its port is BSWM_DEFERRED")
+
+    def test_bswm_requester_ids_are_unique(self):
+        self.bswm(lambda b: b["ports"][1].update(id=1), "BswMModeRequesterId", "requester 1 already has a port (P_Kl15)")
+
+    def test_bswm_list_calls_itself(self):
+        self.bswm(lambda b: b["lists"][0]["items"].append("AL_PostRun"), "AL_PostRun calls itself through its items")
+
+    def test_bswm_main_period(self):
+        self.bswm(lambda b: b.update(period=0.0005), "BswMMainFunctionPeriod", "a whole number of ms")
 
     def test_isr_priority_range(self):
         self.expect(spec_with(lambda s: s["isrs"][0].update(OsIsrLabPriority=256)), "OsIsrLabPriority", "outside 0..255")

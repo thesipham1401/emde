@@ -15,7 +15,11 @@
  * Step 23 (the start-up, ecum/EcuM.h): EcuMLabDriverInitListTwo runs from EcuM_StartupTwo(), which one task calls once, the
  * task StartOS activates itself (OsTaskAutostart) and the most urgent, so the rest of the start-up is done before any runnable:
  *
- *     TASK(Task_Init) { EcuM_StartupTwo(); TerminateTask(); }      with #include "EcuM.h" */
+ *     TASK(Task_Init) { EcuM_StartupTwo(); TerminateTask(); }      with #include "EcuM.h"
+ *
+ * Step 24 (the modes, bswm/BswM.h): BswM counts its timers and arbitrates its deferred requests in BswM_MainFunction(), which a
+ * task calls every BswMMainFunctionPeriod (with #include "BswM.h"); the runnables already send BswM the KL15 and Comms requests
+ * (app/os/Modes.h). */
 #include "Os.h"
 #include "Os_Cfg.h"
 #include "Runnables.h"

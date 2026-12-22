@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""test_os_steps.py - integration lab (I1–I3): steps 19 to 22 on built and run OS applications. The reference passes all four; a
+"""test_os_steps.py - integration lab (I1–I6): steps 19 to 24 on built and run OS applications. The reference passes all four; a
 Diag task above Ctrl, or a non-preemptive Diag task, fails step 20 on Ctrl's deadline; a configuration without the Spi driver's
 OsIsr fails step 19 on the dropped interrupt. I2: without exclusive areas both shared data are races (step 21); an interrupt lock
 around DiagData's 80 us write breaks the 20 us budget; a resource for Sample must also be referenced by the Gpt ISR (else the ISR's
@@ -7,7 +7,8 @@ GetResource is refused and the access stays unprotected); with that reference it
 IsrSpiDmaRx waits behind SuspendOSInterrupts (8 us, its requirement is 5 us), and so does a category 1 one behind an
 all-interrupt lock; the default stacks break the RAM budget; a stack too small overflows; an interrupt stack sized for one ISR
 cannot hold them nested. I4: the reference start-up passes step 23; without an EcuM module it fails; the pins after the chips
-break Comms' start; a ListTwo nobody runs leaves the Gpt sampling off, and only step 23 sees it. Each case builds the application on its own configuration (tools/oscfg.py spec) in build/aurix/
+break Comms' start; a ListTwo nobody runs leaves the Gpt sampling off, and only step 23 sees it. I6: the reference sleeps and wakes
+as §7 asks on step 24's script; without a BswM module it never sleeps; a GoDown that does not wait for Comms leaves it powered. Each case builds the application on its own configuration (tools/oscfg.py spec) in build/aurix/
 os_try/<case>, so this file is not in build.py's PY_TESTS (steps 19 and 20 of `build.py test --ref` run the reference already):
     python -m unittest discover -s tests -p "test_os_steps.py"
 """
@@ -20,15 +21,14 @@ sys.path.insert(0, os.path.join(ROOT, "tools"))
 import build  # noqa: E402
 import oscfg  # noqa: E402
 import refcfg  # noqa: E402
+import modes  # noqa: E402
 import timing  # noqa: E402
 from variants import default_set, load_set  # noqa: E402
 
 VSET = default_set("aurix")
 
 
-def judge(case, change=None, steps=(19, 20, 21, 22)):
-    """(step 19, ..., step 22 problems; or those of steps) of the reference OS application on the reference Os module changed by
-    change."""
+def build_case(case, change):
     spec = oscfg.reference_spec()
     if change:
         change(spec)
@@ -37,8 +37,21 @@ def judge(case, change=None, steps=(19, 20, 21, 22)):
     path = os.path.join(out, "Mcal.arxml")
     with open(path, "w", encoding="utf-8", newline="\n") as f:
         f.write(refcfg.os_app_arxml(load_set(VSET), spec))
-    exe = build.build_os_app(True, VSET, outdir=out, arxml=path, quiet=True)
-    lines, why = build.run_os_app(exe, timing.RUN_MS)
+    return build.build_os_app(True, VSET, outdir=out, arxml=path, quiet=True)
+
+
+def judge_modes(case, change=None):
+    """Step 24's problems (§7 Modes) of the reference OS application, its BswM module changed by change, on step 24's script."""
+    lines, why = build.run_os_app(build_case(case, change), modes.RUN_MS, modes.script_args())
+    if lines is None:
+        raise AssertionError(why)
+    return modes.problems(modes.analyze(lines, modes.RUN_MS))
+
+
+def judge(case, change=None, steps=(19, 20, 21, 22)):
+    """(step 19, ..., step 22 problems; or those of steps) of the reference OS application on the reference Os module changed by
+    change."""
+    lines, why = build.run_os_app(build_case(case, change), timing.RUN_MS)
     if lines is None:
         raise AssertionError(why)
     res = timing.analyze(lines, timing.RUN_MS)
@@ -46,6 +59,23 @@ def judge(case, change=None, steps=(19, 20, 21, 22)):
 
 
 class Steps(unittest.TestCase):
+    def test_reference_modes_pass(self):   # I6
+        self.assertEqual(judge_modes("modes_reference"), [])
+
+    def test_without_a_bswm_module_the_ecu_never_sleeps(self):
+        p = judge_modes("modes_no_bswm", lambda s: s.pop("bswm"))
+        self.assertTrue(any("BswM has no configuration" in x for x in p), p)
+        self.assertTrue(any("KL15 off at 600.0 ms: the ECU was still awake" in x for x in p), p)
+
+    def test_go_down_without_waiting_for_comms_stays_powered(self):
+        def change(s):
+            for c in s["bswm"]["conditions"]:
+                if c["name"] == "C_CommsStopped":
+                    c["value"] = "0"   # RUNNING: R_GoDown is TRUE as soon as KL15 is off
+        p = judge_modes("modes_go_down_early", change)
+        self.assertTrue(any("did not power off" in x for x in p), p)
+        self.assertTrue(any("Spi_SyncTransmit SPI_E_SEQ_IN_PROCESS" in x for x in p), p)
+
     def test_reference_passes(self):
         self.assertEqual(judge("reference", steps=timing.OS_STEPS), ([], [], [], [], []))
 

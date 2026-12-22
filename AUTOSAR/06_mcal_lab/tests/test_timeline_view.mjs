@@ -2,7 +2,7 @@
 // test_timeline_view.mjs - I1: the logic of the dashboard's Timeline tab (tools/timeline_view.mjs). No build, no browser:
 //   node tests/test_timeline_view.mjs
 // META, FIRST_8MS and STATS are copied from `build/aurix/os_app.exe --events --max-ms 30` on the reference build (`build.py app --os --ref`).
-import { Timeline, statsTables, startupRows, fmtNs, timeTicks, KEEP_NS } from '../tools/timeline_view.mjs';
+import { Timeline, statsTables, startupRows, fmtNs, timeTicks, KEEP_NS, modeText, MODES_KEEP } from '../tools/timeline_view.mjs';
 
 let failed = 0, passed = 0;
 const check = (name, ok, detail = '') => {
@@ -251,6 +251,37 @@ check('fmtNs ms', fmtNs(4400160) === '4.4 ms');
   d.add(META);
   check('start-up: without an EcuM module, StartOS comes last', !startupRows(d.startup).configured &&
         eq(startupRows(d.startup).rows.map((r) => r.name), ['Mcu.Init', 'StartOS']));
+}
+
+// I6: the Modes log (from the reference build's step 24 run): BswM's rules and actions, EcuM's shutdown, KL15 and the supply; it outlives osMeta
+{
+  const tl = new Timeline();
+  const evs = [
+    { type: 'switch', t: 600e6, pin: 'P00.8', closed: false },
+    { type: 'switch', t: 600e6, pin: 'P00.7', closed: false },                  // the door switch: not a mode
+    { type: 'bswm', t: 622430000, ev: 'mode', port: 'P_Kl15', mode: 0, text: '0' },   // modes are not logged, rules and actions are
+    { type: 'bswm', t: 622430000, ev: 'rule', rule: 'R_Kl15Off', result: 'TRUE' },
+    { type: 'bswm', t: 622430000, ev: 'action', action: 'A_StartPostRun', ok: 1 },
+    { type: 'ecumDown', t: 1132429500, caller: 0, target: 'OFF' },
+    { type: 'osDown', t: 1132429500 },
+    { type: 'power', t: 1132487240, state: 'off', text: 'TCAN2451 Sleep by SPI: VCC1 off' },
+    { type: 'partner', t: 1400e6, dom1: 5000, rec: 5000, dom2: 5000 },
+    { type: 'boot', t: 1402010950, n: 2 },
+    { type: 'warn', t: 1402010960, text: 'floating input P00.7' },               // not EcuM's or BswM's: not a mode
+  ];
+  for (const e of evs) tl.add(e);
+  tl.add(META);
+  check('modes: the log keeps the life of the ECU, in order, across StartOS',
+        eq(tl.modes.map((m) => m.text), ['KL15 off', 'rule R_Kl15Off TRUE', 'action A_StartPostRun', 'EcuM_GoDownHaltPoll (target OFF)',
+                                         'ShutdownOS', 'VCC1 off: the ECU sleeps', 'CAN wake-up pattern', 'boot 2']), JSON.stringify(tl.modes));
+  check('modes: a failed action and EcuM\'s warning are bad',
+        modeText({ type: 'bswm', ev: 'action', action: 'A_X', ok: 0 }).kind === 'bad' &&
+        modeText({ type: 'warn', text: 'EcuM: the TCAN2451 did not go to Sleep' }).kind === 'bad');
+  for (let i = 0; i < MODES_KEEP + 5; i++) tl.add({ type: 'bswm', t: 2e9 + i, ev: 'action', action: 'A_StartPostRun', ok: 1 });
+  check('modes: the log keeps the newest MODES_KEEP rows', tl.modes.length === MODES_KEEP && tl.modes[MODES_KEEP - 1].t === 2e9 + MODES_KEEP + 4);
+  const late = new Timeline();
+  late.add({ type: 'modesHistory', events: tl.modes });
+  check('modes: a late page gets the log from modesHistory', eq(late.modes, tl.modes));
 }
 
 console.log(`RESULT timeline_view: ${passed}/${passed + failed} passed`);

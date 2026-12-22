@@ -157,12 +157,40 @@ static void stop_runaway(void)
 }
 
 /* peripheral events (flavour models), chip events (SPI bench) and the chips beside it share one timeline */
+/* scripted stimuli (--at <ms> <command>): a board or bench command applied when virtual time reaches it, the way the dashboard
+ * applies one it reads (integration lab, I6: KL15 on and off, a partner wake-up, in a run that is not paced) */
+#define MAX_STIMULI 32
+static struct { uint64_t ns; char line[160]; int done; } s_stim[MAX_STIMULI];
+static int s_stimCount;
+
+static uint64_t next_stimulus(void)
+{
+    uint64_t t = UINT64_MAX;
+    int i;
+    for (i = 0; i < s_stimCount; i++) if (!s_stim[i].done && s_stim[i].ns < t) t = s_stim[i].ns;
+    return t;
+}
+
 static uint64_t next_event(void)
 {
-    uint64_t a = VmcuF_NextEvent(), b = SpiWire_NextEvent(), c = Board_NextEvent(), d = CanBus_NextEvent();
+    uint64_t a = VmcuF_NextEvent(), b = SpiWire_NextEvent(), c = Board_NextEvent(), d = CanBus_NextEvent(), e = next_stimulus();
     if (b < a) a = b;
     if (d < a) a = d;
+    if (e < a) a = e;
     return c < a ? c : a;
+}
+
+int Vmcu_ApplyCommand(const char *line);   /* below, with the dashboard's commands */
+
+static void apply_stimuli(uint64_t now)
+{
+    int i;
+    for (i = 0; i < s_stimCount; i++) {
+        if (s_stim[i].done || s_stim[i].ns > now) continue;
+        s_stim[i].done = 1;
+        Vmcu_Emitf("{\"type\":\"stimulus\",\"t\":%llu,\"cmd\":%s}", (unsigned long long)now, s_stim[i].line);
+        (void)Vmcu_ApplyCommand(s_stim[i].line);
+    }
 }
 
 static void advance_to(uint64_t t)
@@ -171,6 +199,7 @@ static void advance_to(uint64_t t)
     if (s_maxNs != 0u && t > s_maxNs + 1000000ull) stop_runaway();
     while ((e = next_event()) <= t) {
         if (e > s_now) s_now = e;
+        apply_stimuli(s_now);
         VmcuF_ProcessEvent(s_now);
         CanBus_ProcessEvent(s_now);
         SpiWire_ProcessEvent(s_now);
@@ -447,7 +476,7 @@ int Vmcu_PinLevel(uint16_t pin)
 {
     int s = pad_state(pin, 1);
     if (s >= 0) return s;
-    if (!(s_floatWarned[pin] & 1u) && board_has_switch(pin)) {
+    if (!(s_floatWarned[pin] & 1u) && board_has_switch(pin) && s_powered && !s_reboot) {   /* an MCU without supply reads nothing */
         char nm[16];
         VmcuF_PinName(pin, nm);
         s_floatWarned[pin] |= 1u;   /* bit 0: floating reported */
@@ -857,6 +886,17 @@ void Vmcu_Start(int argc, char **argv)
         if (strcmp(argv[i], "--events") == 0) s_events = 1;
         else if (strcmp(argv[i], "--pace") == 0 && i + 1 < argc) s_pace = atof(argv[++i]);
         else if (strcmp(argv[i], "--max-ms") == 0 && i + 1 < argc) s_maxNs = (uint64_t)atof(argv[++i]) * 1000000ull;
+        else if (strcmp(argv[i], "--at") == 0 && i + 2 < argc) {   /* --at <ms> '{"cmd":"switch","pin":"P00.8","closed":false}' */
+            if (s_stimCount < MAX_STIMULI && strlen(argv[i + 2]) < sizeof s_stim[0].line) {
+                s_stim[s_stimCount].ns = (uint64_t)(atof(argv[i + 1]) * 1e6);
+                strcpy(s_stim[s_stimCount].line, argv[i + 2]);
+                s_stim[s_stimCount].done = 0;
+                s_stimCount++;
+            } else {
+                fprintf(stderr, "--at: at most %d commands of fewer than %u characters\n", MAX_STIMULI, (unsigned)sizeof s_stim[0].line);
+            }
+            i += 2;
+        }
     }
     Vmcu_Reset();
     if (s_events) {

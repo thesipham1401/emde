@@ -1,6 +1,7 @@
 // dashboard_state.mjs - what the bridge (dashboard.mjs) remembers of the program, so that a page joining late can be brought up to date.
 // A module of its own so that tests/test_dashboard.mjs can feed it synthetic events without starting the bridge or the program.
 import { JobTable, LoadStats } from './spi_view.mjs';
+import { addMode } from './timeline_view.mjs';
 
 const RECENT = 500;
 // the SPI tab's history for a late page (M3d): the newest events of each kind, replayed in arrival order
@@ -12,10 +13,11 @@ export function resetState() {
   state = { scenario: null, meta: null, chips: null, clock: null, time: null, regs: new Map(), pins: new Map(), switches: new Map(),
             chipState: new Map(), sensors: new Map(), recent: [], power: null, ended: null,
             comms: null, jobs: new JobTable(), load: new LoadStats(), bus: [], busCount: { spi: 0, job: 0, load: 0, dma: 0 }, busSeq: 0,
-            osMeta: null, osStats: null, os: [], ecum: null };
+            osMeta: null, osStats: null, os: [], ecum: null, modes: [] };
 }
 
 export function remember(ev) {
+  addMode(state.modes, ev);   // I6: the Modes log (only its events)
   switch (ev.type) {
     case 'meta': state.meta = ev; break;
     case 'scenario': state.scenario = ev; break;
@@ -83,6 +85,7 @@ export function snapshot() {
     out.push({ type: 'busHistory', events: keep.reverse() });
   }
   if (state.ecum) out.push({ type: 'ecumHistory', ...state.ecum });   // before osMeta, which keeps it
+  if (state.modes.length) out.push({ type: 'modesHistory', events: state.modes.slice() });   // I6
   if (state.osMeta) {
     out.push(state.osMeta);
     if (state.osStats) out.push(state.osStats);

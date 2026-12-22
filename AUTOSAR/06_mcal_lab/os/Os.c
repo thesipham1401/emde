@@ -312,7 +312,7 @@ static void os_dispatch(int schedule)
 {
     int t;
     if (!s_started || Vmcu_IsrDepth() > 0) return;
-    while ((t = highest_ready()) >= 0) {
+    while (s_started && (t = highest_ready()) >= 0) {   /* s_started: a task that shut the OS down ends the dispatch */
         if (s_runDepth > 0) {
             const Os_TaskConfigType *cur = task_cfg(s_run[s_runDepth - 1]);
             if (!cur->Preemptive && !schedule) return;
@@ -343,7 +343,7 @@ static void run_task(TaskType t)
         TaskType next = s_chain[depth];
         uint64 actNs = s_actNs[t][0];
         uint8 i;
-        frame_end_checks(depth, s_runLocks[depth], task_cfg(t)->Name);
+        if (s_started) frame_end_checks(depth, s_runLocks[depth], task_cfg(t)->Name);   /* not after a shutdown (Os_Lab_Halt) */
         s_taskSp[t] = 0u;
         Os_Race_FrameEnd((int)t);
         s_runDepth = depth;
@@ -351,7 +351,7 @@ static void run_task(TaskType t)
         s_act[t]--;
         if (s_act[t] > 0u) make_ready(t); else s_state[t] = SUSPENDED;
         Os_Trace_TaskEnd(t, actNs);
-        if (next != INVALID_TASK) (void)activate(next, "ChainTask");
+        if (next != INVALID_TASK && s_started) (void)activate(next, "ChainTask");
     }
 }
 
@@ -608,11 +608,20 @@ void StartOS(AppModeType Mode)
 void ShutdownOS(StatusType Error)
 {
     if (!s_started) return;
-    Vmcu_Emitf("{\"type\":\"oserr\",\"t\":%llu,\"service\":\"ShutdownOS\",\"error\":\"%s\",\"text\":\"the OS stops: no task runs any more\"}",
-               (unsigned long long)Vmcu_Now(), Os_Lab_StatusName(Error));
+    if (Error == E_OK)   /* I6: an orderly shutdown (EcuM_GoDownHaltPoll) is not an error */
+        Vmcu_Emitf("{\"type\":\"osDown\",\"t\":%llu}", (unsigned long long)Vmcu_Now());
+    else
+        Vmcu_Emitf("{\"type\":\"oserr\",\"t\":%llu,\"service\":\"ShutdownOS\",\"error\":\"%s\",\"text\":\"the OS stops: no task runs any more\"}",
+                   (unsigned long long)Vmcu_Now(), Os_Lab_StatusName(Error));
     counter_stop();
     Os_Trace_Final();
     s_started = 0;
+}
+
+void Os_Lab_Halt(void)
+{
+    if (s_started || s_runDepth == 0 || Vmcu_IsrDepth() > 0) return;
+    longjmp(*s_runJmp[s_runDepth - 1], 3);   /* the job ends here, like TerminateTask, without its checks */
 }
 
 StatusType ActivateTask(TaskType TaskID)

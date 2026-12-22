@@ -1,0 +1,58 @@
+{
+  "id": 26,
+  "title": "The ECU never sleeps",
+  "variant": "aurix-1",
+  "os": true,
+  "modes": true,
+  "symptom": "After ignition off (KL15) the ECU should sleep after its post-run. Since a BswM clean-up it stays awake forever with KL15 off: no shutdown, no warning, no error. Turning the ignition on and off behaves normally otherwise.",
+  "faults": [
+    {
+      "kind": "arxml",
+      "container": "AL_PostRun",
+      "param": "BswMActionListExecution",
+      "value": "BSWM_CONDITION"
+    }
+  ],
+  "expect": [
+    {
+      "type": "power",
+      "where": {
+        "state": "off"
+      },
+      "absent": true
+    },
+    {
+      "type": "bswm",
+      "where": {
+        "ev": "action",
+        "action": "A_StartPostRun"
+      },
+      "min": 20
+    },
+    {
+      "type": "bswm",
+      "where": {
+        "text": "EXPIRED"
+      },
+      "absent": true
+    }
+  ],
+  "runMs": 2500,
+  "tools": [
+    "modes report (build.py modes)",
+    "Timeline tab (Modes)",
+    "Requirements §7 Modes"
+  ],
+  "hints": [
+    "In the Modes log: does the post-run timer ever expire? How often is it started?",
+    "Which rule starts it, and how often is that rule arbitrated (every KL15 request, every 10 ms)?",
+    "An action list runs on every arbitration or only when its rule's result changes: which is AL_PostRun?"
+  ],
+  "answer": [
+    "AL_PostRun",
+    "BswMActionListExecution",
+    "BSWM_CONDITION",
+    "BSWM_TRIGGER"
+  ],
+  "explanation": "AL_PostRun's BswMActionListExecution is BSWM_CONDITION: the list runs on every arbitration of R_Kl15Off whose result is TRUE, and the rule is arbitrated on every KL15 request, every 10 ms. Each run restarts the 500 ms post-run timer, so it never expires: no Comms stop, no shutdown, a flat battery. Fix: BSWM_TRIGGER, the list runs once when the result changes to TRUE. Rule of thumb: actions with a side effect that must happen once (start a timer, request a shutdown) belong in TRIGGER lists."
+}

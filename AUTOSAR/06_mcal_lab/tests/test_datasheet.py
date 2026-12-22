@@ -21,7 +21,7 @@ import variants  # noqa: E402
 SECTIONS = {
     "mcu": ["s1", "s1-1", "s2", "s2-1", "s2-2", "s2-3", "s2-4", "s2-5", "s3", "s3-1", "s3-2", "s4", "s4-1", "s4-2", "s4-3", "s4-4", "s4-5", "s4-6", "s5", "s5-1", "s5-2", "s5-3"],
     "board": ["s1", "s2", "s3", "s4", "s5"],   # §5 CAN bus
-    "requirements": ["s1", "s2", "s3", "s4", "s5", "s6"],   # §1 Board chips, §2 TCAN2451 watchdog, §3 CAN wake, §4 SPI traffic, §5 Timing, §6 Start-up
+    "requirements": ["s1", "s2", "s3", "s4", "s5", "s6", "s7"],   # §1 Board chips, §2 TCAN2451 watchdog, §3 CAN wake, §4 SPI traffic, §5 Timing, §6 Start-up, §7 Modes
     "index": ["s1"],
 }
 
@@ -265,6 +265,13 @@ class Requirements(unittest.TestCase):
         self.assertIn("§6 Start-up (integration lab)", t)
         for want in ("EcuMDriverInitListZero", "EcuMLabDriverInitListTwo", "OsTaskAutostart", "POSTBUILD_PTR",
                      "switching to a PLL that has not locked fails (MCU_E_PLL_NOT_LOCKED)", "a development error reported before Det_Init is lost"):
+            self.assertIn(want, t)
+
+    def test_the_modes(self):   # I6: §7, from tools/modes.py
+        t = text(datasheet.requirements_page(variants.load_set("aurix-1")))
+        self.assertIn("§7 Modes (integration lab)", t)
+        for want in ("Post-run: the ECU keeps running for 500 ms", "asleep within 560 ms of KL15 off", "booted within 10 ms",
+                     "KL15 is P00.8", "EcuM_GoDownHaltPoll", "Spi_SyncTransmit is refused"):
             self.assertIn(want, t)
 
     def test_the_tcan_watchdog_service_requirement(self):

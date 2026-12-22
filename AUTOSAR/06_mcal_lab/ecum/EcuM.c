@@ -12,6 +12,8 @@
 #include "Os.h"
 #include "Os_Cfg.h"
 #include "Runnables.h"
+#include "BswM.h"
+#include "BoardUp.h"
 
 #define PLL_LOCK_POLLS 100000u   /* about 1 ms of virtual time; the PLL needs about 50 us */
 
@@ -48,6 +50,7 @@ void EcuM_Init(void)
     char lists[512];
     size_t n = 0u;
     s_twoDone = FALSE;
+    BswM_Deinit();   /* a reboot: BswM starts again in EcuM_StartupTwo */
     lists[n++] = '{'; lists[n] = '\0';
     emit_list(lists, sizeof lists, &n, "Zero", &EcuM_Config.ListZero);
     emit_list(lists, sizeof lists, &n, "One", &EcuM_Config.ListOne);
@@ -68,7 +71,21 @@ void EcuM_StartupTwo(void)
         return;
     }
     s_twoDone = TRUE;
+    BswM_Init(&BswM_Config);   /* I6: AUTOSAR EcuM_StartupTwo initialises BswM, which takes over the modes from here */
     run_list("Two", &EcuM_Config.ListTwo);
+    BswM_EcuM_CurrentState(ECUM_STATE_RUN);
+}
+
+Std_ReturnType EcuM_GoDownHaltPoll(uint16 Caller)
+{
+    Std_ReturnType r;
+    Vmcu_Emitf("{\"type\":\"ecumDown\",\"t\":%llu,\"caller\":%u,\"target\":\"OFF\"}", (unsigned long long)Vmcu_Now(), (unsigned)Caller);
+    ShutdownOS(E_OK);
+    r = BoardUp_Sleep();   /* EcuM_AL_SwitchOff for the target OFF: the TCAN2451 cuts VCC1 */
+    if (r != E_OK && Vmcu_Running())
+        Vmcu_Warn("EcuM: the TCAN2451 did not go to Sleep (BoardUp_Sleep E_NOT_OK): the OS is down and the ECU stays powered, doing nothing");
+    Os_Lab_Halt();   /* AUTOSAR's EcuM_GoDownHaltPoll does not return: the CPU is off, or halted with the OS down */
+    return Vmcu_Running() ? E_NOT_OK : E_OK;
 }
 
 /* ---------------------------------------------------------------- the init functions */

@@ -49,6 +49,7 @@ static void emit_comms(void);
 
 static Comms_StatsType s_stats;
 static boolean  s_pending[COMMS_ITEM_COUNT];    /* the item's sequence has been started (or is waiting to be) and has not ended */
+static boolean  s_stopped;                      /* Comms_Stop (integration lab, I6): no item starts until Comms_Start */
 static boolean  s_deferred[COMMS_ITEM_COUNT];   /* waiting for the IB channel of the item before it */
 static uint64   s_startNs[COMMS_ITEM_COUNT];    /* start of the period the pending sequence belongs to */
 static uint32   s_turn[COMMS_ITEM_COUNT];       /* sequences started so far: picks the register or chip */
@@ -172,6 +173,7 @@ Std_ReturnType Comms_Init(void)
     uint8 i;
     Comms_StatsType zero = { 0 };
     s_stats = zero;
+    s_stopped = FALSE;
     for (i = 0u; i < COMMS_ITEM_COUNT; i++) { s_pending[i] = s_deferred[i] = FALSE; s_startNs[i] = 0u; s_turn[i] = 0u; }
     if (!fill_board()) return fail("the board has no RST, SYNC or nINT line to start the chips");
     if (Spi_GetStatus() == SPI_UNINIT) Spi_Init(&Spi_Config);
@@ -287,7 +289,7 @@ void Comms_MainFunction(void)
      * never ended (a missing RX or DMA end interrupt), so its end notification runs and the item counts failed, not missed */
     Spi_MainFunction_Handling();
     now = Vmcu_Now();
-    for (i = 0u; i < COMMS_ITEM_COUNT; i++) {
+    for (i = 0u; i < COMMS_ITEM_COUNT && !s_stopped; i++) {
         if ((s_stats.ticks % (s_def[i].periodMs / TICK_MS)) != 0u) continue;
         if (s_pending[i]) {   /* the last sequence has not ended: do not queue another one behind it */
             s_stats.item[i].missed++;
@@ -306,6 +308,17 @@ void Comms_MainFunction(void)
 }
 
 void Comms_GetStats(Comms_StatsType *Stats) { if (Stats != NULL_PTR) *Stats = s_stats; }
+
+void Comms_Stop(void) { s_stopped = TRUE; }
+void Comms_Start(void) { s_stopped = FALSE; }
+
+boolean Comms_IsStopped(void)
+{
+    uint8 i;
+    if (!s_stopped) return FALSE;
+    for (i = 0u; i < COMMS_ITEM_COUNT; i++) if (s_pending[i]) return FALSE;
+    return TRUE;
+}
 const char *Comms_ItemName(uint8 Item) { return Item < COMMS_ITEM_COUNT ? s_def[Item].name : ""; }
 uint16 Comms_ItemPeriodMs(uint8 Item) { return Item < COMMS_ITEM_COUNT ? s_def[Item].periodMs : 0u; }
 uint32 Comms_ItemDeadlineUs(uint8 Item) { return Item < COMMS_ITEM_COUNT ? s_def[Item].deadlineUs : 0u; }

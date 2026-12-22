@@ -65,7 +65,14 @@ static TASK(Low)
     (void)TerminateTask();
 }
 
-static TASK(Mid)  { log_it("M+ M- "); (void)TerminateTask(); }
+static int s_midHalts;   /* I6: Mid shuts the OS down as EcuM_GoDownHaltPoll does, then halts */
+static TASK(Mid)
+{
+    log_it("M+ ");
+    if (s_midHalts) { ShutdownOS(E_OK); Os_Lab_Halt(); log_it("after-halt "); }
+    log_it("M- ");
+    (void)TerminateTask();
+}
 static TASK(Mid2) { log_it("M2+ M2- "); (void)TerminateTask(); }
 
 static TASK(High)
@@ -151,7 +158,7 @@ static void setup(void)
     s_lowActivatesHigh = s_highActivates = s_lowChains = s_lowNested = s_noTerminate = s_nonSchedules = 0;
     s_afterTerminate = s_aRequestsB = s_bRequestsA = s_bActivatesHigh = s_aTerminates = 0;
     s_lowTwo = s_lowRes = s_lowLock = s_lowInLock = s_lowRequestsA = s_lowData = s_lowKeepsLock = s_highData = s_aData = s_aRes = 0;
-    s_lowStack = s_aSuspendsAll = s_hookCalls = 0;
+    s_lowStack = s_aSuspendsAll = s_hookCalls = s_midHalts = 0;
     s_hookErr = E_OK;
     s_proAnswer = PRO_TERMINATETASKISR;
     s_r1 = s_r2 = s_r3 = 0xFFu;
@@ -955,6 +962,18 @@ static void autostart_tasks_run_at_start_by_priority(void)
     EXPECT_EQ(Os_Lab_ErrorCount(), 0u);
 }
 
+static void shutdown_and_halt_from_a_task_end_everything(void)
+{
+    s_midHalts = 1;
+    s_tasks[T_MID].Autostart = TRUE;
+    s_tasks[T_LOW].Autostart = TRUE;
+    alarm(A_LOW, T_LOW, 1u, 1u);
+    Os_Lab_Start(OSDEFAULTAPPMODE);
+    Lab_RunToMs(5u);
+    expect_log("M+ ");   /* the code after Os_Lab_Halt never runs; Low, ready behind Mid, and the alarm never run either */
+    EXPECT_EQ(Os_Lab_ErrorCount(), 0u);   /* ShutdownOS(E_OK) is an orderly shutdown, no error */
+}
+
 static const Tlib_Case cases[] = {
     TLIB_CASE(0, cyclic_alarm_activates_its_task_every_cycle),
     TLIB_CASE(0, more_urgent_task_preempts_at_the_end_of_the_isr),
@@ -1008,6 +1027,7 @@ static const Tlib_Case cases[] = {
     TLIB_CASE(0, task_stack_overflow_ends_the_task_through_the_protection_hook),
     TLIB_CASE(0, interrupt_stack_overflow_shuts_the_os_down),
     TLIB_CASE(0, autostart_tasks_run_at_start_by_priority),
+    TLIB_CASE(0, shutdown_and_halt_from_a_task_end_everything),
 };
 
 const Tlib_Suite Suite_Os = { "Os", setup, cases, TLIB_COUNT(cases) };

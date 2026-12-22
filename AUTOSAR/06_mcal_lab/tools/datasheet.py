@@ -20,6 +20,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import chipspec  # noqa: E402
 import pintable  # noqa: E402
+import modes  # noqa: E402
 import timing  # noqa: E402
 import traffic  # noqa: E402
 from variants import CS_ROLES, DEVICES, FIXTURE_DEVICES, L9966_NAMES, VariantError, chip_nets, load_set  # noqa: E402
@@ -680,6 +681,29 @@ def startup_section():
         ", ".join(timing.ECUM_AFTER_STARTOS)))
 
 
+def modes_section():
+    """§7: the ECU's modes on the OS (integration lab, step 24; tools/modes.py)."""
+    rows = [
+        ["KL15 on", "The ECU runs; Comms' SPI items run", "-"],
+        ["KL15 off", "Post-run: the ECU keeps running for %d ms; KL15 on again ends the post-run" % modes.POST_RUN_MS,
+         "%d ms" % modes.POST_RUN_MS],
+        ["Post-run over", "Comms stops its SPI items; once none is in flight it reports STOPPED (requester %d, mode 1)" % 2, "-"],
+        ["Comms stopped, KL15 off", "<code>EcuM_GoDownHaltPoll</code>: <code>ShutdownOS</code>, then the TCAN2451 goes to Sleep and "
+         "cuts VCC1 (the MCU is off)", "asleep within %d ms of KL15 off" % (modes.POST_RUN_MS + modes.SLEEP_MARGIN_MS)],
+        ["CAN wake-up", "The TCAN2451 turns VCC1 on, the MCU boots (Requirements §3); with KL15 still off the post-run counts "
+         "from the boot", "booted within %d ms" % modes.WAKE_BOOT_MS],
+    ]
+    return section(7, "Modes (integration lab)", (
+        "<p>BswM runs the ECU's life (<code>bswm/BswM.h</code>, step 24): its rules, configured in module BswM, react to the mode "
+        "requests of the application (<code>app/os/Modes.h</code>: KL15 is requester 1, OFF 0 / ON 1, debounced over three 10 ms "
+        "samples; Comms is requester 2, RUNNING 0 / STOPPED 1) and to its own timers, counted in <code>BswM_MainFunction</code> "
+        "every <code>BswMMainFunctionPeriod</code>. KL15 is <code>%s</code> (the board's Kl15Switch: closed = on).</p>\n" % modes.KL15_PIN) +
+        table(["State", "What the ECU does", "Requirement"], rows) +
+        ("<p>The TCAN2451 takes its Sleep command over the SPI: no SPI sequence may be in flight when EcuM shuts the ECU down, or "
+         "<code>Spi_SyncTransmit</code> is refused and the ECU stays powered with its OS down. <code>python tools/build.py modes</code> "
+         "plays step 24's script (KL15 off and on, CAN wake-ups at set times) and holds the run against this table.</p>\n"))
+
+
 def requirements_page(vs):
     chips = chip_requirements(vs)
     sections = [
@@ -696,7 +720,8 @@ def requirements_page(vs):
             table(["Requirement", "Value", "Source"], [list(r) for r in can_wake_requirements(vs)])),
         spi_traffic_section(vs),
         timing_section(vs),
-        startup_section()]
+        startup_section(),
+        modes_section()]
     return page(vs, "requirements", "Lab requirements sheet", "Requirements", vs["name"], source_of(vs), sections,
                 "Every chip figure quotes the real TCAN2451 and L9966 data sheets; the lab facts (the board's lines and the "
                 "watchdog jumper) come from the board file.")

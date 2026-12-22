@@ -1,0 +1,58 @@
+{
+  "id": 25,
+  "title": "The ECU stays on after ignition off",
+  "variant": "aurix-1",
+  "os": true,
+  "modes": true,
+  "symptom": "Since a review of the BswM configuration, the ECU shuts its OS down right after ignition off (KL15) but never goes to sleep: it stays powered, doing nothing, and drains the battery. No CAN wake-up or ignition brings it back. The code was not touched.",
+  "faults": [
+    {
+      "kind": "arxml",
+      "container": "C_CommsStopped_Mode",
+      "param": "BswMBswRequestedMode",
+      "value": "0"
+    }
+  ],
+  "expect": [
+    {
+      "type": "warn",
+      "where": {
+        "text": "~did not go to Sleep"
+      }
+    },
+    {
+      "type": "det",
+      "where": {
+        "api": "Spi_SyncTransmit",
+        "error": "SPI_E_SEQ_IN_PROCESS"
+      }
+    },
+    {
+      "type": "power",
+      "where": {
+        "state": "off"
+      },
+      "absent": true
+    }
+  ],
+  "runMs": 2500,
+  "tools": [
+    "modes report (build.py modes)",
+    "Timeline tab (Modes)",
+    "warnings",
+    "Requirements §7 Modes"
+  ],
+  "hints": [
+    "In the Modes log: how long after KL15 off did EcuM_GoDownHaltPoll run? What does §7 ask for in between?",
+    "The Det error: which SPI call was refused, and what else was using the SPI at that moment?",
+    "R_GoDown should wait for Comms to report STOPPED. Which mode does its condition compare P_Comms with (app/os/Modes.h)?"
+  ],
+  "answer": [
+    "C_CommsStopped",
+    "BswMBswRequestedMode",
+    "BswMConditionValue",
+    "C_CommsStopped_Mode",
+    "mode value"
+  ],
+  "explanation": "C_CommsStopped compares P_Comms with 0, which is RUNNING (app/os/Modes.h: OS_APP_BSWM_COMMS_RUNNING 0, STOPPED 1). So R_GoDown (KL15 off AND 'Comms stopped') is TRUE as soon as KL15 is off: no post-run, and EcuM_GoDownHaltPoll runs while Comms' SPI sequences are still in flight. ShutdownOS stops the OS, then BoardUp_Sleep's Spi_SyncTransmit is refused (SPI_E_SEQ_IN_PROCESS), the TCAN2451 never gets the Sleep command, and the ECU stays powered with the OS down: no task, no wake-up handling. Fix: BswMBswRequestedMode 1 (STOPPED). A mode is a number agreed between the requester and the configuration: check both sides."
+}

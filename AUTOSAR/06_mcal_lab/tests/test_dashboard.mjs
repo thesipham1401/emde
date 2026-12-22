@@ -99,6 +99,14 @@ const check = (name, ok, detail = '') => {
   check('snapshot: ecumHistory before osMeta, with StartOS between the lists',
         ty.indexOf('ecumHistory') < ty.indexOf('osMeta') && eh.startOs === 400 && eh.items.map((x) => x.afterStartOS).join() === 'false,true',
         JSON.stringify(eh));
+  // I6: the Modes log spans boots, so a late page needs it from the bridge too: modesHistory
+  resetState();
+  check('snapshot: no modesHistory before a mode event', !find('modesHistory'));
+  remember({ type: 'bswm', t: 10, ev: 'rule', rule: 'R_Kl15Off', result: 'TRUE' });
+  remember({ type: 'bswm', t: 10, ev: 'mode', port: 'P_Kl15', mode: 0, text: '0' });
+  remember({ type: 'power', t: 20, state: 'off', text: 'x' });
+  check('snapshot: modesHistory has the rule and the power off, not the mode',
+        JSON.stringify(find('modesHistory').events.map((m) => m.text)) === JSON.stringify(['rule R_Kl15Off TRUE', 'VCC1 off: the ECU sleeps']), JSON.stringify(find('modesHistory')));
   resetState();
 }
 
@@ -168,7 +176,7 @@ const tlLib = await fetch(url + 'timeline_view.mjs');
 check('serves the Timeline tab logic as JavaScript', tlLib.status === 200 && tlLib.headers.get('content-type').startsWith('text/javascript') &&
       (await tlLib.text()).includes('export class Timeline'));
 check('page has the Timeline tab: a hidden tab button shown at osMeta, the chart, the tables, and imports /timeline_view.mjs',
-      ['id="tabTl" hidden', 'id="tl"', 'id="tlTasks"', 'id="tlIsrs"', 'id="tlRuns"', 'id="tlErrs"', 'id="tlLocks"', 'id="tlData"', 'id="tlStacks"', 'id="tlStackRam"', 'id="tlStartup"', "case 'ecumMeta': case 'ecum': case 'ecumHistory': tlEvent(ev)", "from '/timeline_view.mjs'",
+      ['id="tabTl" hidden', 'id="tl"', 'id="tlTasks"', 'id="tlIsrs"', 'id="tlRuns"', 'id="tlErrs"', 'id="tlLocks"', 'id="tlData"', 'id="tlStacks"', 'id="tlStackRam"', 'id="tlStartup"', 'id="tlModes"', "case 'bswm': case 'ecumDown': case 'osDown': case 'modesHistory': tlEvent(ev)", "case 'ecumMeta': case 'ecum': case 'ecumHistory': tlEvent(ev)", "from '/timeline_view.mjs'",
        "case 'osMeta': $('tabTl').hidden = false"].every((k) => pageText.includes(k)));
 
 const meta = await waitFor((e) => e.type === 'meta');
