@@ -188,11 +188,13 @@ void Os_Trace_Start(void)
             cfg->Tasks[i].Preemptive ? "FULL" : "NON", (unsigned)cfg->Tasks[i].MaxActivations);
     }
     Os_Int_SourceName((Irq_SourceType)(IRQ_STM0_SR0 + c->HwChannel), name);
-    put("],\"isrs\":[{\"name\":\"Os_SystemTimer\",\"source\":\"%s\",\"prio\":%u,\"cat\":2}", name, (unsigned)c->IsrPriority);
+    put("],\"isrs\":[{\"name\":\"Os_SystemTimer\",\"source\":\"%s\",\"prio\":%u,\"cat\":2,\"hw\":%u}", name, (unsigned)c->IsrPriority,
+        (unsigned)c->IsrPriority);
     for (i = 0u; i < cfg->IsrCount; i++) {
         Os_Int_SourceName(cfg->Isrs[i].Source, name);
-        put(",{\"name\":\"%s\",\"source\":\"%s\",\"prio\":%u,\"cat\":%u}", cfg->Isrs[i].Name, name, (unsigned)cfg->Isrs[i].Priority,
-            (unsigned)cfg->Isrs[i].Category);
+        /* hw: the SRPN the driver set before StartOS (I3: the latency follows the real priority, not the configured one) */
+        put(",{\"name\":\"%s\",\"source\":\"%s\",\"prio\":%u,\"cat\":%u,\"hw\":%u}", cfg->Isrs[i].Name, name, (unsigned)cfg->Isrs[i].Priority,
+            (unsigned)cfg->Isrs[i].Category, (unsigned)Vmcu_IrqSourcePriority(cfg->Isrs[i].Source));
     }
     put("],\"runnables\":[");
     for (i = 0u; i < s_runCount; i++) {

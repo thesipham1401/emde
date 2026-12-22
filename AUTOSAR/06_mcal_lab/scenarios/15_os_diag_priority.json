@@ -1,0 +1,42 @@
+{
+  "id": 15,
+  "title": "The control loop overruns every 100 ms",
+  "variant": "aurix-1",
+  "os": true,
+  "symptom": "Field report: the 5 ms control loop (RE_Ctrl_5ms) overruns its 1 ms deadline, always once every 100 ms. Each runnable alone is within its CPU budget.",
+  "faults": [
+    {
+      "kind": "arxml",
+      "container": "Task_100ms",
+      "param": "OsTaskPriority",
+      "value": 40
+    }
+  ],
+  "expect": [
+    {
+      "type": "run",
+      "where": {
+        "id": 0,
+        "ev": "end",
+        "miss": 1
+      }
+    }
+  ],
+  "runMs": 1000,
+  "tools": [
+    "timing report (resp max, preempted)",
+    "Timeline tab (who runs while Task_5ms waits)"
+  ],
+  "hints": [
+    "Every 100 ms: which runnable has that period? Open the Timeline tab at a miss (a red triangle) and look at what runs while Task_5ms is ready.",
+    "Task_5ms is activated but does not start: something more urgent runs. Compare the task priorities in the timing report with the periods (§5).",
+    "Rate monotonic: the shorter the period, the higher the priority. Which task's OsTaskPriority breaks that?"
+  ],
+  "answer": [
+    "OsTaskPriority",
+    "Task_100ms.OsTaskPriority",
+    "Task_100ms OsTaskPriority",
+    "Task_100ms priority"
+  ],
+  "explanation": "Task_100ms has OsTaskPriority 40, above Task_5ms (30): every 100 ms the 4 ms Diag job runs first and Task_5ms waits for it, so RE_Ctrl_5ms ends 4.4 ms after its activation, past its 1 ms deadline. Fix: rate-monotonic priorities (Task_100ms the lowest, 10 in the reference). The Timeline shows Task_5ms light (ready) under Task_100ms's bar."
+}

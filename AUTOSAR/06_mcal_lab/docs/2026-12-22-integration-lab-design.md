@@ -27,7 +27,7 @@ User decisions (2026-12-22):
 | **I2** | Shared data: `GetResource`/`ReleaseResource` (priority ceiling, task and ISR resources), `SuspendAll/OSInterrupts`, `DisableAllInterrupts`, lock-time measurement, a race detector, RTE exclusive areas (§12) | 21: protect the shared data within the lock budgets |
 | **I3** | ISR category 1 and 2 rules, worst-case ISR latency, stack model per task and one interrupt stack with watermarks, stack overflow, ProtectionHook (§13) | 22: classify the ISRs, size the stacks |
 | I4 | Start-up: EcuM (init lists from the configuration), StartOS, a reduced BswM | order the start-up |
-| I5 | Integration scenarios (planted faults, the M4 framework) | debugging |
+| **I5** | Integration scenarios (planted faults, the M4 framework): scenarios 15 to 21 (§14) | debugging |
 
 Each milestone has its own spec section or file and plan. This file holds the overall design and I1.
 
@@ -319,3 +319,35 @@ timeline_view 62.
 
 **Lab deviations.** Category 1 ISRs are traced; the OS refuses their services instead of leaving them undefined; stack use is
 declared, not measured from memory; the hook is always called; an ISR cannot be ended by `PRO_TERMINATETASKISR`.
+
+## 14. I5: integration scenarios (done 2026-12-22, autonomous run, before I4)
+
+**Goal.** The integrator's daily job: a customer report, a configuration, a trace; find the parameter. I5 came before I4 because
+it needs only I1 to I3 and reuses the M4 framework (`tools/scenario.py`).
+
+**Framework.** A scenario file may say `"os": true`: its faults apply to `refcfg.os_app_arxml` (the app on the OS with the
+reference Os and Rte modules), and `build_scenario` builds the OS application (`build.build_os_app(..., appdir=<the copy of
+app/>)`) as `build/scenario/NN/app.exe`, so `dashboard.mjs --scenario N` runs it and the page opens the Timeline tab on its
+osMeta. `scenario.py N` prints the timing report of the run instead of the SPI summary (no register snapshot, no checker:
+those are MCAL tools). The symptom matcher gains `{"gt": n}`. Each scenario's fault fails one integration step
+(`test_scenario_runs.OS_STEP`).
+
+**Scenarios.**
+
+| # | Fault | Symptom | Step |
+|---|---|---|---|
+| 15 | `Task_100ms/OsTaskPriority` 40 | Ctrl misses every 100 ms | 20 |
+| 16 | `Task_100ms/OsTaskSchedule` NON | the same, priorities right | 20 |
+| 17 | `EA_Sample` COOPERATIVE_RUNNABLE_PLACEMENT | torn samples | 21 |
+| 18 | `EA_DiagData` ALL_INTERRUPT_BLOCKING | every ISR 80 µs late | 21 |
+| 19 | `Task_100ms/OsTaskLabStackSize` 512 | no diagnostic record, stack faults | 19 |
+| 20 | `SpiDriver/SpiLabIrqPriority` 10 | OS warning; the category 1 DMA ISR masked by SuspendOS | 22 |
+| 21 | `IsrGpt10ms/OsIsrLabSource` STM0_SR1 | the sample stops, E_OS_ID every 10 ms | 19 |
+
+**ISR priorities.** Scenario 20 made the configured and the real priority differ: osMeta's ISRs carry `hw`, the SRPN the
+driver set before StartOS, and `timing.latency` uses it (SuspendOS masks every ISR up to the highest category 2 one, whatever
+its category); the report prints `60!10` (configured!real).
+
+**Tests.** test_scenarios 15 (21 files, 7 OS); test_scenario_runs builds all 21 and a clean OS build, each OS scenario shows its
+symptom and fails its step, the clean builds show no symptom.
+

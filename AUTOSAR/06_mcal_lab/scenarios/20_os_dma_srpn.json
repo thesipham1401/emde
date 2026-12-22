@@ -1,0 +1,40 @@
+{
+  "id": 20,
+  "title": "OS warning about the SPI DMA interrupt",
+  "variant": "aurix-1",
+  "os": true,
+  "symptom": "After an MCAL update the OS warns at the first SPI transfer, and the SPI DMA end-of-sequence interrupt is no longer as fast as the integration test measured. The OS configuration was not touched.",
+  "faults": [
+    {
+      "kind": "arxml",
+      "container": "SpiDriver",
+      "param": "SpiLabIrqPriority",
+      "value": 10
+    }
+  ],
+  "expect": [
+    {
+      "type": "warn",
+      "where": {
+        "text": "~IsrSpiDmaRx expects priority 60"
+      }
+    }
+  ],
+  "runMs": 1000,
+  "tools": [
+    "warnings",
+    "timing report (ISRs)",
+    "Timeline tab"
+  ],
+  "hints": [
+    "Read the warning: who disagrees with whom?",
+    "The OS configures IsrSpiDmaRx as category 1 at priority 60; the interrupt's real priority is its SRPN, written by the Spi driver from its own configuration.",
+    "Which Spi parameter sets the SRPN of the DMA end-of-sequence request?"
+  ],
+  "answer": [
+    "SpiLabIrqPriority",
+    "SpiDriver.SpiLabIrqPriority",
+    "SRPN"
+  ],
+  "explanation": "The Spi driver's SpiLabIrqPriority went back to 10, so DMA_CH5 requests at priority 10 while the OS expects 60. At 10 it is below the OS tick (50): SuspendOSInterrupts (EA_Sample, 8 µs) masks it, so the category 1 ISR waits like a category 2 one, past its 5 µs. The OS and the MCAL configurations must agree on every interrupt priority: SpiLabIrqPriority 60."
+}

@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """test_scenario_runs.py - M4: every scenario builds, runs and shows its symptom; the reference build without faults shows none of
-them; the checker gives each scenario the verdict its hints rely on. Builds 14 scenarios (a few minutes), so it is not in build.py's
+them; the checker gives each scenario the verdict its hints rely on (I5: an OS scenario fails the integration step its fault breaks
+instead; the checker and the snapshot are for the MCAL scenarios). Builds 21 scenarios (a few minutes), so it is not in build.py's
 PY_TESTS:
     python -m unittest discover -s tests -p "test_scenario_runs.py"
 """
@@ -13,10 +14,13 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "tools"))
 import build  # noqa: E402
 import scenario as S  # noqa: E402
+import timing  # noqa: E402
 
 # the checker's error findings (rule names) per scenario; None: the checker is clean, the fault shows only when the program runs
 CHECKER = {1: ["Timing"], 2: ["Timing"], 3: ["Timing"], 4: ["Frame"], 5: ["Pins"], 6: ["Timing"], 7: ["Timing"], 8: ["Wiring"],
            9: None, 10: None, 11: ["Frame", "Sources", "Frame", "Sources", "Frame", "Sources"], 12: None, 13: ["Interrupts"], 14: None}
+# I5: the integration step (19..22) each OS scenario's fault breaks
+OS_STEP = {15: 20, 16: 20, 17: 21, 18: 21, 19: 19, 20: 22, 21: 19}
 
 
 def checker_rules(s, out):
@@ -31,10 +35,10 @@ class Runs(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.clean = {}
-        for v in sorted({S.load_file(f)["variant"] for f in S.files()}):   # the reference app without faults, per board
-            s = {"id": 99, "variant": v, "faults": [], "runMs": 2000}
+        for v, os_ in sorted({(S.load_file(f)["variant"], bool(S.load_file(f).get("os"))) for f in S.files()}):   # per board, app or OS
+            s = {"id": 98 if os_ else 99, "variant": v, "faults": [], "runMs": 2000, "os": os_}
             out, exe = S.build_scenario(s)
-            cls.clean[v] = S.run(s, out, exe)
+            cls.clean[(v, os_)] = S.run(s, out, exe)
 
     def test_each_scenario_shows_its_symptom_and_the_checker_verdict(self):
         for f in S.files():
@@ -43,6 +47,10 @@ class Runs(unittest.TestCase):
                 out, exe = S.build_scenario(s)
                 events = S.run(s, out, exe)
                 self.assertEqual(S.symptom_problems(s, events), [])
+                if s.get("os"):
+                    res = timing.analyze([__import__("json").dumps(e) for e in events], s["runMs"])
+                    self.assertTrue(timing.problems(res, OS_STEP[s["id"]]), "step %d passes" % OS_STEP[s["id"]])
+                    continue
                 self.assertIsNone(S.snapshot(s, out))
                 self.assertEqual(checker_rules(s, out), CHECKER[s["id"]] or [])
 
@@ -50,8 +58,9 @@ class Runs(unittest.TestCase):
         for f in S.files():
             s = S.load_file(f)
             with self.subTest(scenario=s["id"]):
-                self.assertTrue(S.symptom_problems(s, self.clean[s["variant"]]), "the reference build already shows the symptom")
-                self.assertEqual(build.comms_problems(*build.comms_events("\n".join(map(__import__("json").dumps, self.clean[s["variant"]])))), [])
+                clean = self.clean[(s["variant"], bool(s.get("os")))]
+                self.assertTrue(S.symptom_problems(s, clean), "the reference build already shows the symptom")
+                self.assertEqual(build.comms_problems(*build.comms_events("\n".join(map(__import__("json").dumps, clean)))), [])
 
 
 if __name__ == "__main__":

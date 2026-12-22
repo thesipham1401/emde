@@ -186,6 +186,13 @@ class Judge(unittest.TestCase):
                                                                {"n": 0, "holdMax": 0}, {"n": 0, "holdMax": 0}])]
         self.assertTrue(timing.problems(res, 22)[0].startswith("IsrSpiDmaRx can start up to 80.0 us after its request (Res_DiagData held"))
 
+    def test_the_real_priority_counts_not_the_configured_one(self):
+        res = timing.analyze(run(), 1000)
+        res["isrs"][1]["hw"] = 10   # the Spi driver set SRPN 10, the OsIsr says 60: below the counter, SuspendOS masks it
+        self.assertEqual(timing.problems(res, 22), ["IsrSpiDmaRx can start up to 8.0 us after its request (OSInterrupts held 8.0 us + "
+                                                    "Os_SystemTimer 0.0 us), the requirement is 5 us"])
+        self.assertIn("60!10", "\n".join(timing.report(res)))
+
     def test_a_stack_without_margin_fails_step_22(self):
         p = timing.problems(timing.analyze(run(sizes=(400, 504, 680, 304)), 1000), 22)
         self.assertEqual(p, ["Task_5ms uses 336 of its 400 stack bytes (84 %): keep at least 20 % free"])

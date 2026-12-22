@@ -1,0 +1,40 @@
+{
+  "id": 19,
+  "title": "The diagnostic record is never written",
+  "variant": "aurix-1",
+  "os": true,
+  "symptom": "The diagnostic job never delivers a record; the OS reports an error every 100 ms. The rest of the application runs normally.",
+  "faults": [
+    {
+      "kind": "arxml",
+      "container": "Task_100ms",
+      "param": "OsTaskLabStackSize",
+      "value": 512
+    }
+  ],
+  "expect": [
+    {
+      "type": "oserr",
+      "where": {
+        "error": "E_OS_STACKFAULT"
+      }
+    }
+  ],
+  "runMs": 1000,
+  "tools": [
+    "timing report (Stacks, OS errors)",
+    "Timeline tab (OS errors)"
+  ],
+  "hints": [
+    "Read the OS error: which service, which status?",
+    "E_OS_STACKFAULT: the ProtectionHook ends the job before RE_Diag_100ms completes. How much stack does it need (Requirements §5, the Stacks table)?",
+    "The peak is 96 + 448 bytes. Which parameter sizes Task_100ms's stack?"
+  ],
+  "answer": [
+    "OsTaskLabStackSize",
+    "Task_100ms.OsTaskLabStackSize",
+    "Task_100ms stack",
+    "stack size"
+  ],
+  "explanation": "Task_100ms has 512 bytes of stack, its job needs 544 (96 for the OS frame, 448 for RE_Diag_100ms's record): the push past the end is a stack fault, the ProtectionHook answers PRO_TERMINATETASKISR and the job ends before the record is written, every 100 ms. Fix: at least 544 / 0.8 = 680 bytes (the 20 % margin of §5)."
+}

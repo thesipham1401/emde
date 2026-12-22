@@ -1,0 +1,40 @@
+{
+  "id": 21,
+  "title": "The sensor sample stopped updating",
+  "variant": "aurix-1",
+  "os": true,
+  "symptom": "The control loop reads the same sensor sample forever; the OS reports an error every 10 ms. The Gpt channel is configured and started as before.",
+  "faults": [
+    {
+      "kind": "arxml",
+      "container": "IsrGpt10ms",
+      "param": "OsIsrLabSource",
+      "value": "STM0_SR1"
+    }
+  ],
+  "expect": [
+    {
+      "type": "oserr",
+      "where": {
+        "error": "E_OS_ID",
+        "text": "~STM0_SR0"
+      }
+    }
+  ],
+  "runMs": 1000,
+  "tools": [
+    "OS errors",
+    "timing report (ISRs: count 0)"
+  ],
+  "hints": [
+    "Read the OS error: which interrupt does the OS drop?",
+    "Every interrupt needs an OsIsr. IsrGpt10ms exists: does it name the interrupt the Gpt channel raises?",
+    "The Gpt channel is STM0 compare 0: its request is STM0_SR0. Which parameter of IsrGpt10ms names the source?"
+  ],
+  "answer": [
+    "OsIsrLabSource",
+    "IsrGpt10ms.OsIsrLabSource",
+    "IsrGpt10ms source"
+  ],
+  "explanation": "IsrGpt10ms names STM0_SR1, but the Gpt channel (STM0 compare 0) raises STM0_SR0: that interrupt has no OsIsr, so the OS drops it (E_OS_ID) and the sampler never runs. In AUTOSAR the OsIsr is the vector table entry: it must name the source the driver enables. Fix: OsIsrLabSource STM0_SR0."
+}

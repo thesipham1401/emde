@@ -184,10 +184,11 @@ def os_app_arxml_path(vset, outdir):
     return path
 
 
-def build_os_app(ref, variant, outdir=None, arxml=None, quiet=False):
+def build_os_app(ref, variant, outdir=None, arxml=None, quiet=False, appdir=None):
     """build/aurix/os_app.exe (or outdir/os_app.exe): the drivers, the OS (os/), the generated Os_Cfg.c and app/os. --ref: the
     reference drivers and app/os/reference/Tasks.c on tools/refcfg.py os_app_arxml; yours: your drivers and app/os/Tasks.c on
-    config/aurix/Mcal.arxml (arxml: another file in either role)."""
+    config/aurix/Mcal.arxml (arxml: another file in either role). appdir: a copy of app/ to build from (I5 scenarios)."""
+    app = appdir or os.path.join(ROOT, "app")
     outdir = outdir or os.path.join(ROOT, "build", "aurix")
     if ref:
         gendir = gen("aurix", "test", variant, arxml or os_app_arxml_path(variant, outdir), os.path.join(outdir, "gen", "os_ref"))
@@ -198,12 +199,14 @@ def build_os_app(ref, variant, outdir=None, arxml=None, quiet=False):
         sys.exit("no Os module in %s: step 19 adds it (tasks, alarms and OsIsrs; see the README, Integration lab)" % (
             rel(arxml) if arxml else "config/aurix/Mcal.arxml"))
     sources, includes = common("aurix", ref, gendir)
-    sources += os_sources() + [oscfg] + [os.path.join(ROOT, "app", f) for f in ("DoorLock.c", "Comms.c")]
-    sources += [os.path.join(ROOT, "app", "os", f) for f in ("main_os.c", "Runnables.c", "Rte_Ea.c")]
-    sources.append(os.path.join(ROOT, "app", "os", "reference", "Tasks.c") if ref else os.path.join(ROOT, "app", "os", "Tasks.c"))
+    sources += os_sources() + [oscfg] + [os.path.join(app, f) for f in ("DoorLock.c", "Comms.c")]
+    sources += [os.path.join(app, "os", f) for f in ("main_os.c", "Runnables.c", "Rte_Ea.c")]
+    sources.append(os.path.join(app, "os", "reference", "Tasks.c") if ref else os.path.join(app, "os", "Tasks.c"))
+    if appdir:
+        includes.insert(0, appdir)
     if ref:
         sources.append(write_test_stubs(gendir, os.path.join(outdir, "os_app_stubs.c")))
-    includes += [os.path.join(ROOT, "os"), os.path.join(ROOT, "app", "os"), os.path.join(gendir, "os")]
+    includes += [os.path.join(ROOT, "os"), os.path.join(app, "os"), os.path.join(gendir, "os")]
     out = os.path.join(outdir, "os_app" + EXE)
     compile_exe("aurix", ref, sources, includes, out, "" if ref else
                 ": an undefined OsTask_<name> means app/os/Tasks.c has no TASK(<name>) for that OsTask", quiet)

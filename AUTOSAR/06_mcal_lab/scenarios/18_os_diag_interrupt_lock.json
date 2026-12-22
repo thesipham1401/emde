@@ -1,0 +1,50 @@
+{
+  "id": 18,
+  "title": "SPI interrupt latency spikes of 80 µs",
+  "variant": "aurix-1",
+  "os": true,
+  "symptom": "Since the diagnostic record was 'made safe', the SPI DMA end-of-sequence interrupt sometimes starts 80 µs late, and every interrupt of the ECU sees the same spike once per 100 ms. No data race is reported.",
+  "faults": [
+    {
+      "kind": "arxml",
+      "container": "EA_DiagData",
+      "param": "RteExclusiveAreaImplMechanism",
+      "value": "ALL_INTERRUPT_BLOCKING"
+    },
+    {
+      "kind": "arxml",
+      "container": "EA_DiagData",
+      "param": "RteExclusiveAreaOsResourceRef",
+      "value": null
+    }
+  ],
+  "expect": [
+    {
+      "type": "lock",
+      "where": {
+        "id": 2,
+        "ev": "rel",
+        "hold": {
+          "gt": 20000
+        }
+      }
+    }
+  ],
+  "runMs": 1000,
+  "tools": [
+    "timing report (Locks)",
+    "Timeline tab (pink interrupt lock lines)"
+  ],
+  "hints": [
+    "What can delay every interrupt at once? The timing report's lock table has the answer.",
+    "AllInterrupts is held 80 µs, its budget is 20 µs. Which exclusive area holds it that long (the Timeline shows the pink line under a task)?",
+    "The record write takes 80 µs: protect it with something that does not stop the interrupts."
+  ],
+  "answer": [
+    "RteExclusiveAreaImplMechanism",
+    "EA_DiagData",
+    "EA_DiagData.RteExclusiveAreaImplMechanism",
+    "EA_DiagData mechanism"
+  ],
+  "explanation": "EA_DiagData is ALL_INTERRUPT_BLOCKING: the 80 µs record write runs with every interrupt disabled, so each ISR can be delayed 80 µs (budget 20 µs). The data is shared between two tasks only: a resource (OS_RESOURCE, Res_DiagData referenced by both tasks) protects it and blocks no interrupt."
+}

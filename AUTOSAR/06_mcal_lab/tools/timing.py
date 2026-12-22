@@ -93,15 +93,19 @@ def analyze(lines, ms):
 def latency(res, isr):
     """The worst case from isr's request to its start (ns) and its parts [(what, ns)]: the longest lock that masks it (an
     interrupt lock: DisableAll/SuspendAll always, SuspendOS for category 2; a resource whose mask is above its priority), then
-    every more urgent ISR once. The ISRs below it cannot delay it: they nest."""
+    every more urgent ISR once. The ISRs below it cannot delay it: they nest. Priorities are the real ones (hw: the SRPN the
+    driver set), which may differ from the configured ones; SuspendOS masks everything up to the highest category 2 ISR."""
+    def hw(i):
+        return i.get("hw", i["prio"])
+    top2 = max([hw(i) for i in res["isrs"] if i.get("cat", 2) == 2] or [0])
     blocks = []
     for lk in res["locks"]:
-        masks = (lk["name"] == "AllInterrupts" or (lk["name"] == "OSInterrupts" and isr.get("cat", 2) == 2) or
-                 (lk["kind"] == "res" and lk.get("mask", 0) > isr["prio"]))
+        masks = (lk["name"] == "AllInterrupts" or (lk["name"] == "OSInterrupts" and (isr.get("cat", 2) == 2 or hw(isr) <= top2)) or
+                 (lk["kind"] == "res" and lk.get("mask", 0) > hw(isr)))
         if masks and lk["n"]:
             blocks.append((lk["name"] + " held", lk["holdMax"]))
     parts = [max(blocks, key=lambda b: b[1])] if blocks else []
-    parts += [(o["name"], o["execMax"]) for o in res["isrs"] if o is not isr and o["prio"] > isr["prio"] and o["n"]]
+    parts += [(o["name"], o["execMax"]) for o in res["isrs"] if o is not isr and hw(o) > hw(isr) and o["n"]]
     return sum(p[1] for p in parts), parts
 
 
@@ -229,12 +233,13 @@ def report(res):
     for t in sorted(res["tasks"], key=lambda t: -t["prio"]):
         out.append("  %-14s %4d %-5s %5d %4d %5d %9s %9s %6.1f" % (t["name"], t["prio"], t["sched"], t["act"], t["lost"], t["pre"],
                                                               us(t["execMax"]), us(t["respMax"]), 100.0 * t["exec"] / span))
-    out.append("ISRs (times in us; latency: the worst case from the request to the start, I3)")
+    out.append("ISRs (times in us; latency: the worst case from the request to the start, I3; prio a!b: configured a, the SRPN is b)")
     out.append("  %-14s %-10s %3s %4s %6s %9s %6s %8s %4s  %s" % ("isr", "source", "cat", "prio", "count", "exec max", "CPU %", "latency", "req", "result"))
     for i in res["isrs"]:
         worst, _p = latency(res, i)
         req = ISR_LATENCY_US.get(i["name"])
-        out.append("  %-14s %-10s %3d %4d %6d %9s %6.2f %8s %4s  %s" % (i["name"], i["source"], i.get("cat", 2), i["prio"], i["n"], us(i["execMax"]),
+        prio = "%d" % i["prio"] if i.get("hw", i["prio"]) == i["prio"] else "%d!%d" % (i["prio"], i["hw"])   # configured!real
+        out.append("  %-14s %-10s %3d %4s %6d %9s %6.2f %8s %4s  %s" % (i["name"], i["source"], i.get("cat", 2), prio, i["n"], us(i["execMax"]),
                                                                     100.0 * i["exec"] / span, us(worst), req if req else "-",
                                                                     ("PASS" if worst <= req * 1000 else "FAIL") if req else "-"))
     out.append("Runnables against §5 Timing (times in us)")

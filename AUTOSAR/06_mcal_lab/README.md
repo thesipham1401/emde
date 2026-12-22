@@ -251,7 +251,19 @@ An answer is the parameter, register field or file that is wrong (`SpiTimeClk2Cs
 | 13 | frames go out, jobs hang and fail, no DMA error | register snapshot, checker (Interrupts) |
 | 14 | three items late every period, nothing failed | latency table, Events (checker is clean) |
 
-The tests: `python tests/test_scenarios.py` (format, fault targets, answers; part of `build.py test`) and `python -m unittest tests.test_scenario_runs` (builds and runs all 14 and checks each symptom and checker verdict; slow, not part of `build.py test`).
+Scenarios 15 to 21 (I5) are integration faults of the application on the OS (`"os": true` in the file): the program is the OS application of the integration lab built on the faulty configuration, `scenario.py N` prints the run's timing report (tasks, ISRs with their latency, runnables, locks, shared data, stacks, OS errors) as a customer's trace would show it, and `node tools/dashboard.mjs --scenario N` opens it with the **Timeline** tab. Do steps 19 to 22 first; an answer is the Os, Rte or Spi parameter that is wrong (`OsTaskSchedule`, `RteExclusiveAreaImplMechanism`, `SpiLabIrqPriority`), or its container (`Task_100ms`, `EA_Sample`).
+
+| # | Symptom | Best caught with |
+|---|---|---|
+| 15 | the control loop overruns every 100 ms | timing report (priorities), Timeline |
+| 16 | the control loop overruns, the priorities are right | timing report (sched), Timeline |
+| 17 | sensor samples half old, half new; never on the bench | shared-data table, Timeline (◆), Requirements §5 |
+| 18 | every interrupt sometimes 80 µs late, no race | lock table, Timeline (pink lines) |
+| 19 | the diagnostic record is never written | OS errors, Stacks table |
+| 20 | an OS warning about the SPI DMA interrupt after an MCAL update | warnings, ISR table (configured!real priority) |
+| 21 | the sensor sample stopped updating | OS errors, ISR counts |
+
+The tests: `python tests/test_scenarios.py` (format, fault targets, answers; part of `build.py test`) and `python -m unittest tests.test_scenario_runs` (builds and runs all 21 and checks each symptom, and the checker verdict of 1 to 14 or the failing integration step of 15 to 21; slow, not part of `build.py test`).
 
 ## Integration lab
 
@@ -294,7 +306,7 @@ The integrator chooses each area's mechanism in the **Rte** module of the config
 
 **Measure**: `python tools/build.py timing [--ref] [--ms N]` builds and runs the OS application (default 2000 ms) and prints the tasks, ISRs, runnables and load against §5 with PASS/FAIL, the locks against their budgets, the shared data (accesses, unprotected, torn, and the first race in words), each ISR's category and worst-case latency, the stacks (size, peak, need, use) and the RAM they take, and the OS errors. The reference gives: every runnable PASS, `RE_Ctrl_5ms` 400 µs, `RE_Diag_100ms` 4.4 ms (preempted by the 5 ms task), CPU load max 48.6 %, average 12.6 %; no race, `Res_DiagData` held 80 µs, `OSInterrupts` 8 µs; `IsrSpiDmaRx` category 1 at 60, latency 0; stacks 336/424, 400/504, 544/680 and 240/304 (nested), 1912 bytes. Try a wrong mapping on purpose: Diag above Ctrl in priority, or Diag's task NON preemptive, and Ctrl misses its 1 ms deadline (1.4 ms); a missing OsIsr for the DMA interrupt fails step 19 with `has no OsIsr: the OS drops it`.
 
-`python tools/build.py app --os [--ref]` builds `build/aurix/os_app.exe` only; `python tools/build.py run --os [--ref] [--ms N]` runs it without pacing. Milestones I4 and I5 (EcuM/BswM start-up, integration scenarios) are planned in the design document.
+`python tools/build.py app --os [--ref]` builds `build/aurix/os_app.exe` only; `python tools/build.py run --os [--ref] [--ms N]` runs it without pacing. Milestone I4 (EcuM/BswM start-up) is planned in the design document; I5, the integration scenarios, are 15 to 21 under Scenarios.
 
 ## Reading a checker report
 

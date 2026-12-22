@@ -1,0 +1,43 @@
+{
+  "id": 16,
+  "title": "The control loop overruns, the priorities are right",
+  "variant": "aurix-1",
+  "os": true,
+  "symptom": "After a configuration clean-up the 5 ms control loop misses its 1 ms deadline once every 100 ms again. The task priorities were checked: rate monotonic, as before.",
+  "faults": [
+    {
+      "kind": "arxml",
+      "container": "Task_100ms",
+      "param": "OsTaskSchedule",
+      "value": "NON"
+    }
+  ],
+  "expect": [
+    {
+      "type": "run",
+      "where": {
+        "id": 0,
+        "ev": "end",
+        "miss": 1
+      }
+    }
+  ],
+  "runMs": 1000,
+  "tools": [
+    "timing report (sched column)",
+    "Timeline tab"
+  ],
+  "hints": [
+    "The Timeline at a miss: Task_5ms is ready (light bar) while a less urgent task keeps running. When may the OS switch tasks?",
+    "A more urgent task preempts only a task that lets it. Look at the sched column of the timing report.",
+    "OsTaskSchedule NON: the task runs to its end once started."
+  ],
+  "answer": [
+    "OsTaskSchedule",
+    "Task_100ms.OsTaskSchedule",
+    "Task_100ms OsTaskSchedule",
+    "NON",
+    "preemption"
+  ],
+  "explanation": "Task_100ms has OsTaskSchedule NON: once its 4 ms job starts no task preempts it, so Task_5ms, activated during it, waits up to 4 ms. The priorities are right, the preemptability is not. Fix: FULL. (NON would need the long job split, or Schedule() calls in it.)"
+}

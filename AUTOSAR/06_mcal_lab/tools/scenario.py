@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""scenario.py - M4: planted-fault scenarios on the real AURIX board (docs/2026-12-11-m4-scenarios-design.md).
+"""scenario.py - M4: planted-fault scenarios on the real AURIX board (docs/2026-12-11-m4-scenarios-design.md); I5: scenarios of
+the application on the OS ("os": true; integration lab design §14).
 
 A scenario is scenarios/NN_<name>.json: a symptom to diagnose, the faults that cause it (applied to copies of the reference
 configuration, drivers, application or board file in build/scenario/NN/), the symptom check its tests use, hints, the accepted
@@ -25,6 +26,7 @@ import xml.etree.ElementTree as ET
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import build  # noqa: E402
 import refcfg  # noqa: E402
+import timing  # noqa: E402
 from variants import load_set  # noqa: E402
 
 ROOT = build.ROOT
@@ -34,6 +36,7 @@ PROGRESS = os.path.join(OUT_DIR, "progress.json")
 FAULT_KINDS = ("arxml", "driver", "app", "board")
 EXPECT_OPS = ("where", "absent", "min")
 KEYS = ("id", "title", "variant", "symptom", "faults", "expect", "runMs", "tools", "hints", "answer", "explanation")
+OPTIONAL = ("os",)   # I5: the application on the OS (os_app_arxml, app/os), observed with the Timeline tab and the timing report
 
 
 class ScenarioError(Exception):
@@ -68,7 +71,7 @@ def load_file(path):
 def validate(s):
     """The format problems of a scenario (empty: valid)."""
     p = ["missing %s" % k for k in KEYS if k not in s]
-    p += ["unknown key %s" % k for k in s if k not in KEYS]
+    p += ["unknown key %s" % k for k in s if k not in KEYS + OPTIONAL]
     if p:
         return p
     if not isinstance(s["id"], int) or not 1 <= s["id"] <= 99:
@@ -171,7 +174,7 @@ def prepare(s, out):
     shutil.rmtree(out, ignore_errors=True)
     os.makedirs(out)
     vset = s["variant"]
-    text = refcfg.app_arxml(load_set(vset))
+    text = base_arxml(s)
     for f in s["faults"]:
         if f["kind"] == "arxml":
             text = edit_arxml(text, f["container"], f["param"], f["value"])
@@ -190,6 +193,12 @@ def prepare(s, out):
             board[f["key"]] = f["value"]
     with open(os.path.join(out, "board.json"), "w", encoding="utf-8", newline="\n") as fh:
         json.dump(board, fh, indent=2)
+
+
+def base_arxml(s):
+    """The reference configuration a scenario's faults change: the app's, or for an OS scenario the app on the OS's."""
+    vs = load_set(s["variant"])
+    return refcfg.os_app_arxml(vs) if s.get("os") else refcfg.app_arxml(vs)
 
 
 def gen_dir(s, out):
@@ -215,6 +224,13 @@ def build_scenario(s, quiet=True):
     writes the datasheets of its board; returns (out, app exe)."""
     out = os.path.join(OUT_DIR, "%02d" % s["id"])
     prepare(s, out)
+    if s.get("os"):   # I5: the application on the OS, as app.exe so that the dashboard's --scenario runs it
+        exe = build.build_os_app(True, s["variant"], outdir=out, arxml=os.path.join(out, "Mcal.arxml"), quiet=quiet,
+                                 appdir=os.path.join(out, "app"))
+        app = os.path.join(out, "app" + build.EXE)
+        shutil.copyfile(exe, app)
+        build.datasheet.write_pages(load_set(s["variant"]), os.path.join(out, "datasheet"))
+        return out, app
     gendir = gen_dir(s, out)
     src, inc = sources(out, gendir, os.path.join(out, "app", "main.c"))
     exe = os.path.join(out, "app" + build.EXE)
@@ -267,6 +283,8 @@ def field_ok(ev, key, want):
         return isinstance(v, int) and (v & want["and"]) != 0
     if isinstance(want, dict) and "ne" in want:
         return v != want["ne"]
+    if isinstance(want, dict) and "gt" in want:
+        return isinstance(v, (int, float)) and v > want["gt"]
     return v == want
 
 
@@ -298,6 +316,27 @@ def summary(events):
     end = next((e for e in reversed(events) if e.get("type") == "end"), None)
     line = "ran %.0f ms: %d warnings, %d DET reports, %d boots" % ((end or {}).get("t", 0) / 1e6, len(warns), len(dets), len(boots))
     return line + build.comms_summary(jobs, [e for e in events if e.get("type") == "load"])
+
+
+def show_os(s, out, events):
+    """I5: what the integrator sees of a run on the OS: the timing report of the run, the tools."""
+    rel = build.rel
+    print("Scenario %02d: %s (board %s, the application on the OS)" % (s["id"], s["title"], s["variant"]))
+    print()
+    print("Symptom: %s" % s["symptom"])
+    print()
+    res = timing.analyze([json.dumps(e) for e in events], s["runMs"])
+    for w in list(dict.fromkeys(e["text"] for e in events if e.get("type") == "warn"))[:3]:
+        print("warning: %s" % w)
+    for line in timing.report(res):
+        print(line)
+    print()
+    print("Look with:")
+    print("  node tools/dashboard.mjs --scenario %d          (Timeline tab)" % s["id"])
+    print("  %s  (the configuration), %s  (the event log), %s/  (Requirements §5)" % (
+        rel(os.path.join(out, "Mcal.arxml")), rel(os.path.join(out, "events.jsonl")), rel(os.path.join(out, "datasheet"))))
+    print()
+    print("Then: python tools/scenario.py %d --answer <parameter, container or file>   (--hint for a hint, --give-up)" % s["id"])
 
 
 def show(s, out, events, snap_err):
@@ -334,6 +373,8 @@ def main(argv=None):
     ap.add_argument("--verify", action="store_true", help="build, run and check that the symptom shows (exit 1 if not)")
     ap.add_argument("--build-only", action="store_true", help="build the scenario's programs (the dashboard uses this)")
     a = ap.parse_args(argv)
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8")   # § and µ in the OS scenarios' report
     try:
         if a.list or a.n is None:
             p = progress()
@@ -380,7 +421,10 @@ def main(argv=None):
                 print("symptom missing: %s" % m)
             print("scenario %02d: %s" % (s["id"], "symptom shows" if not missing else "SYMPTOM MISSING"))
             return 1 if missing else 0
-        show(s, out, events, snapshot(s, out))
+        if s.get("os"):
+            show_os(s, out, events)
+        else:
+            show(s, out, events, snapshot(s, out))
         return 0
     except (ScenarioError, build.VariantError) as e:
         print("scenario: %s" % e)

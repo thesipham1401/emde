@@ -1,0 +1,41 @@
+{
+  "id": 17,
+  "title": "Implausible sensor samples",
+  "variant": "aurix-1",
+  "os": true,
+  "symptom": "The control loop sometimes works with a sensor sample whose four words do not belong together (half old, half new). It is rare and never reproduced on the bench with the debugger attached.",
+  "faults": [
+    {
+      "kind": "arxml",
+      "container": "EA_Sample",
+      "param": "RteExclusiveAreaImplMechanism",
+      "value": "COOPERATIVE_RUNNABLE_PLACEMENT"
+    }
+  ],
+  "expect": [
+    {
+      "type": "race",
+      "where": {
+        "data": 1
+      }
+    }
+  ],
+  "runMs": 1000,
+  "tools": [
+    "timing report (Shared data)",
+    "Timeline tab (red diamonds)",
+    "Requirements §5"
+  ],
+  "hints": [
+    "Who writes the sample, who reads it? Requirements §5 lists the shared data and their exclusive areas.",
+    "The writer is an interrupt. Can it preempt the reader in the middle of its copy? The timing report's shared-data table says.",
+    "The exclusive area around the sample must hold off the Gpt interrupt: which mechanism does EA_Sample have in the Rte module?"
+  ],
+  "answer": [
+    "RteExclusiveAreaImplMechanism",
+    "EA_Sample",
+    "EA_Sample.RteExclusiveAreaImplMechanism",
+    "EA_Sample mechanism"
+  ],
+  "explanation": "EA_Sample is COOPERATIVE_RUNNABLE_PLACEMENT, which takes no lock: it is right only when the users cannot preempt each other. Here the writer is the Gpt 10 ms ISR and the reader RE_Ctrl_5ms, a task, so the ISR can interrupt the copy and the reader gets a torn sample. Fix: OS_INTERRUPT_BLOCKING (8 µs, within the 20 µs budget), or a resource the Gpt ISR references too."
+}

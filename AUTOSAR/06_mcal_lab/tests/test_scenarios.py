@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """test_scenarios.py - M4: the scenario files and tools/scenario.py without building anything: the format of every scenario, that
 each fault still finds its target in the reference configuration, drivers and application, the symptom matcher, the answer check and
-the hint / answer / give-up flow. The builds and runs are in test_scenario_runs.py."""
+the hint / answer / give-up flow; I5: the scenarios of the application on the OS (15..21). The builds and runs are in
+test_scenario_runs.py."""
 import io
 import json
 import os
@@ -21,16 +22,17 @@ from variants import load_set  # noqa: E402
 class Files(unittest.TestCase):
     def test_every_scenario_is_valid_and_numbered_by_its_file(self):
         fs = S.files()
-        self.assertEqual(len(fs), 14)
+        self.assertEqual(len(fs), 21)
         ids = [S.load_file(f)["id"] for f in fs]
-        self.assertEqual(ids, list(range(1, 15)))
+        self.assertEqual(ids, list(range(1, 22)))
+        self.assertEqual([S.load_file(f)["id"] for f in fs if S.load_file(f).get("os")], list(range(15, 22)))
         for f in fs:
             self.assertEqual(int(os.path.basename(f)[:2]), S.load_file(f)["id"])
 
     def test_every_fault_finds_its_target(self):
         for f in S.files():
             s = S.load_file(f)
-            text = refcfg.app_arxml(load_set(s["variant"]))
+            text = S.base_arxml(s)
             for fault in s["faults"]:
                 with self.subTest(scenario=s["id"], fault=fault):
                     if fault["kind"] == "arxml":
@@ -49,6 +51,16 @@ class Files(unittest.TestCase):
                 for word in (fault.get("param"), fault.get("file")):
                     if word:
                         self.assertNotIn(word, s["symptom"], "scenario %d gives the answer away" % s["id"])
+
+    def test_the_os_key_is_optional_and_known(self):
+        good = S.load_file(S.files()[0])
+        self.assertEqual(S.validate(dict(good, os=True)), [])
+        self.assertIn("unknown key oss", S.validate(dict(good, oss=True)))
+
+    def test_greater_than_matches_numbers_only(self):
+        self.assertTrue(S.field_ok({"hold": 80000}, "hold", {"gt": 20000}))
+        self.assertFalse(S.field_ok({"hold": 8000}, "hold", {"gt": 20000}))
+        self.assertFalse(S.field_ok({"hold": "80000"}, "hold", {"gt": 20000}))
 
     def test_validate_reports_format_problems(self):
         good = S.load_file(S.files()[0])
