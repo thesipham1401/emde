@@ -1,0 +1,13 @@
+# Ảnh và video xe thật: không bao giờ commit (repo công khai)
+mau*/
+*.mp4
+*.avi
+*.mkv
+*.dav
+*.jpg
+*.jpeg
+*.png
+*.csv
+.env
+__pycache__/
+.pytest_cache/

@@ -1,0 +1,157 @@
+<!doctype html>
+<html lang="vi">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="icon" href="data:,">
+<title>Dán nhãn biển số</title>
+<style>
+:root{--bg:#eceff1;--panel:#fff;--ink:#17212b;--soft:#5b6b7a;--line:#cdd6de;--accent:#0b5cad;--ok:#1b7a43;--bad:#b3261e}
+*{box-sizing:border-box}
+body{margin:0;height:100vh;display:grid;grid-template:auto 1fr/1fr 400px;background:var(--bg);color:var(--ink);font:15px/1.45 "Segoe UI",system-ui,sans-serif}
+header{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:6px 8px;align-items:center;padding:10px 16px;background:var(--panel);border-bottom:1px solid var(--line)}
+header b{margin-right:8px}
+button{font:inherit;color:inherit;background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:6px 12px;cursor:pointer}
+button:hover{border-color:var(--accent)}
+button:focus-visible,input:focus-visible{outline:3px solid #7db4ea;outline-offset:1px}
+button[aria-pressed=true]{background:var(--ink);border-color:var(--ink);color:#fff}
+.grow{flex:1}
+main{padding:14px 16px;display:grid;grid-template-rows:1fr auto;gap:10px;min-height:0}
+#full{width:100%;height:100%;min-height:0;object-fit:contain;background:#101820;border-radius:6px}
+#shots{display:flex;gap:8px}
+#shots button{padding:3px;line-height:0}
+#shots button[aria-pressed=true]{background:var(--accent);border-color:var(--accent)}
+#shots img{height:66px;border-radius:3px}
+aside{background:var(--panel);border-left:1px solid var(--line);padding:16px;overflow:auto;display:flex;flex-direction:column;gap:12px}
+#zoom{width:100%;height:190px;background:#101820;border-radius:6px;display:block}
+.hint{display:grid;grid-template-columns:84px 1fr auto;align-items:center;gap:8px;width:100%;text-align:left;padding:8px 12px}
+.hint small{color:var(--soft)}
+.hint .p{font:700 21px Consolas,monospace;letter-spacing:.03em;white-space:nowrap}
+.hint .p i{font-style:normal;color:#fff;background:var(--bad);border-radius:2px}
+kbd{font:12px Consolas,monospace;border:1px solid var(--line);border-bottom-width:2px;border-radius:4px;padding:1px 5px;color:var(--soft);background:#fff}
+label{font-weight:600}
+#plate{width:100%;margin-top:4px;font:700 32px Consolas,monospace;text-align:center;text-transform:uppercase;padding:8px;border:3px solid var(--ink);border-radius:8px;background:#fff;color:#111}
+.go{background:var(--accent);border-color:var(--accent);color:#fff;padding:10px;font-weight:600}
+.go kbd{background:transparent;color:#fff;border-color:#9cc3ea}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+#msg{min-height:22px;color:var(--bad);font-weight:600}
+#msg.ok{color:var(--ok)}
+#state{font-weight:600}
+#info{color:var(--soft)}
+#none{grid-column:1/-1;place-self:center;font-size:18px;text-align:center}
+[hidden]{display:none!important}
+@media(max-width:860px){body{height:auto;grid-template:auto 55vh auto/1fr}aside{border-left:0}}
+</style>
+<header>
+  <b>Dán nhãn biển số</b>
+  <span id="tabs"></span>
+  <span class="grow"></span>
+  <span id="count"></span>
+  <button id="accept"></button>
+</header>
+<div id="none" hidden></div>
+<main id="left">
+  <img id="full" alt="Ảnh xe trên bàn cân">
+  <div id="shots"></div>
+</main>
+<aside id="right">
+  <canvas id="zoom" width="736" height="380"></canvas>
+  <div><div id="state"></div><div id="info"></div></div>
+  <button class="hint" id="machine"><small>Máy đọc</small><span class="p"></span><kbd>↑</kbd></button>
+  <button class="hint" id="ticket"><small>Phiếu cân</small><span class="p"></span><kbd>↓</kbd></button>
+  <div><label for="plate">Biển số đúng</label><input id="plate" autocomplete="off" spellcheck="false" maxlength="14"></div>
+  <button class="go" id="save">Lưu, sang xe tiếp <kbd>Enter</kbd></button>
+  <div class="two">
+    <button id="bad">Không đọc được <kbd>F8</kbd></button>
+    <button id="empty">Không có xe <kbd>F9</kbd></button>
+    <button id="prev">Xe trước <kbd>PgUp</kbd></button>
+    <button id="next">Bỏ qua <kbd>PgDn</kbd></button>
+  </div>
+  <div id="msg" role="status"></div>
+</aside>
+<script>
+const $=id=>document.getElementById(id);
+const STATES={khac:"Hai bên khác nhau",chi_may:"Thiếu phiếu",chi_phieu:"Máy không đọc được",khong_co:"Chưa có gợi ý",khop:"Hai bên trùng nhau"};
+const SPECIAL={KHONG_DOC_DUOC:"Không đọc được",KHONG_CO_XE:"Không có xe"};
+let all=[],tab="todo",list=[],at=0,shot=0,warned="";
+const clean=s=>s.toUpperCase().replace(/[^0-9A-Z]/g,"");
+const valid=s=>/^\d{2}[A-Z][A-Z0-9]?\d{4,5}$/.test(s);
+function pretty(s){s=clean(s);if(!valid(s))return s;const n=s.length===7?4:5,h=s.slice(0,-n),t=s.slice(-n);return n===4?h+"-"+t:h+"-"+t.slice(0,3)+"."+t.slice(3)}
+const src=f=>"/anh/"+f.split("/").map(encodeURIComponent).join("/");
+function say(t,ok){$("msg").textContent=t;$("msg").className=ok?"ok":""}
+async function post(url,body){
+  try{const r=await fetch(url,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
+    const j=await r.json();if(!r.ok){say(j.error);return null}return j}
+  catch{say("Mất kết nối: cửa sổ lệnh dan-nhan còn mở không?");return null}
+}
+function pick(){
+  if(tab==="todo")list=all.filter(e=>!e.label);
+  else if(tab==="done")list=all.filter(e=>e.label);
+  else list=all.filter(e=>!e.label&&e.state===tab);
+}
+function header(){
+  const left=all.filter(e=>!e.label),n=s=>left.filter(e=>e.state===s).length;
+  const tabs=[["todo","Chưa gán",left.length],...Object.entries(STATES).map(([k,v])=>[k,v,n(k)]).filter(t=>t[2]||t[0]===tab),["done","Đã gán",all.length-left.length]];
+  $("tabs").replaceChildren(...tabs.flatMap(([k,v,c])=>{const b=document.createElement("button");b.textContent=`${v} (${c})`;b.setAttribute("aria-pressed",k===tab);b.onclick=()=>{tab=k;at=0;pick();show()};return[b," "]}));
+  $("count").textContent=`${all.length-left.length}/${all.length} xe`;
+  $("accept").hidden=!n("khop");$("accept").textContent=`Nhận hết ${n("khop")} xe trùng nhau`;
+}
+function mark(el,text,other){
+  el.replaceChildren(...[...text].map((c,i)=>{if(other&&other.length===text.length&&other[i]!==c){const m=document.createElement("i");m.textContent=c;return m}return c}));
+}
+function zoom(img,box){
+  const c=$("zoom"),g=c.getContext("2d");g.fillStyle="#101820";g.fillRect(0,0,c.width,c.height);
+  if(!box){g.fillStyle="#9fb0bf";g.font="26px Segoe UI";g.textAlign="center";g.fillText("Máy không thấy biển số",c.width/2,c.height/2);return}
+  let[x,y,w,h]=box.split(",").map(Number);const p=.15;x-=w*p;y-=h*p;w*=1+2*p;h*=1+2*p;
+  const s=Math.min(c.width/w,c.height/h);g.imageSmoothingQuality="high";g.drawImage(img,x,y,w,h,(c.width-w*s)/2,(c.height-h*s)/2,w*s,h*s);
+}
+function picture(){
+  const e=list[at],s=e.shots[shot],img=$("full");
+  img.onload=()=>zoom(img,s.box);img.src=src(s.file);
+  [...$("shots").children].forEach((b,i)=>b.setAttribute("aria-pressed",i===shot));
+}
+function show(){
+  header();warned="";
+  const e=list[at];
+  $("left").hidden=$("right").hidden=!e;$("none").hidden=!!e;
+  if(!e){$("none").textContent=all.length?"Mục này không còn xe nào.":"Chưa có xe nào để gán.";return}
+  shot=0;
+  $("state").textContent=e.label?(SPECIAL[e.label]||"Đã gán: "+pretty(e.label))+(e.how==="tu_dong"?" (tự động)":""):STATES[e.state];
+  $("info").textContent=[e.time.replace("T"," "),`${at+1}/${list.length}`,e.empty?"ảnh trong nghi_trong":""].filter(Boolean).join(" · ");
+  const m=pretty(e.machine),t=e.ticket.includes("/")?e.ticket:pretty(e.ticket);
+  mark($("machine").querySelector(".p"),m||"–",t);mark($("ticket").querySelector(".p"),t||"–",m);
+  $("machine").querySelector("small").textContent=m?`Máy đọc ${Math.round(e.sure*100)}%`:"Máy đọc";
+  $("machine").disabled=!m;$("ticket").disabled=!t;
+  $("plate").value=e.label?(SPECIAL[e.label]?"":pretty(e.label)):e.state==="khop"||e.state==="chi_may"&&e.sure>=.8?m:e.state==="chi_phieu"?t:"";
+  $("shots").replaceChildren(...e.shots.map((s,i)=>{const b=document.createElement("button"),im=document.createElement("img");im.src=src(s.file);im.alt=`Ảnh ${i+1}`;b.append(im);b.onclick=()=>{shot=i;picture();$("plate").focus()};return b}));
+  picture();$("plate").focus();
+}
+async function store(plate){
+  const e=list[at];if(!e)return;
+  if(!await post("/api/label",{id:e.id,plate}))return;
+  e.label=plate;e.how="nguoi";
+  say("Đã lưu "+(SPECIAL[plate]||pretty(plate)),true);
+  // in the lists of unlabelled trucks this one drops out, so the next one takes its place
+  if(tab==="done")at=Math.min(at+1,list.length-1);else{pick();if(at>=list.length)at=0}
+  show();
+}
+function save(){
+  const p=clean($("plate").value);
+  if(!p)return say("Nhập biển số, hoặc nhấn F8 nếu không đọc được");
+  if(!valid(p)&&warned!==p){warned=p;return say("Không giống biển số thường. Nhấn Enter lần nữa để vẫn lưu")}
+  store(p);
+}
+function move(d){if(list.length){at=(at+d+list.length)%list.length;say("");show()}}
+function use(which){const b=$(which);if(!b.disabled){$("plate").value=b.querySelector(".p").textContent;$("plate").focus()}}
+$("machine").onclick=()=>use("machine");$("ticket").onclick=()=>use("ticket");
+$("save").onclick=save;$("bad").onclick=()=>store("KHONG_DOC_DUOC");$("empty").onclick=()=>store("KHONG_CO_XE");
+$("prev").onclick=()=>move(-1);$("next").onclick=()=>move(1);
+$("accept").onclick=async()=>{const r=await post("/api/accept",{});if(r){await load();say(`Đã nhận ${r.count} xe`,true)}};
+addEventListener("keydown",e=>{
+  const act={ArrowUp:()=>use("machine"),ArrowDown:()=>use("ticket"),PageUp:()=>move(-1),PageDown:()=>move(1),F8:()=>store("KHONG_DOC_DUOC"),F9:()=>store("KHONG_CO_XE")}[e.key]
+    ||(e.key==="Enter"&&e.target.id==="plate"?save:null);
+  if(act&&!e.repeat){e.preventDefault();act()}
+});
+async function load(){all=await(await fetch("/api/events")).json();pick();at=0;show()}
+load();
+</script>
+</html>
