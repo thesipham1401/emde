@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<title>Chuông trạm cân</title>
+<style>
+  :root { color-scheme: light dark; --bg: #f3f4f1; --ink: #1d211c; --soft: #5a6158; --go: #17703a; --bad: #a8261b; --off: #7b8279; }
+  @media (prefers-color-scheme: dark) { :root { --bg: #161916; --ink: #eef1ec; --soft: #a5ada2; --bad: #ff9a8d; --off: #4d534b; } }
+  * { box-sizing: border-box; }
+  body { margin: 0; min-height: 100dvh; padding: 20px; display: flex; flex-direction: column; align-items: center;
+         justify-content: center; gap: 24px; background: var(--bg); color: var(--ink); text-align: center;
+         font: 18px/1.45 system-ui, sans-serif; }
+  h1 { margin: 0; font-size: 20px; font-weight: 600; }
+  #sim { margin: 0; padding: 6px 14px; border-radius: 6px; background: #ffd54a; color: #221b00; font-weight: 600; }
+  button { width: min(78vw, 320px); aspect-ratio: 1; border: 0; border-radius: 50%; background: var(--go); color: #fff;
+           font: 700 34px/1.2 system-ui, sans-serif; touch-action: manipulation; cursor: pointer; }
+  button:active { transform: scale(.97); }
+  button:disabled { background: var(--off); cursor: default; transform: none; }
+  button:focus-visible { outline: 4px solid var(--ink); outline-offset: 4px; }
+  #message { margin: 0; min-height: 3em; max-width: 26em; font-weight: 600; }
+  #message.bad { color: var(--bad); }
+  #last { margin: 0; color: var(--soft); }
+  [hidden] { display: none; }
+</style>
+</head>
+<body>
+<h1>Chuông trạm cân</h1>
+<p id="sim" hidden>GIẢ LẬP: chuông thật không kêu</p>
+<button id="ring" disabled>Đang kết nối</button>
+<p id="message" role="status"></p>
+<p id="last"></p>
+<script>
+const $ = id => document.getElementById(id);
+let offset = null;      // station clock minus this device's clock, in seconds
+let readyAt = 0, seenAt = 0, busy = false;
+const here = () => Date.now() / 1000;
+
+function say(text, bad) {
+  $("message").textContent = text;
+  $("message").className = bad ? "bad" : "";
+}
+
+function take(s) {
+  offset = s.now - here();
+  seenAt = here();
+  readyAt = here() + s.wait;
+  $("sim").hidden = !s.simulated;
+  $("last").textContent = s.last ? `Lần kêu gần nhất: ${s.last}, ${s.last_by}` : "Chưa bấm lần nào từ khi mở máy";
+}
+
+function draw() {
+  const lost = here() - seenAt > 8, wait = Math.ceil(readyAt - here());
+  $("ring").disabled = busy || lost || wait > 0;
+  $("ring").textContent = busy ? "Đang bấm…" : lost ? "Mất kết nối" : wait > 0 ? `Chờ ${wait} giây` : "Cho xe ra";
+}
+
+async function ask(path, options, ms) {
+  const stop = new AbortController(), timer = setTimeout(() => stop.abort(), ms);
+  try {
+    const r = await fetch(path, { ...options, signal: stop.signal, cache: "no-store" });
+    return { code: r.status, body: await r.json() };
+  } finally { clearTimeout(timer); }
+}
+
+async function poll() {
+  if (!busy && !document.hidden) {
+    try {
+      const r = await ask("/trang-thai", {}, 4000);
+      if (!busy) take(r.body);
+    } catch { /* draw() shows the lost connection */ }
+    draw();
+  }
+}
+
+$("ring").onclick = async () => {
+  if (busy) return;
+  busy = true;
+  say("");
+  draw();
+  try {
+    const r = await ask("/bam", { method: "POST", headers: { "X-Chuong": "1" },
+                                  body: JSON.stringify({ luc: here() + offset }) }, 20000);
+    take(r.body);
+    if (r.code === 200) say(`Đã bấm chuông lúc ${r.body.last}`);
+    else say(r.body.error, true);
+  } catch {
+    say("Mất mạng nên không biết chuông đã kêu chưa. Xem camera hoặc giờ kêu gần nhất rồi hãy bấm lại.", true);
+  }
+  busy = false;
+  draw();
+};
+
+document.addEventListener("visibilitychange", poll);
+setInterval(poll, 3000);
+setInterval(draw, 250);
+poll();
+</script>
+</body>
+</html>
