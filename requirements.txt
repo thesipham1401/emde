@@ -1,3 +1,4 @@
 numpy
-opencv-python>=4.10,<5
+# Exactly this one: 4.14 crashes on exit after a recorder connection failed.
+opencv-python==4.12.0.88
 openpyxl

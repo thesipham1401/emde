@@ -11,7 +11,8 @@ os.environ.setdefault("OPENCV_FFMPEG_LOGLEVEL", "-8")
 
 import cv2  # noqa: E402
 
-cv2.setLogLevel(0)
+# the function moved between OpenCV 4.12 and 4.14
+(cv2 if hasattr(cv2, "setLogLevel") else cv2.utils.logging).setLogLevel(0)
 
 VIDEO_SUFFIXES = {".mp4", ".avi", ".mkv", ".mov", ".dav", ".ts", ".h264", ".h265"}
 BRANDS = ("hikvision", "dahua")
